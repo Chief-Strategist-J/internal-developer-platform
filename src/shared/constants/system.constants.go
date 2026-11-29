@@ -116,6 +116,9 @@ const (
 	EndpointDRBreakglassActivate     = "/api/v1/dr/breakglass:activate"
 
 	EndpointAutoscalingEvaluatePlan = "/api/v1/autoscaling/plans:evaluate"
+
+	EndpointCostAllocationRuns       = "/api/v1/cost-allocation/runs"
+	EndpointCostAllocationRunsPrefix = "/api/v1/cost-allocation/runs/"
 )
 
 const (

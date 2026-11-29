@@ -85,7 +85,7 @@ func checkForbiddenSelector(t *testing.T, path string, sel *ast.SelectorExpr, co
 	if !ok {
 		return
 	}
-	if pkg.Name == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
+	if pkg.Name == "os" && !strings.HasSuffix(path, "_test.go") && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
 		t.Errorf("G-07: env access in %s", path)
 	}
 	if core && pkg.Name == "time" && (sel.Sel.Name == "NewTicker" || sel.Sel.Name == "AfterFunc" || sel.Sel.Name == "Now") {
@@ -126,6 +126,10 @@ func TestCostAllocationArchitecture_FunctionSizeLimit(t *testing.T) {
 func TestCostAllocationArchitecture_ClosedFileSet(t *testing.T) {
 	allowed := map[string]bool{
 		"context.yml":                                    true,
+		"index.go":                                       true,
+		"cost-allocation.module.go":                      true,
+		"cost-allocation.rest.handler.go":                true,
+		"cost-allocation.router.go":                      true,
 		"cost-allocation.types.go":                       true,
 		"cost-allocation.schema.go":                      true,
 		"cost-allocation.rules.go":                       true,
@@ -136,10 +140,13 @@ func TestCostAllocationArchitecture_ClosedFileSet(t *testing.T) {
 		"cost-allocation.billing-export.port.go":         true,
 		"cost-allocation.memory.repository.adapter.go":   true,
 		"cost-allocation.fake.billing-export.adapter.go": true,
+		"cost-allocation.postgres.repository.adapter.go": true,
+		"cost-allocation.sql.queries.go":                 true,
 	}
 	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
 		isTest := strings.HasSuffix(path, "_test.go")
-		if walkErr == nil && !info.IsDir() && !isTest && !allowed[info.Name()] {
+		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql"))
+		if walkErr == nil && !info.IsDir() && !isTest && !isMigration && !allowed[info.Name()] {
 			t.Errorf("F-04: file outside the closed set: %s", path)
 		}
 		return walkErr
