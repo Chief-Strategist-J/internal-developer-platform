@@ -1,0 +1,59 @@
+# Organization-wide Integration Policy Parameters (Integration Contract v1.0, Part 0.6)
+# Every parameter carries a declared source (decision | vendor_doc | regulation | measured).
+schema_version: "1.0.0"
+owner:
+  architecture: "@platform-core"
+  security: "@platform-security"
+
+parameters:
+  policy.waiver.max_duration:
+    value: "30d"
+    source: "decision: config/default.yaml & docs/desison/platform-decision-register.md (G-01 review cadence)"
+  policy.waiver.max_renewals:
+    value: 1
+    source: "decision: llm-obs-policies/rules/folder-structure/integration-contract-v1.0.md#part-05"
+  policy.break_glass.follow_up_deadline:
+    value: "24h"
+    source: "decision: docs/desison/platform-decision-register.md (break-glass audit window)"
+  timeout.connect:
+    value: "100ms"
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.ConnectTimeout)"
+  timeout.deadline_margin:
+    value: "50ms"
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.MinDeadlineMargin)"
+  timeout.request:
+    value: "15s"
+    source: "decision: src/features/gitops-reconciliation/gitops-reconciliation.module.go (default HTTP client timeout)"
+  retry.max_attempts:
+    value: 3
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.MaxRetries)"
+  retry.backoff_base:
+    value: "20ms"
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.BackoffBase)"
+  retry.backoff_max:
+    value: "500ms"
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.BackoffMax)"
+  retry.budget_ratio:
+    value: 0.10
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.RetryMaxBudgetRatio)"
+  circuit_breaker.failure_threshold:
+    value: 5
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.FailureThreshold)"
+  circuit_breaker.recovery_timeout:
+    value: "10s"
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.RecoveryTimeout)"
+  bulkhead.max_concurrent_requests:
+    value: 50
+    source: "decision: src/infra/clients/resilience/types.go (DefaultResilienceConfig.MaxConcurrentRequests)"
+  transport.max_response_bytes:
+    value: 4194304
+    source: "decision: Integration Contract I-147 (4 MiB bounded JSON telemetry response cap)"
+  database.conn_max_lifetime:
+    value: "5m"
+    source: "decision: config/default.yaml (database.conn_max_lifetime_minutes)"
+  review.integration_interval:
+    value: "90d"
+    source: "decision: docs/desison/platform-decision-register.md (quarterly operational review)"
+  gameday.interval:
+    value: "90d"
+    source: "decision: docs/features/disaster-recovery/business-logic.md (quarterly DR drill cadence)"

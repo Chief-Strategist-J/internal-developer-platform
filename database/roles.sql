@@ -15,7 +15,8 @@ DECLARE
         'svc_workload_provisioning',
         'svc_policy_as_code',
         'svc_platform_regime',
-        'svc_disaster_recovery'
+        'svc_disaster_recovery',
+        'svc_cost_allocation'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP
