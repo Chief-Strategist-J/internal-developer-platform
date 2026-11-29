@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/app"
 	"internal-developer-platform/src/app/bridges"
 	autoscaling "internal-developer-platform/src/features/autoscaling"
+	costallocation "internal-developer-platform/src/features/cost-allocation"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	disasterrecovery "internal-developer-platform/src/features/disaster-recovery"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
@@ -38,19 +39,20 @@ import (
 )
 
 type AppServices struct {
-	Registry          *app.Registry
-	Bindings          app.CapabilityBindings
-	RBACModule        *rbac.RBACModule
-	GitOpsModule      *gitopsreconciliation.GitOpsModule
-	WorkloadModule    *kubernetesworkloadprovisioning.WorkloadModule
-	RegimeModule      *platformregime.PlatformRegimeModule
-	PolicyModule      *policyascode.PolicyAsCodeModule
-	CatalogModule     *servicecatalog.ServiceCatalogModule
-	HealthModule      *healthchecks.HealthChecksModule
-	DRModule          *disasterrecovery.DisasterRecoveryModule
-	ImageSecModule    *imagesecurity.ImageSecurityModule
-	SelfServiceModule *selfserviceprovisioning.SelfServiceProvisioningModule
-	AutoscalingModule *autoscaling.AutoscalingModule
+	Registry                   *app.Registry
+	Bindings                   app.CapabilityBindings
+	RBACModule                 *rbac.RBACModule
+	GitOpsModule               *gitopsreconciliation.GitOpsModule
+	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
+	RegimeModule               *platformregime.PlatformRegimeModule
+	PolicyModule               *policyascode.PolicyAsCodeModule
+	CatalogModule              *servicecatalog.ServiceCatalogModule
+	HealthModule               *healthchecks.HealthChecksModule
+	DRModule                   *disasterrecovery.DisasterRecoveryModule
+	ImageSecModule             *imagesecurity.ImageSecurityModule
+	SelfServiceModule          *selfserviceprovisioning.SelfServiceProvisioningModule
+	AutoscalingModule          *autoscaling.AutoscalingModule
+	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
 }
 
@@ -168,9 +170,17 @@ func describeService() chassis.ServiceSpec {
 
 			deploymentStrategiesMod := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
 				DB:                    deps.DB,
+				Config:                deps.Config,
+				ResilienceCfg:         resConfig,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 				DRGuard:               deploymentDRBridge,
+			})
+
+			costAllocationMod := costallocation.BuildModule(costallocation.ModuleDeps{
+				DB:                    deps.DB,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 
 			registry := app.NewRegistry(
@@ -189,19 +199,20 @@ func describeService() chassis.ServiceSpec {
 			)
 
 			return &AppServices{
-				Registry:          registry,
-				Bindings:          bindings,
-				RBACModule:        rbacMod,
-				GitOpsModule:      gitopsMod,
-				WorkloadModule:    workloadMod,
-				RegimeModule:      regimeMod,
-				PolicyModule:      policyMod,
-				CatalogModule:     catalogMod,
-				HealthModule:      healthMod,
-				DRModule:          drMod,
-				ImageSecModule:    imageSecMod,
-				SelfServiceModule: selfServiceMod,
-				AutoscalingModule: autoscalingMod,
+				Registry:                   registry,
+				Bindings:                   bindings,
+				RBACModule:                 rbacMod,
+				GitOpsModule:               gitopsMod,
+				WorkloadModule:             workloadMod,
+				RegimeModule:               regimeMod,
+				PolicyModule:               policyMod,
+				CatalogModule:              catalogMod,
+				HealthModule:               healthMod,
+				DRModule:                   drMod,
+				ImageSecModule:             imageSecMod,
+				SelfServiceModule:          selfServiceMod,
+				AutoscalingModule:          autoscalingMod,
+				CostAllocationModule:       costAllocationMod,
 				DeploymentStrategiesModule: deploymentStrategiesMod,
 			}, nil
 		},
@@ -216,6 +227,7 @@ func describeService() chassis.ServiceSpec {
 			appServices.DRModule.RegisterRoutes(mux)
 			appServices.SelfServiceModule.RegisterRoutes(mux)
 			appServices.AutoscalingModule.RegisterRoutes(mux)
+			appServices.CostAllocationModule.RegisterRoutes(mux)
 			appServices.DeploymentStrategiesModule.RegisterRoutes(mux)
 			appServices.HealthModule.RegisterPublicRoutes(mux)
 		},

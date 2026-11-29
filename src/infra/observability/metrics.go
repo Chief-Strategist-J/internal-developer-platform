@@ -14,6 +14,7 @@ package observability
 import (
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -44,6 +45,10 @@ type SSPMetrics struct {
 	RolloutP99LatencyMs               *prometheus.GaugeVec
 	RolloutAbortsTotal                prometheus.Counter
 	RolloutPretrafficFailuresTotal    prometheus.Counter
+	IntegrationRequests               *prometheus.CounterVec
+	IntegrationErrors                 *prometheus.CounterVec
+	IntegrationDurationSeconds        *prometheus.HistogramVec
+	IntegrationCircuitState           *prometheus.GaugeVec
 }
 
 var (
@@ -151,6 +156,23 @@ func InitMetrics() *SSPMetrics {
 				Name: "platform_rollout_pretraffic_failures_total",
 				Help: "Total canary rollout pre-traffic gate failures.",
 			}),
+			IntegrationRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+				Name: "integration_requests_total",
+				Help: "Total boundary integration calls by integration, operation, and outcome.",
+			}, []string{"integration", "operation", "outcome"}),
+			IntegrationErrors: prometheus.NewCounterVec(prometheus.CounterOpts{
+				Name: "integration_errors_total",
+				Help: "Total boundary integration errors by integration, operation, and kind.",
+			}, []string{"integration", "operation", "kind"}),
+			IntegrationDurationSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+				Name:    "integration_duration_seconds",
+				Help:    "Boundary integration latency histogram by integration, operation, and outcome.",
+				Buckets: prometheus.DefBuckets,
+			}, []string{"integration", "operation", "outcome"}),
+			IntegrationCircuitState: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+				Name: "integration_circuit_state",
+				Help: "Circuit breaker state for integrations (0=closed, 1=half_open, 2=open).",
+			}, []string{"integration", "operation", "outcome"}),
 		}
 
 		prometheus.MustRegister(
@@ -178,12 +200,25 @@ func InitMetrics() *SSPMetrics {
 			m.RolloutP99LatencyMs,
 			m.RolloutAbortsTotal,
 			m.RolloutPretrafficFailuresTotal,
+			m.IntegrationRequests,
+			m.IntegrationErrors,
+			m.IntegrationDurationSeconds,
+			m.IntegrationCircuitState,
 		)
 
 		initializeBaselineMetrics(m)
 		sspMetrics = m
 	})
 	return sspMetrics
+}
+
+func RecordIntegrationCall(integrationID, operation, outcome, errKind string, duration time.Duration) {
+	m := InitMetrics()
+	m.IntegrationRequests.WithLabelValues(integrationID, operation, outcome).Inc()
+	m.IntegrationDurationSeconds.WithLabelValues(integrationID, operation, outcome).Observe(duration.Seconds())
+	if errKind != "" {
+		m.IntegrationErrors.WithLabelValues(integrationID, operation, errKind).Inc()
+	}
 }
 
 func GetSSPMetrics() *SSPMetrics {

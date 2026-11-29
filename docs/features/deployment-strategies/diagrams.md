@@ -163,3 +163,34 @@ sequenceDiagram
     Svc->>Repo: TransitionState(ABORTED)
     Svc->>Pager: EmitTier1Page(workload_id, "Canary auto-aborted on SLO breach")
 ```
+
+---
+
+## 5. X-03 Cross-Feature DR Fencing Bridge & Fail-Closed Guard (P0-12, I-04, I-06)
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Caller as REST API (POST /api/v1/deployment-strategies/rollouts)
+    participant Wf as CanaryRolloutWorkflow
+    participant Bridge as DeploymentDRBridge (src/app/bridges/)
+    participant DR as DisasterRecoveryModule (DRBridgeProvider)
+    participant Mesh as MeshTrafficAdapter (FieldManager: idp-deployment-strategies)
+
+    Caller->>Wf: ExecuteStepProgression(tenantID, execID)
+    Wf->>Bridge: IsWorkloadFenced(ctx, tenantID, workloadID)
+    Bridge->>Bridge: ValidateDeadlineBudget & KillSwitch (I-04, I-15)
+    alt DR Bridge nil or KillSwitch triggered or DB error
+        Bridge-->>Wf: fenced=true, err=fail-closed
+        Wf->>Mesh: SetTrafficWeight(0%)
+        Wf-->>Caller: Rollout Aborted (P0-12 Fail-Closed)
+    else DR Provider Active
+        Bridge->>DR: IsWorkloadFenced(hopCtx, tenantID, workloadID)
+        DR-->>Bridge: epoch > 0 -> fenced=true
+        alt fenced == true
+            Wf->>Mesh: SetTrafficWeight(0%)
+            Wf-->>Caller: Rollout Aborted (DR Fencing Active)
+        else fenced == false
+            Wf->>Mesh: SetTrafficWeight(step.WeightPct)
+        end
+    end
+```

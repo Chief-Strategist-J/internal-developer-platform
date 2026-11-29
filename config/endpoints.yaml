@@ -26,6 +26,9 @@ routes:
     breakglass_activate: "/api/v1/dr/breakglass:activate"
   autoscaling:
     evaluate_plan: "/api/v1/autoscaling/plans:evaluate"
+  cost_allocation:
+    runs: "/api/v1/cost-allocation/runs"
+    run: "/api/v1/cost-allocation/runs/{id}"
   health:
     live: "/healthz"
     ready: "/readyz"
