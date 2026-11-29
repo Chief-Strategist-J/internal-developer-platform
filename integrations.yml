@@ -1,0 +1,148 @@
+# integrations.yml (package root), Integration Contract 1.0 Part XIII.
+# Every entry below is status: proposed. Integration Contract 0.5 forbids production traffic, boundary code
+# and any filled-in parameter without a value AND a source. Parameters are therefore listed as REQUIRED with
+# the Measurement Contract formula that derives them and value: null; nothing is guessed.
+# integration-policy.yml (organization-wide parameters, owner: architecture + security) is not declared yet.
+integrations:
+  - id: cost-allocation-gcp-billing-export
+    class: data
+    status: proposed
+    owner_feature: cost-allocation
+    owner_team: "@platform-core"
+    oncall: null
+    vendor:
+      name: google-cloud-billing
+      account_ref: null
+      api_version: null
+      sdk_version: null
+      sla: null
+      status_page: null
+      dpa_ref: null
+      maintenance_windows: null
+      sunset_dates: []
+    direction: outbound
+    channel: share
+    port: "cost-allocation.billing-export.port"
+    adapters: [fake]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: null
+    identity: null
+    secrets: []
+    egress_hosts: []
+    has_external_state: true
+    data_contract: null
+    freshness_slo: null
+    lineage_sink: null
+    retention: null
+    required_parameters:
+      timeout.connect: { value: null, formula: M-42 }
+      timeout.request: { value: null, formula: M-42 }
+      retry.max_attempts: { value: null, formula: M-55 }
+      retry.budget_ratio: { value: null, formula: M-58 }
+      limits.rps: { value: null, formula: M-76 }
+      slo.success: { value: null, formula: M-10 }
+      slo.latency: { value: null, formula: M-29 }
+      rpo: { value: null, formula: M-121 }
+      rto: { value: null, formula: M-123 }
+      polling.interval: { value: null, formula: M-110 }
+      reconciliation.interval: { value: null, formula: M-111 }
+    idempotency: "{tenant}:{run_id}:{invoice_month}"
+    degradation: null
+    user_effect: null
+    kill_switch: null
+    async_completion: { webhook: null, polling: null, reconciliation: null }
+    runbook: null
+    exit_plan: null
+    review_due: null
+    notes: "Reads the Cloud Billing detailed usage export for one invoice month. Export has no delivery or latency guarantee (business-logic Ingestion), so freshness and gap detection are required inputs, not defaults."
+
+  - id: cost-allocation-gcp-budget-notifications
+    class: inbound
+    status: proposed
+    owner_feature: cost-allocation
+    owner_team: "@platform-core"
+    oncall: null
+    direction: inbound
+    channel: tell
+    port: "cost-allocation.budget-notifications.port"
+    adapters: []
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: null
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    endpoint: null
+    signature_scheme: null
+    secret_versions: null
+    timestamp_tolerance: null
+    inbox_table: null
+    fetch_before_process: null
+    required_parameters:
+      webhook.timestamp_tolerance: { value: null, formula: M-112 }
+      webhook.vendor_ack_timeout: { value: null, formula: M-112 }
+      inbox.retention: { value: null, formula: M-107 }
+      dlq.retention: { value: null, formula: M-108 }
+    idempotency: "{tenant}:{budget_id}:{notification_id}"
+    degradation: null
+    runbook: null
+    exit_plan: null
+    review_due: null
+    notes: "Budget threshold notifications arrive by Pub/Sub. Must follow Part V (verify, durable inbox, polling fallback); no adapter is written before this entry is active."
+
+  - id: cost-allocation-gcp-budgets-api
+    class: control-plane
+    status: proposed
+    owner_feature: cost-allocation
+    owner_team: "@platform-core"
+    oncall: null
+    direction: outbound
+    channel: reconcile
+    port: "cost-allocation.budgets.port"
+    adapters: []
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: null
+    secrets: []
+    egress_hosts: []
+    has_external_state: true
+    targets: []
+    managed_kinds: [budget]
+    field_owner: null
+    field_manager: null
+    gitops_excluded: null
+    deletion_protection: null
+    rollout_waves: null
+    required_parameters:
+      timeout.request: { value: null, formula: M-42 }
+      retry.max_attempts: { value: null, formula: M-55 }
+      limits.rps: { value: null, formula: M-76 }
+    idempotency: "{tenant}:{budget_id}:{revision}"
+    degradation: null
+    runbook: null
+    exit_plan: null
+    review_due: null
+    notes: "Budgets are created through the Cloud Resource API (business-logic CA-10) with exactly one registered field owner. Spend-cap budgets are forbidden on production (CA-09)."
+
+  - id: cost-allocation-service-catalog-labels
+    class: cross-feature
+    status: proposed
+    owner_feature: cost-allocation
+    owner_team: "@platform-core"
+    oncall: null
+    direction: outbound
+    channel: share
+    port: "cost-allocation.catalog.port"
+    adapters: []
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    required_parameters:
+      max_staleness: { value: null, formula: M-120 }
+    idempotency: null
+    degradation: serve-stale
+    runbook: null
+    exit_plan: null
+    review_due: null
+    notes: "Owner and cost-center values are validated against the service catalog (D-LABELS). Per Structure Contract IV the consumer builds its own projection from catalog events; no import of the service-catalog feature."

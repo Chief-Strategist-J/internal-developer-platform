@@ -1,0 +1,63 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION MEMORY REPOSITORY ADAPTER (V.3 role 11, Invariant A)
+
+1. Purpose:
+   - In-memory RepositoryPort used by unit tests and the port-conformance suite; concurrency-safe.
+2. Invariants:
+   - Infrastructure state only; safe to lose on restart (F-02). Returns copies so callers cannot mutate stored runs.
+   - Zero inline comments below this header.
+*/
+
+package adapters
+
+import (
+	"context"
+	"sync"
+
+	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type MemoryRepositoryAdapter struct {
+	mu   sync.Mutex
+	runs map[string]contracts.Run
+}
+
+func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
+	return &MemoryRepositoryAdapter{runs: map[string]contracts.Run{}}
+}
+
+func (a *MemoryRepositoryAdapter) SaveRun(_ context.Context, run contracts.Run) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, exists := a.runs[run.Input.RunID]; exists {
+		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "run already exists"}
+	}
+	a.runs[run.Input.RunID] = run
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) GetRun(_ context.Context, runID string) (contracts.Run, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run, ok := a.runs[runID]
+	if !ok {
+		return contracts.Run{}, &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "run not found"}
+	}
+	return run, nil
+}
+
+func (a *MemoryRepositoryAdapter) UpdateState(_ context.Context, runID string, from, to contracts.StatementState) (contracts.Run, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run, ok := a.runs[runID]
+	if !ok {
+		return contracts.Run{}, &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "run not found"}
+	}
+	if run.Result.State != from {
+		return contracts.Run{}, &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "state changed concurrently"}
+	}
+	run.Result.State = to
+	a.runs[runID] = run
+	return run, nil
+}
