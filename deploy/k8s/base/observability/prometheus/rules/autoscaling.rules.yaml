@@ -11,7 +11,7 @@ spec:
     - name: autoscaling.rules
       rules:
         - alert: DatabaseConnectionsExhaustionApproaching
-          expr: max by (database_id) (cloudsql_googleapis_com:database_postgresql_num_backends) > scalar(autoscaling_cfg_threshold{name="db_conn_page"})
+          expr: sum by (database_id) (max by (database_id, database) (cloudsql_googleapis_com:database_postgresql_num_backends)) > scalar(autoscaling_cfg_threshold{name="db_conn_page"})
           for: 5m
           labels:
             severity: page
@@ -19,7 +19,7 @@ spec:
             tier: tier-1
           annotations:
             summary: "Database connections approaching the connection budget during pod scale-out"
-            description: "Active PostgreSQL connections exceed cfg.db.conn_page. Pod scale-out multiplies connections (AS-INV-16)."
+            description: "Total active PostgreSQL connections across all databases on the instance exceed cfg.db.conn_page. Pod scale-out multiplies connections (AS-INV-16)."
             runbook_url: "docs/features/autoscaling/failure-cases.md#runbook-db-connection-exhaustion"
 
         - alert: KafkaConsumerLagCritical
