@@ -136,6 +136,12 @@ const (
 	LabelPSEnforce    = "pod-security.kubernetes.io/enforce"
 	LabelPSAudit      = "pod-security.kubernetes.io/audit"
 	LabelPSWarn       = "pod-security.kubernetes.io/warn"
+
+	LabelCostOwner     = "owner"
+	LabelCostCenter    = "cost-center"
+	LabelCostEnv       = "env"
+	LabelCostApp       = "app"
+	LabelCostRequestID = "request-id"
 )
 
 const (
