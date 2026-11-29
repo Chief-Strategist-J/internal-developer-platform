@@ -129,9 +129,10 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 	ctx := context.Background()
 	tenantID := "tenant-alpha"
 	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewMemoryTrafficAdapter()
-	orchestrator := adapters.NewArgoRolloutsAdapter()
-	analysis := adapters.NewPrometheusAnalysisAdapter()
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+	drGuard := adapters.NewFakeDRGuardAdapter()
 
 	plan := contracts.RolloutPlan{
 		ID:               "plan-canary-01",
@@ -152,9 +153,9 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 		t.Fatalf("failed to create plan: %v", err)
 	}
 
-	analysis.SetMockMetricSamples(tenantID, "workload-payment", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.2, 0.1})
+	analysis.SetMetricSamples(tenantID, "workload-payment", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.2, 0.1})
 
-	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, nil)
+	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
 
 	exec := contracts.RolloutExecution{
 		ID:               "exec-001",
@@ -210,9 +211,10 @@ func TestCanaryRolloutWorkflow_AutomatedAbort(t *testing.T) {
 	ctx := context.Background()
 	tenantID := "tenant-beta"
 	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewMemoryTrafficAdapter()
-	orchestrator := adapters.NewArgoRolloutsAdapter()
-	analysis := adapters.NewPrometheusAnalysisAdapter()
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+	drGuard := adapters.NewFakeDRGuardAdapter()
 
 	plan := contracts.RolloutPlan{
 		ID:               "plan-canary-abort",
@@ -228,9 +230,9 @@ func TestCanaryRolloutWorkflow_AutomatedAbort(t *testing.T) {
 	}
 	_ = repo.CreatePlan(ctx, plan)
 
-	analysis.SetMockMetricSamples(tenantID, "workload-order", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{2.5, 3.1})
+	analysis.SetMetricSamples(tenantID, "workload-order", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{2.5, 3.1})
 
-	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, nil)
+	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, drGuard)
 	exec, err := svc.StartRollout(ctx, contracts.StartRolloutInput{
 		TenantID:    tenantID,
 		PlanID:      plan.ID,
@@ -249,22 +251,15 @@ func TestCanaryRolloutWorkflow_AutomatedAbort(t *testing.T) {
 	}
 }
 
-type mockDRGuard struct {
-	fenced bool
-}
-
-func (m *mockDRGuard) IsWorkloadFenced(_ context.Context, _, _ string) (bool, error) {
-	return m.fenced, nil
-}
-
 func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 	ctx := context.Background()
 	tenantID := "tenant-dr"
 	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewMemoryTrafficAdapter()
-	orchestrator := adapters.NewArgoRolloutsAdapter()
-	analysis := adapters.NewPrometheusAnalysisAdapter()
-	drGuard := &mockDRGuard{fenced: true}
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+	drGuard := adapters.NewFakeDRGuardAdapter()
+	drGuard.SetWorkloadFenced(tenantID, "workload-fenced", true)
 
 	plan := contracts.RolloutPlan{
 		ID:               "plan-fenced",
@@ -309,5 +304,50 @@ func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 	w, _ := traffic.GetTrafficWeight(ctx, tenantID, "workload-fenced")
 	if w != 0 {
 		t.Fatalf("expected traffic weight to be zeroed under DR fencing, got %d", w)
+	}
+}
+
+func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	tenantID := "tenant-nil-dr"
+	repo := adapters.NewMemoryRepositoryAdapter()
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+
+	plan := contracts.RolloutPlan{
+		ID:               "plan-nil-dr",
+		PublicID:         "dplan_0123456789abcdef0123456799",
+		TenantID:         tenantID,
+		Name:             "canary-nil-dr",
+		StrategyType:     contracts.StrategyTypeCanary,
+		FailureThreshold: 1.0,
+		Version:          1,
+		Steps: []contracts.CanaryStep{
+			{StepIndex: 0, WeightPct: 10, PauseDuration: 1 * time.Second},
+		},
+	}
+	_ = repo.CreatePlan(ctx, plan)
+
+	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, nil)
+	exec := contracts.RolloutExecution{
+		ID:               "exec-nil-dr",
+		PublicID:         "dexec_0123456789abcdef0123456799",
+		TenantID:         tenantID,
+		PlanID:           plan.ID,
+		WorkloadID:       "workload-nil-dr",
+		TargetImage:      "gcr.io/svc:v1",
+		Status:           contracts.RolloutStatusInitializing,
+		CurrentStepIndex: 0,
+		Version:          1,
+	}
+	_ = repo.CreateExecution(ctx, exec)
+
+	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID); err == nil {
+		t.Fatal("expected nil DRGuard to fail closed and abort rollout")
+	}
+	updatedExec, _ := repo.GetExecution(ctx, tenantID, exec.ID)
+	if updatedExec.Status != contracts.RolloutStatusAborted {
+		t.Fatalf("expected ABORTED when DRGuard nil, got %s", updatedExec.Status)
 	}
 }

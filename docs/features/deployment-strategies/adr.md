@@ -74,3 +74,17 @@
   The rollout engine checks database migration state before initializing canary progression. Workloads undergoing database schema migrations must prove dual-write / expand-contract backward compatibility in `context.yml` before progressive traffic shifting is permitted.
 - **Consequences:**
   - Prevents fatal column-missing or schema mismatch errors during multi-version coexistence.
+
+---
+
+## ADR-006: Fail-Closed DR Fencing Bridge (`P0-12`) & Integration Contract Compliance
+- **Status:** Accepted & Mechanized
+- **Context:**
+  During an active disaster-recovery failover or split-brain isolation event, initiating or advancing a canary rollout creates conflicting workload state and risks routing user traffic into a fenced workload. Meanwhile, `integration-contract-v1.0.md` prohibits fail-open safety guards, unbudgeted calls, and production in-memory mocks.
+- **Decision:**
+  1. Cross-feature `X-03` bridge (`src/app/bridges/deployment__dr.bridge.go`) implements `deploymentstrategies.DRGuardBridge` against `disasterrecovery.DRBridgeProvider` with **fail-closed** semantics (`nil` provider or downstream error aborts rollout progression), derived hop deadline budgets (`I-04`), runtime kill switches (`I-15`), and standardized integration metrics (`I-120`).
+  2. Production adapters (`mesh_traffic.adapter.go`, `argo_rollouts.adapter.go`, `prometheus_analysis.adapter.go`) execute concrete `k8s.io/client-go` (`VirtualService` / `Rollout` Server-Side Apply with `FieldManager: idp-deployment-strategies`) and bounded PromQL HTTP queries guarded by `ResilienceExecutor` (`I-04`, `I-14`, `I-145`, `I-146`, `I-147`).
+  3. Isolated fake adapters (`deployment_strategies.fake.*.adapter.go`) live cleanly separated for sandbox/unit tests and share a unified Port Conformance Suite (`I-110`, `I-111`) with all real adapters.
+- **Consequences:**
+  - Zero fail-open paths on DR fencing or telemetry unavailability (`EC-01`, `P0-12`).
+  - Observability unified across OTel client spans, Prometheus alerts (`deploy/k8s/base/observability/prometheus/rules/deployment-strategies.rules.yaml`), and Grafana (`deploy/k8s/base/observability/grafana/dashboards/deployment-strategies.json`).

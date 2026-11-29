@@ -1,2 +1,46 @@
 feature: cost-allocation
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes: []
+asks: []
+
+events:
+  produces: []
+  consumes: []
+
+projections: []
+
+ports:
+  - name: repository
+    adapters: [memory]
+  - name: billing-export
+    adapters: [fake]
+
+lifecycles: []
+
+tiers: [rules, machine]
+
+integrations:
+  - cost-allocation-gcp-billing-export
+  - cost-allocation-gcp-budget-notifications
+  - cost-allocation-gcp-budgets-api
+  - cost-allocation-service-catalog-labels
+
+inheritance_chain:
+  - class: CostAllocationService
+    parents: []
+    linearization: [CostAllocationService]
+    shared_ancestors: []
+    ports: [CostAllocationServicePort]
+
+deviations:
+  - rule: F-05 / Appendix A (Go file naming <feature>_{role}.go)
+    reason: "Repository-wide convention uses dotted <feature>.<role>.go names across all active Go features"
+  - rule: V.3 role 17 (migrations) and role 01/02 (router, handler)
+    reason: "Persistence and ingress are deliberately not in this slice: the repository port has only the memory adapter until the Postgres adapter and its migrations land; no route is mounted"
+
+waivers: []
