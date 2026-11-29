@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	ErrEmptyRunID           = errors.New("runId is required and must be canonical")
+	ErrEmptyRunID           = errors.New("runId must be 1-128 characters of letters, digits, dot, underscore or hyphen")
 	ErrInvalidMonth         = errors.New("months must be YYYY-MM")
 	ErrInvalidSource        = errors.New("source must be EXPORT or ESTIMATE")
 	ErrInvalidCurrency      = errors.New("currency must be a 3-letter uppercase code")
@@ -40,6 +40,7 @@ var (
 var (
 	monthPattern    = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+	runIDPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 )
 
 func isCanonical(value string) bool {
@@ -72,7 +73,7 @@ func isKnownIdleSpread(value IdleSpread) bool {
 }
 
 func evaluateIdentity(input AllocationInput) error {
-	if !isCanonical(input.RunID) {
+	if !runIDPattern.MatchString(input.RunID) {
 		return ErrEmptyRunID
 	}
 	if !isKnownSource(input.Source) {

@@ -1,0 +1,166 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION POSTGRES REPOSITORY ADAPTER (V.3 role 11, Invariant A, G-05, D-01)
+
+1. Purpose:
+   - Durable RepositoryPort on PostgreSQL. A run and its statement lines are written in one transaction;
+     the input snapshot is stored with the result so any run can be replayed (CA-02).
+2. Invariants:
+   - The connection pool is injected (G-05); queries come from the queries package (D-07).
+   - Every transaction sets the platform statement scope for row-level security; the row-level trigger enforces
+     immutability and the transition table, so a direct SQL change cannot bypass the rules.
+   - SQLSTATE 23505 maps to conflict; the state update is a compare-and-set on the current state.
+   - Every call opens a client span; errors map once into PortError kinds (E-01).
+   - Zero inline comments below this header.
+*/
+
+package adapters
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	stderrors "errors"
+
+	"github.com/lib/pq"
+
+	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
+	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type PostgresRepositoryAdapter struct {
+	db *sql.DB
+}
+
+func NewPostgresRepositoryAdapter(db *sql.DB) *PostgresRepositoryAdapter {
+	return &PostgresRepositoryAdapter{db: db}
+}
+
+func mapToPortError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "run not found", Cause: err}
+	}
+	var pqErr *pq.Error
+	if stderrors.As(err, &pqErr) && pqErr.Code == "23505" {
+		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "run already exists", Cause: err}
+	}
+	return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "postgres failure", Cause: err}
+}
+
+func mapToPublicID() (string, error) {
+	raw := make([]byte, 13)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return "carun_" + hex.EncodeToString(raw), nil
+}
+
+func (a *PostgresRepositoryAdapter) insertLines(ctx context.Context, tx *sql.Tx, run contracts.Run) error {
+	for index, line := range run.Result.Lines {
+		sources, err := json.Marshal(line.SourceLineIDs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, queries.FlowInsertStatementLineNew, run.Input.RunID, index, line.TenantID, line.Kind,
+			line.ServiceID, line.CostCenter, line.InvoiceMonth, line.UsageMonth, line.CostType, line.NetMinor,
+			line.Currency, string(sources)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *PostgresRepositoryAdapter) insertRun(ctx context.Context, tx *sql.Tx, run contracts.Run) error {
+	snapshot, err := json.Marshal(run.Input)
+	if err != nil {
+		return err
+	}
+	result, err := json.Marshal(run.Result)
+	if err != nil {
+		return err
+	}
+	publicID, err := mapToPublicID()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, queries.FlowInsertAllocationRunNew, run.Input.RunID, publicID, run.Result.InvoiceMonth,
+		run.Result.Currency, run.Input.Source, run.Result.State, run.Result.RuleVersion, run.Result.InputsHash,
+		run.Result.ResultHash, run.Result.AllocatedMinor, run.Result.InvoiceMinor, run.Result.DifferenceMinor,
+		string(snapshot), string(result))
+	return err
+}
+
+func (a *PostgresRepositoryAdapter) SaveRun(ctx context.Context, run contracts.Run) error {
+	return observability.WithClientSpan(ctx, "cost_allocation.postgres.save_run", func(ctx context.Context) error {
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.FlowSetStatementScopePlatform); err != nil {
+			return mapToPortError(err)
+		}
+		if err := a.insertRun(ctx, tx, run); err != nil {
+			return mapToPortError(err)
+		}
+		if err := a.insertLines(ctx, tx, run); err != nil {
+			return mapToPortError(err)
+		}
+		return mapToPortError(tx.Commit())
+	})
+}
+
+func mapRowToRun(snapshot, result []byte) (contracts.Run, error) {
+	var run contracts.Run
+	if err := json.Unmarshal(snapshot, &run.Input); err != nil {
+		return contracts.Run{}, err
+	}
+	if err := json.Unmarshal(result, &run.Result); err != nil {
+		return contracts.Run{}, err
+	}
+	return run, nil
+}
+
+func (a *PostgresRepositoryAdapter) GetRun(ctx context.Context, runID string) (contracts.Run, error) {
+	return observability.RunTracedClient(ctx, "cost_allocation.postgres.get_run", func(ctx context.Context) (contracts.Run, error) {
+		var snapshot, result []byte
+		if err := a.db.QueryRowContext(ctx, queries.FlowSelectAllocationRunByID, runID).Scan(&snapshot, &result); err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		run, err := mapRowToRun(snapshot, result)
+		return run, mapToPortError(err)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) UpdateState(ctx context.Context, runID string, from, to contracts.StatementState) (contracts.Run, error) {
+	return observability.RunTracedClient(ctx, "cost_allocation.postgres.update_state", func(ctx context.Context) (contracts.Run, error) {
+		var snapshot, result []byte
+		err := a.db.QueryRowContext(ctx, queries.FlowUpdateAllocationRunStateCompareAndSet, runID, string(from), string(to)).Scan(&snapshot, &result)
+		if stderrors.Is(err, sql.ErrNoRows) {
+			return contracts.Run{}, a.classifyMissingUpdate(ctx, runID)
+		}
+		if err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		run, mapErr := mapRowToRun(snapshot, result)
+		return run, mapToPortError(mapErr)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) classifyMissingUpdate(ctx context.Context, runID string) error {
+	var exists int
+	err := a.db.QueryRowContext(ctx, queries.FlowSelectAllocationRunExistsByID, runID).Scan(&exists)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "run not found"}
+	}
+	if err != nil {
+		return mapToPortError(err)
+	}
+	return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "state changed concurrently"}
+}

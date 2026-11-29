@@ -146,3 +146,196 @@ integrations:
     exit_plan: null
     review_due: null
     notes: "Owner and cost-center values are validated against the service catalog (D-LABELS). Per Structure Contract IV the consumer builds its own projection from catalog events; no import of the service-catalog feature."
+
+  - id: deployment-strategies-disaster-recovery-fencing
+    class: cross-feature
+    status: active
+    owner_feature: deployment-strategies
+    provider_feature: disaster-recovery
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Canary rollout must abort immediately before shifting production traffic if DR workload fencing is active (Invariant P0-12)."
+    port: "deployment-strategies.dr.port"
+    bridge: "src/app/bridges/deployment__dr.bridge.go"
+    adapters: [bridge, fake]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request:
+        value: "2s"
+        source: "decision: src/infra/config/config.go (control-plane read ceiling)"
+      slo.success:
+        value: 0.9999
+        source: "decision: docs/features/deployment-strategies/business-logic.md (P0-12 safety gate)"
+      slo.latency:
+        value: "50ms"
+        source: "measured: src/app/bridges/bridges_test.go (<1ms in-process + local Postgres lookup)"
+    idempotency: "read-only:{tenant}:{workload_id}"
+    degradation: fail-closed
+    user_effect: "Canary progression aborts safely at 0% traffic if DR fencing state cannot be verified."
+    kill_switch: "enable_dr_fencing_bridge"
+    budget_on_path:
+      route: "POST /api/v1/deployment-strategies/rollouts"
+      budget: "timeout.request"
+    runbook: "docs/features/deployment-strategies/failure-cases.md#runbook-canary-pretraffic-failure"
+    exit_plan: "docs/exit/deployment-strategies-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-strategies-k8s-argo-rollouts
+    class: control-plane
+    status: active
+    owner_feature: deployment-strategies
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "deployment-strategies.orchestrator.port"
+    adapters: [argo-rollouts, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "serviceaccount:idp-deployment-strategies (argoproj.io/rollouts get,patch; core/pods list)"
+    secrets: ["kubernetes/serviceaccount-token"]
+    egress_hosts: ["kubernetes.default.svc", "k8s-api.internal:6443"]
+    has_external_state: true
+    targets: ["idp-cluster"]
+    managed_kinds: ["argoproj.io/v1alpha1/Rollout"]
+    field_owner: "idp-deployment-strategies"
+    gitops_excluded: ["/status", "/spec/strategy/canary/steps"]
+    deletion_protection: true
+    parameters:
+      timeout.connect:
+        value: "100ms"
+        source: "decision: src/infra/clients/resilience/types.go"
+      timeout.request:
+        value: "10s"
+        source: "decision: src/infra/clients/kubernetes/client.go"
+      retry.max_attempts:
+        value: 3
+        source: "decision: src/infra/clients/resilience/types.go"
+      retry.budget_ratio:
+        value: 0.10
+        source: "decision: src/infra/clients/resilience/types.go"
+      limits.rps:
+        value: 50
+        source: "decision: config/default.yaml (k8s client QPS ceiling)"
+      slo.success:
+        value: 0.999
+        source: "decision: docs/features/deployment-strategies/business-logic.md"
+      slo.latency:
+        value: "500ms"
+        source: "decision: config/default.yaml"
+    idempotency: "k8s-ssa:{tenant}:{workload_id}:{step_index}"
+    degradation: fail-closed
+    user_effect: "Blocks traffic shift and aborts canary safely before exposing unready pods (Invariant P0-03)."
+    kill_switch: "enable_canary_rollouts"
+    runbook: "docs/features/deployment-strategies/failure-cases.md#runbook-canary-pretraffic-failure"
+    exit_plan: "docs/exit/deployment-strategies-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-strategies-istio-mesh-traffic
+    class: control-plane
+    status: active
+    owner_feature: deployment-strategies
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "deployment-strategies.traffic.port"
+    adapters: [mesh, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "serviceaccount:idp-deployment-strategies (networking.istio.io/virtualservices get,patch)"
+    secrets: ["kubernetes/serviceaccount-token"]
+    egress_hosts: ["kubernetes.default.svc", "k8s-api.internal:6443"]
+    has_external_state: true
+    targets: ["idp-cluster"]
+    managed_kinds: ["networking.istio.io/v1alpha3/VirtualService"]
+    field_owner: "idp-deployment-strategies"
+    gitops_excluded: ["/spec/http/0/route"]
+    deletion_protection: true
+    parameters:
+      timeout.connect:
+        value: "100ms"
+        source: "decision: src/infra/clients/resilience/types.go"
+      timeout.request:
+        value: "5s"
+        source: "decision: docs/features/deployment-strategies/business-logic.md (P0-03 abort drain responsiveness)"
+      retry.max_attempts:
+        value: 3
+        source: "decision: src/infra/clients/resilience/types.go"
+      retry.budget_ratio:
+        value: 0.10
+        source: "decision: src/infra/clients/resilience/types.go"
+      limits.rps:
+        value: 50
+        source: "decision: config/default.yaml (k8s client QPS ceiling)"
+      slo.success:
+        value: 0.999
+        source: "decision: docs/features/deployment-strategies/business-logic.md"
+      slo.latency:
+        value: "250ms"
+        source: "decision: docs/features/deployment-strategies/business-logic.md"
+    idempotency: "vs-weight:{tenant}:{workload_id}:{weight_pct}"
+    degradation: fail-closed
+    user_effect: "Aborts canary progression and holds stable at 100% if mesh route update fails."
+    kill_switch: "enable_mesh_routing"
+    runbook: "docs/features/deployment-strategies/failure-cases.md#runbook-mesh-weight-desync"
+    exit_plan: "docs/exit/deployment-strategies-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-strategies-prometheus-analysis
+    class: runtime-infra
+    status: active
+    owner_feature: deployment-strategies
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Metric gate must evaluate error rate and latency SLOs at each canary step before promoting traffic (Invariant P0-04)."
+    port: "deployment-strategies.analysis.port"
+    adapters: [prometheus, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-deployment-strategies (read-only query_range)"
+    secrets: []
+    egress_hosts: ["prometheus.dev.svc:9090", "127.0.0.1:9090"]
+    has_external_state: false
+    parameters:
+      timeout.connect:
+        value: "100ms"
+        source: "decision: src/infra/clients/resilience/types.go"
+      timeout.request:
+        value: "5s"
+        source: "decision: docs/features/deployment-strategies/failure-cases.md (EC-01 analysis timeout)"
+      retry.max_attempts:
+        value: 3
+        source: "decision: src/infra/clients/resilience/types.go"
+      retry.budget_ratio:
+        value: 0.10
+        source: "decision: src/infra/clients/resilience/types.go"
+      limits.rps:
+        value: 20
+        source: "decision: deploy/k8s/base/observability/prometheus/rules/deployment-strategies.rules.yaml"
+      slo.success:
+        value: 0.999
+        source: "decision: docs/features/deployment-strategies/failure-cases.md (EC-01)"
+      slo.latency:
+        value: "500ms"
+        source: "decision: docs/features/deployment-strategies/adr.md#adr-003"
+    idempotency: "promql-read:{tenant}:{workload_id}:{window}"
+    degradation: fail-closed
+    user_effect: "Fails closed: pauses step and aborts canary to 0% if Prometheus is unreachable or returns error payloads (EC-01)."
+    kill_switch: "enable_prometheus_analysis_gate"
+    runbook: "docs/features/deployment-strategies/failure-cases.md#runbook-canary-metric-abort"
+    exit_plan: "docs/exit/deployment-strategies-integrations.md"
+    review_due: "2027-02-28"
