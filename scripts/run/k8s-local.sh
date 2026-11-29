@@ -155,6 +155,8 @@ apply_idp_project() {
 
     log_info "Deploying backing infrastructure & platform workloads directly via modular Kustomize dev overlay..."
     kubectl apply -k "${root_dir}/deploy/k8s/overlays/dev" --server-side --force-conflicts
+    kubectl delete externalsecret platform-credentials -n "${DEV_NAMESPACE}" --ignore-not-found=true
+    kubectl delete clustersecretstore gcp-secret-manager --ignore-not-found=true
     kubectl rollout restart deployment/platform-api -n "${DEV_NAMESPACE}"
     log_success "Dev environment manifests applied to cluster."
 }
@@ -165,6 +167,18 @@ apply_migrations() {
     "${root_dir}/scripts/migrate/migrate.sh"
 }
 
+reconcile_failed_sweeper_jobs() {
+    local failed_jobs
+    failed_jobs=$(kubectl get jobs -n "${DEV_NAMESPACE}" -l app.kubernetes.io/name=ssp-daily-sweeper -o jsonpath='{.items[?(@.status.failed>0)].metadata.name}' 2>/dev/null || true)
+    if [ -n "${failed_jobs}" ]; then
+        log_info "Cleaning up failed ssp-daily-sweeper job(s) left over from cold start: ${failed_jobs}"
+        for job_name in ${failed_jobs}; do
+            kubectl delete job "${job_name}" -n "${DEV_NAMESPACE}" --ignore-not-found=true
+        done
+        kubectl annotate application internal-developer-platform-dev -n "${ARGOCD_NAMESPACE}" argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
+    fi
+}
+
 wait_for_services() {
     log_info "Waiting for all cluster pods to reach Ready status..."
     kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=postgres -n "${DEV_NAMESPACE}" --timeout=120s
@@ -172,6 +186,7 @@ wait_for_services() {
     kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=grafana -n "${DEV_NAMESPACE}" --timeout=120s
     kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=otel-collector -n "${DEV_NAMESPACE}" --timeout=120s
     kubectl wait --for=condition=available deployment/platform-api -n "${DEV_NAMESPACE}" --timeout=120s
+    reconcile_failed_sweeper_jobs
     log_success "All application and backing services are ready."
 }
 
@@ -252,6 +267,7 @@ main() {
             build_and_load_platform_api
             kubectl rollout restart deployment/platform-api -n "${DEV_NAMESPACE}"
             kubectl rollout status deployment/platform-api -n "${DEV_NAMESPACE}" --timeout=60s
+            reconcile_failed_sweeper_jobs
             log_success "platform-api reloaded successfully."
             ;;
         *)
