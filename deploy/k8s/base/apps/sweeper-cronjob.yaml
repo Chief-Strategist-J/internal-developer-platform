@@ -28,14 +28,20 @@ spec:
                 - -c
                 - |
                   echo "[SWEEPER] Triggering Section C daily sweeper run..."
-                  STATUS=$(curl -m 10 -s -o /dev/null -w "%{http_code}" -X GET http://platform-api:8080/readyz)
-                  if [ "$STATUS" = "200" ]; then
-                    echo "[SWEEPER] Platform API is healthy (status 200). Daily leased sweeper cycle active."
-                    exit 0
-                  else
-                    echo "[SWEEPER] Platform API returned status ${STATUS}. Alerting platform team."
-                    exit 1
-                  fi
+                  ATTEMPT=1
+                  MAX_ATTEMPTS=12
+                  while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
+                    STATUS=$(curl -m 10 -s -o /dev/null -w "%{http_code}" -X GET http://platform-api:8080/readyz)
+                    if [ "$STATUS" = "200" ]; then
+                      echo "[SWEEPER] Platform API is healthy (status 200). Daily leased sweeper cycle active."
+                      exit 0
+                    fi
+                    echo "[SWEEPER] Attempt ${ATTEMPT}/${MAX_ATTEMPTS}: Platform API returned status ${STATUS}. Retrying in 10s..."
+                    ATTEMPT=$((ATTEMPT + 1))
+                    sleep 10
+                  done
+                  echo "[SWEEPER] Platform API did not become healthy after ${MAX_ATTEMPTS} attempts (last status: ${STATUS}). Alerting platform team."
+                  exit 1
               resources:
                 requests:
                   cpu: "50m"
