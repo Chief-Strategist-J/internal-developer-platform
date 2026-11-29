@@ -1,0 +1,37 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION SQL QUERIES (V.3 role 12, D-07)
+
+1. Purpose:
+   - Named, parameterized SQL constants FLOW_{VERB}_{ENTITY}_{CRITERIA}; no query strings live in services or adapters.
+2. Invariants:
+   - Every value is bound as a parameter, never concatenated. Every table is schema-qualified.
+   - Zero inline comments below this header.
+*/
+
+package queries
+
+const FlowInsertAllocationRunNew = `
+INSERT INTO cost_allocation.allocation_runs
+    (id, public_id, invoice_month, currency, source, state, rule_version, inputs_hash, result_hash,
+     allocated_minor, invoice_minor, difference_minor, input_snapshot, result)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb)`
+
+const FlowInsertStatementLineNew = `
+INSERT INTO cost_allocation.statement_lines
+    (run_id, line_no, tenant_id, kind, service_id, cost_center, invoice_month, usage_month, cost_type,
+     net_minor, currency, source_line_ids)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)`
+
+const FlowSelectAllocationRunByID = `
+SELECT input_snapshot, result FROM cost_allocation.allocation_runs WHERE id = $1`
+
+const FlowUpdateAllocationRunStateCompareAndSet = `
+UPDATE cost_allocation.allocation_runs
+SET state = $3::text, result = jsonb_set(result, '{state}', to_jsonb($3::text))
+WHERE id = $1 AND state = $2
+RETURNING input_snapshot, result`
+
+const FlowSelectAllocationRunExistsByID = `
+SELECT 1 FROM cost_allocation.allocation_runs WHERE id = $1`
+
+const FlowSetStatementScopePlatform = `SELECT set_config('app.statement_scope', 'platform', true)`

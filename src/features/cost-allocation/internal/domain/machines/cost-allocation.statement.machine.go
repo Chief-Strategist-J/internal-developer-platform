@@ -24,7 +24,7 @@ import (
 
 var ErrIllegalTransition = errors.New("illegal statement transition")
 
-func mapToAllowedTransitions(from contracts.StatementState) []contracts.StatementState {
+func ListAllowedTransitions(from contracts.StatementState) []contracts.StatementState {
 	switch from {
 	case contracts.StatementStateDraft:
 		return []contracts.StatementState{contracts.StatementStateReconciled, contracts.StatementStateProvisional, contracts.StatementStateBlocked}
@@ -39,7 +39,7 @@ func mapToAllowedTransitions(from contracts.StatementState) []contracts.Statemen
 }
 
 func EvaluateTransition(from, to contracts.StatementState) error {
-	for _, allowed := range mapToAllowedTransitions(from) {
+	for _, allowed := range ListAllowedTransitions(from) {
 		if allowed == to {
 			return nil
 		}

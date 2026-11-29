@@ -3,3 +3,16 @@ kind: Kustomization
 namespace: dev
 resources:
   - ../../base
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: platform-credentials
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ClusterSecretStore
+      metadata:
+        name: gcp-secret-manager

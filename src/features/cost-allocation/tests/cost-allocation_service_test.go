@@ -116,6 +116,7 @@ func TestService_UnknownRunIsNotFoundAndBadInputIs400(t *testing.T) {
 func TestSchema_RejectsMalformedInputs(t *testing.T) {
 	mutations := map[string]func(*contracts.AllocationInput){
 		"empty run id":        func(i *contracts.AllocationInput) { i.RunID = " " },
+		"run id with colon":   func(i *contracts.AllocationInput) { i.RunID = "a:b" },
 		"bad month":           func(i *contracts.AllocationInput) { i.InvoiceMonth = "2026-13" },
 		"unknown source":      func(i *contracts.AllocationInput) { i.Source = "GUESS" },
 		"line other month":    func(i *contracts.AllocationInput) { i.Lines[0].InvoiceMonth = "2026-09" },
