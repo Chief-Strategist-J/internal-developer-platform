@@ -35,9 +35,11 @@ type CostAllocationModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *CostAllocationModule {
-	var repo ports.RepositoryPort = adapters.NewMemoryRepositoryAdapter()
+	var repo ports.RepositoryPort
 	if deps.DB != nil {
 		repo = adapters.NewPostgresRepositoryAdapter(deps.DB)
+	} else {
+		repo = adapters.NewMemoryRepositoryAdapter()
 	}
 	handler := restv1.NewCostAllocationHandler(service.NewCostAllocationService(repo))
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
