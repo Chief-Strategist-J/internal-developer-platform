@@ -123,9 +123,13 @@ func TestWorkloadPolicyBridge_FetchesActiveException(t *testing.T) {
 
 type stubDRBridgeProvider struct {
 	fencedWorkloads map[string]bool
+	forceErr        error
 }
 
 func (s *stubDRBridgeProvider) IsWorkloadFenced(_ context.Context, _ string, workloadID string) (bool, error) {
+	if s.forceErr != nil {
+		return false, s.forceErr
+	}
 	return s.fencedWorkloads[workloadID], nil
 }
 
@@ -150,5 +154,34 @@ func TestDeploymentDRBridge_EvaluatesFencing(t *testing.T) {
 	notFenced, err := bridge.IsWorkloadFenced(context.Background(), "tenant-1", "catalog-service")
 	if err != nil || notFenced {
 		t.Fatalf("expected catalog-service to NOT be fenced, got notFenced=%v err=%v", notFenced, err)
+	}
+}
+
+func TestDeploymentDRBridge_FailsClosedOnNilProviderErrorsKillSwitchAndDeadline(t *testing.T) {
+	nilBridge := bridges.NewDeploymentDRBridge(nil)
+	fenced, err := nilBridge.IsWorkloadFenced(context.Background(), "tenant-1", "catalog-service")
+	if err == nil || !fenced {
+		t.Fatalf("expected nil provider to fail closed (fenced=true, err!=nil), got fenced=%v err=%v", fenced, err)
+	}
+
+	errBridge := bridges.NewDeploymentDRBridge(&stubDRBridgeProvider{forceErr: fmt.Errorf("db unavailable")})
+	fenced, err = errBridge.IsWorkloadFenced(context.Background(), "tenant-1", "catalog-service")
+	if err == nil || !fenced {
+		t.Fatalf("expected provider error to fail closed (fenced=true, err!=nil), got fenced=%v err=%v", fenced, err)
+	}
+
+	killBridge := bridges.NewDeploymentDRBridge(&stubDRBridgeProvider{fencedWorkloads: map[string]bool{"catalog-service": false}})
+	killBridge.SetDisabled(true)
+	fenced, err = killBridge.IsWorkloadFenced(context.Background(), "tenant-1", "catalog-service")
+	if err == nil || !fenced {
+		t.Fatalf("expected kill switch to fail closed, got fenced=%v err=%v", fenced, err)
+	}
+
+	tightCtx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	activeBridge := bridges.NewDeploymentDRBridge(&stubDRBridgeProvider{fencedWorkloads: map[string]bool{"catalog-service": false}})
+	fenced, err = activeBridge.IsWorkloadFenced(tightCtx, "tenant-1", "catalog-service")
+	if err == nil || !fenced {
+		t.Fatalf("expected insufficient deadline budget to fail closed, got fenced=%v err=%v", fenced, err)
 	}
 }

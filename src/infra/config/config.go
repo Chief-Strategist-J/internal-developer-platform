@@ -63,7 +63,8 @@ type GCPConfig struct {
 }
 
 type ObservabilityConfig struct {
-	OTLPEndpoint string `yaml:"otlp_endpoint"`
+	OTLPEndpoint  string `yaml:"otlp_endpoint"`
+	PrometheusURL string `yaml:"prometheus_url"`
 }
 
 type DRCLIConfig struct {
@@ -94,12 +95,14 @@ type RBACConfig struct {
 }
 
 type FeatureFlags struct {
-	EnableStatefulRollback bool `yaml:"enable_stateful_rollback"`
-	EnableStrictWaveGating bool `yaml:"enable_strict_wave_gating"`
-	EnableCanaryRollouts   bool `yaml:"enable_canary_rollouts"`
-	EnableMeshRouting      bool `yaml:"enable_mesh_routing"`
-	MaxSyncRetryAttempts   int  `yaml:"max_sync_retry_attempts"`
-	SyncSoakWindowSeconds  int  `yaml:"sync_soak_window_seconds"`
+	EnableStatefulRollback       bool `yaml:"enable_stateful_rollback"`
+	EnableStrictWaveGating       bool `yaml:"enable_strict_wave_gating"`
+	EnableCanaryRollouts         bool `yaml:"enable_canary_rollouts"`
+	EnableMeshRouting            bool `yaml:"enable_mesh_routing"`
+	EnableDRFencingBridge        bool `yaml:"enable_dr_fencing_bridge"`
+	EnablePrometheusAnalysisGate bool `yaml:"enable_prometheus_analysis_gate"`
+	MaxSyncRetryAttempts         int  `yaml:"max_sync_retry_attempts"`
+	SyncSoakWindowSeconds        int  `yaml:"sync_soak_window_seconds"`
 }
 
 type RouteMap struct {
@@ -300,6 +303,21 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	}
 	if otlp := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); otlp != "" {
 		cfg.Observability.OTLPEndpoint = otlp
+	}
+	if promURL := os.Getenv("PROMETHEUS_URL"); promURL != "" {
+		cfg.Observability.PrometheusURL = promURL
+	}
+	if v := os.Getenv("ENABLE_CANARY_ROLLOUTS"); v != "" {
+		cfg.FeatureFlags.EnableCanaryRollouts = strings.EqualFold(v, "true")
+	}
+	if v := os.Getenv("ENABLE_MESH_ROUTING"); v != "" {
+		cfg.FeatureFlags.EnableMeshRouting = strings.EqualFold(v, "true")
+	}
+	if v := os.Getenv("ENABLE_DR_FENCING_BRIDGE"); v != "" {
+		cfg.FeatureFlags.EnableDRFencingBridge = strings.EqualFold(v, "true")
+	}
+	if v := os.Getenv("ENABLE_PROMETHEUS_ANALYSIS_GATE"); v != "" {
+		cfg.FeatureFlags.EnablePrometheusAnalysisGate = strings.EqualFold(v, "true")
 	}
 	if gcpTok := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"); gcpTok != "" {
 		cfg.GCP.OAuthAccessToken = gcpTok

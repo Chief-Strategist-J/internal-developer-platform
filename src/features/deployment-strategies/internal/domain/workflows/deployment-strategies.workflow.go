@@ -57,14 +57,15 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 		return err
 	}
 
-	if w.drGuard != nil {
-		fenced, fenceErr := w.drGuard.IsWorkloadFenced(ctx, tenantID, exec.WorkloadID)
-		if fenceErr != nil {
-			return fenceErr
-		}
-		if fenced {
-			return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing active for workload %s", exec.WorkloadID))
-		}
+	if w.drGuard == nil {
+		return w.abortRollout(ctx, tenantID, exec, "disaster recovery fencing guard unavailable: fail-closed")
+	}
+	fenced, fenceErr := w.drGuard.IsWorkloadFenced(ctx, tenantID, exec.WorkloadID)
+	if fenceErr != nil {
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing check failed closed: %v", fenceErr))
+	}
+	if fenced {
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing active for workload %s", exec.WorkloadID))
 	}
 
 	if exec.CurrentStepIndex >= len(plan.Steps) {
