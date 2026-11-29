@@ -1,8 +1,6 @@
 # integrations.yml (package root), Integration Contract 1.0 Part XIII.
-# Every entry below is status: proposed. Integration Contract 0.5 forbids production traffic, boundary code
-# and any filled-in parameter without a value AND a source. Parameters are therefore listed as REQUIRED with
-# the Measurement Contract formula that derives them and value: null; nothing is guessed.
-# integration-policy.yml (organization-wide parameters, owner: architecture + security) is not declared yet.
+# cost-allocation entries are status: proposed (value: null with Measurement Contract formulas pending values & sources).
+# deployment-strategies entries are status: active and wired against integration-policy.yml.
 integrations:
   - id: cost-allocation-gcp-billing-export
     class: data

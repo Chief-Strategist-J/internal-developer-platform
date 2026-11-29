@@ -123,30 +123,31 @@ func TestCostAllocationArchitecture_FunctionSizeLimit(t *testing.T) {
 	}
 }
 
+var allowedCostAllocationFiles = map[string]bool{
+	"context.yml":                                    true,
+	"index.go":                                       true,
+	"cost-allocation.module.go":                      true,
+	"cost-allocation.rest.handler.go":                true,
+	"cost-allocation.router.go":                      true,
+	"cost-allocation.types.go":                       true,
+	"cost-allocation.schema.go":                      true,
+	"cost-allocation.rules.go":                       true,
+	"cost-allocation.allocation.rules.go":            true,
+	"cost-allocation.statement.machine.go":           true,
+	"cost-allocation.service.go":                     true,
+	"cost-allocation.repository.port.go":             true,
+	"cost-allocation.billing-export.port.go":         true,
+	"cost-allocation.memory.repository.adapter.go":   true,
+	"cost-allocation.fake.billing-export.adapter.go": true,
+	"cost-allocation.postgres.repository.adapter.go": true,
+	"cost-allocation.sql.queries.go":                 true,
+}
+
 func TestCostAllocationArchitecture_ClosedFileSet(t *testing.T) {
-	allowed := map[string]bool{
-		"context.yml":                                    true,
-		"index.go":                                       true,
-		"cost-allocation.module.go":                      true,
-		"cost-allocation.rest.handler.go":                true,
-		"cost-allocation.router.go":                      true,
-		"cost-allocation.types.go":                       true,
-		"cost-allocation.schema.go":                      true,
-		"cost-allocation.rules.go":                       true,
-		"cost-allocation.allocation.rules.go":            true,
-		"cost-allocation.statement.machine.go":           true,
-		"cost-allocation.service.go":                     true,
-		"cost-allocation.repository.port.go":             true,
-		"cost-allocation.billing-export.port.go":         true,
-		"cost-allocation.memory.repository.adapter.go":   true,
-		"cost-allocation.fake.billing-export.adapter.go": true,
-		"cost-allocation.postgres.repository.adapter.go": true,
-		"cost-allocation.sql.queries.go":                 true,
-	}
 	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
 		isTest := strings.HasSuffix(path, "_test.go")
 		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql"))
-		if walkErr == nil && !info.IsDir() && !isTest && !isMigration && !allowed[info.Name()] {
+		if walkErr == nil && !info.IsDir() && !isTest && !isMigration && !allowedCostAllocationFiles[info.Name()] {
 			t.Errorf("F-04: file outside the closed set: %s", path)
 		}
 		return walkErr
