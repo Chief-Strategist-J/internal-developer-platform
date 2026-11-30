@@ -27,11 +27,13 @@ type ModuleDeps struct {
 	DB                    *sql.DB
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	CatalogBridge         CatalogLabelBridge
 }
 
 type CostAllocationModule struct {
-	router *restv1.CostAllocationRouter
-	routes []kernel.Route
+	router        *restv1.CostAllocationRouter
+	routes        []kernel.Route
+	catalogBridge CatalogLabelBridge
 }
 
 func BuildModule(deps ModuleDeps) *CostAllocationModule {
@@ -43,7 +45,7 @@ func BuildModule(deps ModuleDeps) *CostAllocationModule {
 	}
 	handler := restv1.NewCostAllocationHandler(service.NewCostAllocationService(repo))
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &CostAllocationModule{router: router, routes: router.KernelRoutes()}
+	return &CostAllocationModule{router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
 }
 
 func (m *CostAllocationModule) Name() string {

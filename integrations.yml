@@ -125,25 +125,49 @@ integrations:
 
   - id: cost-allocation-service-catalog-labels
     class: cross-feature
-    status: proposed
+    status: active
     owner_feature: cost-allocation
+    provider_feature: service-catalog
     owner_team: "@platform-core"
-    oncall: null
+    oncall: platform-core-oncall
     direction: outbound
-    channel: share
+    channel: ask
+    ask_justification: "Validates service owner and catalog status before attributing cost-allocation runs (D-LABELS)."
     port: "cost-allocation.catalog.port"
-    adapters: []
+    bridge: "src/app/bridges/cost__catalog.bridge.go"
+    adapters: [bridge]
     trust_zone: Z0
     data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
     has_external_state: false
-    required_parameters:
-      max_staleness: { value: null, formula: M-120 }
-    idempotency: null
-    degradation: serve-stale
-    runbook: null
-    exit_plan: null
-    review_due: null
-    notes: "Owner and cost-center values are validated against the service catalog (D-LABELS). Per Structure Contract IV the consumer builds its own projection from catalog events; no import of the service-catalog feature."
+    parameters:
+      timeout.request:
+        value: "2s"
+        formula: M-42
+        source: "decision: src/infra/config/config.go (in-process bridge ceiling)"
+      max_staleness:
+        value: "5m"
+        formula: M-120
+        source: "decision: docs/features/cost-allocation/business-logic.md (D-LABELS)"
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: "decision: docs/features/cost-allocation/business-logic.md"
+      slo.latency:
+        value: "50ms"
+        formula: M-29
+        source: "measured: src/app/bridges/bridges_test.go (<1ms in-process + local Postgres lookup)"
+    idempotency: "read-only:{tenant}:{service_id}"
+    degradation: fail-closed
+    user_effect: "Blocks unverified service-owner attribution if service-catalog bridge is unavailable or kill-switched."
+    kill_switch: "enable_cost_catalog_bridge"
+    runbook: "docs/features/cost-allocation/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+    notes: "Owner values are validated against service-catalog via X-03 bridge index.go only; no direct cross-feature import."
 
   - id: deployment-strategies-disaster-recovery-fencing
     class: cross-feature
@@ -360,4 +384,425 @@ integrations:
     kill_switch: "enable_prometheus_analysis_gate"
     runbook: "docs/features/deployment-strategies/failure-cases.md#runbook-canary-metric-abort"
     exit_plan: "docs/exit/deployment-strategies-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: gitops-reconciliation-rbac-task-lease
+    class: cross-feature
+    status: active
+    owner_feature: gitops-reconciliation
+    provider_feature: role-based-access-control
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies signed task lease before executing GitOps reconciliation step."
+    port: "gitops-reconciliation.task-lease.port"
+    bridge: "src/app/bridges/gitops__rbac.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/gitops__rbac.bridge.go" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
+    idempotency: "lease-eval:{tenant}:{subject_id}"
+    degradation: fail-closed
+    kill_switch: "enable_gitops_rbac_bridge"
+    runbook: "docs/exit/platform-integrations.md#bridges"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: kubernetes-workload-provisioning-policy-exceptions
+    class: cross-feature
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    provider_feature: policy-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Checks approved policy exception before overriding admission denial."
+    port: "kubernetes-workload-provisioning.policy-exception.port"
+    bridge: "src/app/bridges/workload__policy.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__policy.bridge.go" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
+    idempotency: "policy-exc:{tenant}:{namespace}:{workload_name}"
+    degradation: fail-closed
+    kill_switch: "enable_workload_policy_bridge"
+    runbook: "docs/exit/platform-integrations.md#bridges"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: kubernetes-workload-provisioning-rbac-async-drift
+    class: cross-feature
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    provider_feature: role-based-access-control
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Rejects stale or revoked async provisioning jobs before applying cluster state."
+    port: "kubernetes-workload-provisioning.async-drift.port"
+    bridge: "src/app/bridges/workload__rbac.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__rbac.bridge.go" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
+    idempotency: "async-drift:{subject_id}:{jti}"
+    degradation: fail-closed
+    kill_switch: "enable_workload_rbac_bridge"
+    runbook: "docs/exit/platform-integrations.md#bridges"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: kubernetes-workload-provisioning-platform-regime
+    class: cross-feature
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    provider_feature: platform-regime
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Enforces regulatory retention and KMS encryption requirements before provisioning workloads."
+    port: "kubernetes-workload-provisioning.regime-guard.port"
+    bridge: "src/app/bridges/workload__regime.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__regime.bridge.go" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
+    idempotency: "regime:{tenant}:{namespace}"
+    degradation: fail-closed
+    kill_switch: "enable_workload_regime_bridge"
+    runbook: "docs/exit/platform-integrations.md#bridges"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: gitops-reconciliation-argocd
+    class: control-plane
+    status: active
+    owner_feature: gitops-reconciliation
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "gitops-reconciliation.argocd.port"
+    adapters: [argocd, memory]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-gitops-reconciler"
+    secrets: ["argocd/api-token"]
+    egress_hosts: ["argocd-server.argocd.svc:443"]
+    has_external_state: true
+    managed_kinds: ["argoproj.io/v1alpha1/Application"]
+    field_owner: "idp-gitops-reconciliation"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 50, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "argocd-sync:{tenant}:{app_name}:{revision}"
+    degradation: fail-closed
+    kill_switch: "enable_gitops_argocd_sync"
+    runbook: "docs/exit/platform-integrations.md#gitops"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: role-based-access-control-redis-revocation
+    class: runtime-infra
+    status: active
+    owner_feature: role-based-access-control
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Checks JTI revocation list with fail-closed behavior on sensitive mutations."
+    port: "role-based-access-control.revocation.port"
+    adapters: [redis, memory]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "workload:idp-control-plane"
+    secrets: ["redis/auth-password"]
+    egress_hosts: ["redis.idp-system.svc:6379"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "500ms", formula: M-42, source: "decision: src/features/role-based-access-control/internal/infrastructure/adapters/role-based-access-control.redis.repository.adapter.go" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "20ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "jti-check:{jti}"
+    degradation: fail-closed
+    kill_switch: "enable_rbac_redis_revocation"
+    runbook: "docs/exit/platform-integrations.md#rbac"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: kubernetes-workload-provisioning-k8s-api
+    class: control-plane
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "kubernetes-workload-provisioning.k8s.port"
+    adapters: [k8s, memory]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-workload-provisioner"
+    secrets: ["kubernetes/serviceaccount-token"]
+    egress_hosts: ["kubernetes.default.svc", "k8s-api.internal:6443"]
+    has_external_state: true
+    managed_kinds: ["apps/v1/Deployment", "core/v1/Namespace"]
+    field_owner: "idp-workload-provisioning"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: src/infra/clients/kubernetes/client.go" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 50, formula: M-76, source: "decision: config/default.yaml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "k8s-workload:{tenant}:{namespace}:{name}"
+    degradation: fail-closed
+    kill_switch: "enable_workload_k8s_apply"
+    runbook: "docs/exit/platform-integrations.md#workload"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: self-service-provisioning-cnrm-gke
+    class: control-plane
+    status: active
+    owner_feature: self-service-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "self-service-provisioning.cloudresource.port"
+    adapters: [cnrm, gke]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-cnrm-controller"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["kubernetes.default.svc", "container.googleapis.com:443"]
+    has_external_state: true
+    managed_kinds: ["container.cnrm.cloud.google.com/v1beta1/ContainerCluster"]
+    field_owner: "idp-self-service-provisioning"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "cnrm-provision:{tenant}:{request_id}"
+    degradation: fail-closed
+    kill_switch: "enable_self_service_cnrm"
+    runbook: "docs/exit/platform-integrations.md#self-service"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: disaster-recovery-gcp-snapshot-failover
+    class: control-plane
+    status: active
+    owner_feature: disaster-recovery
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "disaster-recovery.cloud.port"
+    adapters: [gcp, cloud]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-dr-orchestrator"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["compute.googleapis.com:443", "sqladmin.googleapis.com:443"]
+    has_external_state: true
+    managed_kinds: ["compute.googleapis.com/Snapshot", "sqladmin.googleapis.com/Instance"]
+    field_owner: "idp-disaster-recovery"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 10, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "dr-failover:{tenant}:{drill_or_incident_id}"
+    degradation: fail-closed
+    kill_switch: "enable_dr_cloud_failover"
+    runbook: "docs/features/disaster-recovery/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: policy-as-code-postgres-store
+    class: data
+    status: active
+    owner_feature: policy-as-code
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: share
+    port: "policy-as-code.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_policy_as_code"
+    secrets: ["postgres/svc_policy_as_code"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "policy-store:{tenant}:{policy_id}:{version}"
+    degradation: fail-closed
+    kill_switch: "enable_policy_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: autoscaling-k8s-hpa-evaluation
+    class: control-plane
+    status: active
+    owner_feature: autoscaling
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Evaluates HPA/VPA scaling targets against cluster capacity and SLO budgets."
+    port: "autoscaling.evaluator.port"
+    adapters: [k8s]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-autoscaling"
+    secrets: ["kubernetes/serviceaccount-token"]
+    egress_hosts: ["kubernetes.default.svc"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "autoscale-eval:{tenant}:{workload_id}:{window}"
+    degradation: fail-closed
+    kill_switch: "enable_autoscaling_eval"
+    runbook: "docs/exit/platform-integrations.md#autoscaling"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: service-catalog-postgres-registry
+    class: data
+    status: active
+    owner_feature: service-catalog
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "service-catalog.repository.port"
+    adapters: [postgres]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_service_catalog"
+    secrets: ["postgres/svc_service_catalog"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "catalog:{tenant}:{service_id}:{version}"
+    degradation: fail-closed
+    kill_switch: "enable_service_catalog_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: platform-regime-postgres-rules
+    class: data
+    status: active
+    owner_feature: platform-regime
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: share
+    port: "platform-regime.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_platform_regime"
+    secrets: ["postgres/svc_platform_regime"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "regime:{tenant}:{rule_id}"
+    degradation: fail-closed
+    kill_switch: "enable_platform_regime_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: health-checks-postgres-probes
+    class: data
+    status: active
+    owner_feature: health-checks
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "health-checks.repository.port"
+    adapters: [postgres]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_health_checks"
+    secrets: ["postgres/svc_health_checks"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "health-probe:{tenant}:{service_id}"
+    degradation: fail-closed
+    kill_switch: "enable_health_checks_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
