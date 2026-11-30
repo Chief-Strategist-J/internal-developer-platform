@@ -5,11 +5,17 @@ on:
     branches: [main]
     paths:
       - 'src/features/image-security/**'
+      - 'docs/features/image-security/**'
+      - 'database/roles.sql'
+      - 'scripts/migrate/**'
       - '.github/workflows/ci-image-security.yml'
   pull_request:
     branches: [main]
     paths:
       - 'src/features/image-security/**'
+      - 'docs/features/image-security/**'
+      - 'database/roles.sql'
+      - 'scripts/migrate/**'
       - '.github/workflows/ci-image-security.yml'
 
 concurrency:
@@ -18,8 +24,22 @@ concurrency:
 
 jobs:
   test:
-    name: Image Security Tests
+    name: Image Security Unit, Architecture & Live Postgres Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: idp_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      IMAGE_SECURITY_REQUIRE_DB: '1'
+      DB_PASSWORD: ci_password
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -31,7 +51,10 @@ jobs:
           cache: true
 
       - name: Go Vet
-        run: go vet ./src/features/image-security/...
+        run: go vet ./src/features/image-security/... ./src/app/bridges/...
 
-      - name: Run Feature Tests
-        run: go test -v -race -timeout 120s ./src/features/image-security/...
+      - name: Apply Database Roles And Per-Feature Migrations
+        run: bash scripts/migrate/migrate.sh
+
+      - name: Run Feature & Live Postgres Tests
+        run: go test -v -race -timeout 120s ./src/features/image-security/... ./src/app/bridges/...
