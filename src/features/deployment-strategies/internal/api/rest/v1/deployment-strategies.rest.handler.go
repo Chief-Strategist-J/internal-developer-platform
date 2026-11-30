@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -70,7 +71,11 @@ func (h *DeploymentStrategiesHandler) HandleStartRollout(w http.ResponseWriter, 
 		}
 		exec, err := h.svc.StartRollout(ctx, input)
 		if err != nil {
-			writeErrorResponse(w, http.StatusConflict, "ROLLOUT_START_FAILED", err.Error())
+			status := http.StatusConflict
+			if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
+				status = appErr.StatusCode
+			}
+			writeErrorResponse(w, status, "ROLLOUT_START_FAILED", err.Error())
 			return err
 		}
 		writeSuccessResponse(w, http.StatusAccepted, exec)

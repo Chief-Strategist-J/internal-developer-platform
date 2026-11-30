@@ -39,6 +39,9 @@ func runTrafficPortConformance(t *testing.T, name string, port ports.TrafficPort
 	t.Helper()
 	ctx := context.Background()
 
+	if err := port.CheckMeshHealth(ctx, tenantID, workloadID); err != nil {
+		t.Fatalf("%s: expected CheckMeshHealth to succeed, got %v", name, err)
+	}
 	if err := port.SetTrafficWeight(ctx, tenantID, workloadID, 150); err == nil {
 		t.Fatalf("%s: expected weight > 100 to fail validation", name)
 	}

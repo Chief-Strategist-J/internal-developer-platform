@@ -65,5 +65,8 @@ func (f *FakeAnalysisAdapter) QueryMetricSamples(ctx context.Context, tenantID, 
 		copy(copied, vals)
 		return copied, nil
 	}
+	if strings.Contains(metricQuery, "canary") && strings.Contains(metricQuery, "istio_requests_total") {
+		return []float64{0.0}, nil
+	}
 	return []float64{0.1, 0.12, 0.11}, nil
 }
