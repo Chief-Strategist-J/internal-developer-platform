@@ -33,6 +33,7 @@ routes:
     assess: "/api/v1/image-security/scans:assess"
     waivers: "/api/v1/image-security/waivers"
     inventory: "/api/v1/image-security/inventory"
+    inventory_by_digest: "/api/v1/image-security/inventory:by-digest"
   environment_management:
     projects_initialize: "/api/v1/projects:initialize"
     projects: "/api/v1/projects"
