@@ -45,15 +45,31 @@ func Any(key string, val interface{}) Field {
 	return Field{Key: key, Value: val}
 }
 
+type CodeLocation struct {
+	Function string `json:"function,omitempty"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+}
+
+type ErrorMeta struct {
+	Type        string `json:"type,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	OriginSpanID string `json:"origin_span_id,omitempty"`
+}
+
 type CanonicalLogEntry struct {
-	Timestamp  string                 `json:"timestamp"`
-	Level      string                 `json:"level"`
-	Service    string                 `json:"service"`
-	Message    string                 `json:"message"`
-	TenantID   string                 `json:"tenant_id,omitempty"`
-	TraceID    string                 `json:"trace_id,omitempty"`
-	SpanID     string                 `json:"span_id,omitempty"`
-	Attributes map[string]interface{} `json:"attributes,omitempty"`
+	Timestamp      string                 `json:"timestamp"`
+	Level          string                 `json:"level"`
+	Service        string                 `json:"service"`
+	ServiceVersion string                 `json:"service_version,omitempty"`
+	BuildRevision  string                 `json:"build_revision,omitempty"`
+	Message        string                 `json:"message"`
+	TenantID       string                 `json:"tenant_id,omitempty"`
+	TraceID        string                 `json:"trace_id,omitempty"`
+	SpanID         string                 `json:"span_id,omitempty"`
+	Code           *CodeLocation          `json:"code,omitempty"`
+	Error          *ErrorMeta             `json:"error,omitempty"`
+	Attributes     map[string]interface{} `json:"attributes,omitempty"`
 }
 
 type Logger struct {
