@@ -106,9 +106,13 @@ install_metrics_server() {
 install_ingress_controller() {
     log_info "Installing ingress-nginx controller for kind (IngressClass: nginx)..."
     kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml --server-side --force-conflicts
-    log_info "Waiting for ingress-nginx-controller deployment to become available (timeout: 180s)..."
+    if kubectl -n ingress-nginx get deployment ingress-nginx-controller -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- '--publish-service'; then
+        kubectl -n ingress-nginx patch deployment ingress-nginx-controller --type='json' \
+          -p='[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["/nginx-ingress-controller","--election-id=ingress-nginx-leader","--controller-class=k8s.io/ingress-nginx","--ingress-class=nginx","--configmap=$(POD_NAMESPACE)/ingress-nginx-controller","--validating-webhook=:8443","--validating-webhook-certificate=/usr/local/certificates/cert","--validating-webhook-key=/usr/local/certificates/key","--enable-metrics=false","--publish-status-address=127.0.0.1"]}]'
+    fi
+    log_info "Waiting for ingress-nginx-controller pod to become ready (timeout: 180s)..."
     kubectl wait --namespace ingress-nginx \
-      --for=condition=available deployment/ingress-nginx-controller \
+      --for=condition=ready pod -l app.kubernetes.io/component=controller \
       --timeout=180s
     log_success "ingress-nginx controller is healthy and serving IngressClass 'nginx'."
 }
