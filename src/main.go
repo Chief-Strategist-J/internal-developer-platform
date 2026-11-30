@@ -177,10 +177,13 @@ func describeService() chassis.ServiceSpec {
 				DRGuard:               deploymentDRBridge,
 			})
 
+			costCatalogBridge := bridges.NewCostCatalogBridge(catalogMod.BridgeProvider())
+
 			costAllocationMod := costallocation.BuildModule(costallocation.ModuleDeps{
 				DB:                    deps.DB,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
+				CatalogBridge:         costCatalogBridge,
 			})
 
 			registry := app.NewRegistry(
