@@ -112,3 +112,14 @@ func (h *ImageSecurityHandler) HandleInventory(w http.ResponseWriter, r *http.Re
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "recorded"})
 }
+
+func (h *ImageSecurityHandler) HandleInventoryByDigest(w http.ResponseWriter, r *http.Request) {
+	tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+	digest := strings.TrimSpace(r.URL.Query().Get("digest"))
+	items, err := h.svc.FindWorkloadsByDigest(r.Context(), tenantID, digest)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"digest": digest, "workloads": items})
+}

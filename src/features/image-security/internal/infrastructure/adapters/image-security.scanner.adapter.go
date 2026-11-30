@@ -136,3 +136,15 @@ func (a *MemoryRepositoryAdapter) ListRuntimeInventory(ctx context.Context, tena
 	}
 	return out, nil
 }
+
+func (a *MemoryRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := make([]contracts.RuntimeDigestInventoryEntry, 0)
+	for _, entry := range a.inventory {
+		if entry.TenantID == tenantID && entry.ImageDigest == digest {
+			out = append(out, entry)
+		}
+	}
+	return out, nil
+}

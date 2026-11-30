@@ -14,7 +14,9 @@ events:
   produces: []
   consumes: []
 
-projections: []
+projections:
+  - name: tenant_ref
+    owner_feature: identity-integration
 
 ports:
   - name: scanner
@@ -26,15 +28,161 @@ ports:
   - name: inventory
     adapters: [postgres, memory]
 
-lifecycles: []
+lifecycles:
+  - name: runtime-inventory-freshness-rescan
 
-tiers: [rules, machine, workflow, postgres, rest]
+tiers: [rules, machine, workflow, postgres, rest, lifecycle]
 
 integrations:
   - image-security-oci-scanner
   - image-security-attestor-verifier
   - image-security-postgres-store
   - workload-image-security-bridge
+
+entities:
+  - entity: image_scans
+    owner_feature: image-security
+    criticality: critical
+    nature: ledger
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: image_scans
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_scans_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_scans_public_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_scans_tenant_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_scans_digest_sha256_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_scans_status_ck]
+        mutability: append-only
+        data_class: internal
+      - name: correlation_id
+        type: uuid
+        null: no
+        default: gen_random_uuid()
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every scan references an immutable sha256 digest"
+        enforced_by: is_scans_digest_sha256_ck
+      - text: "Identity columns id, public_id, tenant_id, correlation_id are immutable"
+        enforced_by: trg_is_scans_immutable_identity
+    state_machine: image_scan_transitions
+    owner: "@platform-core"
+
+  - entity: security_waivers
+    owner_feature: image-security
+    criticality: critical
+    nature: entity
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: security_waivers
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_waivers_tenant_digest_cve_uq]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_waivers_public_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_waivers_tenant_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: compensating_controls
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_waivers_controls_nonempty_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every waiver declares non-empty compensating controls"
+        enforced_by: is_waivers_controls_nonempty_ck
+    owner: "@platform-security"
+
+  - entity: runtime_digest_inventory
+    owner_feature: image-security
+    criticality: standard
+    nature: projection
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: runtime_digest_inventory
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_inv_slot_uq]
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_inv_digest_sha256_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every running slot records a valid sha256 digest"
+        enforced_by: is_inv_digest_sha256_ck
+    owner: "@platform-core"
 
 deviations: []
 waivers: []

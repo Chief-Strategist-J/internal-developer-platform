@@ -235,3 +235,32 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 	}
 	return entries, nil
 }
+
+func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, queryErr := tx.QueryContext(ctx, `
+			SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+			FROM image_security.runtime_digest_inventory
+			WHERE tenant_id = $1 AND image_digest = $2
+			ORDER BY updated_at DESC`, tenantID, digest)
+		if queryErr != nil {
+			return mapPGError(queryErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var e contracts.RuntimeDigestInventoryEntry
+			var slotStr string
+			if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
+				return mapPGError(scanErr)
+			}
+			e.Slot = contracts.PodContainerSlot(slotStr)
+			entries = append(entries, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
