@@ -103,6 +103,16 @@ install_metrics_server() {
     log_success "metrics-server is healthy and serving pods.metrics.k8s.io."
 }
 
+install_ingress_controller() {
+    log_info "Installing ingress-nginx controller for kind (IngressClass: nginx)..."
+    kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml --server-side --force-conflicts
+    log_info "Waiting for ingress-nginx-controller deployment to become available (timeout: 180s)..."
+    kubectl wait --namespace ingress-nginx \
+      --for=condition=available deployment/ingress-nginx-controller \
+      --timeout=180s
+    log_success "ingress-nginx controller is healthy and serving IngressClass 'nginx'."
+}
+
 install_argocd() {
     log_info "Step 4/5: Installing ArgoCD control plane..."
     kubectl get ns "${ARGOCD_NAMESPACE}" >/dev/null 2>&1 || kubectl create namespace "${ARGOCD_NAMESPACE}"
@@ -242,6 +252,7 @@ main() {
             create_cluster
             install_crd_dependencies
             install_metrics_server
+            install_ingress_controller
             install_argocd
             build_and_load_platform_api
             apply_idp_project
@@ -262,6 +273,9 @@ main() {
             ;;
         port-forward)
             start_port_forward
+            ;;
+        ingress)
+            install_ingress_controller
             ;;
         reload|rebuild)
             build_and_load_platform_api
