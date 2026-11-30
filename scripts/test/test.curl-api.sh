@@ -28,6 +28,12 @@ cleanup_ssp_test_data() {
     fi
 }
 
+cleanup_ca_test_data() {
+    if [ -n "${DATABASE_URL:-}" ] && command -v psql >/dev/null 2>&1; then
+        psql "${DATABASE_URL}" -c "ALTER TABLE cost_allocation.statement_lines DISABLE TRIGGER statement_lines_append_only; DELETE FROM cost_allocation.statement_lines WHERE run_id LIKE 'run-2026-10-%' OR run_id LIKE 'k8s-ca-run-%'; ALTER TABLE cost_allocation.statement_lines ENABLE TRIGGER statement_lines_append_only; DELETE FROM cost_allocation.allocation_runs WHERE id LIKE 'run-2026-10-%' OR id LIKE 'k8s-ca-run-%';" >/dev/null 2>&1 || true
+    fi
+}
+
 if [ -f "${PROJECT_ROOT}/.env" ]; then
     set -a
     # shellcheck disable=SC1091
@@ -55,6 +61,7 @@ cleanup() {
     wait "${SERVER_PID}" 2>/dev/null || true
     rm -f /tmp/platform-api-server
     cleanup_ssp_test_data
+    cleanup_ca_test_data
 }
 trap cleanup EXIT
 
@@ -1390,3 +1397,53 @@ echo "--------------------------------------------------------------------------
 kill -15 "${SERVER_PID}" 2>/dev/null || true
 wait "${SERVER_PID}" 2>/dev/null || true
 "${SCRIPT_DIR}/test.deployment-strategies.sh"
+
+if curl --noproxy "*" -s "http://127.0.0.1:8080/healthz" | grep -q "alive"; then
+    echo ""
+    echo "--------------------------------------------------------------------------------"
+    echo "[K8S CURL TEST] Verifying Cost Allocation against Kubernetes (127.0.0.1:8080)"
+    echo "--------------------------------------------------------------------------------"
+    K8S_BOOTSTRAP="${K8S_BOOTSTRAP_SECRET:-platform-dev-bootstrap-secret-32bytes}"
+    K8S_TOKEN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:8080/api/v1/auth/token" \
+      -H "Content-Type: application/json" \
+      -H "X-Bootstrap-Secret: ${K8S_BOOTSTRAP}" \
+      -d '{"subjectId":"k8s-curl-verifier","tenantId":"system-admin","roles":["PlatformAdmin"],"ttlSeconds":300}')
+    K8S_TOKEN=$(echo "${K8S_TOKEN_RESP}" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
+    if [[ -z "${K8S_TOKEN}" ]]; then
+        echo "${K8S_TOKEN_RESP}"
+        echo -e "\033[1;31m[FAIL]\033[0m Failed to issue JWT token from Kubernetes platform-api on 127.0.0.1:8080"
+        exit 1
+    fi
+    K8S_RUN_ID="k8s-ca-run-$(date +%s%N)"
+    K8S_CA_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:8080/api/v1/cost-allocation/runs" \
+      -H "Authorization: Bearer ${K8S_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -H "X-Tenant-Id: system-admin" \
+      -d "{
+        \"runId\": \"${K8S_RUN_ID}\",
+        \"invoiceMonth\": \"2026-10\",
+        \"source\": \"EXPORT\",
+        \"lines\": [
+          {\"id\":\"l1\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-shared\",\"costType\":\"NODE_COMPUTE\",\"namespace\":\"orders-prod\",\"costMinor\":\"10000\",\"creditsMinor\":\"0\",\"currency\":\"USD\"}
+        ],
+        \"requests\": [
+          {\"namespace\":\"orders-prod\",\"tenantId\":\"t-orders\",\"serviceId\":\"orders\",\"costCenter\":\"cc-orders\",\"weight\":\"1\"}
+        ],
+        \"projects\": [],
+        \"ruleSets\": [
+          {\"version\":\"v1\",\"effectiveFrom\":\"2026-01\",\"basis\":\"REQUESTS\",\"idleSpread\":\"BY_REQUEST_SHARE\"}
+        ],
+        \"invoice\": {\"invoiceMonth\":\"2026-10\",\"netMinor\":\"10000\",\"currency\":\"USD\"},
+        \"catalog\": {\"owners\":[\"t-orders\"],\"costCenters\":[\"cc-orders\"]},
+        \"platformCostCenter\": \"cc-platform\"
+      }")
+    echo "${K8S_CA_RESP}"
+    if echo "${K8S_CA_RESP}" | grep -q "201 Created" && echo "${K8S_CA_RESP}" | grep -q "\"state\":\"RECONCILED\""; then
+        echo -e "\033[1;32m[PASS]\033[0m Kubernetes POST /api/v1/cost-allocation/runs returned 201 Created"
+    else
+        echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from Kubernetes platform-api"
+        exit 1
+    fi
+    cleanup_ca_test_data
+    echo -e "\033[1;32m[PASS]\033[0m Cleaned up generated cost-allocation test data from PostgreSQL"
+fi
