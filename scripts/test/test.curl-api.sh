@@ -1260,11 +1260,125 @@ else
     exit 1
 fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 53] POST /api/v1/cost-allocation/runs -> Create Allocation Run"
+echo "--------------------------------------------------------------------------------"
+CA_RUN_ID="run-2026-10-$(date +%s%N)"
+CA_CREATE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "X-Request-Id: req-ca-create-${CA_RUN_ID}" \
+  -H "X-Correlation-Id: corr-ca-${CA_RUN_ID}" \
+  -d "{
+    \"runId\": \"${CA_RUN_ID}\",
+    \"invoiceMonth\": \"2026-10\",
+    \"source\": \"EXPORT\",
+    \"lines\": [
+      {\"id\":\"l1\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-shared\",\"costType\":\"NODE_COMPUTE\",\"namespace\":\"orders-prod\",\"costMinor\":\"10000\",\"creditsMinor\":\"0\",\"currency\":\"USD\"},
+      {\"id\":\"l2\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-shared\",\"costType\":\"NODE_COMPUTE\",\"namespace\":\"pay-prod\",\"costMinor\":\"5000\",\"creditsMinor\":\"0\",\"currency\":\"USD\"},
+      {\"id\":\"l3\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-shared\",\"costType\":\"IDLE\",\"costMinor\":\"3000\",\"creditsMinor\":\"0\",\"currency\":\"USD\"},
+      {\"id\":\"l4\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-shared\",\"costType\":\"SYSTEM_OVERHEAD\",\"costMinor\":\"1000\",\"creditsMinor\":\"0\",\"currency\":\"USD\"},
+      {\"id\":\"l5\",\"usageMonth\":\"2026-10\",\"invoiceMonth\":\"2026-10\",\"projectId\":\"p-orders\",\"costType\":\"DEDICATED\",\"costMinor\":\"7000\",\"creditsMinor\":\"-700\",\"currency\":\"USD\"}
+    ],
+    \"requests\": [
+      {\"namespace\":\"orders-prod\",\"tenantId\":\"t-orders\",\"serviceId\":\"orders\",\"costCenter\":\"cc-orders\",\"weight\":\"3\"},
+      {\"namespace\":\"pay-prod\",\"tenantId\":\"t-pay\",\"serviceId\":\"pay\",\"costCenter\":\"cc-pay\",\"weight\":\"1\"}
+    ],
+    \"projects\": [
+      {\"projectId\":\"p-orders\",\"tenantId\":\"t-orders\",\"costCenter\":\"cc-orders\"}
+    ],
+    \"ruleSets\": [
+      {\"version\":\"v1\",\"effectiveFrom\":\"2026-01\",\"basis\":\"REQUESTS\",\"idleSpread\":\"BY_REQUEST_SHARE\"}
+    ],
+    \"invoice\": {\"invoiceMonth\":\"2026-10\",\"netMinor\":\"25300\",\"currency\":\"USD\"},
+    \"catalog\": {\"owners\":[\"t-orders\",\"t-pay\"],\"costCenters\":[\"cc-orders\",\"cc-pay\"]},
+    \"platformCostCenter\": \"cc-platform\"
+  }")
+echo "${CA_CREATE_RESP}"
+if echo "${CA_CREATE_RESP}" | grep -q "201 Created" && echo "${CA_CREATE_RESP}" | grep -q "\"state\":\"RECONCILED\""; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs returned 201 Created with RECONCILED state"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created and RECONCILED state"
+    exit 1
+fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 54] GET /api/v1/cost-allocation/runs/{id} -> Fetch Allocation Run"
+echo "--------------------------------------------------------------------------------"
+CA_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs/${CA_RUN_ID}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+echo "${CA_GET_RESP}"
+if echo "${CA_GET_RESP}" | grep -q "200 OK" && echo "${CA_GET_RESP}" | grep -q "${CA_RUN_ID}"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/cost-allocation/runs/${CA_RUN_ID} returned 200 OK"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/cost-allocation/runs/${CA_RUN_ID}"
+    exit 1
+fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 55] POST /api/v1/cost-allocation/runs/{id}:replay -> Replay Run"
+echo "--------------------------------------------------------------------------------"
+CA_REPLAY_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs/${CA_RUN_ID}:replay" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+echo "${CA_REPLAY_RESP}"
+if echo "${CA_REPLAY_RESP}" | grep -q "200 OK" && echo "${CA_REPLAY_RESP}" | grep -q "\"reproduced\":true"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs/${CA_RUN_ID}:replay confirmed reproduced=true"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and reproduced=true"
+    exit 1
+fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 56] POST /api/v1/cost-allocation/runs/{id}:publish -> Publish Run"
+echo "--------------------------------------------------------------------------------"
+CA_PUBLISH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs/${CA_RUN_ID}:publish" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+echo "${CA_PUBLISH_RESP}"
+if echo "${CA_PUBLISH_RESP}" | grep -q "200 OK" && echo "${CA_PUBLISH_RESP}" | grep -q "\"state\":\"PUBLISHED\""; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs/${CA_RUN_ID}:publish returned PUBLISHED"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and PUBLISHED state"
+    exit 1
+fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 57] POST /api/v1/cost-allocation/runs/{id}:publish -> Duplicate Publish 409"
+echo "--------------------------------------------------------------------------------"
+CA_REPUBLISH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs/${CA_RUN_ID}:publish" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+echo "${CA_REPUBLISH_RESP}"
+if echo "${CA_REPUBLISH_RESP}" | grep -q "409 Conflict"; then
+    echo -e "\033[1;32m[PASS]\033[0m Second publish returned 409 Conflict as expected"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 409 Conflict on duplicate publish"
+    exit 1
+fi
 
-
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 58] POST /api/v1/cost-allocation/runs -> Reject Unknown JSON Field"
+echo "--------------------------------------------------------------------------------"
+CA_BAD_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/cost-allocation/runs" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: system-admin" \
+  -d '{"runId":"bad-run","unexpected":true}')
+echo "${CA_BAD_RESP}"
+if echo "${CA_BAD_RESP}" | grep -q "400 Bad Request"; then
+    echo -e "\033[1;32m[PASS]\033[0m Unknown JSON field rejected with 400 Bad Request"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 400 Bad Request for unknown field"
+    exit 1
+fi
 
 run_autoscaling_checks
