@@ -34,6 +34,12 @@ cleanup_ca_test_data() {
     fi
 }
 
+cleanup_image_security_test_data() {
+    if [ -n "${DATABASE_URL:-}" ] && command -v psql >/dev/null 2>&1; then
+        psql "${DATABASE_URL}" -c "DELETE FROM image_security.runtime_digest_inventory WHERE tenant_id = 'imgsec-curl-tenant'; DELETE FROM image_security.security_waivers WHERE tenant_id = 'imgsec-curl-tenant'; DELETE FROM image_security.image_scan_transitions WHERE tenant_id = 'imgsec-curl-tenant'; DELETE FROM image_security.image_scans WHERE tenant_id = 'imgsec-curl-tenant'; DELETE FROM image_security.tenant_ref WHERE tenant_id = 'imgsec-curl-tenant';" >/dev/null 2>&1 || true
+    fi
+}
+
 if [ -f "${PROJECT_ROOT}/.env" ]; then
     set -a
     # shellcheck disable=SC1091
@@ -62,6 +68,7 @@ cleanup() {
     rm -f /tmp/platform-api-server
     cleanup_ssp_test_data
     cleanup_ca_test_data
+    cleanup_image_security_test_data
 }
 trap cleanup EXIT
 
@@ -1400,6 +1407,112 @@ if echo "${CA_BAD_RESP}" | grep -q "400 Bad Request"; then
     echo -e "\033[1;32m[PASS]\033[0m Unknown JSON field rejected with 400 Bad Request"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 400 Bad Request for unknown field"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 59] POST /api/v1/image-security/waivers -> Create Security Waiver"
+echo "--------------------------------------------------------------------------------"
+IMG_DIGEST="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+IMG_TENANT="imgsec-curl-tenant"
+IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/waivers" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -d "{
+    \"tenantId\": \"${IMG_TENANT}\",
+    \"imageDigest\": \"${IMG_DIGEST}\",
+    \"waiver\": {
+      \"cveId\": \"CVE-2026-0001\",
+      \"approvedBy\": \"sec-lead\",
+      \"reason\": \"false positive in static binary\",
+      \"compensatingControls\": \"distroless networkpolicy\",
+      \"expiresAt\": \"2027-12-31T00:00:00Z\"
+    }
+  }")
+echo "${IMG_WAIVER_RESP}"
+if echo "${IMG_WAIVER_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/waivers returned 201 Created"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for /api/v1/image-security/waivers"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 60] POST /api/v1/image-security/inventory -> Record Runtime Digest"
+echo "--------------------------------------------------------------------------------"
+IMG_INV_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -d "{
+    \"tenantId\": \"${IMG_TENANT}\",
+    \"clusterId\": \"gke-prod-1\",
+    \"namespace\": \"payments\",
+    \"workloadName\": \"checkout-api\",
+    \"slot\": \"CONTAINER\",
+    \"imageDigest\": \"${IMG_DIGEST}\"
+  }")
+echo "${IMG_INV_POST_RESP}"
+if echo "${IMG_INV_POST_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/inventory returned 201 Created"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for /api/v1/image-security/inventory"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 61] GET /api/v1/image-security/inventory -> List Runtime Inventory"
+echo "--------------------------------------------------------------------------------"
+IMG_INV_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory?tenantId=${IMG_TENANT}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+echo "${IMG_INV_GET_RESP}"
+if echo "${IMG_INV_GET_RESP}" | grep -q "200 OK" && echo "${IMG_INV_GET_RESP}" | grep -q "checkout-api"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory returned 200 OK with checkout-api"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and checkout-api"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 62] GET /api/v1/image-security/inventory:by-digest -> Lookup By Digest"
+echo "--------------------------------------------------------------------------------"
+IMG_BY_DIGEST_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory:by-digest?tenantId=${IMG_TENANT}&digest=${IMG_DIGEST}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+echo "${IMG_BY_DIGEST_RESP}"
+if echo "${IMG_BY_DIGEST_RESP}" | grep -q "200 OK" && echo "${IMG_BY_DIGEST_RESP}" | grep -q "checkout-api"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory:by-digest returned 200 OK with checkout-api"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and checkout-api from inventory:by-digest"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 63] POST /api/v1/image-security/scans:assess -> Assess Image Scan"
+echo "--------------------------------------------------------------------------------"
+IMG_ASSESS_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/scans:assess" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -d "{
+    \"imageDigest\": \"${IMG_DIGEST}\",
+    \"imageRepository\": \"ghcr.io/scaibu/platform-api\",
+    \"tenantId\": \"${IMG_TENANT}\",
+    \"namespace\": \"payments\",
+    \"vulnerabilities\": []
+  }")
+echo "${IMG_ASSESS_RESP}"
+if echo "${IMG_ASSESS_RESP}" | grep -qE "200 OK|422 Unprocessable Entity"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:assess returned valid verdict"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK or 422 for /api/v1/image-security/scans:assess"
     exit 1
 fi
 
