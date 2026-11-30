@@ -1382,3 +1382,11 @@ else
 fi
 
 run_autoscaling_checks
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[SUITE] Running Deployment Strategies API & DR Fencing Bridge Verification..."
+echo "--------------------------------------------------------------------------------"
+kill -15 "${SERVER_PID}" 2>/dev/null || true
+wait "${SERVER_PID}" 2>/dev/null || true
+"${SCRIPT_DIR}/test.deployment-strategies.sh"
