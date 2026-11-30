@@ -137,6 +137,79 @@ Per Rule 00 & Rule 03, all environment configurations are decoupled from code an
 - **Middleware & Bridges**: `RBACMiddleware` (JWT + PDP) and `IdempotencyMiddleware` guard all `/api/v1/*` routes; cross-feature calls flow exclusively through `src/app/bridges/` (e.g., `deployment-strategies` -> `disaster-recovery` fail-closed fencing guard, `cost-allocation` -> `service-catalog`).
 - **GitOps Reconciliation**: ArgoCD (`internal-developer-platform-dev`) continuously reconciles `deploy/k8s/overlays/dev` from `origin/main` (`selfHeal: true`), so all `dev` configuration (secrets, ingress class) is declarative in Git rather than applied imperatively.
 
+#### Kubernetes Cluster & Port-Forward Topology (`idp-cluster`)
+```text
+idp-cluster (kind)
+├── kube-system
+│   ├── coredns (upstream 1.1.1.1, 8.8.8.8)
+│   └── metrics-server (--kubelet-insecure-tls -> pods.metrics.k8s.io)
+├── ingress-nginx
+│   ├── IngressClass/nginx
+│   └── Deployment/ingress-nginx-controller (--publish-status-address=127.0.0.1)
+├── argocd
+│   ├── Service/argocd-server:443 ◀── port-forward.sh (127.0.0.1:8085)
+│   └── Application/internal-developer-platform-dev (syncs deploy/k8s/overlays/dev)
+└── dev
+    ├── Ingress/platform-api-ingress (class: nginx, address: localhost, path: /api/v1)
+    ├── Deployment/platform-api (2 replicas, HPA 2..10, PDB minAvailable: 1)
+    │   ├── Service/platform-api:8080 ◀── port-forward.sh (127.0.0.1:8080)
+    │   ├── Secret/platform-credentials (JWT_SECRET, RBAC_BOOTSTRAP_SECRET)
+    │   └── Secret/postgres-credentials (DATABASE_PASSWORD)
+    ├── CronJob/ssp-daily-sweeper (0 3 * * *)
+    ├── StatefulSet/postgres ── Service/postgres:5432 ◀── port-forward.sh (127.0.0.1:5432)
+    ├── Deployment/redis ── Service/redis:6379 ◀── port-forward.sh (127.0.0.1:6379)
+    ├── Deployment/otel-collector ── Service/otel-collector:4318 ◀── port-forward.sh (127.0.0.1:4318)
+    ├── Deployment/tempo ── Service/tempo:3200 ◀── port-forward.sh (127.0.0.1:3200)
+    ├── Deployment/prometheus ── Service/prometheus:9090
+    ├── Deployment/loki ── Service/loki:3100
+    └── Deployment/grafana ── Service/grafana:3000 ◀── port-forward.sh (127.0.0.1:3000)
+```
+
+#### Runtime Middleware, X-03 Bridges & External Integrations (`src/main.go`, `integrations.yml`)
+```text
+platform-api (src/main.go)
+├── Middleware Layer
+│   ├── RBACMiddleware (JWT + PDP)
+│   ├── IdempotencyMiddleware
+│   └── observability (OTel spans, Prometheus metrics, structured logs)
+│
+├── Feature Modules (src/features/*)
+│   ├── role-based-access-control
+│   ├── service-catalog
+│   ├── gitops-reconciliation
+│   ├── kubernetes-workload-provisioning
+│   ├── disaster-recovery
+│   ├── self-service-provisioning
+│   ├── deployment-strategies
+│   ├── autoscaling
+│   ├── cost-allocation
+│   ├── platform-regime
+│   └── policy-as-code
+│
+├── In-Process X-03 Bridges (src/app/bridges/)
+│   ├── kubernetes-workload-provisioning
+│   │   ├── ──▶ role-based-access-control  (workload__rbac.bridge.go)
+│   │   ├── ──▶ platform-regime            (workload__regime.bridge.go)
+│   │   └── ──▶ policy-as-code             (workload__policy.bridge.go)
+│   ├── gitops-reconciliation
+│   │   └── ──▶ role-based-access-control  (gitops__rbac.bridge.go)
+│   ├── deployment-strategies
+│   │   └── ──▶ disaster-recovery          (deployment__dr.bridge.go, fail-closed)
+│   └── cost-allocation
+│       └── ──▶ service-catalog            (cost__catalog.bridge.go)
+│
+└── External Integrations (integrations.yml)
+    ├── deployment-strategies
+    │   ├── ──▶ Kubernetes / Argo Rollouts (deployment-strategies-k8s-argo-rollouts)
+    │   ├── ──▶ Istio Service Mesh       (deployment-strategies-istio-mesh-traffic)
+    │   └── ──▶ Prometheus                 (deployment-strategies-prometheus-analysis)
+    └── cost-allocation
+        ├── ──▶ service-catalog            (cost-allocation-service-catalog-labels)
+        ├── ──▶ GCP Billing Export         (cost-allocation-gcp-billing-export)
+        ├── ──▶ GCP Budgets API            (cost-allocation-gcp-budgets-api)
+        └── ──▶ GCP Budget Notifications   (cost-allocation-gcp-budget-notifications)
+```
+
 ### 7.3 Architectural Decisions (2026-11-30)
 
 | ID | Decision | Root Cause / Context | Alternatives Considered | Outcome & Files |
