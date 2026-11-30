@@ -66,6 +66,14 @@ func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *ht
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
+		if clusterID == "" {
+			clusters, listErr := h.svc.ListClusters(ctx, meta.TenantID)
+			if listErr != nil {
+				contracts.WriteErrorEnvelope(w, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
+				return listErr
+			}
+			return contracts.WriteSuccessEnvelope(w, http.StatusOK, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, clusters)
+		}
 		rec, err := h.svc.GetCluster(ctx, clusterID)
 		if err != nil {
 			observability.GetLogger().Warn(ctx, "cluster not found",
