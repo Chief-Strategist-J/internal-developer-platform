@@ -43,3 +43,10 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: RBAC_BOOTSTRAP_SECRET
+  - target:
+      kind: Ingress
+      name: platform-api-ingress
+    patch: |-
+      - op: replace
+        path: /spec/ingressClassName
+        value: nginx
