@@ -21,3 +21,7 @@ PLATFORM_API_IMAGE=chiefj/platform-api:latest docker compose -f deploy/docker/co
 - **Grafana** (Kind `dev` namespace):
   - Forward local ports with `./scripts/run/port-forward.sh` (or `kubectl -n dev port-forward svc/grafana 3000:3000`).
   - Open `http://localhost:3000` (default credentials: `admin` / `admin`) and select the **Platform** folder (`Self-Service Provisioning — SLIs, SLOs & Saga Operations`).
+
+## Local Kubernetes Setup & Decision Record
+
+- See [docs/setup/local-kubernetes-setup-and-decisions.md](docs/setup/local-kubernetes-setup-and-decisions.md) for the automated `kind` + ArgoCD + `ingress-nginx` setup guide, runtime architecture, and engineering decision records.
