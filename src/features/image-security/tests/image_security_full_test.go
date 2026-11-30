@@ -191,3 +191,63 @@ func TestImageSecurityPostgres_LiveSchemaAndRLS(t *testing.T) {
 		t.Fatalf("expected RLS tenant isolation, got=%+v err=%v", otherTenant, err)
 	}
 }
+
+func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
+	scanner := adapters.NewMemoryImageScannerAdapter()
+	scanner.SetImageSBOM(testDigest, contracts.SBOMAttestation{
+		Format:       "spdx",
+		Signature:    "sig-ok",
+		SignerKeyID:  "cosign-k1",
+		GeneratedAt:  time.Now().UTC(),
+		PackageCount: 10,
+	})
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	invBody, _ := json.Marshal(map[string]any{
+		"tenantId":     "tenant-gd",
+		"clusterId":    "gke-prod-1",
+		"namespace":    "edge",
+		"workloadName": "ingress-proxy",
+		"slot":         "NATIVE_SIDECAR",
+		"imageDigest":  testDigest,
+	})
+	invRec := httptest.NewRecorder()
+	mux.ServeHTTP(invRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(invBody)))
+	if invRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for inventory, got %d", invRec.Code)
+	}
+
+	byDigestRec := httptest.NewRecorder()
+	mux.ServeHTTP(byDigestRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory:by-digest?tenantId=tenant-gd&digest="+testDigest, nil))
+	if byDigestRec.Code != http.StatusOK || !strings.Contains(byDigestRec.Body.String(), "ingress-proxy") {
+		t.Fatalf("expected RB-I1 disclosure-to-inventory match for ingress-proxy, got %d body=%s", byDigestRec.Code, byDigestRec.Body.String())
+	}
+
+	unattestedSlotCmd, _ := json.Marshal(contracts.ImageScanCommand{
+		TenantID:        "tenant-gd",
+		Namespace:       "prod",
+		ImageRepository: "us-docker.pkg.dev/org/app",
+		ImageDigest:     testDigest,
+		PodSlots: []contracts.PodSlotImageRef{
+			{Slot: contracts.SlotInitContainer, ImageName: "init-db", ImageDigest: testDigest, Attested: false},
+		},
+	})
+	assessRec := httptest.NewRecorder()
+	mux.ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(unattestedSlotCmd)))
+	if assessRec.Code != http.StatusUnprocessableEntity || !strings.Contains(assessRec.Body.String(), "A01") {
+		t.Fatalf("expected 422 A01 block for unattested initContainer, got %d body=%s", assessRec.Code, assessRec.Body.String())
+	}
+
+	for _, lc := range mod.Lifecycles() {
+		runCtx, cancel := context.WithCancel(context.Background())
+		if err := lc.Start(runCtx); err != nil {
+			t.Fatalf("lifecycle start failed: %v", err)
+		}
+		cancel()
+		if err := lc.Stop(context.Background()); err != nil {
+			t.Fatalf("lifecycle stop failed: %v", err)
+		}
+	}
+}

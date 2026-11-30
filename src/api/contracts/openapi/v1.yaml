@@ -2433,6 +2433,13 @@ paths:
       responses:
         '201':
           description: Inventory entry recorded
+  /api/v1/image-security/inventory:by-digest:
+    get:
+      summary: Find all running workloads using a vulnerable digest (RB-I1 disclosure-to-inventory)
+      tags: [image-security]
+      responses:
+        '200':
+          description: Matching running workloads
   /api/v1/projects:initialize:
     post:
       summary: Initialize a new or existing GCP project via APIs only (CREATE_NEW or ATTACH_EXISTING)

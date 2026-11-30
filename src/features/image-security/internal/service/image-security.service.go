@@ -160,3 +160,13 @@ func (s *ImageSecurityService) ListRuntimeInventory(ctx context.Context, tenantI
 	}
 	return s.inventory.ListRuntimeInventory(ctx, tenantID)
 }
+
+func (s *ImageSecurityService) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	if s.inventory == nil {
+		return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
+	}
+	if tenantID == "" || digest == "" {
+		return nil, errors.NewValidationError("tenantId and digest are required")
+	}
+	return s.inventory.FindWorkloadsByDigest(ctx, tenantID, digest)
+}

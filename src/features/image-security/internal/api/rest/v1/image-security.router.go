@@ -46,6 +46,7 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 	waiver := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateWaiver))
 	invRead := r.guard(authz.ActionRead, r.handler.HandleInventory)
 	invWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleInventory))
+	invByDigest := r.guard(authz.ActionRead, r.handler.HandleInventoryByDigest)
 
 	mux.HandleFunc(constants.EndpointImageSecurityAssess, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -72,6 +73,13 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
+	mux.HandleFunc(constants.EndpointImageSecurityInventoryByDigest, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		invByDigest(w, req)
+	})
 }
 
 func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
@@ -80,5 +88,6 @@ func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityWaivers, Handler: http.HandlerFunc(r.handler.HandleCreateWaiver)},
 		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
+		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventoryByDigest, Handler: http.HandlerFunc(r.handler.HandleInventoryByDigest)},
 	}
 }
