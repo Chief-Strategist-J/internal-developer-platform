@@ -1,2 +1,35 @@
 feature: environment-management
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides:
+  - environment-management
+exposes: []
+asks: []
+
+events:
+  produces: []
+  consumes: []
+
+projections: []
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: gcp-provisioner
+    adapters: [http, memory]
+
+lifecycles: []
+
+tiers: [machine, postgres, rest]
+
+integrations:
+  - environment-management-gcp-resourcemanager
+  - environment-management-gcp-serviceusage
+  - environment-management-gcp-billing
+  - environment-management-postgres-store
+
+deviations: []
+waivers: []

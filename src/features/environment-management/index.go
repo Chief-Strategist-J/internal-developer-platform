@@ -1,0 +1,14 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT INDEX (V.3 role 13, X-05)
+
+ 1. Public Surface:
+    - Exports EnvironmentManagementModule, BuildModule, and ModuleDeps.
+    - Internal services, adapters, and ports remain unexposed outside this package.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
+package environmentmanagement
+
+func NewModule(deps ModuleDeps) *EnvironmentManagementModule {
+	return BuildModule(deps)
+}
