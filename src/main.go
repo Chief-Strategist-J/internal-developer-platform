@@ -23,6 +23,7 @@ import (
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	disasterrecovery "internal-developer-platform/src/features/disaster-recovery"
+	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	healthchecks "internal-developer-platform/src/features/health-checks"
 	imagesecurity "internal-developer-platform/src/features/image-security"
@@ -190,6 +191,12 @@ func describeService() chassis.ServiceSpec {
 				CatalogBridge:         costCatalogBridge,
 			})
 
+			envMgmtMod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
+				DB:                    deps.DB,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+			})
+
 			registry := app.NewRegistry(
 				rbacMod,
 				regimeMod,
@@ -203,6 +210,8 @@ func describeService() chassis.ServiceSpec {
 				selfServiceMod,
 				autoscalingMod,
 				deploymentStrategiesMod,
+				costAllocationMod,
+				envMgmtMod,
 			)
 
 			return &AppServices{

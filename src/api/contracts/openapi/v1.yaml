@@ -2433,6 +2433,26 @@ paths:
       responses:
         '201':
           description: Inventory entry recorded
+  /api/v1/projects:initialize:
+    post:
+      summary: Initialize a new or existing GCP project via APIs only (CREATE_NEW or ATTACH_EXISTING)
+      tags: [environment-management]
+      responses:
+        '201':
+          description: Project initialized and APIs enabled
+        '400':
+          description: Invalid payload
+        '403':
+          description: Missing orchestrator IAM permissions on existing project
+        '503':
+          description: GCP control-plane API unavailable (fail-closed)
+  /api/v1/projects:
+    get:
+      summary: List initialized tenant projects
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Tenant projects
 components:
 
   schemas:

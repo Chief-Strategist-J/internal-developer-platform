@@ -88,3 +88,13 @@ module "stateless_ingress" {
   environment = var.environment
   app_name    = var.app_name
 }
+
+module "cost_allocation" {
+  source                  = "./modules/cost-allocation"
+  project_id              = var.project_id
+  region                  = var.region
+  environment             = var.environment
+  app_name                = var.app_name
+  billing_account_id      = var.billing_account_id
+  billing_export_location = var.billing_export_location
+}
