@@ -1237,6 +1237,21 @@ fi
 
 echo ""
 echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 50b] GET /api/v1/clusters -> List Clusters Without clusterId"
+echo "--------------------------------------------------------------------------------"
+LIST_CLUSTERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/clusters" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: fintech-team")
+echo "${LIST_CLUSTERS_RESP}"
+if echo "${LIST_CLUSTERS_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/clusters without clusterId returned 200 OK"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/clusters"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
 echo "[CURL TEST 51] GET /api/v1/clusters -> Non-Existent Cluster Returns 404"
 echo "--------------------------------------------------------------------------------"
 MISS_CLUSTER_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/clusters?clusterId=nonexistent-cluster-999" \
@@ -1442,6 +1457,16 @@ if curl --noproxy "*" -s "http://127.0.0.1:8080/healthz" | grep -q "alive"; then
         echo -e "\033[1;32m[PASS]\033[0m Kubernetes POST /api/v1/cost-allocation/runs returned 201 Created"
     else
         echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from Kubernetes platform-api"
+        exit 1
+    fi
+    K8S_CLUSTERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:8080/api/v1/clusters" \
+      -H "Authorization: Bearer ${K8S_TOKEN}" \
+      -H "X-Tenant-Id: system-admin")
+    echo "${K8S_CLUSTERS_RESP}"
+    if echo "${K8S_CLUSTERS_RESP}" | grep -q "200 OK"; then
+        echo -e "\033[1;32m[PASS]\033[0m Kubernetes GET /api/v1/clusters returned 200 OK"
+    else
+        echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from Kubernetes GET /api/v1/clusters"
         exit 1
     fi
     cleanup_ca_test_data

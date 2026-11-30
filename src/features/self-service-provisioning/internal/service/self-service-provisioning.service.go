@@ -145,6 +145,31 @@ func (s *SelfServiceProvisioningService) GetCluster(ctx context.Context, cluster
 	}, attribute.String("cluster.id", clusterID))
 }
 
+func (s *SelfServiceProvisioningService) ListClusters(ctx context.Context, tenantID string) ([]contracts.ClusterRecord, error) {
+	return observability.RunTraced(ctx, "self_service.service.list_clusters", func(ctx context.Context) ([]contracts.ClusterRecord, error) {
+		clusters := make([]contracts.ClusterRecord, 0)
+		if s.ledgerPort == nil || s.clusterPort == nil {
+			return clusters, nil
+		}
+		intents, err := s.ledgerPort.ListIntents(ctx, tenantID, 100)
+		if err != nil {
+			return nil, err
+		}
+		seen := make(map[string]bool)
+		for _, intent := range intents {
+			if intent.ResourceKind != "CLUSTER" || intent.OutcomeID == "" || seen[intent.OutcomeID] {
+				continue
+			}
+			rec, getErr := s.clusterPort.GetCluster(ctx, intent.OutcomeID)
+			if getErr == nil && rec != nil {
+				seen[intent.OutcomeID] = true
+				clusters = append(clusters, *rec)
+			}
+		}
+		return clusters, nil
+	}, attribute.String("tenant.id", tenantID))
+}
+
 func (s *SelfServiceProvisioningService) ValidateClusterPosture(ctx context.Context, clusterID string) (*contracts.ClusterPostureReport, error) {
 	return observability.RunTraced(ctx, "self_service.service.validate_posture", func(ctx context.Context) (*contracts.ClusterPostureReport, error) {
 		if s.clusterPort == nil {

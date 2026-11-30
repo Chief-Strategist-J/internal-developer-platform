@@ -67,17 +67,29 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 	})
 
 	if r.idempMiddle != nil {
-		clHandler = r.idempMiddle.Wrap(clHandler)
 		crHandler = r.idempMiddle.Wrap(crHandler)
 		reconcileHandler = r.idempMiddle.Wrap(reconcileHandler)
 	}
 
+	writeClusterHandler := http.HandlerFunc(r.handler.ProvisionCluster)
+	if r.idempMiddle != nil {
+		writeClusterHandler = r.idempMiddle.Wrap(writeClusterHandler)
+	}
+	readClusterHandler := http.HandlerFunc(r.handler.GetCluster)
+
 	if r.rbacMiddle != nil {
-		mux.HandleFunc(constants.EndpointClusters, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			clHandler,
-		))
+		readGuarded := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, readClusterHandler)
+		writeGuarded := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, writeClusterHandler)
+		mux.HandleFunc(constants.EndpointClusters, func(w http.ResponseWriter, req *http.Request) {
+			switch req.Method {
+			case http.MethodGet:
+				readGuarded(w, req)
+			case http.MethodPost:
+				writeGuarded(w, req)
+			default:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			}
+		})
 		mux.HandleFunc(constants.EndpointClustersPosture, r.rbacMiddle.RequirePermission(
 			authz.ResourceInfrastructure,
 			authz.ActionRead,
