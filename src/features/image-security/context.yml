@@ -4,8 +4,10 @@ owners: "@platform-core"
 status: active
 aliases: []
 
-provides: []
-exposes: []
+provides:
+  - image-security
+exposes:
+  - ImageSecurityBridgeProvider
 asks: []
 
 events:
@@ -16,13 +18,23 @@ projections: []
 
 ports:
   - name: scanner
-    adapters: [memory]
+    adapters: [http, memory]
   - name: waivers
-    adapters: [memory]
+    adapters: [postgres, memory]
+  - name: scans
+    adapters: [postgres, memory]
+  - name: inventory
+    adapters: [postgres, memory]
 
 lifecycles: []
 
-tiers: [rules, machine, workflow]
+tiers: [rules, machine, workflow, postgres, rest]
+
+integrations:
+  - image-security-oci-scanner
+  - image-security-attestor-verifier
+  - image-security-postgres-store
+  - workload-image-security-bridge
 
 deviations: []
 waivers: []

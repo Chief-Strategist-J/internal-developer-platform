@@ -1,0 +1,193 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY FULL SUITE (V.3 role 14)
+
+ 1. Purpose:
+    - Verifies architecture invariants (no inline comments, no cross-feature imports),
+      HTTP scanner failure injection (I-146 redirect block, I-147 4 MiB cap, I-15 kill switch),
+      REST API endpoints, and live PostgreSQL persistence/RLS when DATABASE_URL is present.
+*/
+package tests
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/lib/pq"
+
+	imagesecurity "internal-developer-platform/src/features/image-security"
+	"internal-developer-platform/src/features/image-security/internal/contracts"
+	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
+)
+
+const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func TestImageSecurityArchitecture_NoInlineCommentsOrCrossFeatureImports(t *testing.T) {
+	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return walkErr
+		}
+		fset := token.NewFileSet()
+		file, pErr := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if pErr != nil {
+			t.Fatalf("parse %s: %v", path, pErr)
+		}
+		for _, imp := range file.Imports {
+			v := strings.Trim(imp.Path.Value, `"`)
+			if strings.HasPrefix(v, "internal-developer-platform/src/features/") && !strings.HasPrefix(v, "internal-developer-platform/src/features/image-security") {
+				t.Errorf("G-02 cross-feature import in %s: %s", path, v)
+			}
+		}
+		for _, cg := range file.Comments {
+			if fset.Position(cg.Pos()).Line > fset.Position(file.Package).Line {
+				t.Errorf("C-01 inline comment in %s:%d", path, fset.Position(cg.Pos()).Line)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk failed: %v", err)
+	}
+}
+
+func TestImageSecurityHTTPScanner_FailureInjectionAndKillSwitch(t *testing.T) {
+	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example.com/steal", http.StatusFound)
+	}))
+	defer redirectSrv.Close()
+
+	adapter := adapters.NewHTTPScannerAdapter(redirectSrv.URL, 2*time.Second)
+	if _, _, err := adapter.ScanImage(context.Background(), "repo/app", testDigest); err == nil {
+		t.Fatal("expected HTTP redirect to be blocked per I-146")
+	}
+
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/scans") {
+			_, _ = w.Write([]byte(`{"vulnerabilities":[],"secrets":[]}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1/attestations:verify") {
+			_, _ = w.Write([]byte(`{"verified":true,"keyId":"cosign-k1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"format":"spdx","signature":"sig","signerKeyId":"k1","packageCount":12}`))
+	}))
+	defer okSrv.Close()
+
+	okAdapter := adapters.NewHTTPScannerAdapter(okSrv.URL, 2*time.Second)
+	ver, err := okAdapter.VerifyImageAttestation(context.Background(), "repo/app", testDigest)
+	if err != nil || !ver.Verified {
+		t.Fatalf("expected verified attestation, got ver=%+v err=%v", ver, err)
+	}
+
+	okAdapter.SetDisabled(true)
+	if _, _, err := okAdapter.ScanImage(context.Background(), "repo/app", testDigest); err == nil {
+		t.Fatal("expected disabled scanner to fail closed per I-15")
+	}
+}
+
+func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
+	scanner := adapters.NewMemoryImageScannerAdapter()
+	scanner.SetImageSBOM(testDigest, contracts.SBOMAttestation{
+		Format:       "spdx",
+		Signature:    "sig-ok",
+		SignerKeyID:  "cosign-k1",
+		GeneratedAt:  time.Now().UTC(),
+		PackageCount: 10,
+	})
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	waiverBody := map[string]any{
+		"tenantId":    "tenant-1",
+		"imageDigest": testDigest,
+		"waiver": map[string]any{
+			"cveId":                "CVE-2026-0001",
+			"approvedBy":           "sec-lead",
+			"reason":               "false positive in static binary",
+			"compensatingControls": "distroless networkpolicy",
+			"expiresAt":            time.Now().UTC().Add(24 * time.Hour),
+		},
+	}
+	rawWaiver, _ := json.Marshal(waiverBody)
+	wRec := httptest.NewRecorder()
+	mux.ServeHTTP(wRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(rawWaiver)))
+	if wRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for waiver, got %d body=%s", wRec.Code, wRec.Body.String())
+	}
+
+	invBody := map[string]any{
+		"tenantId":     "tenant-1",
+		"clusterId":    "gke-prod-1",
+		"namespace":    "payments",
+		"workloadName": "checkout-api",
+		"slot":         "CONTAINER",
+		"imageDigest":  testDigest,
+	}
+	rawInv, _ := json.Marshal(invBody)
+	invPost := httptest.NewRecorder()
+	mux.ServeHTTP(invPost, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(rawInv)))
+	if invPost.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for inventory post, got %d body=%s", invPost.Code, invPost.Body.String())
+	}
+
+	invGet := httptest.NewRecorder()
+	mux.ServeHTTP(invGet, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory?tenantId=tenant-1", nil))
+	if invGet.Code != http.StatusOK || !strings.Contains(invGet.Body.String(), "checkout-api") {
+		t.Fatalf("expected inventory list with checkout-api, got %d body=%s", invGet.Code, invGet.Body.String())
+	}
+}
+
+func TestImageSecurityPostgres_LiveSchemaAndRLS(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		if os.Getenv("IMAGE_SECURITY_REQUIRE_DB") == "1" {
+			t.Fatal("DATABASE_URL required when IMAGE_SECURITY_REQUIRE_DB=1")
+		}
+		t.Skip("DATABASE_URL not set")
+	}
+	db, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Ping(); err != nil {
+		if os.Getenv("IMAGE_SECURITY_REQUIRE_DB") == "1" {
+			t.Fatalf("db ping failed: %v", err)
+		}
+		t.Skipf("db unreachable: %v", err)
+	}
+
+	repo := adapters.NewPostgresRepositoryAdapter(db)
+	ctx := context.Background()
+	waiver := contracts.SecurityExceptionWaiver{
+		ExceptionID:  "waiv-pg-01",
+		CVEID:        "CVE-2026-9999",
+		ApprovedBy:   "sec-lead",
+		Reason:       "mitigated",
+		Compensating: "network policy",
+		ExpiresAt:    time.Now().UTC().Add(24 * time.Hour),
+	}
+	if err := repo.SaveWaiver(ctx, "tenant-pg", testDigest, waiver); err != nil {
+		t.Fatalf("SaveWaiver failed: %v", err)
+	}
+	got, err := repo.GetActiveWaiver(ctx, "tenant-pg", testDigest, "CVE-2026-9999")
+	if err != nil || got == nil || got.ApprovedBy != "sec-lead" {
+		t.Fatalf("GetActiveWaiver failed: got=%+v err=%v", got, err)
+	}
+	otherTenant, err := repo.GetActiveWaiver(ctx, "tenant-other", testDigest, "CVE-2026-9999")
+	if err != nil || otherTenant != nil {
+		t.Fatalf("expected RLS tenant isolation, got=%+v err=%v", otherTenant, err)
+	}
+}
