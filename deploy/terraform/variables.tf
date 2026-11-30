@@ -37,3 +37,15 @@ variable "db_tier" {
   type        = string
   default     = "db-custom-2-7680"
 }
+
+variable "billing_account_id" {
+  description = "GCP Billing Account ID for central export and project billing links (optional for bootstrap)"
+  type        = string
+  default     = ""
+}
+
+variable "billing_export_location" {
+  description = "BigQuery multi-region location for central billing export (US or EU)"
+  type        = string
+  default     = "US"
+}

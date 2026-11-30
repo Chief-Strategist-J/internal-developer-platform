@@ -123,6 +123,9 @@ const (
 	EndpointImageSecurityAssess    = "/api/v1/image-security/scans:assess"
 	EndpointImageSecurityWaivers   = "/api/v1/image-security/waivers"
 	EndpointImageSecurityInventory = "/api/v1/image-security/inventory"
+
+	EndpointProjectsInitialize = "/api/v1/projects:initialize"
+	EndpointProjects           = "/api/v1/projects"
 )
 
 const (

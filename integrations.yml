@@ -927,3 +927,119 @@ integrations:
     runbook: "docs/exit/platform-integrations.md#bridges"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
+
+  - id: environment-management-gcp-resourcemanager
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "environment-management.gcp-provisioner.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-project-orchestrator"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["cloudresourcemanager.googleapis.com:443"]
+    has_external_state: true
+    managed_kinds: ["cloudresourcemanager.googleapis.com/Project"]
+    field_owner: "idp-environment-management"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: src/features/environment-management/internal/infrastructure/adapters/environment-management.gcp.http.adapter.go" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "gcp-project:{tenant}:{gcp_project_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_resourcemanager"
+    runbook: "docs/exit/platform-integrations.md#self-service"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-gcp-serviceusage
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "environment-management.gcp-provisioner.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-project-orchestrator"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["serviceusage.googleapis.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "serviceusage:{gcp_project_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_serviceusage"
+    runbook: "docs/exit/platform-integrations.md#self-service"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-gcp-billing
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "environment-management.gcp-provisioner.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:idp-project-orchestrator"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["cloudbilling.googleapis.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "billing-link:{gcp_project_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_billing"
+    runbook: "docs/exit/platform-integrations.md#self-service"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-postgres-store
+    class: data
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "environment-management.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_environment_management"
+    secrets: ["postgres/svc_environment_management"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "tproj:{tenant}:{gcp_project_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
