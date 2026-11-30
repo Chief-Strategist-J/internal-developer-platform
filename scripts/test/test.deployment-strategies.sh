@@ -230,6 +230,44 @@ else
     exit 1
 fi
 
+# 13. DR Fail-Closed Fencing Bridge Verification
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL 6] DR Fencing Bridge -> Active DR Fence Aborts Rollout"
+echo "--------------------------------------------------------------------------------"
+FENCED_WORKLOAD="payments-fenced-$(date +%s)"
+FENCE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/dr/datasets/${FENCED_WORKLOAD}:fence" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${TEST_TENANT}" \
+  -d '{"authority":"DR_REPLICA"}')
+
+if echo "${FENCE_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m Fenced dataset/workload ${FENCED_WORKLOAD} via DR API"
+else
+    echo "${FENCE_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK when fencing ${FENCED_WORKLOAD}"
+    exit 1
+fi
+
+FENCED_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/deployment-strategies/rollouts" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${TEST_TENANT}" \
+  -d "{
+    \"planId\": \"${TEST_PLAN_ID}\",
+    \"workloadId\": \"${FENCED_WORKLOAD}\",
+    \"targetImage\": \"payments-service:v2.1.1\"
+  }")
+
+echo "${FENCED_ROLLOUT_RESP}"
+if echo "${FENCED_ROLLOUT_RESP}" | grep -q "disaster recovery fencing active for workload"; then
+    echo -e "\033[1;32m[PASS]\033[0m Rollout aborted by DR fencing bridge as expected"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected rollout to be aborted by DR fencing bridge"
+    exit 1
+fi
+
 echo ""
 echo "================================================================================"
 echo "    ALL DEPLOYMENT STRATEGIES API, DB, TRACE & ARGO VERIFICATIONS PASSED        "
