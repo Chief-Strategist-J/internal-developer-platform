@@ -31,17 +31,6 @@ func NewSelfServiceProvisioningRouter(handler *SelfServiceProvisioningHandler, r
 }
 
 func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
-	clHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		switch req.Method {
-		case http.MethodPost:
-			r.handler.ProvisionCluster(w, req)
-		case http.MethodGet:
-			r.handler.GetCluster(w, req)
-		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		}
-	})
-
 	crHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			r.handler.ProvisionResource(w, req)
@@ -108,7 +97,16 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 		return
 	}
 
-	mux.HandleFunc(constants.EndpointClusters, clHandler)
+	mux.HandleFunc(constants.EndpointClusters, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			readClusterHandler(w, req)
+		case http.MethodPost:
+			writeClusterHandler(w, req)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
 	mux.HandleFunc(constants.EndpointClustersPosture, postureHandler)
 	mux.HandleFunc(constants.EndpointCloudResources, crHandler)
 	mux.HandleFunc(constants.EndpointCloudResourcesReconcile, reconcileHandler)

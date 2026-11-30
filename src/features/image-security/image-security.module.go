@@ -44,7 +44,7 @@ type ImageSecurityModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *ImageSecurityModule {
-	var scanner ports.ImageSecurityScannerPort = deps.Scanner
+	scanner := deps.Scanner
 	if scanner == nil {
 		if deps.ScannerBaseURL != "" {
 			scanner = adapters.NewHTTPScannerAdapter(deps.ScannerBaseURL, deps.ScannerTimeout)
@@ -53,7 +53,7 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 		}
 	}
 
-	var waivers ports.SecurityWaiverRepositoryPort = deps.Waivers
+	waivers := deps.Waivers
 	var scans ports.ImageScanRepositoryPort
 	var inventory ports.RuntimeInventoryRepositoryPort
 	if deps.DB != nil {
