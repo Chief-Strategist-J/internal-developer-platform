@@ -155,3 +155,41 @@ type ImageAdmissionVerdict struct {
 	Prio2Count       int           `json:"prio2Count"`
 	PrioUCount       int           `json:"prioUCount"`
 }
+
+type StoredScanRecord struct {
+	ID              string        `json:"id"`
+	PublicID        string        `json:"publicId"`
+	TenantID        string        `json:"tenantId"`
+	Namespace       string        `json:"namespace"`
+	ImageRepository string        `json:"imageRepository"`
+	ImageDigest     string        `json:"imageDigest"`
+	Status          ScanStatus    `json:"status"`
+	Admitted        bool          `json:"admitted"`
+	BlockReason     string        `json:"blockReason,omitempty"`
+	HighestPriority PriorityClass `json:"highestPriority,omitempty"`
+	Prio0Count      int           `json:"prio0Count"`
+	Prio1Count      int           `json:"prio1Count"`
+	Prio2Count      int           `json:"prio2Count"`
+	PrioUCount      int           `json:"prioUCount"`
+	SecretsCount    int           `json:"secretsCount"`
+	HasValidSBOM    bool          `json:"hasValidSbom"`
+	WaiverApplied   bool          `json:"waiverApplied"`
+	CreatedAt       time.Time     `json:"createdAt"`
+}
+
+type RuntimeDigestInventoryEntry struct {
+	ID            string           `json:"id"`
+	TenantID      string           `json:"tenantId"`
+	ClusterID     string           `json:"clusterId"`
+	Namespace     string           `json:"namespace"`
+	WorkloadName  string           `json:"workloadName"`
+	Slot          PodContainerSlot `json:"slot"`
+	ImageDigest   string           `json:"imageDigest"`
+	LastScannedAt time.Time        `json:"lastScannedAt"`
+}
+
+type AttestationVerifyResult struct {
+	Verified bool   `json:"verified"`
+	KeyID    string `json:"keyId"`
+	Reason   string `json:"reason,omitempty"`
+}

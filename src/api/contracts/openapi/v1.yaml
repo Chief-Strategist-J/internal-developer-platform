@@ -2398,6 +2398,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/image-security/scans:assess:
+    post:
+      summary: Assess container image admission against provenance, CVE priority, SBOM, and pod-slot policies
+      tags: [image-security]
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+        '422':
+          description: Image blocked by policy
+        '503':
+          description: Scanner unavailable (fail-closed)
+  /api/v1/image-security/waivers:
+    post:
+      summary: Register a time-bounded security exception waiver
+      tags: [image-security]
+      responses:
+        '201':
+          description: Waiver created
+        '400':
+          description: Invalid payload
+  /api/v1/image-security/inventory:
+    get:
+      summary: List runtime digest inventory for a tenant
+      tags: [image-security]
+      responses:
+        '200':
+          description: Runtime digest inventory
+    post:
+      summary: Record runtime digest inventory entry
+      tags: [image-security]
+      responses:
+        '201':
+          description: Inventory entry recorded
 components:
 
   schemas:
