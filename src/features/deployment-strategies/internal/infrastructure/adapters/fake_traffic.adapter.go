@@ -19,21 +19,44 @@ import (
 )
 
 type FakeTrafficAdapter struct {
-	mu       sync.RWMutex
-	weights  map[string]int
-	forceErr error
+	mu          sync.RWMutex
+	weights     map[string]int
+	meshHealthy bool
+	forceErr    error
 }
 
 func NewFakeTrafficAdapter() *FakeTrafficAdapter {
 	return &FakeTrafficAdapter{
-		weights: make(map[string]int),
+		weights:     make(map[string]int),
+		meshHealthy: true,
 	}
+}
+
+func (f *FakeTrafficAdapter) SetMeshHealthy(healthy bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.meshHealthy = healthy
 }
 
 func (f *FakeTrafficAdapter) SetForcedError(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.forceErr = err
+}
+
+func (f *FakeTrafficAdapter) CheckMeshHealth(ctx context.Context, _, _ string) error {
+	if err := ctx.Err(); err != nil {
+		return errors.NewDeadlineExceededError(err.Error())
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.forceErr != nil {
+		return f.forceErr
+	}
+	if !f.meshHealthy {
+		return errors.NewConflictError("cloud service mesh unavailable or unhealthy: no fallback")
+	}
+	return nil
 }
 
 func (f *FakeTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, workloadID string, weightPct int) error {

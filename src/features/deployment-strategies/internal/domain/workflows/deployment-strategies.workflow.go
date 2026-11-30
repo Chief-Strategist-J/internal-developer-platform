@@ -1,12 +1,12 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: PROGRESSIVE CANARY ROLLOUT WORKFLOW (V.3 role 04, P0-01..P0-08)
+ALGORITHM & ARCHITECTURE BLUEPRINT: PROGRESSIVE CANARY ROLLOUT WORKFLOW (V.3 role 04, P0-01..P0-08, P0-12)
 
-1. Purpose:
-   - Coordinates the progressive delivery lifecycle across ports (Traffic, Orchestrator, Analysis, Repository).
-   - Enforces Invariant P0-03 (readiness before traffic shift).
-   - Enforces Invariant P0-04 (automated abort on metric breach).
-2. Invariants:
-   - Zero inline comments below header.
+ 1. Purpose:
+    - Coordinates progressive delivery across Traffic, Orchestrator, Analysis, DRGuard, and Repository ports.
+    - Enforces Invariant P0-03 (readiness before traffic shift; traffic-zero + drain + zero-RPS verification before pod scale-down).
+    - Enforces Invariant P0-04 (automated abort on metric breach) and Case 03 (minSamples threshold).
+ 2. Invariants:
+    - Zero inline comments below header.
 */
 
 package workflows
@@ -23,12 +23,15 @@ import (
 	"internal-developer-platform/src/shared/errors"
 )
 
+const CanaryDrainRPSQuery = `sum(rate(istio_requests_total{destination_workload_suffix="canary"}[1m]))`
+
 type CanaryRolloutWorkflow struct {
 	traffic      ports.TrafficPort
 	orchestrator ports.OrchestratorPort
 	analysis     ports.AnalysisPort
 	repo         ports.RepositoryPort
 	drGuard      ports.DRGuardPort
+	policy       contracts.CanaryPolicyConfig
 }
 
 func NewCanaryRolloutWorkflow(
@@ -38,12 +41,29 @@ func NewCanaryRolloutWorkflow(
 	repo ports.RepositoryPort,
 	drGuard ports.DRGuardPort,
 ) *CanaryRolloutWorkflow {
+	return NewCanaryRolloutWorkflowWithPolicy(traffic, orchestrator, analysis, repo, drGuard, contracts.CanaryPolicyConfig{
+		MinSamples: 1,
+	})
+}
+
+func NewCanaryRolloutWorkflowWithPolicy(
+	traffic ports.TrafficPort,
+	orchestrator ports.OrchestratorPort,
+	analysis ports.AnalysisPort,
+	repo ports.RepositoryPort,
+	drGuard ports.DRGuardPort,
+	policy contracts.CanaryPolicyConfig,
+) *CanaryRolloutWorkflow {
+	if policy.MinSamples <= 0 {
+		policy.MinSamples = 1
+	}
 	return &CanaryRolloutWorkflow{
 		traffic:      traffic,
 		orchestrator: orchestrator,
 		analysis:     analysis,
 		repo:         repo,
 		drGuard:      drGuard,
+		policy:       policy,
 	}
 }
 
@@ -110,9 +130,16 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err))
 	}
 
-	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(samples, plan.FailureThreshold, 1)
+	minSamples := plan.MinSamples
+	if minSamples <= 0 {
+		minSamples = w.policy.MinSamples
+	}
+	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(samples, plan.FailureThreshold, minSamples)
 	if evalErr != nil || verdict == contracts.AnalysisVerdictFail {
 		reason := fmt.Sprintf("metric analysis failure: measured %.2f%% exceeds threshold %.2f%%", measuredVal, plan.FailureThreshold)
+		if evalErr != nil {
+			reason = fmt.Sprintf("metric analysis inconclusive: %v", evalErr)
+		}
 		_ = w.repo.RecordAnalysisRun(ctx, contracts.RolloutAnalysisRun{
 			ID:             fmt.Sprintf("danly_%d", time.Now().UnixNano()),
 			PublicID:       fmt.Sprintf("danly_%026x", time.Now().UnixNano()),
@@ -122,7 +149,7 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 			Query:          metricQuery,
 			MeasuredValue:  measuredVal,
 			ThresholdValue: plan.FailureThreshold,
-			Verdict:        contracts.AnalysisVerdictFail,
+			Verdict:        verdict,
 			CorrelationID:  exec.CorrelationID,
 			CreatedAt:      time.Now().UTC(),
 		})
@@ -153,9 +180,61 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 
 func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
 	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
+	if err := waitWithContext(ctx, w.policy.AbortDrain); err != nil {
+		_ = w.repo.UpdateExecutionStatus(ctx, tenantID, exec.ID, contracts.RolloutStatusAborting, exec.CurrentStepIndex, 0, reason+" (drain interrupted)", exec.Version)
+		return errors.NewInternalError(fmt.Sprintf("rollout abort drain interrupted: %s", reason))
+	}
+	if drained := w.waitForZeroCanaryRPS(ctx, tenantID, exec.WorkloadID); !drained {
+		drainMsg := fmt.Sprintf("%s (P0-03 drain timeout: active canary RPS > 0)", reason)
+		_ = w.repo.UpdateExecutionStatus(ctx, tenantID, exec.ID, contracts.RolloutStatusAborting, exec.CurrentStepIndex, 0, drainMsg, exec.Version)
+		return errors.NewInternalError(fmt.Sprintf("rollout abort held before pod teardown: %s", drainMsg))
+	}
 	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
 	_ = w.repo.UpdateExecutionStatus(ctx, tenantID, exec.ID, contracts.RolloutStatusAborted, exec.CurrentStepIndex, 0, reason, exec.Version)
 	return errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason))
+}
+
+func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID, workloadID string) bool {
+	deadline := time.Now().Add(w.policy.AbortMax)
+	pollInterval := 25 * time.Millisecond
+	if w.policy.AbortMax > 2*time.Second {
+		pollInterval = 500 * time.Millisecond
+	}
+	for {
+		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
+		if err == nil && isZeroRPS(samples) {
+			return true
+		}
+		if w.policy.AbortMax <= 0 || time.Now().After(deadline) {
+			return false
+		}
+		if waitErr := waitWithContext(ctx, pollInterval); waitErr != nil {
+			return false
+		}
+	}
+}
+
+func isZeroRPS(samples []float64) bool {
+	for _, s := range samples {
+		if s > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func waitWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (w *CanaryRolloutWorkflow) promoteRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution) error {

@@ -27,6 +27,7 @@ import (
 	"k8s.io/client-go/util/homedir"
 
 	restv1 "internal-developer-platform/src/features/deployment-strategies/internal/api/rest/v1"
+	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
@@ -67,7 +68,19 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	traffic, orchestrator := wireControlPlaneAdapters(deps.Config, resCfg, isProd)
 	analysis := wireAnalysisAdapter(deps.Config, resCfg, isProd)
 
-	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, deps.DRGuard)
+	policy := contracts.CanaryPolicyConfig{
+		MinSamples: 1,
+	}
+	if deps.Config != nil {
+		if deps.Config.Server.DrainDeadlineSeconds > 0 {
+			policy.AbortDrain = time.Duration(deps.Config.Server.DrainDeadlineSeconds) * time.Second
+		}
+		if deps.Config.Server.ShutdownDeadlineSeconds > 0 {
+			policy.AbortMax = time.Duration(deps.Config.Server.ShutdownDeadlineSeconds) * time.Second
+		}
+	}
+
+	svc := service.NewDeploymentStrategiesServiceWithPolicy(repo, traffic, orchestrator, analysis, deps.DRGuard, policy)
 	handler := restv1.NewDeploymentStrategiesHandler(svc)
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 

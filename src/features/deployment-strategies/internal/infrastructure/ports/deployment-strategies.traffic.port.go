@@ -15,6 +15,7 @@ import (
 )
 
 type TrafficPort interface {
+	CheckMeshHealth(ctx context.Context, tenantID, workloadID string) error
 	SetTrafficWeight(ctx context.Context, tenantID, workloadID string, weightPct int) error
 	GetTrafficWeight(ctx context.Context, tenantID, workloadID string) (int, error)
 }

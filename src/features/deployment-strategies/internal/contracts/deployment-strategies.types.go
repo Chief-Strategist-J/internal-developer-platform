@@ -59,6 +59,7 @@ type RolloutPlan struct {
 	StrategyType     StrategyType `json:"strategyType"`
 	Steps            []CanaryStep `json:"steps"`
 	FailureThreshold float64      `json:"failureThreshold"`
+	MinSamples       int          `json:"minSamples,omitempty"`
 	CorrelationID    string       `json:"correlationId"`
 	Version          int64        `json:"version"`
 	CreatedAt        time.Time    `json:"createdAt"`
@@ -97,11 +98,18 @@ type RolloutAnalysisRun struct {
 }
 
 type StartRolloutInput struct {
-	TenantID      string `json:"tenantId"`
-	PlanID        string `json:"planId"`
-	WorkloadID    string `json:"workloadId"`
-	TargetImage   string `json:"targetImage"`
-	CorrelationID string `json:"correlationId"`
+	TenantID          string `json:"tenantId"`
+	PlanID            string `json:"planId"`
+	WorkloadID        string `json:"workloadId"`
+	TargetImage       string `json:"targetImage"`
+	MigrationMetadata string `json:"migrationMetadata,omitempty"`
+	CorrelationID     string `json:"correlationId"`
+}
+
+type CanaryPolicyConfig struct {
+	AbortDrain time.Duration
+	AbortMax   time.Duration
+	MinSamples int
 }
 
 type AbortRolloutInput struct {
