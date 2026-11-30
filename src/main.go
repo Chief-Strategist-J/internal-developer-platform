@@ -241,6 +241,7 @@ func describeService() chassis.ServiceSpec {
 			appServices.RegimeModule.RegisterRoutes(mux)
 			appServices.PolicyModule.RegisterRoutes(mux)
 			appServices.DRModule.RegisterRoutes(mux)
+			appServices.ImageSecModule.RegisterRoutes(mux)
 			appServices.SelfServiceModule.RegisterRoutes(mux)
 			appServices.AutoscalingModule.RegisterRoutes(mux)
 			appServices.CostAllocationModule.RegisterRoutes(mux)
