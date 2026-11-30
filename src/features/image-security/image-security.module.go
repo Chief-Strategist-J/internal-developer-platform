@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	restv1 "internal-developer-platform/src/features/image-security/internal/api/rest/v1"
@@ -36,9 +37,10 @@ type ModuleDeps struct {
 }
 
 type ImageSecurityModule struct {
-	svc    *service.ImageSecurityService
-	router *restv1.ImageSecurityRouter
-	routes []kernel.Route
+	svc        *service.ImageSecurityService
+	router     *restv1.ImageSecurityRouter
+	routes     []kernel.Route
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *ImageSecurityModule {
@@ -73,14 +75,62 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	svc := service.NewImageSecurityServiceWithStores(scanner, waivers, scans, inventory)
 	handler := restv1.NewImageSecurityHandler(svc)
 	router := restv1.NewImageSecurityRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &ImageSecurityModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	lc := &runtimeInventoryLifecycle{svc: svc, interval: 15 * time.Minute}
+	return &ImageSecurityModule{
+		svc:        svc,
+		router:     router,
+		routes:     router.KernelRoutes(),
+		lifecycles: []kernel.Lifecycle{lc},
+	}
 }
 
 func (m *ImageSecurityModule) Name() string                         { return "image-security" }
 func (m *ImageSecurityModule) Routes() []kernel.Route               { return m.routes }
 func (m *ImageSecurityModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *ImageSecurityModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *ImageSecurityModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ImageSecurityModule) Provides() []string                   { return []string{"image-security"} }
+
+type runtimeInventoryLifecycle struct {
+	svc      *service.ImageSecurityService
+	interval time.Duration
+	cancel   context.CancelFunc
+	ready    atomic.Bool
+}
+
+func (l *runtimeInventoryLifecycle) Name() string {
+	return "runtime-inventory-freshness-rescan"
+}
+
+func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	l.cancel = cancel
+	l.ready.Store(true)
+	go func() {
+		ticker := time.NewTicker(l.interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				_, _ = l.svc.ListRuntimeInventory(runCtx, "default")
+			}
+		}
+	}()
+	return nil
+}
+
+func (l *runtimeInventoryLifecycle) Stop(_ context.Context) error {
+	l.ready.Store(false)
+	if l.cancel != nil {
+		l.cancel()
+	}
+	return nil
+}
+
+func (l *runtimeInventoryLifecycle) Ready() bool {
+	return l.ready.Load()
+}
 
 func (m *ImageSecurityModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {

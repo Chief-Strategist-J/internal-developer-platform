@@ -120,9 +120,10 @@ const (
 	EndpointCostAllocationRuns       = "/api/v1/cost-allocation/runs"
 	EndpointCostAllocationRunsPrefix = "/api/v1/cost-allocation/runs/"
 
-	EndpointImageSecurityAssess    = "/api/v1/image-security/scans:assess"
-	EndpointImageSecurityWaivers   = "/api/v1/image-security/waivers"
-	EndpointImageSecurityInventory = "/api/v1/image-security/inventory"
+	EndpointImageSecurityAssess            = "/api/v1/image-security/scans:assess"
+	EndpointImageSecurityWaivers           = "/api/v1/image-security/waivers"
+	EndpointImageSecurityInventory         = "/api/v1/image-security/inventory"
+	EndpointImageSecurityInventoryByDigest = "/api/v1/image-security/inventory:by-digest"
 
 	EndpointProjectsInitialize = "/api/v1/projects:initialize"
 	EndpointProjects           = "/api/v1/projects"
