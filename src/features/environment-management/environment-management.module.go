@@ -49,7 +49,7 @@ func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
 		repo = adapters.NewMemoryRepositoryAdapter()
 	}
 
-	var provisioner ports.GCPProjectProvisionerPort = deps.Provisioner
+	provisioner := deps.Provisioner
 	if provisioner == nil {
 		if deps.ResourceManagerBaseURL != "" || deps.ServiceUsageBaseURL != "" || deps.CloudBillingBaseURL != "" {
 			provisioner = adapters.NewGCPHTTPProvisionerAdapter(
