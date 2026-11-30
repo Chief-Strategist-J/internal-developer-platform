@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE CATALOG MODULE (V.3 role 15, X-05)
 package servicecatalog
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 
@@ -53,4 +54,25 @@ func (m *ServiceCatalogModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func (m *ServiceCatalogModule) BridgeProvider() CatalogBridgeProvider {
+	return &catalogBridgeProvider{svc: m.svc}
+}
+
+type catalogBridgeProvider struct {
+	svc *service.ServiceCatalogService
+}
+
+func (p *catalogBridgeProvider) GetServiceOwner(ctx context.Context, tenantID string, serviceID string) (CatalogServiceSummary, error) {
+	desc, err := p.svc.GetService(ctx, tenantID, serviceID)
+	if err != nil {
+		return CatalogServiceSummary{}, err
+	}
+	return CatalogServiceSummary{
+		ID:     desc.ID,
+		Name:   desc.Name,
+		Owner:  desc.Owner,
+		Status: string(desc.Status),
+	}, nil
 }

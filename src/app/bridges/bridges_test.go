@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"internal-developer-platform/src/app/bridges"
+	costallocation "internal-developer-platform/src/features/cost-allocation"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
+	servicecatalog "internal-developer-platform/src/features/service-catalog"
 )
 
 type stubRBACBridgeProvider struct{}
@@ -183,5 +185,52 @@ func TestDeploymentDRBridge_FailsClosedOnNilProviderErrorsKillSwitchAndDeadline(
 	fenced, err = activeBridge.IsWorkloadFenced(tightCtx, "tenant-1", "catalog-service")
 	if err == nil || !fenced {
 		t.Fatalf("expected insufficient deadline budget to fail closed, got fenced=%v err=%v", fenced, err)
+	}
+}
+
+type stubCatalogBridgeProvider struct {
+	owner string
+	err   error
+}
+
+func (s *stubCatalogBridgeProvider) GetServiceOwner(_ context.Context, _ string, serviceID string) (servicecatalog.CatalogServiceSummary, error) {
+	if s.err != nil {
+		return servicecatalog.CatalogServiceSummary{}, s.err
+	}
+	return servicecatalog.CatalogServiceSummary{ID: serviceID, Name: "billing-api", Owner: s.owner, Status: "ACTIVE"}, nil
+}
+
+func TestCostCatalogBridge_AndHardenedBridgesFailClosed(t *testing.T) {
+	var ccPort costallocation.CatalogLabelBridge = bridges.NewCostCatalogBridge(&stubCatalogBridgeProvider{owner: "team-finops"})
+	label, err := ccPort.ValidateServiceOwner(context.Background(), "tenant-1", "svc-1")
+	if err != nil || label.Owner != "team-finops" {
+		t.Fatalf("expected team-finops owner, got label=%+v err=%v", label, err)
+	}
+
+	ccNil := bridges.NewCostCatalogBridge(nil)
+	if _, err := ccNil.ValidateServiceOwner(context.Background(), "tenant-1", "svc-1"); err == nil {
+		t.Fatal("expected nil catalog bridge to fail closed")
+	}
+
+	grNil := bridges.NewGitopsRBACBridge(nil)
+	if res, err := grNil.EvaluateTaskLease(context.Background(), gitopsreconciliation.TaskLeaseRequest{}); err == nil || res.Granted {
+		t.Fatalf("expected nil gitops-rbac bridge to fail closed, got res=%+v err=%v", res, err)
+	}
+
+	wrNil := bridges.NewWorkloadRegimeBridge(nil)
+	if res, err := wrNil.EvaluateWorkloadRegime(context.Background(), kubernetesworkloadprovisioning.RegimeEvaluationRequest{}); err == nil || res.Allowed {
+		t.Fatalf("expected nil workload-regime bridge to fail closed, got res=%+v err=%v", res, err)
+	}
+
+	wpKill := bridges.NewWorkloadPolicyBridge(&stubPolicyBridgeProvider{})
+	wpKill.SetDisabled(true)
+	if _, err := wpKill.GetActiveExceptionForWorkload(context.Background(), "tenant-1", "ns-1", "api-worker"); err == nil {
+		t.Fatal("expected kill-switched workload-policy bridge to fail closed")
+	}
+
+	wrbacKill := bridges.NewWorkloadRBACBridge(&stubRBACBridgeProvider{})
+	wrbacKill.SetDisabled(true)
+	if res, err := wrbacKill.EvaluateAsyncJobDrift(context.Background(), kubernetesworkloadprovisioning.AsyncJobDriftRequest{}); err == nil || !res.Revoked {
+		t.Fatalf("expected kill-switched workload-rbac bridge to fail closed, got res=%+v err=%v", res, err)
 	}
 }
