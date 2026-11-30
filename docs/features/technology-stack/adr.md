@@ -119,3 +119,29 @@ Per Rule 00 & Rule 03, all environment configurations are decoupled from code an
 | `OTEL_EXPORTER_OTLP_ENDPOINT`| All | `http://otel-collector:4317` | OTLP gRPC telemetry endpoint |
 | `LOG_LEVEL` | All | `info` (Prod) / `debug` (Dev) | Structured logging severity threshold |
 | `NODE_OPTIONS` | Portal | `--max-old-space-size=384` | Node.js memory ceiling (75% rule) |
+
+---
+
+## 7. Local Kubernetes (`kind`) Setup, Runtime Architecture & Decision Log
+
+### 7.1 Automated Setup & Port-Forwarding
+- **Bootstrap**: `./scripts/run/k8s-local.sh up` provisions Docker backing services, `kind` cluster `idp-cluster` (host port mappings `30080`/`30443`, CoreDNS `1.1.1.1`/`8.8.8.8`), External Secrets CRDs, `metrics-server`, `ingress-nginx` (`IngressClass: nginx`, `--publish-status-address=127.0.0.1`), ArgoCD, `platform-api` container image, `deploy/k8s/overlays/dev`, port-forwarding (`./scripts/run/port-forward.sh`), and per-feature SQL migrations (`./scripts/migrate/migrate.sh`).
+- **Incremental Operations**:
+  - `./scripts/run/k8s-local.sh reload` — rebuilds `src/main.go`, imports image into `kind`, restarts `platform-api`.
+  - `./scripts/run/k8s-local.sh ingress` — installs/reconciles `ingress-nginx` and waits for controller pod readiness.
+  - `./scripts/run/port-forward.sh start|status` — forwards `platform-api` (`8080`), `argocd` (`8085`), `grafana` (`3000`), `otel-collector` (`4318`), `tempo` (`3200`), `postgres` (`5432`), and `redis` (`6379`).
+  - `./scripts/test/test.curl-api.sh` — runs the full HTTP curl & DB verification suite (including `cost-allocation`, `deployment-strategies` + DR fencing bridge, `autoscaling`, `GET /api/v1/clusters`, and `127.0.0.1:8080` k8s verification with DB cleanup).
+
+### 7.2 How It Works at Runtime
+- **Ingress & Routing**: Inbound HTTP traffic arrives via `ingress-nginx` (`Ingress/platform-api-ingress`, `ADDRESS: localhost`) or `port-forward.sh` (`127.0.0.1:8080`) into `platform-api` (`dev` namespace, 2 replicas with HPA + PDB).
+- **Middleware & Bridges**: `RBACMiddleware` (JWT + PDP) and `IdempotencyMiddleware` guard all `/api/v1/*` routes; cross-feature calls flow exclusively through `src/app/bridges/` (e.g., `deployment-strategies` -> `disaster-recovery` fail-closed fencing guard, `cost-allocation` -> `service-catalog`).
+- **GitOps Reconciliation**: ArgoCD (`internal-developer-platform-dev`) continuously reconciles `deploy/k8s/overlays/dev` from `origin/main` (`selfHeal: true`), so all `dev` configuration (secrets, ingress class) is declarative in Git rather than applied imperatively.
+
+### 7.3 Architectural Decisions (2026-11-30)
+
+| ID | Decision | Root Cause / Context | Alternatives Considered | Outcome & Files |
+|---|---|---|---|---|
+| **ADR-TS-01 (`D-K8S-01`)** | Use `networking.k8s.io/v1` `spec.ingressClassName` (`istio` in base, `nginx` in `dev`) and install `ingress-nginx` in `scripts/run/k8s-local.sh` with `--publish-status-address=127.0.0.1` | `Ingress/platform-api-ingress` remained `Progressing` in ArgoCD because `status.loadBalancer` was `{}` (deprecated `kubernetes.io/ingress.class` annotation, no Ingress controller in `kind`, and no cloud LoadBalancer) | Patching out `Ingress` in `dev`; installing full Istio control plane in `kind` | `Ingress/platform-api-ingress` gets `CLASS: nginx`, `ADDRESS: localhost`; ArgoCD reports `Synced` / `Healthy`. Files: `deploy/k8s/base/ingress/ingress.yaml`, `deploy/k8s/overlays/dev/kustomization.yaml`, `scripts/run/k8s-local.sh` |
+| **ADR-TS-02 (`D-K8S-02`)** | Generate `platform-credentials` (`JWT_SECRET`, `RBAC_BOOTSTRAP_SECRET`) in `deploy/k8s/overlays/dev/kustomization.yaml` | `dev` overlay deleted `ExternalSecret/platform-credentials`, leaving `platform-api` without auth secrets (`401` on `/api/v1/auth/token` and `/api/v1/cost-allocation/runs`) | Imperative `kubectl create secret` (overwritten/untracked by ArgoCD) | Committed in `dev` overlay so ArgoCD syncs and retains auth secrets. File: `deploy/k8s/overlays/dev/kustomization.yaml` |
+| **ADR-TS-03 (`D-API-01`)** | Support `GET /api/v1/clusters` collection listing when `clusterId` is omitted (`ListClusters` -> `200 OK`) and gate `GET` on `ActionRead` | `GetCluster` passed empty `clusterId` to `GetCluster(ctx, "")`, returning `404` on `GET /api/v1/clusters`, and `GET` was gated on `ActionWrite` | Returning `400 Bad Request` when `clusterId` is omitted | `GET /api/v1/clusters` returns `200 OK`; `GET /api/v1/clusters?clusterId=<missing>` still returns `404`. Files: `self-service-provisioning.{service,rest.handler,router}.go` |
+| **ADR-TS-04 (`D-TEST-01`)** | Consolidate `cost-allocation`, `GET /api/v1/clusters` (list), `deployment-strategies` + DR fencing bridge, and `127.0.0.1:8080` verification with PostgreSQL cleanup in `scripts/test/test.curl-api.sh` | New features lacked end-to-end curl coverage and generated test rows required deterministic cleanup | Ad-hoc manual curl checks | Single regression gate `./scripts/test/test.curl-api.sh` with automated cleanup. Files: `scripts/test/test.curl-api.sh`, `scripts/test/test.deployment-strategies.sh` |
