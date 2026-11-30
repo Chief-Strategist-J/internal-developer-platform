@@ -28,6 +28,7 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -65,53 +66,67 @@ func (a *HTTPScannerAdapter) SetDisabled(disabled bool) {
 
 func (a *HTTPScannerAdapter) doJSON(ctx context.Context, integrationID, op, method, path string, reqBody any, dest any) error {
 	start := time.Now()
-	err := observability.WithClientSpan(ctx, "image_security."+op, func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "image-security.adapter."+integrationID+"."+op, func(adapterCtx context.Context) error {
+		instrument.SetAttrs(adapterCtx,
+			attribute.String("app.feature", "image-security"),
+			attribute.String("app.role", "adapter"),
+			attribute.String("integration.id", integrationID),
+		)
 		if a.disabled.Load() {
 			return errors.NewDownstreamUnavailableError(integrationID + " disabled by runtime kill switch")
 		}
 		if a.baseURL == "" {
 			return errors.NewDownstreamUnavailableError(integrationID + " endpoint not configured: fail-closed")
 		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+		if err := resilience.ValidateDeadlineBudget(adapterCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
 			return err
 		}
-		var bodyReader io.Reader
-		if reqBody != nil {
-			raw, mErr := json.Marshal(reqBody)
-			if mErr != nil {
-				return errors.NewInternalError(mErr.Error())
+		return instrument.ClientSpan(adapterCtx, "attempt 1", func(attemptCtx context.Context) error {
+			instrument.SetAttrs(attemptCtx,
+				attribute.Int("attempt.number", 1),
+				attribute.String("http.method", method),
+				attribute.String("integration.id", integrationID),
+			)
+			var bodyReader io.Reader
+			if reqBody != nil {
+				raw, mErr := json.Marshal(reqBody)
+				if mErr != nil {
+					return errors.NewInternalError(mErr.Error())
+				}
+				bodyReader = bytes.NewReader(raw)
 			}
-			bodyReader = bytes.NewReader(raw)
-		}
-		req, rErr := http.NewRequestWithContext(spanCtx, method, a.baseURL+path, bodyReader)
-		if rErr != nil {
-			return errors.NewInternalError(rErr.Error())
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, dErr := a.client.Do(req)
-		if dErr != nil {
-			return errors.NewDownstreamUnavailableError(dErr.Error())
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode == http.StatusTooManyRequests {
-			return errors.NewDownstreamUnavailableError("scanner rate limited (429)")
-		}
-		if resp.StatusCode >= 400 {
-			return errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
-		}
-		limited := io.LimitReader(resp.Body, maxScannerResponseBytes+1)
-		payload, readErr := io.ReadAll(limited)
-		if readErr != nil {
-			return errors.NewDownstreamUnavailableError(readErr.Error())
-		}
-		if len(payload) > maxScannerResponseBytes {
-			return errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
-		}
-		if err := json.Unmarshal(payload, dest); err != nil {
-			return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + err.Error())
-		}
-		return nil
-	}, attribute.String("integration.id", integrationID))
+			req, rErr := http.NewRequestWithContext(attemptCtx, method, a.baseURL+path, bodyReader)
+			if rErr != nil {
+				return errors.NewInternalError(rErr.Error())
+			}
+			req.Header.Set("Content-Type", "application/json")
+			instrument.InjectHTTPHeaders(attemptCtx, req.Header)
+			resp, dErr := a.client.Do(req)
+			if dErr != nil {
+				return errors.NewDownstreamUnavailableError(dErr.Error())
+			}
+			defer func() { _ = resp.Body.Close() }()
+			instrument.SetAttrs(attemptCtx, attribute.Int("http.status_code", resp.StatusCode))
+			if resp.StatusCode == http.StatusTooManyRequests {
+				return errors.NewDownstreamUnavailableError("scanner rate limited (429)")
+			}
+			if resp.StatusCode >= 400 {
+				return errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
+			}
+			limited := io.LimitReader(resp.Body, maxScannerResponseBytes+1)
+			payload, readErr := io.ReadAll(limited)
+			if readErr != nil {
+				return errors.NewDownstreamUnavailableError(readErr.Error())
+			}
+			if len(payload) > maxScannerResponseBytes {
+				return errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
+			}
+			if err := json.Unmarshal(payload, dest); err != nil {
+				return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + err.Error())
+			}
+			return nil
+		})
+	})
 	if err != nil {
 		observability.RecordIntegrationCall(integrationID, op, "error", "unavailable", time.Since(start))
 		return err
