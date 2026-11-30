@@ -17,7 +17,8 @@ DECLARE
         'svc_platform_regime',
         'svc_disaster_recovery',
         'svc_cost_allocation',
-        'svc_image_security'
+        'svc_image_security',
+        'svc_environment_management'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP
