@@ -168,12 +168,15 @@ integrations:
     parameters:
       timeout.request:
         value: "2s"
+        formula: M-42
         source: "decision: src/infra/config/config.go (control-plane read ceiling)"
       slo.success:
         value: 0.9999
+        formula: M-10
         source: "decision: docs/features/deployment-strategies/business-logic.md (P0-12 safety gate)"
       slo.latency:
         value: "50ms"
+        formula: M-29
         source: "measured: src/app/bridges/bridges_test.go (<1ms in-process + local Postgres lookup)"
     idempotency: "read-only:{tenant}:{workload_id}"
     degradation: fail-closed
@@ -211,24 +214,31 @@ integrations:
     parameters:
       timeout.connect:
         value: "100ms"
+        formula: M-42
         source: "decision: src/infra/clients/resilience/types.go"
       timeout.request:
         value: "10s"
+        formula: M-42
         source: "decision: src/infra/clients/kubernetes/client.go"
       retry.max_attempts:
         value: 3
+        formula: M-55
         source: "decision: src/infra/clients/resilience/types.go"
       retry.budget_ratio:
         value: 0.10
+        formula: M-58
         source: "decision: src/infra/clients/resilience/types.go"
       limits.rps:
         value: 50
+        formula: M-76
         source: "decision: config/default.yaml (k8s client QPS ceiling)"
       slo.success:
         value: 0.999
+        formula: M-10
         source: "decision: docs/features/deployment-strategies/business-logic.md"
       slo.latency:
         value: "500ms"
+        formula: M-29
         source: "decision: config/default.yaml"
     idempotency: "k8s-ssa:{tenant}:{workload_id}:{step_index}"
     degradation: fail-closed
@@ -263,24 +273,31 @@ integrations:
     parameters:
       timeout.connect:
         value: "100ms"
+        formula: M-42
         source: "decision: src/infra/clients/resilience/types.go"
       timeout.request:
         value: "5s"
+        formula: M-42
         source: "decision: docs/features/deployment-strategies/business-logic.md (P0-03 abort drain responsiveness)"
       retry.max_attempts:
         value: 3
+        formula: M-55
         source: "decision: src/infra/clients/resilience/types.go"
       retry.budget_ratio:
         value: 0.10
+        formula: M-58
         source: "decision: src/infra/clients/resilience/types.go"
       limits.rps:
         value: 50
+        formula: M-76
         source: "decision: config/default.yaml (k8s client QPS ceiling)"
       slo.success:
         value: 0.999
+        formula: M-10
         source: "decision: docs/features/deployment-strategies/business-logic.md"
       slo.latency:
         value: "250ms"
+        formula: M-29
         source: "decision: docs/features/deployment-strategies/business-logic.md"
     idempotency: "vs-weight:{tenant}:{workload_id}:{weight_pct}"
     degradation: fail-closed
@@ -311,24 +328,31 @@ integrations:
     parameters:
       timeout.connect:
         value: "100ms"
+        formula: M-42
         source: "decision: src/infra/clients/resilience/types.go"
       timeout.request:
         value: "5s"
+        formula: M-42
         source: "decision: docs/features/deployment-strategies/failure-cases.md (EC-01 analysis timeout)"
       retry.max_attempts:
         value: 3
+        formula: M-55
         source: "decision: src/infra/clients/resilience/types.go"
       retry.budget_ratio:
         value: 0.10
+        formula: M-58
         source: "decision: src/infra/clients/resilience/types.go"
       limits.rps:
         value: 20
+        formula: M-76
         source: "decision: deploy/k8s/base/observability/prometheus/rules/deployment-strategies.rules.yaml"
       slo.success:
         value: 0.999
+        formula: M-10
         source: "decision: docs/features/deployment-strategies/failure-cases.md (EC-01)"
       slo.latency:
         value: "500ms"
+        formula: M-29
         source: "decision: docs/features/deployment-strategies/adr.md#adr-003"
     idempotency: "promql-read:{tenant}:{workload_id}:{window}"
     degradation: fail-closed

@@ -73,6 +73,50 @@ func (a *MeshTrafficAdapter) SetDisabled(disabled bool) {
 	a.disabled.Store(disabled)
 }
 
+func (a *MeshTrafficAdapter) CheckMeshHealth(ctx context.Context, tenantID, workloadID string) error {
+	startTime := time.Now()
+	errKind := ""
+
+	err := observability.WithClientSpan(ctx, "deployment_strategies.mesh.check_health", func(spanCtx context.Context) error {
+		if a.disabled.Load() {
+			errKind = "disabled"
+			return errors.NewConflictError("cloud service mesh routing disabled: no fallback")
+		}
+		if !a.limiter.Allow() {
+			errKind = "throttled"
+			return errors.NewDownstreamRateLimitedError("mesh health k8s client rate limit exceeded")
+		}
+		ns := a.resolveNamespace(tenantID)
+		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+			_, getErr := a.dynClient.Resource(virtualServiceGVR).Namespace(ns).Get(opCtx, workloadID, metav1.GetOptions{})
+			if getErr != nil {
+				mappedErr, kind := mapK8sTrafficError(getErr)
+				errKind = kind
+				if k8serrors.IsNotFound(getErr) {
+					return errors.NewConflictError("cloud service mesh virtualservice missing: no fallback")
+				}
+				return mappedErr
+			}
+			return nil
+		})
+	},
+		attribute.String("integration.id", meshIntegrationID),
+		attribute.String("mesh.system", "istio"),
+		attribute.String("tenant.id", tenantID),
+		attribute.String("workload.id", workloadID),
+	)
+
+	if err != nil {
+		if errKind == "" {
+			errKind = "unavailable"
+		}
+		observability.RecordIntegrationCall(meshIntegrationID, "check_mesh_health", "error", errKind, time.Since(startTime))
+		return err
+	}
+	observability.RecordIntegrationCall(meshIntegrationID, "check_mesh_health", "success", "", time.Since(startTime))
+	return nil
+}
+
 func (a *MeshTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, workloadID string, weightPct int) error {
 	startTime := time.Now()
 	errKind := ""

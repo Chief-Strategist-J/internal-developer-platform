@@ -26,6 +26,10 @@ func NewFailClosedDeliveryAdapter(reason string) *FailClosedDeliveryAdapter {
 	return &FailClosedDeliveryAdapter{reason: reason}
 }
 
+func (a *FailClosedDeliveryAdapter) CheckMeshHealth(_ context.Context, _, _ string) error {
+	return errors.NewConflictError(a.reason)
+}
+
 func (a *FailClosedDeliveryAdapter) SetTrafficWeight(_ context.Context, _, _ string, _ int) error {
 	return errors.NewDownstreamUnavailableError(a.reason)
 }

@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/workflows"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
+	"internal-developer-platform/src/shared/errors"
 )
 
 func TestRolloutStateMachine_Transitions(t *testing.T) {
@@ -349,5 +350,102 @@ func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
 	updatedExec, _ := repo.GetExecution(ctx, tenantID, exec.ID)
 	if updatedExec.Status != contracts.RolloutStatusAborted {
 		t.Fatalf("expected ABORTED when DRGuard nil, got %s", updatedExec.Status)
+	}
+}
+
+func TestStartRollout_Case04BreakingMigrationAndTier7MeshGate(t *testing.T) {
+	ctx := context.Background()
+	tenantID := "tenant-gates"
+	repo := adapters.NewMemoryRepositoryAdapter()
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+	drGuard := adapters.NewFakeDRGuardAdapter()
+
+	plan := contracts.RolloutPlan{
+		ID:               "plan-gates",
+		PublicID:         "dplan_0123456789abcdef0123456701",
+		TenantID:         tenantID,
+		Name:             "gates-plan",
+		StrategyType:     contracts.StrategyTypeCanary,
+		FailureThreshold: 1.0,
+		Version:          1,
+		Steps:            []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10, PauseDuration: time.Second}},
+	}
+	_ = repo.CreatePlan(ctx, plan)
+	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, drGuard)
+
+	_, err := svc.StartRollout(ctx, contracts.StartRolloutInput{
+		TenantID:          tenantID,
+		PlanID:            plan.ID,
+		WorkloadID:        "svc-mig",
+		TargetImage:       "gcr.io/svc:v2",
+		MigrationMetadata: "ALTER TABLE orders DROP COLUMN legacy_id",
+	})
+	if err == nil {
+		t.Fatal("expected Case 04 breaking migration to block rollout start")
+	}
+
+	traffic.SetMeshHealthy(false)
+	_, meshErr := svc.StartRollout(ctx, contracts.StartRolloutInput{
+		TenantID:    tenantID,
+		PlanID:      plan.ID,
+		WorkloadID:  "svc-nomesh",
+		TargetImage: "gcr.io/svc:v2",
+	})
+	appErr, ok := meshErr.(*errors.ApplicationError)
+	if !ok || appErr.StatusCode != 409 {
+		t.Fatalf("expected 409 Conflict when mesh unhealthy, got %v", meshErr)
+	}
+}
+
+func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
+	ctx := context.Background()
+	tenantID := "tenant-p03"
+	repo := adapters.NewMemoryRepositoryAdapter()
+	traffic := adapters.NewFakeTrafficAdapter()
+	orchestrator := adapters.NewFakeOrchestratorAdapter()
+	analysis := adapters.NewFakeAnalysisAdapter()
+	drGuard := adapters.NewFakeDRGuardAdapter()
+
+	plan := contracts.RolloutPlan{
+		ID:               "plan-p03",
+		PublicID:         "dplan_0123456789abcdef0123456702",
+		TenantID:         tenantID,
+		Name:             "p03-plan",
+		StrategyType:     contracts.StrategyTypeCanary,
+		FailureThreshold: 1.0,
+		MinSamples:       5,
+		Version:          1,
+		Steps:            []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10, PauseDuration: time.Second}},
+	}
+	_ = repo.CreatePlan(ctx, plan)
+
+	analysis.SetMetricSamples(tenantID, "svc-drain", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.1, 0.1})
+	analysis.SetMetricSamples(tenantID, "svc-drain", workflows.CanaryDrainRPSQuery, []float64{12.5})
+
+	wf := workflows.NewCanaryRolloutWorkflowWithPolicy(traffic, orchestrator, analysis, repo, drGuard, contracts.CanaryPolicyConfig{
+		AbortDrain: 5 * time.Millisecond,
+		AbortMax:   20 * time.Millisecond,
+		MinSamples: 5,
+	})
+	exec := contracts.RolloutExecution{
+		ID:         "exec-p03",
+		PublicID:   "dexec_0123456789abcdef0123456702",
+		TenantID:   tenantID,
+		PlanID:     plan.ID,
+		WorkloadID: "svc-drain",
+		Status:     contracts.RolloutStatusInitializing,
+		Version:    1,
+	}
+	_ = repo.CreateExecution(ctx, exec)
+
+	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID)
+	if err == nil {
+		t.Fatal("expected Case 03 minSamples=5 with 2 samples to fail as inconclusive")
+	}
+	updated, _ := repo.GetExecution(ctx, tenantID, exec.ID)
+	if updated.Status != contracts.RolloutStatusAborting {
+		t.Fatalf("expected status ABORTING while canary RPS > 0 past abortMax, got %s", updated.Status)
 	}
 }

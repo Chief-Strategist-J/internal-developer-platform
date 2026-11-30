@@ -17,6 +17,7 @@ import (
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/machines"
+	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/workflows"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/shared/errors"
@@ -35,7 +36,20 @@ func NewDeploymentStrategiesService(
 	analysis ports.AnalysisPort,
 	drGuard ports.DRGuardPort,
 ) *DeploymentStrategiesService {
-	workflow := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
+	return NewDeploymentStrategiesServiceWithPolicy(repo, traffic, orchestrator, analysis, drGuard, contracts.CanaryPolicyConfig{
+		MinSamples: 1,
+	})
+}
+
+func NewDeploymentStrategiesServiceWithPolicy(
+	repo ports.RepositoryPort,
+	traffic ports.TrafficPort,
+	orchestrator ports.OrchestratorPort,
+	analysis ports.AnalysisPort,
+	drGuard ports.DRGuardPort,
+	policy contracts.CanaryPolicyConfig,
+) *DeploymentStrategiesService {
+	workflow := workflows.NewCanaryRolloutWorkflowWithPolicy(traffic, orchestrator, analysis, repo, drGuard, policy)
 	return &DeploymentStrategiesService{
 		repo:     repo,
 		traffic:  traffic,
@@ -66,6 +80,12 @@ func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, pla
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
 	if err := contracts.ValidateStartRolloutInput(input); err != nil {
 		return nil, errors.NewValidationError(err.Error())
+	}
+	if err := rules.ValidateExpandContractMigration(input.MigrationMetadata); err != nil {
+		return nil, errors.NewValidationError(err.Error())
+	}
+	if err := s.traffic.CheckMeshHealth(ctx, input.TenantID, input.WorkloadID); err != nil {
+		return nil, err
 	}
 	plan, err := s.repo.GetPlan(ctx, input.TenantID, input.PlanID)
 	if err != nil {
