@@ -151,7 +151,11 @@ func describeService() chassis.ServiceSpec {
 				Config:         deps.Config,
 				RBACMiddleware: rbacMW,
 			})
-			imageSecMod := imagesecurity.BuildModule(nil)
+			imageSecMod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{
+				DB:                    deps.DB,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+			})
 
 			selfServiceMod := selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
 				DB:                    deps.DB,

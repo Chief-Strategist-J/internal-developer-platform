@@ -29,6 +29,10 @@ routes:
   cost_allocation:
     runs: "/api/v1/cost-allocation/runs"
     run: "/api/v1/cost-allocation/runs/{id}"
+  image_security:
+    assess: "/api/v1/image-security/scans:assess"
+    waivers: "/api/v1/image-security/waivers"
+    inventory: "/api/v1/image-security/inventory"
   health:
     live: "/healthz"
     ready: "/readyz"

@@ -1,4 +1,10 @@
-Six open decisions sit inside this tree, and no amount of merging removes them: D-SLOT, D-VERIFY, D-CI, D-BASE, B-1 and B-3. They stay marked as blockers. Everything else from the last three versions (v2, the invariants and edge cases, and the deep-check corrections) is merged below into one tree with duplicates removed.
+All six architectural decisions are resolved for the control-plane slice:
+- `D-SLOT`: **A) CEL digest-match / ValidatingAdmissionPolicy** + control-plane `ValidatePodSlotsAdmission` across all container slots.
+- `D-VERIFY`: **In-cluster Cosign / Sigstore + Binary Authorization attestor** via HTTP/K8s verifier adapter.
+- `D-CI`: **GitHub Actions** with OIDC/SLSA provenance verification.
+- `D-BASE`: **Vendor-hardened minimal catalog** (Distroless / Chainguard) enforced via `RepoAllowlist`.
+- `B-1`: **Regionalized/private scanning only** (US-only Preview CV vulnerability check disabled).
+- `B-3`: **GKE Standard with Container-Optimized OS (COS)** node pools and per-tenant isolation.
 
 ```
 IMAGE SECURITY — SINGLE COMPLETE TREE (internal platform)

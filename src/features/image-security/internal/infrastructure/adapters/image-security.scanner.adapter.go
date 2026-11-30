@@ -1,3 +1,11 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY MEMORY TEST ADAPTERS (V.3 role 09)
+
+ 1. Role:
+    - Isolated in-memory adapters for unit testing rules, workflows, and REST handlers without live external dependencies.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
 package adapters
 
 import (
@@ -48,9 +56,7 @@ func (a *MemoryImageScannerAdapter) SetImageSBOM(digest string, sbom contracts.S
 func (a *MemoryImageScannerAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	cveList := a.cves[digest]
-	secretList := a.secrets[digest]
-	return cveList, secretList, nil
+	return a.cves[digest], a.secrets[digest], nil
 }
 
 func (a *MemoryImageScannerAdapter) GetSBOMAttestation(ctx context.Context, digest string) (*contracts.SBOMAttestation, error) {
@@ -61,4 +67,72 @@ func (a *MemoryImageScannerAdapter) GetSBOMAttestation(ctx context.Context, dige
 		return nil, errors.NewNotFoundError("SBOM attestation not found for digest")
 	}
 	return &sbom, nil
+}
+
+type MemoryRepositoryAdapter struct {
+	mu        sync.RWMutex
+	scans     map[string]contracts.StoredScanRecord
+	waivers   map[string]contracts.SecurityExceptionWaiver
+	inventory map[string]contracts.RuntimeDigestInventoryEntry
+}
+
+func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
+	return &MemoryRepositoryAdapter{
+		scans:     make(map[string]contracts.StoredScanRecord),
+		waivers:   make(map[string]contracts.SecurityExceptionWaiver),
+		inventory: make(map[string]contracts.RuntimeDigestInventoryEntry),
+	}
+}
+
+func (a *MemoryRepositoryAdapter) GetActiveWaiver(ctx context.Context, tenantID string, imageDigest string, cveID string) (*contracts.SecurityExceptionWaiver, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	w, ok := a.waivers[tenantID+":"+imageDigest+":"+cveID]
+	if !ok || w.ExpiresAt.Before(time.Now().UTC()) {
+		return nil, nil
+	}
+	return &w, nil
+}
+
+func (a *MemoryRepositoryAdapter) SaveWaiver(ctx context.Context, tenantID string, imageDigest string, waiver contracts.SecurityExceptionWaiver) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.waivers[tenantID+":"+imageDigest+":"+waiver.CVEID] = waiver
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) SaveScanRecord(ctx context.Context, record contracts.StoredScanRecord) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.scans[record.TenantID+":"+record.ImageDigest] = record
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) GetLatestScanByDigest(ctx context.Context, tenantID string, imageDigest string) (*contracts.StoredScanRecord, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	r, ok := a.scans[tenantID+":"+imageDigest]
+	if !ok {
+		return nil, nil
+	}
+	return &r, nil
+}
+
+func (a *MemoryRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.inventory[entry.TenantID+":"+entry.ClusterID+":"+entry.Namespace+":"+entry.WorkloadName+":"+string(entry.Slot)] = entry
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) ListRuntimeInventory(ctx context.Context, tenantID string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := make([]contracts.RuntimeDigestInventoryEntry, 0)
+	for _, entry := range a.inventory {
+		if entry.TenantID == tenantID {
+			out = append(out, entry)
+		}
+	}
+	return out, nil
 }
