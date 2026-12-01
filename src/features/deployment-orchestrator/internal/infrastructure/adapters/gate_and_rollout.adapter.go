@@ -13,6 +13,7 @@ package adapters
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	appsv1 "k8s.io/api/apps/v1"
@@ -118,6 +119,9 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 		replicas := int32(req.Replicas)
 		port := int32(req.Port)
 		imageRef := fmt.Sprintf("%s@%s", req.ImageRepository, req.ImageDigest)
+		if strings.Contains(req.ImageRepository, ":") {
+			imageRef = req.ImageRepository
+		}
 		deploy := &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      req.ServiceName,
@@ -134,8 +138,9 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 					Spec: corev1.PodSpec{
 						Containers: []corev1.Container{
 							{
-								Name:  req.ServiceName,
-								Image: imageRef,
+								Name:            req.ServiceName,
+								Image:           imageRef,
+								ImagePullPolicy: corev1.PullIfNotPresent,
 								Ports: []corev1.ContainerPort{{ContainerPort: port}},
 								LivenessProbe: &corev1.Probe{
 									ProbeHandler: corev1.ProbeHandler{
