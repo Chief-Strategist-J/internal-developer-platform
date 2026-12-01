@@ -10,6 +10,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOSCALING INDEX (V.3 role 13, X-05)
 
 package autoscaling
 
+import "context"
+
+type AutoscalingBridgeProvider interface {
+	EvaluateWorkloadPlan(ctx context.Context, tenantID, namespace, workloadName string, replicas int32) (bool, int, error)
+}
+
 func NewModule(deps ModuleDeps) *AutoscalingModule {
 	return BuildModule(deps)
 }

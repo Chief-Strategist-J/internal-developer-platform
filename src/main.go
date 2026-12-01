@@ -201,12 +201,26 @@ func describeService() chassis.ServiceSpec {
 
 			orchestratorSecurityBridge := bridges.NewOrchestratorImageSecurityBridge(imageSecMod.BridgeProvider())
 			orchestratorPolicyBridge := bridges.NewOrchestratorPolicyBridge(policyMod.BridgeProvider())
+			orchestratorEcosystemBridge := &bridges.OrchestratorEcosystemBridge{
+				Regime:       regimeMod.BridgeProvider(),
+				DR:           drMod.BridgeProvider(),
+				Health:       healthMod.BridgeProvider(),
+				Catalog:      catalogMod.BridgeProvider(),
+				Environment:  envMgmtMod.BridgeProvider(),
+				Provisioning: selfServiceMod.BridgeProvider(),
+				Workload:     workloadMod.BridgeProvider(),
+				GitOps:       gitopsMod.BridgeProvider(),
+				Strategies:   deploymentStrategiesMod.BridgeProvider(),
+				Autoscaling:  autoscalingMod.BridgeProvider(),
+				Cost:         costAllocationMod.BridgeProvider(),
+			}
 			orchestratorMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 				DB:                    deps.DB,
 				Config:                deps.Config,
 				ResilienceCfg:         resConfig,
 				SecurityGate:          orchestratorSecurityBridge,
 				PolicyGate:            orchestratorPolicyBridge,
+				Ecosystem:             orchestratorEcosystemBridge,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})

@@ -14,6 +14,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT STRATEGIES MODULE (V.3 role 15, X
 package deploymentstrategies
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"path/filepath"
@@ -47,6 +48,7 @@ type ModuleDeps struct {
 }
 
 type DeploymentStrategiesModule struct {
+	svc    *service.DeploymentStrategiesService
 	router *restv1.DeploymentStrategiesRouter
 	routes []kernel.Route
 }
@@ -85,6 +87,7 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 
 	return &DeploymentStrategiesModule{
+		svc:    svc,
 		router: router,
 		routes: router.KernelRoutes(),
 	}
@@ -191,4 +194,20 @@ func (m *DeploymentStrategiesModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func (m *DeploymentStrategiesModule) BridgeProvider() StrategiesBridgeProvider {
+	return &strategiesBridgeProvider{svc: m.svc}
+}
+
+type strategiesBridgeProvider struct {
+	svc *service.DeploymentStrategiesService
+}
+
+func (p *strategiesBridgeProvider) CheckRolloutPlanExists(ctx context.Context, tenantID, planID string) (bool, error) {
+	plan, err := p.svc.GetPlan(ctx, tenantID, planID)
+	if err != nil || plan == nil {
+		return false, nil
+	}
+	return true, nil
 }

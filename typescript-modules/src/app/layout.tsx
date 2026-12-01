@@ -66,6 +66,25 @@ export default function RootLayout({
           .stat-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px 20px; }
           .stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin-bottom: 6px; }
           .stat-value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
+          label { display: block; font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+          input, select, textarea {
+            max-width: 100%;
+            min-width: 0;
+            background: var(--bg-canvas);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 14px;
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+          }
+          input::placeholder, textarea::placeholder { color: var(--text-muted); }
+          input:focus, select:focus, textarea:focus {
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+          }
         `}} />
       </head>
       <body>

@@ -11,6 +11,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MODULE (V.3 role 15, 
 package environmentmanagement
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"time"
@@ -80,4 +81,17 @@ func (m *EnvironmentManagementModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func (m *EnvironmentManagementModule) BridgeProvider() EnvironmentBridgeProvider {
+	return &environmentBridgeProvider{svc: m.svc}
+}
+
+type environmentBridgeProvider struct {
+	svc *service.EnvironmentManagementService
+}
+
+func (p *environmentBridgeProvider) CountTenantProjects(ctx context.Context, tenantID string) (int, error) {
+	projects, err := p.svc.ListProjects(ctx, tenantID)
+	return len(projects), err
 }

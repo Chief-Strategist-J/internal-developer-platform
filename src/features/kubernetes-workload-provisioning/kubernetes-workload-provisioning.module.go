@@ -16,6 +16,7 @@ import (
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/api/rest/v1"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
@@ -137,4 +138,17 @@ func (m *WorkloadModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func (m *WorkloadModule) BridgeProvider() WorkloadBridgeProvider {
+	return &workloadBridgeProvider{svc: m.svc}
+}
+
+type workloadBridgeProvider struct {
+	svc *service.WorkloadProvisioningService
+}
+
+func (p *workloadBridgeProvider) CountTenantWorkloads(ctx context.Context, tenantID string) (int, error) {
+	items, err := p.svc.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: tenantID, Limit: 50})
+	return len(items), err
 }

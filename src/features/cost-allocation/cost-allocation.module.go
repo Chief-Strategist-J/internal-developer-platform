@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION MODULE (V.3 role 15, X-05, G
 package costallocation
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 
@@ -31,6 +32,7 @@ type ModuleDeps struct {
 }
 
 type CostAllocationModule struct {
+	svc           *service.CostAllocationService
 	router        *restv1.CostAllocationRouter
 	routes        []kernel.Route
 	catalogBridge CatalogLabelBridge
@@ -43,9 +45,26 @@ func BuildModule(deps ModuleDeps) *CostAllocationModule {
 	} else {
 		repo = adapters.NewMemoryRepositoryAdapter()
 	}
-	handler := restv1.NewCostAllocationHandler(service.NewCostAllocationService(repo))
+	svc := service.NewCostAllocationService(repo)
+	handler := restv1.NewCostAllocationHandler(svc)
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &CostAllocationModule{router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
+	return &CostAllocationModule{svc: svc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
+}
+
+func (m *CostAllocationModule) BridgeProvider() CostBridgeProvider {
+	return &costBridgeProvider{svc: m.svc}
+}
+
+type costBridgeProvider struct {
+	svc *service.CostAllocationService
+}
+
+func (p *costBridgeProvider) CheckAllocationRunExists(ctx context.Context, runID string) (bool, error) {
+	_, err := p.svc.GetRun(ctx, runID)
+	if err != nil {
+		return false, nil
+	}
+	return true, nil
 }
 
 func (m *CostAllocationModule) Name() string {
