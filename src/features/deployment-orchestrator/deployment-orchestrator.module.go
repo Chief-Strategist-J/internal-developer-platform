@@ -1,0 +1,118 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR MODULE (V.3 role 15, X-05)
+
+ 1. Role:
+    - Assembles DeploymentOrchestratorService with Postgres/memory store, security/policy
+      bridge adapters, live Kubernetes rollout adapter, and REST router, satisfying kernel.Module.
+ 2. Invariants:
+    - Zero goroutines or tickers in constructors (G-11); zero inline comments below header.
+*/
+package deploymentorchestrator
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	restv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/rest/v1"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type ModuleDeps struct {
+	DB                    *sql.DB
+	Config                *config.AppConfig
+	ResilienceCfg         resilience.ResilienceConfig
+	KubeClient            *k8sclient.KubernetesClient
+	SecurityGate          SecurityGateBridge
+	PolicyGate            PolicyGateBridge
+	RolloutExecutor       ports.RolloutExecutorPort
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+}
+
+type DeploymentOrchestratorModule struct {
+	svc    *service.DeploymentOrchestratorService
+	router *restv1.DeploymentOrchestratorRouter
+	routes []kernel.Route
+}
+
+func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
+	var repo ports.OrchestratorRepositoryPort
+	if deps.DB != nil {
+		repo = adapters.NewPostgresOrchestratorRepository(deps.DB)
+	} else {
+		repo = adapters.NewMemoryOrchestratorRepository()
+	}
+
+	var secFn adapters.SecurityCheckFunc
+	if deps.SecurityGate != nil {
+		secFn = func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+			res, err := deps.SecurityGate.AssessWorkloadImage(ctx, SecurityGateRequest{
+				TenantID:        req.TenantID,
+				Namespace:       req.Namespace,
+				ImageRepository: req.ImageRepository,
+				ImageDigest:     req.ImageDigest,
+			})
+			return res.Admitted, res.BlockReason, err
+		}
+	}
+
+	var polFn adapters.PolicyCheckFunc
+	if deps.PolicyGate != nil {
+		polFn = func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+			res, err := deps.PolicyGate.CheckWorkloadPolicy(ctx, PolicyGateRequest{
+				TenantID:     req.TenantID,
+				Namespace:    req.Namespace,
+				WorkloadName: req.ServiceName,
+			})
+			return res.Allowed, res.BlockReason, err
+		}
+	}
+
+	rollout := deps.RolloutExecutor
+	if rollout == nil {
+		kubeClient := deps.KubeClient
+		if kubeClient == nil && deps.Config != nil {
+			if realClient, err := k8sclient.NewKubernetesClientFromConfig(
+				deps.Config.Kubernetes.KubeconfigPath,
+				deps.Config.Kubernetes.Endpoint,
+				deps.ResilienceCfg,
+			); err == nil {
+				kubeClient = realClient
+			}
+		}
+		rollout = adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
+	}
+
+	svc := service.NewDeploymentOrchestratorService(
+		repo,
+		adapters.NewSecurityGateBridgeAdapter(secFn),
+		adapters.NewPolicyGateBridgeAdapter(polFn),
+		rollout,
+	)
+	handler := restv1.NewDeploymentOrchestratorHandler(svc)
+	router := restv1.NewDeploymentOrchestratorRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return &DeploymentOrchestratorModule{
+		svc:    svc,
+		router: router,
+		routes: router.KernelRoutes(),
+	}
+}
+
+func (m *DeploymentOrchestratorModule) Name() string                         { return "deployment-orchestrator" }
+func (m *DeploymentOrchestratorModule) Routes() []kernel.Route               { return m.routes }
+func (m *DeploymentOrchestratorModule) EventHandlers() []kernel.EventHandler { return nil }
+func (m *DeploymentOrchestratorModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *DeploymentOrchestratorModule) Provides() []string                   { return []string{"deployment-orchestrator"} }
+
+func (m *DeploymentOrchestratorModule) RegisterRoutes(mux *http.ServeMux) {
+	m.router.RegisterRoutes(mux)
+}

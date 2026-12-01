@@ -1,0 +1,221 @@
+feature: deployment-orchestrator
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides:
+  - deployment-orchestrator
+exposes: []
+asks:
+  - image-security
+  - policy-as-code
+
+events:
+  produces: []
+  consumes: []
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: security_gate
+    adapters: [bridge]
+  - name: policy_gate
+    adapters: [bridge]
+  - name: rollout
+    adapters: [kubernetes, memory]
+
+lifecycles: []
+
+tiers: [rules, machine, postgres, rest]
+
+integrations:
+  - deployment-orchestrator-postgres
+  - deployment-orchestrator-image-security
+  - deployment-orchestrator-policy-as-code
+  - deployment-orchestrator-workload-provisioning
+  - deployment-orchestrator-deployment-strategies
+
+entities:
+  - entity: deployment_runs
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: deployment_runs
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_runs_pk, do_runs_id_fmt_ck, do_runs_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_runs_tenant_trimmed_ck, do_runs_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [do_runs_service_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [do_runs_ns_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: environment
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [do_runs_env_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: image_repository
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [do_runs_digest_sha256_ck]
+        mutability: immutable
+        data_class: internal
+      - name: port
+        type: integer
+        null: no
+        default: "8080"
+        normalize: none
+        constraints: [do_runs_port_ck]
+        mutability: immutable
+        data_class: internal
+      - name: replicas
+        type: integer
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [do_runs_replicas_ck]
+        mutability: immutable
+        data_class: internal
+      - name: strategy
+        type: varchar(32)
+        null: no
+        default: "'rolling'"
+        normalize: lower_trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING'"
+        normalize: none
+        constraints: [do_runs_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: endpoint_url
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: failure_reason
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: stages_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [do_runs_version_pos_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every deployment run has at least one transition record or matches PENDING"
+        enforced_by: FlowCheckDeploymentRunsWithoutTransitions
+  - entity: deployment_run_transitions
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: deployment_runs
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_trans_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: run_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_trans_run_fk]
+        mutability: immutable
+        data_class: internal
+      - name: from_status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_trans_from_ck]
+        mutability: immutable
+        data_class: internal
+      - name: to_status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_trans_to_ck]
+        mutability: immutable
+        data_class: internal
+    owner: "@platform-core"

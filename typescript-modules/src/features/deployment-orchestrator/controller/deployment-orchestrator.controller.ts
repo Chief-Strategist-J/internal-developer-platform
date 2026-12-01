@@ -1,0 +1,41 @@
+import { DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
+import { DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
+
+export class DeploymentOrchestratorController {
+  constructor(
+    private readonly state: DeploymentOrchestratorState,
+    private readonly api: DeploymentOrchestratorApiPort
+  ) {}
+
+  public async triggerDeployment(input: DeployRunRequestModel, token: string): Promise<DeploymentRunModel | null> {
+    this.state.isLoading = true;
+    this.state.hasError = false;
+    this.state.errorMessage = null;
+    const res = await this.api.triggerDeployment(input, token);
+    this.state.isLoading = false;
+    if (!res.success) {
+      this.state.hasError = true;
+      this.state.errorMessage = res.error.message;
+      return null;
+    }
+    this.state.activeRun = res.data;
+    this.state.runs = [res.data, ...this.state.runs.filter(r => r.id !== res.data.id)];
+    return res.data;
+  }
+
+  public async fetchRuns(tenantId: string, token: string): Promise<DeploymentRunModel[]> {
+    this.state.isLoading = true;
+    this.state.hasError = false;
+    this.state.errorMessage = null;
+    const res = await this.api.listDeployments(tenantId, token);
+    this.state.isLoading = false;
+    if (!res.success) {
+      this.state.hasError = true;
+      this.state.errorMessage = res.error.message;
+      return [];
+    }
+    this.state.runs = res.data;
+    return res.data;
+  }
+}

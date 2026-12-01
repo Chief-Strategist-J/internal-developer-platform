@@ -127,6 +127,9 @@ const (
 
 	EndpointProjectsInitialize = "/api/v1/projects:initialize"
 	EndpointProjects           = "/api/v1/projects"
+
+	EndpointDeployments       = "/api/v1/deployments"
+	EndpointDeploymentsPrefix = "/api/v1/deployments/"
 )
 
 const (

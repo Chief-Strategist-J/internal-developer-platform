@@ -2460,6 +2460,52 @@ paths:
       responses:
         '200':
           description: Tenant projects
+  /api/v1/deployments:
+    post:
+      summary: Trigger unified single-command deployment orchestration run
+      tags: [deployment-orchestrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentRunRequest'
+      responses:
+        '201':
+          description: Deployment orchestration run accepted or completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '400':
+          description: Invalid deployment specification
+        '403':
+          description: Blocked by image-security or policy-as-code gate
+    get:
+      summary: List deployment orchestration runs for tenant
+      tags: [deployment-orchestrator]
+      responses:
+        '200':
+          description: Deployment orchestration runs
+  /api/v1/deployments/{id}:
+    get:
+      summary: Get deployment orchestration run status and stage results
+      tags: [deployment-orchestrator]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deployment orchestration run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '404':
+          description: Deployment run not found
 components:
 
   schemas:
@@ -4314,5 +4360,103 @@ components:
           type: integer
         data:
           $ref: '#/components/schemas/CostAllocationReplayReport'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    DeploymentRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - tenant_id
+        - service_name
+        - environment
+        - image_repository
+        - image_digest
+      properties:
+        tenant_id:
+          type: string
+        service_name:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        image_repository:
+          type: string
+        image_digest:
+          type: string
+        port:
+          type: integer
+        replicas:
+          type: integer
+        strategy:
+          type: string
+        wait:
+          type: boolean
+    DeploymentStageResult:
+      type: object
+      additionalProperties: false
+      required:
+        - stage
+        - status
+        - duration_ms
+      properties:
+        stage:
+          type: string
+        status:
+          type: string
+        message:
+          type: string
+        duration_ms:
+          type: integer
+    DeploymentRun:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenant_id
+        - service_name
+        - environment
+        - status
+        - stages
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        service_name:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        image_repository:
+          type: string
+        image_digest:
+          type: string
+        status:
+          type: string
+        endpoint_url:
+          type: string
+        failure_reason:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeploymentStageResult'
+    DeploymentRunResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/DeploymentRun'
         meta:
           $ref: '#/components/schemas/ResponseMeta'

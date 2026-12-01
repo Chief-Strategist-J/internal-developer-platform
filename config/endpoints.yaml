@@ -37,6 +37,9 @@ routes:
   environment_management:
     projects_initialize: "/api/v1/projects:initialize"
     projects: "/api/v1/projects"
+  deployment_orchestrator:
+    deployments: "/api/v1/deployments"
+    deployment_run: "/api/v1/deployments/{id}"
   health:
     live: "/healthz"
     ready: "/readyz"
