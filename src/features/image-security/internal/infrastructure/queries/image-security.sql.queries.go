@@ -9,6 +9,69 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY INTEGRITY QUERIES (V.3 role 1
 package queries
 
 const (
+	SetTenantContext = `SELECT set_config('app.current_tenant', $1, true)`
+
+	SelectActiveWaiver = `
+		SELECT id, cve_id, approved_by, reason, compensating_controls, expires_at
+		FROM image_security.security_waivers
+		WHERE tenant_id = $1 AND image_digest = $2 AND cve_id = $3 AND expires_at > NOW()
+		LIMIT 1`
+
+	UpsertSecurityWaiver = `
+		INSERT INTO image_security.security_waivers (
+			id, public_id, tenant_id, image_digest, cve_id, approved_by, reason, compensating_controls, expires_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (tenant_id, image_digest, cve_id)
+		DO UPDATE SET approved_by = EXCLUDED.approved_by,
+		              reason = EXCLUDED.reason,
+		              compensating_controls = EXCLUDED.compensating_controls,
+		              expires_at = EXCLUDED.expires_at,
+		              version = image_security.security_waivers.version + 1,
+		              updated_at = NOW()`
+
+	InsertImageScan = `
+		INSERT INTO image_security.image_scans (
+			id, public_id, tenant_id, namespace, image_repository, image_digest,
+			status, admitted, block_reason, highest_priority,
+			prio0_count, prio1_count, prio2_count, prio_u_count,
+			secrets_count, has_valid_sbom, waiver_applied
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`
+
+	InsertImageScanTransition = `
+		INSERT INTO image_security.image_scan_transitions (
+			id, tenant_id, scan_id, from_status, to_status, reason
+		) VALUES ($1, $2, $3, $4, $5, $6)`
+
+	SelectLatestScanByDigest = `
+		SELECT id, public_id, tenant_id, namespace, image_repository, image_digest,
+		       status, admitted, block_reason, highest_priority,
+		       prio0_count, prio1_count, prio2_count, prio_u_count,
+		       secrets_count, has_valid_sbom, waiver_applied, created_at
+		FROM image_security.image_scans
+		WHERE tenant_id = $1 AND image_digest = $2
+		ORDER BY created_at DESC LIMIT 1`
+
+	UpsertRuntimeDigestInventory = `
+		INSERT INTO image_security.runtime_digest_inventory (
+			id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (tenant_id, cluster_id, namespace, workload_name, slot)
+		DO UPDATE SET image_digest = EXCLUDED.image_digest,
+		              last_scanned_at = EXCLUDED.last_scanned_at,
+		              updated_at = NOW()`
+
+	ListRuntimeDigestInventory = `
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		FROM image_security.runtime_digest_inventory
+		WHERE tenant_id = $1
+		ORDER BY updated_at DESC`
+
+	FindRuntimeDigestInventoryByDigest = `
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		FROM image_security.runtime_digest_inventory
+		WHERE tenant_id = $1 AND image_digest = $2
+		ORDER BY updated_at DESC`
+
 	FlowCheckImageSecurityScansWithoutTransitions = `
 		SELECT s.id
 		FROM image_security.image_scans s
