@@ -49,24 +49,34 @@ type autoscalingBridgeProvider struct {
 }
 
 func (p *autoscalingBridgeProvider) EvaluateWorkloadPlan(ctx context.Context, tenantID, namespace, workloadName string, replicas int32) (bool, int, error) {
-	eval, err := p.svc.EvaluatePlan(ctx, contracts.EvaluatePlanInput{
+	eval, err := p.svc.EvaluatePlan(ctx, defaultEvaluatePlanInput(tenantID, namespace, workloadName, replicas))
+	return eval.Allowed, len(eval.Violations), err
+}
+
+func defaultEvaluatePlanInput(tenantID, namespace, workloadName string, replicas int32) contracts.EvaluatePlanInput {
+	return contracts.EvaluatePlanInput{
 		Plan: contracts.ScalingPlan{
-			TenantID:       tenantID,
-			Workload:       contracts.WorkloadRef{Namespace: namespace, Name: workloadName, Kind: "Deployment"},
-			Environment:    contracts.EnvironmentNonProduction,
-			Tier:           "standard",
-			ReplicaWriters: []contracts.ReplicaWriter{contracts.ReplicaWriterHPA},
-			MinReplicas:    replicas,
-			MaxReplicas:    replicas + 2,
-			Zones:          1,
-			SynchronousAPI: true,
+			TenantID:          tenantID,
+			Workload:          contracts.WorkloadRef{Namespace: namespace, Name: workloadName, Kind: "Deployment"},
+			Environment:       contracts.EnvironmentNonProduction,
+			Tier:              "standard",
+			ReplicaWriters:    []contracts.ReplicaWriter{contracts.ReplicaWriterHPA},
+			MinReplicas:       replicas,
+			MaxReplicas:       replicas + 2,
+			Zones:             1,
+			SynchronousAPI:    true,
 			HorizontalMetrics: []string{"cpu"},
-			Requests:       contracts.ContainerRequests{CPUMilli: 250, MemoryBytes: 268435456},
+			Requests:          contracts.ContainerRequests{CPUMilli: 250, MemoryBytes: 268435456},
+			Vertical:          contracts.VerticalScaling{Mode: contracts.VPAModeOff},
 		},
 		Policy: contracts.TierPolicy{Tier: "standard", MinReplicasFloor: 1, MinZones: 1},
 		Signal: contracts.SignalObservation{State: contracts.SignalStateAvailable, CurrentReplicas: replicas, ProposedReplicas: replicas},
-	})
-	return eval.Allowed, len(eval.Violations), err
+		Cluster: contracts.ClusterState{
+			Budget:     contracts.Budget{Currency: "USD", ProjectedMaxSpendMinor: 10000, TenantBudgetMinor: 100000},
+			Disruption: contracts.DisruptionPolicy{AllowedDisruptions: 1},
+			IP:         contracts.IPPlan{NodePoolMaxNodes: 10, PodsPerNodeRange: 30, PodRangeSize: 256},
+		},
+	}
 }
 
 func (m *AutoscalingModule) Name() string {
