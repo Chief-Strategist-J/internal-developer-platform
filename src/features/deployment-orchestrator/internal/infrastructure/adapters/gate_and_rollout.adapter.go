@@ -29,6 +29,31 @@ import (
 
 type SecurityCheckFunc func(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
 type PolicyCheckFunc func(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+type PreDeployHookFunc func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error)
+type PostDeployHookFunc func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error)
+
+type EcosystemBridgeAdapter struct {
+	preFn  PreDeployHookFunc
+	postFn PostDeployHookFunc
+}
+
+func NewEcosystemBridgeAdapter(preFn PreDeployHookFunc, postFn PostDeployHookFunc) *EcosystemBridgeAdapter {
+	return &EcosystemBridgeAdapter{preFn: preFn, postFn: postFn}
+}
+
+func (a *EcosystemBridgeAdapter) RunPreDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+	if a.preFn == nil {
+		return nil, "", nil
+	}
+	return a.preFn(ctx, runID, req)
+}
+
+func (a *EcosystemBridgeAdapter) RunPostDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error) {
+	if a.postFn == nil {
+		return nil, nil
+	}
+	return a.postFn(ctx, runID, req)
+}
 
 type SecurityGateBridgeAdapter struct {
 	fn SecurityCheckFunc

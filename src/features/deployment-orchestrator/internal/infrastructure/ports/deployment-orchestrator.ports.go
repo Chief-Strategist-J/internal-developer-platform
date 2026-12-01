@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR PORTS (V.3 role 08)
 
  1. Role:
-    - Defines repository, security gate, policy gate, and rollout ports owned by deployment-orchestrator.
+    - Defines repository, security gate, policy gate, ecosystem governance, and rollout ports.
  2. Invariants:
     - Zero concrete adapter imports; zero inline comments below this header.
 */
@@ -27,6 +27,11 @@ type SecurityGatePort interface {
 
 type PolicyGatePort interface {
 	CheckPolicyAdmission(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+}
+
+type EcosystemGovernancePort interface {
+	RunPreDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error)
+	RunPostDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error)
 }
 
 type RolloutExecutorPort interface {

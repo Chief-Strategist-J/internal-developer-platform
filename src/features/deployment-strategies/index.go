@@ -16,6 +16,10 @@ type DRGuardBridge interface {
 	IsWorkloadFenced(ctx context.Context, tenantID, workloadID string) (bool, error)
 }
 
+type StrategiesBridgeProvider interface {
+	CheckRolloutPlanExists(ctx context.Context, tenantID, planID string) (bool, error)
+}
+
 func NewModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	return BuildModule(deps)
 }

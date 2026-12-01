@@ -35,13 +35,34 @@ type PolicyGateRequest struct {
 }
 
 type PolicyGateResult struct {
-	Allowed       bool
-	ExceptionID   string
-	BlockReason   string
+	Allowed     bool
+	ExceptionID string
+	BlockReason string
 }
 
 type PolicyGateBridge interface {
 	CheckWorkloadPolicy(ctx context.Context, req PolicyGateRequest) (PolicyGateResult, error)
+}
+
+type EcosystemStageReport struct {
+	Module  string
+	Allowed bool
+	Status  string
+	Message string
+}
+
+type EcosystemRequest struct {
+	TenantID    string
+	Namespace   string
+	ServiceName string
+	Environment string
+	Replicas    int32
+	RunID       string
+}
+
+type EcosystemBridge interface {
+	EvaluatePreDeployGovernance(ctx context.Context, req EcosystemRequest) ([]EcosystemStageReport, string, error)
+	EvaluatePostDeployGovernance(ctx context.Context, req EcosystemRequest) ([]EcosystemStageReport, error)
 }
 
 func NewModule(deps ModuleDeps) *DeploymentOrchestratorModule {

@@ -33,6 +33,7 @@ type ModuleDeps struct {
 	KubeClient            *k8sclient.KubernetesClient
 	SecurityGate          SecurityGateBridge
 	PolicyGate            PolicyGateBridge
+	Ecosystem             EcosystemBridge
 	RolloutExecutor       ports.RolloutExecutorPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
@@ -92,10 +93,38 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 		rollout = adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
 	}
 
+	var preFn adapters.PreDeployHookFunc
+	var postFn adapters.PostDeployHookFunc
+	if deps.Ecosystem != nil {
+		preFn = func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+			reports, reason, err := deps.Ecosystem.EvaluatePreDeployGovernance(ctx, EcosystemRequest{
+				TenantID:    req.TenantID,
+				Namespace:   req.Namespace,
+				ServiceName: req.ServiceName,
+				Environment: req.Environment,
+				Replicas:    int32(req.Replicas),
+				RunID:       runID,
+			})
+			return mapReportsToStages(reports), reason, err
+		}
+		postFn = func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error) {
+			reports, err := deps.Ecosystem.EvaluatePostDeployGovernance(ctx, EcosystemRequest{
+				TenantID:    req.TenantID,
+				Namespace:   req.Namespace,
+				ServiceName: req.ServiceName,
+				Environment: req.Environment,
+				Replicas:    int32(req.Replicas),
+				RunID:       runID,
+			})
+			return mapReportsToStages(reports), err
+		}
+	}
+
 	svc := service.NewDeploymentOrchestratorService(
 		repo,
 		adapters.NewSecurityGateBridgeAdapter(secFn),
 		adapters.NewPolicyGateBridgeAdapter(polFn),
+		adapters.NewEcosystemBridgeAdapter(preFn, postFn),
 		rollout,
 	)
 	handler := restv1.NewDeploymentOrchestratorHandler(svc)
@@ -115,4 +144,25 @@ func (m *DeploymentOrchestratorModule) Provides() []string                   { r
 
 func (m *DeploymentOrchestratorModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)
+}
+
+func mapReportsToStages(reports []EcosystemStageReport) []contracts.StageResult {
+	out := make([]contracts.StageResult, 0, len(reports))
+	for _, r := range reports {
+		status := contracts.StageStatusPassed
+		switch r.Status {
+		case "BLOCKED":
+			status = contracts.StageStatusBlocked
+		case "FAILED":
+			status = contracts.StageStatusFailed
+		case "QUEUED":
+			status = contracts.StageStatusQueued
+		}
+		out = append(out, contracts.StageResult{
+			Stage:   r.Module,
+			Status:  status,
+			Message: r.Message,
+		})
+	}
+	return out
 }

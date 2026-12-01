@@ -9,6 +9,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT INDEX (V.3 role 13, X
 */
 package environmentmanagement
 
+import "context"
+
+type EnvironmentBridgeProvider interface {
+	CountTenantProjects(ctx context.Context, tenantID string) (int, error)
+}
+
 func NewModule(deps ModuleDeps) *EnvironmentManagementModule {
 	return BuildModule(deps)
 }

@@ -59,3 +59,7 @@ type ActivePolicyException struct {
 type PolicyExceptionBridge interface {
 	GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*ActivePolicyException, error)
 }
+
+type WorkloadBridgeProvider interface {
+	CountTenantWorkloads(ctx context.Context, tenantID string) (int, error)
+}

@@ -27,3 +27,7 @@ type TaskLeaseResult struct {
 type TaskLeaseBridge interface {
 	EvaluateTaskLease(ctx context.Context, req TaskLeaseRequest) (TaskLeaseResult, error)
 }
+
+type GitOpsBridgeProvider interface {
+	CountTenantReconciliations(ctx context.Context, tenantID string) (int, error)
+}
