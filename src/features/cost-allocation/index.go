@@ -23,6 +23,10 @@ type CatalogLabelBridge interface {
 	ValidateServiceOwner(ctx context.Context, tenantID string, serviceID string) (CatalogServiceLabel, error)
 }
 
+type CostBridgeProvider interface {
+	CheckAllocationRunExists(ctx context.Context, runID string) (bool, error)
+}
+
 func NewModule(deps ModuleDeps) *CostAllocationModule {
 	return BuildModule(deps)
 }

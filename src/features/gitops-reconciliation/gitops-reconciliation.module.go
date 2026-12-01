@@ -16,6 +16,7 @@ import (
 	"time"
 
 	restv1 "internal-developer-platform/src/features/gitops-reconciliation/internal/api/rest/v1"
+	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/adapters"
 	gitopsLifecycle "internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/ports"
@@ -105,4 +106,17 @@ func (m *GitOpsModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func (m *GitOpsModule) BridgeProvider() GitOpsBridgeProvider {
+	return &gitopsBridgeProvider{svc: m.svc}
+}
+
+type gitopsBridgeProvider struct {
+	svc *service.GitOpsReconciliationService
+}
+
+func (p *gitopsBridgeProvider) CountTenantReconciliations(ctx context.Context, tenantID string) (int, error) {
+	items, err := p.svc.ListReconciliations(ctx, contracts.FilterCriteria{TenantID: tenantID, Limit: 50})
+	return len(items), err
 }
