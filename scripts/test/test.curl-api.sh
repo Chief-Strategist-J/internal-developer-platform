@@ -1509,10 +1509,87 @@ IMG_ASSESS_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
     \"vulnerabilities\": []
   }")
 echo "${IMG_ASSESS_RESP}"
-if echo "${IMG_ASSESS_RESP}" | grep -qE "200 OK|422 Unprocessable Entity"; then
-    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:assess returned valid verdict"
+if echo "${IMG_ASSESS_RESP}" | grep -qE "200 OK|422 Unprocessable Entity" && echo "${IMG_ASSESS_RESP}" | grep -qi "X-Trace-Id:"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:assess returned valid verdict + X-Trace-Id"
 else
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK or 422 for /api/v1/image-security/scans:assess"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK or 422 with X-Trace-Id for /api/v1/image-security/scans:assess"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 64] POST /api/v1/image-security/waivers -> Create Security Waiver"
+echo "--------------------------------------------------------------------------------"
+IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/waivers" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -d "{
+    \"tenantId\": \"${IMG_TENANT}\",
+    \"imageDigest\": \"${IMG_DIGEST}\",
+    \"waiver\": {
+      \"cveId\": \"CVE-2026-0001\",
+      \"approvedBy\": \"secops-lead\",
+      \"reason\": \"curl-api-verification\",
+      \"compensatingControls\": \"network-policy-isolated\",
+      \"expiresAt\": \"2027-01-01T00:00:00Z\"
+    }
+  }")
+echo "${IMG_WAIVER_RESP}"
+if echo "${IMG_WAIVER_RESP}" | grep -q "201 Created" && echo "${IMG_WAIVER_RESP}" | grep -qi "X-Trace-Id:"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/waivers returned 201 Created + X-Trace-Id"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with X-Trace-Id for /api/v1/image-security/waivers"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 65] POST /api/v1/image-security/inventory -> Record Runtime Inventory"
+echo "--------------------------------------------------------------------------------"
+IMG_INV_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -d "{
+    \"tenantId\": \"${IMG_TENANT}\",
+    \"clusterId\": \"prod-us-central1\",
+    \"namespace\": \"payments\",
+    \"workloadName\": \"payments-api\",
+    \"slot\": \"app\",
+    \"imageDigest\": \"${IMG_DIGEST}\"
+  }")
+echo "${IMG_INV_POST_RESP}"
+if echo "${IMG_INV_POST_RESP}" | grep -q "201 Created" && echo "${IMG_INV_POST_RESP}" | grep -qi "X-Trace-Id:"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/inventory returned 201 Created + X-Trace-Id"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with X-Trace-Id for /api/v1/image-security/inventory"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 66] GET /api/v1/image-security/inventory & inventory:by-digest"
+echo "--------------------------------------------------------------------------------"
+IMG_INV_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory?tenantId=${IMG_TENANT}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+echo "${IMG_INV_GET_RESP}"
+if echo "${IMG_INV_GET_RESP}" | grep -q "200 OK" && echo "${IMG_INV_GET_RESP}" | grep -qi "X-Trace-Id:"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory returned 200 OK + X-Trace-Id"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with X-Trace-Id for GET /api/v1/image-security/inventory"
+    exit 1
+fi
+
+IMG_DIGEST_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/inventory:by-digest?tenantId=${IMG_TENANT}&digest=${IMG_DIGEST}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+echo "${IMG_DIGEST_GET_RESP}"
+if echo "${IMG_DIGEST_GET_RESP}" | grep -q "200 OK" && echo "${IMG_DIGEST_GET_RESP}" | grep -qi "X-Trace-Id:"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory:by-digest returned 200 OK + X-Trace-Id"
+else
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with X-Trace-Id for GET /api/v1/image-security/inventory:by-digest"
     exit 1
 fi
 
