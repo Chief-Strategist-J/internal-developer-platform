@@ -83,7 +83,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 		kubeClient := deps.KubeClient
 		if kubeClient == nil && deps.Config != nil {
 			masterURL := deps.Config.Kubernetes.Endpoint
-			if deps.Config.Kubernetes.KubeconfigPath != "" {
+			if deps.Config.Kubernetes.KubeconfigPath != "" || masterURL == "https://k8s-api.internal:6443" {
 				masterURL = ""
 			}
 			if realClient, err := k8sclient.NewKubernetesClientFromConfig(
