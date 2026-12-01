@@ -1,71 +1,79 @@
 # Internal Developer Platform (IDP)
 
-> **Status**: Feature modules are implemented under `src/features/`; the unified single-command orchestrator (`POST /v1/deployments` / `idp up`) is the active target architecture described below.
+> **Status**: `deployment-orchestrator` (`POST /api/v1/deployments`, `GET /api/v1/deployments/{id}`), live `k8s.io/client-go` rollout, `examples/demo-service`, the Next.js portal UI (`typescript-modules/`), and all **14 active Go modules** in `src/main.go` are wired and verified. **11** additional feature directories remain pending wiring into `src/main.go` and the orchestrator.
 
 ## Target Goal
 
-Enable any developer to go from **application code + `Dockerfile`** to a **scanned, policy-compliant, observable production workload** in **2–10 minutes** using a single command or API call—without writing Kubernetes YAML, Terraform, OPA rules, or rollback scripts.
+Enable any developer to go from **application code + `Dockerfile`** (see `examples/demo-service/`) to a **scanned, policy-compliant, observable production workload** in **2–10 minutes** using a single command or API call—without writing Kubernetes YAML, Terraform, OPA rules, or rollback scripts.
 
 ---
 
 ## Architecture & End-to-End Flow
 
+> **Legend**: Green (`[DONE]`) = wired in `src/main.go` & `deployment-orchestrator` | Amber (`[PENDING]`) = folder exists in `src/features/`, not yet wired.
+
 ```mermaid
 flowchart TB
-    Dev["Developer<br/>(App Code + Dockerfile)"] -->|"idp up / UI"| Portal["developer-portal<br/>& service-catalog"]
-    Portal -->|"POST /v1/deployments"| Orch["Single Orchestrator"]
+    Dev["Developer<br/>(examples/demo-service + Dockerfile)"] -->|"UI / REST"| Portal["developer-portal & service-catalog [DONE]"]
+    Portal -->|"POST /api/v1/deployments"| Orch["deployment-orchestrator [DONE]"]
 
     subgraph L0["Layer 0: Auth & Context (Sync)"]
         direction LR
-        id_int["identity-integration"]
-        rbac["role-based-access-control"]
-        regime["platform-regime"]
+        rbac["role-based-access-control [DONE]"]
+        regime["platform-regime [DONE]"]
+        id_int["identity-integration [PENDING]"]
     end
 
     subgraph L1["Layer 1: Pre-Deploy Gates (Sync Parallel)"]
         direction LR
-        tmpl["service-templates"]
-        imgsec["image-security"]
-        pac["policy-as-code"]
-        sec["secrets-management"]
+        imgsec["image-security [DONE]"]
+        pac["policy-as-code [DONE]"]
+        dr["disaster-recovery [DONE]"]
+        hc["health-checks [DONE]"]
+        tmpl["service-templates [PENDING]"]
+        sec["secrets-management [PENDING]"]
     end
 
     subgraph L2["Layer 2: Provision & Rollout (Sync)"]
         direction LR
-        envm["environment-management"]
-        ssp["self-service-provisioning"]
-        iac["infrastructure-as-code"]
-        kwp["kubernetes-workload-provisioning"]
-        gitops["gitops-reconciliation"]
-        depstrat["deployment-strategies"]
+        k8s["LiveKubernetesRolloutAdapter (client-go) [DONE]"]
+        envm["environment-management [DONE]"]
+        ssp["self-service-provisioning [DONE]"]
+        kwp["kubernetes-workload-provisioning [DONE]"]
+        gitops["gitops-reconciliation [DONE]"]
+        depstrat["deployment-strategies [DONE]"]
+        iac["infrastructure-as-code [PENDING]"]
     end
 
-    subgraph L3["Layer 3: Health & Recovery (Sync Gate)"]
+    subgraph L3["Layer 3: Recovery (Pending Auto-Trigger)"]
         direction LR
-        hc["health-checks"]
-        arb["automated-rollback"]
+        arb["automated-rollback [PENDING]"]
     end
 
-    subgraph L4["Layer 4: Async Day-2, Observability & Governance"]
+    subgraph L4["Layer 4: Day-2, Observability & Governance"]
         direction LR
-        auto["autoscaling"]
-        dr["disaster-recovery"]
-        cost["cost-allocation"]
-        logs["centralized-logs"]
-        metrics["centralized-metrics"]
-        trace["distributed-tracing"]
-        slo["slo-management"]
-        inc["incident-management"]
-        audit["platform-audit-trail"]
+        auto["autoscaling [DONE]"]
+        cost["cost-allocation [DONE]"]
+        logs["centralized-logs [PENDING]"]
+        metrics["centralized-metrics [PENDING]"]
+        trace["distributed-tracing [PENDING]"]
+        slo["slo-management [PENDING]"]
+        inc["incident-management [PENDING]"]
+        audit["platform-audit-trail [PENDING]"]
     end
 
     Orch --> L0 --> L1
-    L1 -->|"Fail"| Reject["Block + Actionable Error"]
-    L1 -->|"Pass"| L2 --> L3
-    L3 -->|"Unhealthy"| arb
-    L3 -->|"Healthy (2-10 min)"| Ready["Live URL + run_id"]
+    L1 -->|"Fail"| Reject["Block + Actionable Error (403/503)"]
+    L1 -->|"Pass"| k8s --> L2
+    L2 -->|"Unhealthy"| arb
+    L2 -->|"Healthy (Live Service URL)"| Ready["READY + run_id"]
     Ready --> L4
-    L4 -.->|"Status, Logs, Metrics, Cost, Audit"| Portal
+    L4 -.->|"Status & Stage Telemetry"| Portal
+
+    classDef done fill:#14532d,stroke:#22c55e,color:#f0fdf4
+    classDef pending fill:#78350f,stroke:#f59e0b,color:#fffbeb
+    class Portal,Orch,rbac,regime,imgsec,pac,dr,hc,k8s,envm,ssp,kwp,gitops,depstrat,auto,cost done
+    class id_int,tmpl,sec,iac,arb,logs,metrics,trace,slo,inc,audit pending
 ```
 
 ---
@@ -73,52 +81,54 @@ flowchart TB
 ## How It Works (Developer Experience)
 
 ### 1. What the Developer Brings
-A standard repository containing:
-- Application source code exposing a `/health` endpoint.
+A standard repository containing (see `examples/demo-service/`):
+- Application source code exposing `/health` and `/ready` endpoints.
 - A `Dockerfile` (or a pre-built container image digest).
 
 No Kubernetes manifests, Helm charts, or Terraform files are required from the developer.
 
-### 2. Single Entry Point (API / CLI)
-The developer triggers one deployment request via CLI or `developer-portal`:
+### 2. Single Entry Point (API / Portal UI)
+The developer triggers one deployment request via the Next.js portal (`typescript-modules/`) or REST API:
 
 ```http
-POST /v1/deployments
+POST /api/v1/deployments
 {
-  "service_name": "orders-api",
+  "tenant_id": "default",
+  "service_name": "demo-orders-service",
+  "namespace": "staging",
   "environment": "staging",
-  "image_digest": "ghcr.io/org/orders-api@sha256:...",
-  "port": 8080
+  "image_repository": "ghcr.io/org/demo-orders-service",
+  "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "port": 8080,
+  "replicas": 2,
+  "strategy": "rolling",
+  "wait": true
 }
 ```
 
-The orchestrator immediately returns a `run_id` and executes the pipeline:
+The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployment_runs` and executes:
 
-1. **Auth & Context (Sync)**: Validates identity (`identity-integration`), permissions (`role-based-access-control`), and tenant/regime rules (`platform-regime`).
+1. **Auth & Context (Sync)**: Enforces `role-based-access-control` via `RBACMiddleware` and evaluates `platform-regime` compliance (`identity-integration` pending).
 2. **Pre-Deploy Gates (Sync Parallel)**:
-   - `image-security`: Scans the image digest for CVEs/secrets and checks active waivers.
-   - `policy-as-code`: Evaluates OPA/CEL admission policies.
-   - `secrets-management`: Resolves and injects runtime secrets.
-   - If any gate fails, the deployment is blocked immediately with an actionable error.
+   - `image-security`: Scans/evaluates the image digest and active waivers.
+   - `policy-as-code`: Evaluates workload admission policies/exceptions.
+   - `disaster-recovery`: Verifies workload fencing is not active.
+   - `health-checks`: Verifies control-plane readiness.
+   - (`service-templates` and `secrets-management` pending).
 3. **Provision & Rollout (Sync)**:
-   - `environment-management`, `self-service-provisioning`, `infrastructure-as-code`, and `kubernetes-workload-provisioning` prepare the namespace and runtime.
-   - `gitops-reconciliation` and `deployment-strategies` roll out the workload.
-4. **Health & Auto-Recovery (Sync Gate)**:
-   - `health-checks` verifies the live `/health` endpoint.
-   - If unhealthy, `automated-rollback` reverts the release and notifies `incident-management`.
-   - If healthy, the service is marked **Ready** (target: 2–10 minutes).
-5. **Day-2 & Observability (Async Post-Admit)**:
-   - `autoscaling`, `disaster-recovery`, `cost-allocation`, `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, and `platform-audit-trail` run asynchronously and stream live status back to `developer-portal` and `service-catalog`.
+   - Reconciles the Kubernetes `Namespace`, `Deployment`, and `Service` via `LiveKubernetesRolloutAdapter` (`k8s.io/client-go`).
+   - Runs governance hooks across `environment-management`, `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, and `deployment-strategies` (`infrastructure-as-code` and `automated-rollback` pending).
+4. **Day-2 & Observability**:
+   - Evaluates `autoscaling` and `cost-allocation` hooks and records all stage results back to `GET /api/v1/deployments/{id}` and the portal UI (`centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` pending).
 
 ---
 
-## Feature Modules (`src/features/`)
+## Feature Module Status (`src/features/`)
 
-| Layer | Feature Modules |
-|---|---|
-| **Entry & UI** | `developer-portal`, `service-catalog` |
-| **Auth & Context** | `identity-integration`, `role-based-access-control`, `platform-regime` |
-| **Pre-Deploy Gates** | `service-templates`, `image-security`, `policy-as-code`, `secrets-management` |
-| **Provision & Rollout** | `environment-management`, `self-service-provisioning`, `infrastructure-as-code`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, `deployment-strategies` |
-| **Health & Recovery** | `health-checks`, `automated-rollback` |
-| **Async Day-2 & Observability** | `autoscaling`, `disaster-recovery`, `cost-allocation`, `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` |
+| Layer | Complete (Wired) | Pending (Not Yet Wired in `main.go`) |
+|---|---|---|
+| **Entry & Orchestrator** | `deployment-orchestrator`, `developer-portal` (`typescript-modules/`), `service-catalog` | — |
+| **Auth & Context** | `role-based-access-control`, `platform-regime` | `identity-integration` |
+| **Pre-Deploy Gates** | `image-security`, `policy-as-code`, `disaster-recovery`, `health-checks` | `service-templates`, `secrets-management` |
+| **Provision & Rollout** | `environment-management`, `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, `deployment-strategies` | `infrastructure-as-code`, `automated-rollback` |
+| **Day-2 & Observability** | `autoscaling`, `cost-allocation` | `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` |
