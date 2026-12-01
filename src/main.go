@@ -21,6 +21,7 @@ import (
 	"internal-developer-platform/src/app/bridges"
 	autoscaling "internal-developer-platform/src/features/autoscaling"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
+	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	disasterrecovery "internal-developer-platform/src/features/disaster-recovery"
 	environmentmanagement "internal-developer-platform/src/features/environment-management"
@@ -55,6 +56,7 @@ type AppServices struct {
 	AutoscalingModule          *autoscaling.AutoscalingModule
 	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
+	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 }
 
 func main() {
@@ -197,6 +199,18 @@ func describeService() chassis.ServiceSpec {
 				IdempotencyMiddleware: idempotencyMW,
 			})
 
+			orchestratorSecurityBridge := bridges.NewOrchestratorImageSecurityBridge(imageSecMod.BridgeProvider())
+			orchestratorPolicyBridge := bridges.NewOrchestratorPolicyBridge(policyMod.BridgeProvider())
+			orchestratorMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				ResilienceCfg:         resConfig,
+				SecurityGate:          orchestratorSecurityBridge,
+				PolicyGate:            orchestratorPolicyBridge,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+			})
+
 			registry := app.NewRegistry(
 				rbacMod,
 				regimeMod,
@@ -212,6 +226,7 @@ func describeService() chassis.ServiceSpec {
 				deploymentStrategiesMod,
 				costAllocationMod,
 				envMgmtMod,
+				orchestratorMod,
 			)
 
 			return &AppServices{
@@ -230,6 +245,7 @@ func describeService() chassis.ServiceSpec {
 				AutoscalingModule:          autoscalingMod,
 				CostAllocationModule:       costAllocationMod,
 				DeploymentStrategiesModule: deploymentStrategiesMod,
+				OrchestratorModule:         orchestratorMod,
 			}, nil
 		},
 		RegisterApiRoutes: func(mux *http.ServeMux, services interface{}) {
@@ -246,6 +262,7 @@ func describeService() chassis.ServiceSpec {
 			appServices.AutoscalingModule.RegisterRoutes(mux)
 			appServices.CostAllocationModule.RegisterRoutes(mux)
 			appServices.DeploymentStrategiesModule.RegisterRoutes(mux)
+			appServices.OrchestratorModule.RegisterRoutes(mux)
 			appServices.HealthModule.RegisterPublicRoutes(mux)
 		},
 		RegisterAdminRoutes: func(mux *http.ServeMux, services interface{}) {

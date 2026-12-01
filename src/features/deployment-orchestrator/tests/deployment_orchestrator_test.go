@@ -1,0 +1,160 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR TESTS (V.3 role 12)
+
+ 1. Role:
+    - Verifies end-to-end single-command orchestration against live Kubernetes adapter
+      (backed by client-go fake clientset in tests), verifying Deployment & Service creation,
+      parallel gate blocking, and fail-closed behavior when cluster client is nil.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
+package tests
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
+	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
+)
+
+type stubSecurityGate struct {
+	admitted bool
+	reason   string
+}
+
+func (s stubSecurityGate) AssessWorkloadImage(_ context.Context, _ deploymentorchestrator.SecurityGateRequest) (deploymentorchestrator.SecurityGateResult, error) {
+	return deploymentorchestrator.SecurityGateResult{
+		Admitted:    s.admitted,
+		ScanStatus:  "COMPLETED",
+		BlockReason: s.reason,
+	}, nil
+}
+
+type stubPolicyGate struct {
+	allowed bool
+	reason  string
+}
+
+func (p stubPolicyGate) CheckWorkloadPolicy(_ context.Context, _ deploymentorchestrator.PolicyGateRequest) (deploymentorchestrator.PolicyGateResult, error) {
+	return deploymentorchestrator.PolicyGateResult{
+		Allowed:     p.allowed,
+		BlockReason: p.reason,
+	}, nil
+}
+
+func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
+	fakeCS := k8sfake.NewSimpleClientset()
+	kubeClient := k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
+
+	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		KubeClient:   kubeClient,
+		SecurityGate: stubSecurityGate{admitted: true},
+		PolicyGate:   stubPolicyGate{allowed: true},
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	payload := map[string]any{
+		"tenant_id":        "default",
+		"service_name":     "demo-orders-service",
+		"environment":      "staging",
+		"image_repository": "ghcr.io/org/demo-orders-service",
+		"image_digest":     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"port":             8080,
+		"replicas":         2,
+		"strategy":         "rolling",
+		"wait":             true,
+	}
+	raw, _ := json.Marshal(payload)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var createResp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			ID          string `json:"id"`
+			Status      string `json:"status"`
+			EndpointURL string `json:"endpoint_url"`
+			Stages      []struct {
+				Stage  string `json:"stage"`
+				Status string `json:"status"`
+			} `json:"stages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !createResp.Success || createResp.Data.Status != "READY" {
+		t.Fatalf("expected READY deployment run, got %+v", createResp)
+	}
+	if len(createResp.Data.Stages) != 4 {
+		t.Fatalf("expected 4 stages, got %d", len(createResp.Data.Stages))
+	}
+
+	dep, err := fakeCS.AppsV1().Deployments("staging").Get(context.Background(), "demo-orders-service", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected Kubernetes Deployment created, got %v", err)
+	}
+	if *dep.Spec.Replicas != 2 {
+		t.Fatalf("expected 2 replicas, got %d", *dep.Spec.Replicas)
+	}
+	svc, err := fakeCS.CoreV1().Services("staging").Get(context.Background(), "demo-orders-service", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected Kubernetes Service created, got %v", err)
+	}
+	if svc.Spec.Ports[0].Port != 8080 {
+		t.Fatalf("expected Service port 8080, got %d", svc.Spec.Ports[0].Port)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+createResp.Data.ID+"?tenant_id=default", nil)
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on get by id, got %d", getRec.Code)
+	}
+
+	blockedMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		KubeClient:   kubeClient,
+		SecurityGate: stubSecurityGate{admitted: false, reason: "critical CVE-2026-0001 detected"},
+		PolicyGate:   stubPolicyGate{allowed: true},
+	})
+	blockedMux := http.NewServeMux()
+	blockedMod.RegisterRoutes(blockedMux)
+
+	bReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
+	bRec := httptest.NewRecorder()
+	blockedMux.ServeHTTP(bRec, bReq)
+	if bRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when security gate blocks, got %d: %s", bRec.Code, bRec.Body.String())
+	}
+
+	noClusterMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		SecurityGate: stubSecurityGate{admitted: true},
+		PolicyGate:   stubPolicyGate{allowed: true},
+	})
+	noClusterMux := http.NewServeMux()
+	noClusterMod.RegisterRoutes(noClusterMux)
+
+	nReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
+	nRec := httptest.NewRecorder()
+	noClusterMux.ServeHTTP(nRec, nReq)
+	if nRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 fail-closed when k8s client unavailable, got %d: %s", nRec.Code, nRec.Body.String())
+	}
+}

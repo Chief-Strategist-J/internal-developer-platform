@@ -58,6 +58,14 @@ export default function RootLayout({
           th { padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 13px; text-transform: uppercase; font-weight: 600; }
           td { padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
           tr:hover { background: var(--bg-surface-elevated); }
+          .nav-tabs { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 12px; flex-wrap: wrap; }
+          .nav-tab { background: transparent; color: var(--text-secondary); border: 1px solid transparent; padding: 8px 16px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.15s ease; }
+          .nav-tab:hover { color: var(--text-primary); background: var(--bg-surface-elevated); }
+          .nav-tab-active { background: var(--bg-surface-elevated); color: var(--color-primary); border-color: var(--border-subtle); }
+          .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+          .stat-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 16px 20px; }
+          .stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin-bottom: 6px; }
+          .stat-value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
         `}} />
       </head>
       <body>
