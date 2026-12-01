@@ -1,0 +1,79 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR REST ROUTER (V.3 role 01)
+
+ 1. Role:
+    - Mounts /api/v1/deployments and /api/v1/deployments/{id} behind RBAC and idempotency middleware.
+ 2. Invariants:
+    - Zero business logic; zero inline comments below this header.
+*/
+package restv1
+
+import (
+	"net/http"
+
+	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
+)
+
+type DeploymentOrchestratorRouter struct {
+	handler     *DeploymentOrchestratorHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
+}
+
+func NewDeploymentOrchestratorRouter(
+	handler *DeploymentOrchestratorHandler,
+	rbacM *middleware.RBACMiddleware,
+	idempM *middleware.IdempotencyMiddleware,
+) *DeploymentOrchestratorRouter {
+	return &DeploymentOrchestratorRouter{handler: handler, rbacMiddle: rbacM, idempMiddle: idempM}
+}
+
+func (r *DeploymentOrchestratorRouter) guard(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle == nil {
+		return next
+	}
+	return r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, next)
+}
+
+func (r *DeploymentOrchestratorRouter) wrapUnsafe(next http.HandlerFunc) http.HandlerFunc {
+	if r.idempMiddle == nil {
+		return next
+	}
+	return r.idempMiddle.Wrap(next)
+}
+
+func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
+	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateDeployment))
+	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
+	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
+
+	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			create(w, req)
+			return
+		}
+		if req.Method == http.MethodGet {
+			list(w, req)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	})
+	mux.HandleFunc(constants.EndpointDeploymentsPrefix, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		getByID(w, req)
+	})
+}
+
+func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodPost, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleCreateDeployment)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleListDeployments)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleGetDeploymentByID)},
+	}
+}

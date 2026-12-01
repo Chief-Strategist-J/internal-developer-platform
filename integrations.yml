@@ -1043,3 +1043,154 @@ integrations:
     runbook: "docs/exit/platform-integrations.md#data"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-postgres
+    class: data
+    status: active
+    owner_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "deployment-orchestrator.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_deployment_orchestrator"
+    secrets: ["postgres/svc_deployment_orchestrator"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "deprun:{tenant}:{id}"
+    degradation: fail-closed
+    kill_switch: "enable_deployment_orchestrator_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-image-security
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: image-security
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deployment orchestration must verify container image digest admission before provisioning workloads."
+    port: "deployment-orchestrator.security_gate.port"
+    bridge: "src/app/bridges/orchestrator__imagesecurity.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "imgscan:{tenant}:{digest}"
+    degradation: fail-closed
+    kill_switch: "enable_orchestrator_security_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-policy-as-code
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: policy-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deployment orchestration must validate admission policies before provisioning or rolling out workloads."
+    port: "deployment-orchestrator.policy_gate.port"
+    bridge: "src/app/bridges/orchestrator__policy.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "polchk:{tenant}:{service}:{environment}"
+    degradation: fail-closed
+    kill_switch: "enable_orchestrator_policy_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-workload-provisioning
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: kubernetes-workload-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deployment orchestration must provision or update the target Kubernetes workload synchronously on the critical path."
+    port: "deployment-orchestrator.workload.port"
+    bridge: "src/app/bridges/orchestrator__workload.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "wrk:{tenant}:{namespace}:{service}"
+    degradation: fail-closed
+    kill_switch: "enable_orchestrator_workload_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-deployment-strategies
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: deployment-strategies
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deployment orchestration delegates progressive rollout execution to deployment-strategies."
+    port: "deployment-orchestrator.rollout.port"
+    bridge: "src/app/bridges/orchestrator__strategies.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "rollout:{tenant}:{service}:{image_digest}"
+    degradation: fail-closed
+    kill_switch: "enable_orchestrator_strategies_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
