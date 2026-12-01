@@ -11,34 +11,58 @@ Enable any developer to go from **application code + `Dockerfile`** to a **scann
 ## Architecture & End-to-End Flow
 
 ```mermaid
-flowchart TD
-    Dev["Developer (App Code + Dockerfile)"] -->|"CLI (idp up) or UI"| Portal["developer-portal + service-catalog"]
+flowchart TB
+    Dev["Developer<br/>(App Code + Dockerfile)"] -->|"idp up / UI"| Portal["developer-portal<br/>& service-catalog"]
     Portal -->|"POST /v1/deployments"| Orch["Single Orchestrator"]
 
-    subgraph L0["0. Auth & Context (Sync)"]
-        A0["identity-integration · role-based-access-control · platform-regime"]
+    subgraph L0["Layer 0: Auth & Context (Sync)"]
+        direction LR
+        id_int["identity-integration"]
+        rbac["role-based-access-control"]
+        regime["platform-regime"]
     end
 
-    subgraph L1["1. Pre-Deploy Gates (Sync Parallel)"]
-        A1["service-templates · image-security · policy-as-code · secrets-management"]
+    subgraph L1["Layer 1: Pre-Deploy Gates (Sync Parallel)"]
+        direction LR
+        tmpl["service-templates"]
+        imgsec["image-security"]
+        pac["policy-as-code"]
+        sec["secrets-management"]
     end
 
-    subgraph L2["2. Provision & Rollout (Sync)"]
-        A2["environment-management · self-service-provisioning · infrastructure-as-code · kubernetes-workload-provisioning · gitops-reconciliation · deployment-strategies"]
+    subgraph L2["Layer 2: Provision & Rollout (Sync)"]
+        direction LR
+        envm["environment-management"]
+        ssp["self-service-provisioning"]
+        iac["infrastructure-as-code"]
+        kwp["kubernetes-workload-provisioning"]
+        gitops["gitops-reconciliation"]
+        depstrat["deployment-strategies"]
     end
 
-    subgraph L3["3. Health & Recovery (Sync Gate)"]
-        A3["health-checks · automated-rollback"]
+    subgraph L3["Layer 3: Health & Recovery (Sync Gate)"]
+        direction LR
+        hc["health-checks"]
+        arb["automated-rollback"]
     end
 
-    subgraph L4["4. Async Day-2, Observability & Governance (Post-Admit)"]
-        A4["autoscaling · disaster-recovery · cost-allocation · centralized-logs · centralized-metrics · distributed-tracing · slo-management · incident-management · platform-audit-trail"]
+    subgraph L4["Layer 4: Async Day-2, Observability & Governance"]
+        direction LR
+        auto["autoscaling"]
+        dr["disaster-recovery"]
+        cost["cost-allocation"]
+        logs["centralized-logs"]
+        metrics["centralized-metrics"]
+        trace["distributed-tracing"]
+        slo["slo-management"]
+        inc["incident-management"]
+        audit["platform-audit-trail"]
     end
 
     Orch --> L0 --> L1
-    L1 -->|"Fail"| Reject["Block + Actionable Error in Portal"]
+    L1 -->|"Fail"| Reject["Block + Actionable Error"]
     L1 -->|"Pass"| L2 --> L3
-    L3 -->|"Unhealthy"| RB["automated-rollback + incident-management"]
+    L3 -->|"Unhealthy"| arb
     L3 -->|"Healthy (2-10 min)"| Ready["Live URL + run_id"]
     Ready --> L4
     L4 -.->|"Status, Logs, Metrics, Cost, Audit"| Portal
