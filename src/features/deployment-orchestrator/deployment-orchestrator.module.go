@@ -82,9 +82,13 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	if rollout == nil {
 		kubeClient := deps.KubeClient
 		if kubeClient == nil && deps.Config != nil {
+			masterURL := deps.Config.Kubernetes.Endpoint
+			if deps.Config.Kubernetes.KubeconfigPath != "" {
+				masterURL = ""
+			}
 			if realClient, err := k8sclient.NewKubernetesClientFromConfig(
 				deps.Config.Kubernetes.KubeconfigPath,
-				deps.Config.Kubernetes.Endpoint,
+				masterURL,
 				deps.ResilienceCfg,
 			); err == nil {
 				kubeClient = realClient
