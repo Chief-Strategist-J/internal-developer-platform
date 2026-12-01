@@ -2,8 +2,9 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR SERVICE (V.3 role 07)
 
  1. Role:
-    - Coordinates single-command deployment runs: normalizes input, runs parallel security
-      and policy gates, provisions & rolls out workloads, and records async Day-2 stages.
+    - Coordinates single-command deployment runs: normalizes input, runs parallel security,
+      policy, and ecosystem pre-deploy gates, provisions & rolls out via live Kubernetes,
+      and runs Day-2 governance hooks across all active platform modules.
  2. Invariants:
     - Parallel gate execution with fail-closed semantics; zero inline comments below header.
 */
@@ -27,23 +28,26 @@ import (
 )
 
 type DeploymentOrchestratorService struct {
-	repo     ports.OrchestratorRepositoryPort
-	security ports.SecurityGatePort
-	policy   ports.PolicyGatePort
-	rollout  ports.RolloutExecutorPort
+	repo      ports.OrchestratorRepositoryPort
+	security  ports.SecurityGatePort
+	policy    ports.PolicyGatePort
+	ecosystem ports.EcosystemGovernancePort
+	rollout   ports.RolloutExecutorPort
 }
 
 func NewDeploymentOrchestratorService(
 	repo ports.OrchestratorRepositoryPort,
 	security ports.SecurityGatePort,
 	policy ports.PolicyGatePort,
+	ecosystem ports.EcosystemGovernancePort,
 	rollout ports.RolloutExecutorPort,
 ) *DeploymentOrchestratorService {
 	return &DeploymentOrchestratorService{
-		repo:     repo,
-		security: security,
-		policy:   policy,
-		rollout:  rollout,
+		repo:      repo,
+		security:  security,
+		policy:    policy,
+		ecosystem: ecosystem,
+		rollout:   rollout,
 	}
 }
 
@@ -67,7 +71,7 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 			Replicas:        req.Replicas,
 			Strategy:        req.Strategy,
 			Status:          contracts.RunStatusPending,
-			Stages:          make([]contracts.StageResult, 0, 5),
+			Stages:          make([]contracts.StageResult, 0, 14),
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		}
@@ -86,7 +90,7 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 			return contracts.DeploymentRun{}, err
 		}
 
-		gateStages, blockedReason, gateErr := s.runParallelGates(ctx, req)
+		gateStages, blockedReason, gateErr := s.runParallelGates(ctx, run.ID, req)
 		run.Stages = append(run.Stages, gateStages...)
 		if gateErr != nil {
 			_ = machines.Transition(&run, contracts.RunStatusFailed)
@@ -127,20 +131,17 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 			return run, deployErr
 		}
 
-		run.Stages = append(run.Stages,
-			contracts.StageResult{
-				Stage:      "provision-and-rollout",
-				Status:     contracts.StageStatusPassed,
-				Message:    "workload provisioned and health check passed",
-				DurationMs: rolloutDuration,
-			},
-			contracts.StageResult{
-				Stage:      "day2-async-governance",
-				Status:     contracts.StageStatusQueued,
-				Message:    "autoscaling, cost-allocation, and disaster-recovery baselines queued",
-				DurationMs: 0,
-			},
-		)
+		run.Stages = append(run.Stages, contracts.StageResult{
+			Stage:      "provision-and-rollout",
+			Status:     contracts.StageStatusPassed,
+			Message:    "kubernetes namespace, deployment, and service reconciled",
+			DurationMs: rolloutDuration,
+		})
+
+		if s.ecosystem != nil {
+			postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
+			run.Stages = append(run.Stages, postStages...)
+		}
 
 		_ = machines.Transition(&run, contracts.RunStatusReady)
 		run.EndpointURL = endpointURL
@@ -173,14 +174,15 @@ func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID s
 	return s.repo.ListRuns(ctx, tenantID)
 }
 
-func (s *DeploymentOrchestratorService) runParallelGates(ctx context.Context, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+func (s *DeploymentOrchestratorService) runParallelGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
 	var wg sync.WaitGroup
 	var secAllowed, polAllowed bool
-	var secReason, polReason string
-	var secErr, polErr error
+	var secReason, polReason, ecoReason string
+	var secErr, polErr, ecoErr error
 	var secDur, polDur int64
+	var ecoStages []contracts.StageResult
 
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		start := time.Now()
@@ -193,9 +195,15 @@ func (s *DeploymentOrchestratorService) runParallelGates(ctx context.Context, re
 		polAllowed, polReason, polErr = s.policy.CheckPolicyAdmission(ctx, req)
 		polDur = time.Since(start).Milliseconds()
 	}()
+	go func() {
+		defer wg.Done()
+		if s.ecosystem != nil {
+			ecoStages, ecoReason, ecoErr = s.ecosystem.RunPreDeployChecks(ctx, runID, req)
+		}
+	}()
 	wg.Wait()
 
-	stages := make([]contracts.StageResult, 0, 2)
+	stages := make([]contracts.StageResult, 0, 2+len(ecoStages))
 	if secErr != nil {
 		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusFailed, Message: secErr.Error(), DurationMs: secDur})
 	} else if !secAllowed {
@@ -212,17 +220,25 @@ func (s *DeploymentOrchestratorService) runParallelGates(ctx context.Context, re
 		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusPassed, Message: "policy admission passed", DurationMs: polDur})
 	}
 
+	stages = append(stages, ecoStages...)
+
 	if secErr != nil {
 		return stages, "", secErr
 	}
 	if polErr != nil {
 		return stages, "", polErr
 	}
+	if ecoErr != nil {
+		return stages, "", ecoErr
+	}
 	if !secAllowed {
 		return stages, secReason, nil
 	}
 	if !polAllowed {
 		return stages, polReason, nil
+	}
+	if ecoReason != "" {
+		return stages, ecoReason, nil
 	}
 	return stages, "", nil
 }

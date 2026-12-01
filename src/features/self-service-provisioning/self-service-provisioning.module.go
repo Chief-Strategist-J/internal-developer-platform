@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SELF-SERVICE PROVISIONING MODULE (V.3 role 1
 package selfserviceprovisioning
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"time"
@@ -36,6 +37,7 @@ type ModuleDeps struct {
 }
 
 type SelfServiceProvisioningModule struct {
+	svc        *service.SelfServiceProvisioningService
 	router     *restv1.SelfServiceProvisioningRouter
 	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
@@ -74,9 +76,23 @@ func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	}
 
 	return &SelfServiceProvisioningModule{
+		svc:        svc,
 		router:     router,
 		lifecycles: lcs,
 	}
+}
+
+func (m *SelfServiceProvisioningModule) BridgeProvider() ProvisioningBridgeProvider {
+	return &provisioningBridgeProvider{svc: m.svc}
+}
+
+type provisioningBridgeProvider struct {
+	svc *service.SelfServiceProvisioningService
+}
+
+func (p *provisioningBridgeProvider) CountTenantClusters(ctx context.Context, tenantID string) (int, error) {
+	clusters, err := p.svc.ListClusters(ctx, tenantID)
+	return len(clusters), err
 }
 
 func (m *SelfServiceProvisioningModule) Name() string                         { return "self-service-provisioning" }

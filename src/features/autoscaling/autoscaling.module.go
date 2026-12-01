@@ -12,9 +12,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOSCALING MODULE (V.3 role 15, X-05)
 package autoscaling
 
 import (
+	"context"
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/autoscaling/internal/api/rest/v1"
+	"internal-developer-platform/src/features/autoscaling/internal/contracts"
 	"internal-developer-platform/src/features/autoscaling/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -26,6 +28,7 @@ type ModuleDeps struct {
 }
 
 type AutoscalingModule struct {
+	svc    *service.AutoscalingService
 	router *restv1.AutoscalingRouter
 	routes []kernel.Route
 }
@@ -34,7 +37,36 @@ func BuildModule(deps ModuleDeps) *AutoscalingModule {
 	svc := service.NewAutoscalingService()
 	handler := restv1.NewAutoscalingHandler(svc)
 	router := restv1.NewAutoscalingRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &AutoscalingModule{router: router, routes: router.KernelRoutes()}
+	return &AutoscalingModule{svc: svc, router: router, routes: router.KernelRoutes()}
+}
+
+func (m *AutoscalingModule) BridgeProvider() AutoscalingBridgeProvider {
+	return &autoscalingBridgeProvider{svc: m.svc}
+}
+
+type autoscalingBridgeProvider struct {
+	svc *service.AutoscalingService
+}
+
+func (p *autoscalingBridgeProvider) EvaluateWorkloadPlan(ctx context.Context, tenantID, namespace, workloadName string, replicas int32) (bool, int, error) {
+	eval, err := p.svc.EvaluatePlan(ctx, contracts.EvaluatePlanInput{
+		Plan: contracts.ScalingPlan{
+			TenantID:       tenantID,
+			Workload:       contracts.WorkloadRef{Namespace: namespace, Name: workloadName, Kind: "Deployment"},
+			Environment:    contracts.EnvironmentNonProduction,
+			Tier:           "standard",
+			ReplicaWriters: []contracts.ReplicaWriter{contracts.ReplicaWriterHPA},
+			MinReplicas:    replicas,
+			MaxReplicas:    replicas + 2,
+			Zones:          1,
+			SynchronousAPI: true,
+			HorizontalMetrics: []string{"cpu"},
+			Requests:       contracts.ContainerRequests{CPUMilli: 250, MemoryBytes: 268435456},
+		},
+		Policy: contracts.TierPolicy{Tier: "standard", MinReplicasFloor: 1, MinZones: 1},
+		Signal: contracts.SignalObservation{State: contracts.SignalStateAvailable, CurrentReplicas: replicas, ProposedReplicas: replicas},
+	})
+	return eval.Allowed, len(eval.Violations), err
 }
 
 func (m *AutoscalingModule) Name() string {

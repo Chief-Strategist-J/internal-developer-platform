@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: HEALTH CHECKS MODULE (V.3 role 15, X-05)
 package healthchecks
 
 import (
+	"context"
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/health-checks/internal/api/rest/v1"
@@ -52,4 +53,16 @@ func (m *HealthChecksModule) RegisterAdminRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterAdminRoutes(mux)
 	}
+}
+
+func (m *HealthChecksModule) BridgeProvider() HealthBridgeProvider {
+	return &healthBridgeProvider{svc: m.svc}
+}
+
+type healthBridgeProvider struct {
+	svc *service.HealthCheckService
+}
+
+func (p *healthBridgeProvider) CheckReadiness(ctx context.Context) bool {
+	return p.svc.CheckReadiness(ctx)
 }

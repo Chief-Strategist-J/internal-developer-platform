@@ -51,6 +51,21 @@ func (p stubPolicyGate) CheckWorkloadPolicy(_ context.Context, _ deploymentorche
 	}, nil
 }
 
+type stubEcosystem struct{}
+
+func (e stubEcosystem) EvaluatePreDeployGovernance(_ context.Context, _ deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, string, error) {
+	return []deploymentorchestrator.EcosystemStageReport{
+		{Module: "platform-regime", Allowed: true, Status: "PASSED", Message: "regime compliance verified"},
+		{Module: "disaster-recovery", Allowed: true, Status: "PASSED", Message: "not fenced"},
+	}, "", nil
+}
+
+func (e stubEcosystem) EvaluatePostDeployGovernance(_ context.Context, _ deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, error) {
+	return []deploymentorchestrator.EcosystemStageReport{
+		{Module: "autoscaling", Allowed: true, Status: "PASSED", Message: "autoscaling allowed=true violations=0"},
+	}, nil
+}
+
 func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	fakeCS := k8sfake.NewSimpleClientset()
 	kubeClient := k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
@@ -59,6 +74,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 		KubeClient:   kubeClient,
 		SecurityGate: stubSecurityGate{admitted: true},
 		PolicyGate:   stubPolicyGate{allowed: true},
+		Ecosystem:    stubEcosystem{},
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
@@ -103,8 +119,8 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	if !createResp.Success || createResp.Data.Status != "READY" {
 		t.Fatalf("expected READY deployment run, got %+v", createResp)
 	}
-	if len(createResp.Data.Stages) != 4 {
-		t.Fatalf("expected 4 stages, got %d", len(createResp.Data.Stages))
+	if len(createResp.Data.Stages) != 6 {
+		t.Fatalf("expected 6 stages, got %d", len(createResp.Data.Stages))
 	}
 
 	dep, err := fakeCS.AppsV1().Deployments("staging").Get(context.Background(), "demo-orders-service", metav1.GetOptions{})
