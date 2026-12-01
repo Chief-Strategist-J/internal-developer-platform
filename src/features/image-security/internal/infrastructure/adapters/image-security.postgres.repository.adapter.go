@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
+	"internal-developer-platform/src/features/image-security/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -328,4 +329,39 @@ func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, t
 		instrument.SetAttrs(ctx, attribute.Int("result.count", len(entries)))
 		return entries, nil
 	})
+}
+
+func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, staleInterval string) (int, int, error) {
+	var orphanScans, staleDigests int
+	err := instrument.ClientSpan(ctx, "db.select flow_check_integrity", func(ctx context.Context) error {
+		instrument.SetAttrs(ctx,
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "SELECT"),
+			attribute.String("db.sql.table", "image_security.image_scans,image_security.runtime_digest_inventory"),
+		)
+		rows1, qErr1 := a.db.QueryContext(ctx, queries.FlowCheckImageSecurityScansWithoutTransitions)
+		if qErr1 != nil {
+			return mapPGError(qErr1)
+		}
+		for rows1.Next() {
+			orphanScans++
+		}
+		_ = rows1.Close()
+
+		rows2, qErr2 := a.db.QueryContext(ctx, queries.FlowCheckImageSecurityStaleRuntimeDigests, staleInterval)
+		if qErr2 != nil {
+			return mapPGError(qErr2)
+		}
+		for rows2.Next() {
+			staleDigests++
+		}
+		_ = rows2.Close()
+
+		instrument.SetAttrs(ctx,
+			attribute.Int("flow_check.orphan_scans", orphanScans),
+			attribute.Int("flow_check.stale_digests", staleDigests),
+		)
+		return nil
+	})
+	return orphanScans, staleDigests, err
 }
