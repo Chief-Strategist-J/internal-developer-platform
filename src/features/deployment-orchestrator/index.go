@@ -1,0 +1,49 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR INDEX (V.3 role 13, X-05)
+
+ 1. Public Surface:
+    - Exports DeploymentOrchestratorModule, BuildModule, ModuleDeps, and consumer bridge ports.
+    - Internal services, adapters, and ports stay behind internal/.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
+package deploymentorchestrator
+
+import "context"
+
+type SecurityGateRequest struct {
+	TenantID        string
+	Namespace       string
+	ImageRepository string
+	ImageDigest     string
+}
+
+type SecurityGateResult struct {
+	Admitted    bool
+	ScanStatus  string
+	BlockReason string
+}
+
+type SecurityGateBridge interface {
+	AssessWorkloadImage(ctx context.Context, req SecurityGateRequest) (SecurityGateResult, error)
+}
+
+type PolicyGateRequest struct {
+	TenantID     string
+	Namespace    string
+	WorkloadName string
+}
+
+type PolicyGateResult struct {
+	Allowed       bool
+	ExceptionID   string
+	BlockReason   string
+}
+
+type PolicyGateBridge interface {
+	CheckWorkloadPolicy(ctx context.Context, req PolicyGateRequest) (PolicyGateResult, error)
+}
+
+func NewModule(deps ModuleDeps) *DeploymentOrchestratorModule {
+	return BuildModule(deps)
+}
