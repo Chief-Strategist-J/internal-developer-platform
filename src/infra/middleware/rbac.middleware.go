@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -34,48 +37,73 @@ func NewRBACMiddleware(authorizer authz.Authorizer) *RBACMiddleware {
 
 func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if m.authorizer == nil {
-			http.Error(w, `{"error":"authorization capability unavailable"}`, http.StatusServiceUnavailable)
+		var authSubject *authz.SubjectContext
+		var allowed bool
+		_ = instrument.Span(r.Context(), "middleware.authorize", func(ctx context.Context) error {
+			instrument.SetAttrs(ctx,
+				attribute.String("app.role", "middleware"),
+				attribute.String("authz.resource", string(resource)),
+				attribute.String("authz.action", string(action)),
+			)
+			if m.authorizer == nil {
+				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
+				http.Error(w, `{"error":"authorization capability unavailable"}`, http.StatusServiceUnavailable)
+				return nil
+			}
+			authHeader := r.Header.Get(constants.HeaderAuthorization)
+			if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
+				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "missing_token"))
+				http.Error(w, constants.ErrMissingAuthHeaderJSON, http.StatusUnauthorized)
+				return nil
+			}
+
+			rawToken := strings.TrimPrefix(authHeader, constants.BearerPrefix)
+			targetTenant := r.Header.Get(constants.HeaderXTenantID)
+			evalReq := buildRouteCheckRequestFromHTTP(r, targetTenant, resource, action)
+
+			subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, rawToken, evalReq)
+			if err != nil {
+				status := http.StatusForbidden
+				if sharedErrors.IsUnauthorizedError(err) {
+					status = http.StatusUnauthorized
+				}
+				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", status))
+				http.Error(w, `{"error":"`+err.Error()+`"}`, status)
+				return err
+			}
+
+			if impersonateUser := r.Header.Get(constants.HeaderXImpersonateUser); impersonateUser != "" {
+				callerMTLS := r.TLS != nil && len(r.TLS.PeerCertificates) > 0
+				hasGrant := subjectHasImpersonateGrant(*subject)
+				targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
+				if err := m.authorizer.VerifyImpersonation(ctx, callerMTLS, hasGrant, targetProtected); err != nil {
+					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "impersonation_denied"))
+					http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
+					return err
+				}
+			}
+
+			if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
+				if err := m.authorizer.VerifyDelegationScope(ctx, true, subject.TenantID, delegationTenant); err != nil {
+					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "delegation_denied"))
+					http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
+					return err
+				}
+			}
+
+			instrument.SetAttrs(ctx,
+				attribute.String("tenant.id", subject.TenantID),
+				attribute.String("principal.id", subject.ID),
+			)
+			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "allowed"))
+			authSubject = subject
+			allowed = true
+			return nil
+		})
+		if !allowed {
 			return
 		}
-		authHeader := r.Header.Get(constants.HeaderAuthorization)
-		if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
-			http.Error(w, constants.ErrMissingAuthHeaderJSON, http.StatusUnauthorized)
-			return
-		}
-
-		rawToken := strings.TrimPrefix(authHeader, constants.BearerPrefix)
-		targetTenant := r.Header.Get(constants.HeaderXTenantID)
-		evalReq := buildRouteCheckRequestFromHTTP(r, targetTenant, resource, action)
-
-		subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(r.Context(), rawToken, evalReq)
-		if err != nil {
-			status := http.StatusForbidden
-			if sharedErrors.IsUnauthorizedError(err) {
-				status = http.StatusUnauthorized
-			}
-			http.Error(w, `{"error":"`+err.Error()+`"}`, status)
-			return
-		}
-
-		if impersonateUser := r.Header.Get(constants.HeaderXImpersonateUser); impersonateUser != "" {
-			callerMTLS := r.TLS != nil && len(r.TLS.PeerCertificates) > 0
-			hasGrant := subjectHasImpersonateGrant(*subject)
-			targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
-			if err := m.authorizer.VerifyImpersonation(r.Context(), callerMTLS, hasGrant, targetProtected); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
-				return
-			}
-		}
-
-		if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
-			if err := m.authorizer.VerifyDelegationScope(r.Context(), true, subject.TenantID, delegationTenant); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
-				return
-			}
-		}
-
-		ctx := context.WithValue(r.Context(), SubjectContextKey, subject)
+		ctx := context.WithValue(r.Context(), SubjectContextKey, authSubject)
 		next(w, r.WithContext(ctx))
 	}
 }
