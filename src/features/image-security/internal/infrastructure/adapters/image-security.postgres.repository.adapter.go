@@ -62,7 +62,7 @@ func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID s
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant', $1, true)", tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, queries.SetTenantContext, tenantID); err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	if err := fn(tx); err != nil {
@@ -84,11 +84,7 @@ func (a *PostgresRepositoryAdapter) GetActiveWaiver(ctx context.Context, tenantI
 		)
 		var waiver contracts.SecurityExceptionWaiver
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			row := tx.QueryRowContext(ctx, `
-				SELECT id, cve_id, approved_by, reason, compensating_controls, expires_at
-				FROM image_security.security_waivers
-				WHERE tenant_id = $1 AND image_digest = $2 AND cve_id = $3 AND expires_at > NOW()
-				LIMIT 1`, tenantID, imageDigest, cveID)
+			row := tx.QueryRowContext(ctx, queries.SelectActiveWaiver, tenantID, imageDigest, cveID)
 			scanErr := row.Scan(&waiver.ExceptionID, &waiver.CVEID, &waiver.ApprovedBy, &waiver.Reason, &waiver.Compensating, &waiver.ExpiresAt)
 			if errors.Is(scanErr, sql.ErrNoRows) {
 				return nil
@@ -118,17 +114,7 @@ func (a *PostgresRepositoryAdapter) SaveWaiver(ctx context.Context, tenantID str
 		)
 		pubID := generatePublicID("iwaiv")
 		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO image_security.security_waivers (
-					id, public_id, tenant_id, image_digest, cve_id, approved_by, reason, compensating_controls, expires_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-				ON CONFLICT (tenant_id, image_digest, cve_id)
-				DO UPDATE SET approved_by = EXCLUDED.approved_by,
-				              reason = EXCLUDED.reason,
-				              compensating_controls = EXCLUDED.compensating_controls,
-				              expires_at = EXCLUDED.expires_at,
-				              version = image_security.security_waivers.version + 1,
-				              updated_at = NOW()`,
+			_, err := tx.ExecContext(ctx, queries.UpsertSecurityWaiver,
 				waiver.ExceptionID, pubID, tenantID, imageDigest, waiver.CVEID, waiver.ApprovedBy, waiver.Reason, waiver.Compensating, waiver.ExpiresAt.UTC())
 			if err != nil {
 				return mapPGError(err)
@@ -150,13 +136,7 @@ func (a *PostgresRepositoryAdapter) SaveScanRecord(ctx context.Context, record c
 			attribute.String("tenant.id", record.TenantID),
 		)
 		return a.withTenantTx(ctx, record.TenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO image_security.image_scans (
-					id, public_id, tenant_id, namespace, image_repository, image_digest,
-					status, admitted, block_reason, highest_priority,
-					prio0_count, prio1_count, prio2_count, prio_u_count,
-					secrets_count, has_valid_sbom, waiver_applied
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+			_, err := tx.ExecContext(ctx, queries.InsertImageScan,
 				record.ID, record.PublicID, record.TenantID, record.Namespace, record.ImageRepository, record.ImageDigest,
 				string(record.Status), record.Admitted, record.BlockReason, string(record.HighestPriority),
 				record.Prio0Count, record.Prio1Count, record.Prio2Count, record.PrioUCount,
@@ -164,10 +144,7 @@ func (a *PostgresRepositoryAdapter) SaveScanRecord(ctx context.Context, record c
 			if err != nil {
 				return mapPGError(err)
 			}
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO image_security.image_scan_transitions (
-					id, tenant_id, scan_id, from_status, to_status, reason
-				) VALUES ($1, $2, $3, $4, $5, $6)`,
+			_, err = tx.ExecContext(ctx, queries.InsertImageScanTransition,
 				generatePublicID("itran"), record.TenantID, record.ID, string(contracts.ScanStatusScanning), string(record.Status), record.BlockReason)
 			if err != nil {
 				return mapPGError(err)
@@ -191,14 +168,7 @@ func (a *PostgresRepositoryAdapter) GetLatestScanByDigest(ctx context.Context, t
 		)
 		var rec contracts.StoredScanRecord
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			row := tx.QueryRowContext(ctx, `
-				SELECT id, public_id, tenant_id, namespace, image_repository, image_digest,
-				       status, admitted, block_reason, highest_priority,
-				       prio0_count, prio1_count, prio2_count, prio_u_count,
-				       secrets_count, has_valid_sbom, waiver_applied, created_at
-				FROM image_security.image_scans
-				WHERE tenant_id = $1 AND image_digest = $2
-				ORDER BY created_at DESC LIMIT 1`, tenantID, imageDigest)
+			row := tx.QueryRowContext(ctx, queries.SelectLatestScanByDigest, tenantID, imageDigest)
 			var statusStr, prioStr string
 			scanErr := row.Scan(
 				&rec.ID, &rec.PublicID, &rec.TenantID, &rec.Namespace, &rec.ImageRepository, &rec.ImageDigest,
@@ -237,14 +207,7 @@ func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, 
 			attribute.String("tenant.id", entry.TenantID),
 		)
 		return a.withTenantTx(ctx, entry.TenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO image_security.runtime_digest_inventory (
-					id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-				ON CONFLICT (tenant_id, cluster_id, namespace, workload_name, slot)
-				DO UPDATE SET image_digest = EXCLUDED.image_digest,
-				              last_scanned_at = EXCLUDED.last_scanned_at,
-				              updated_at = NOW()`,
+			_, err := tx.ExecContext(ctx, queries.UpsertRuntimeDigestInventory,
 				entry.ID, entry.TenantID, entry.ClusterID, entry.Namespace, entry.WorkloadName,
 				string(entry.Slot), entry.ImageDigest, entry.LastScannedAt.UTC())
 			if err != nil {
@@ -265,11 +228,7 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 		)
 		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, `
-				SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
-				FROM image_security.runtime_digest_inventory
-				WHERE tenant_id = $1
-				ORDER BY updated_at DESC`, tenantID)
+			rows, queryErr := tx.QueryContext(ctx, queries.ListRuntimeDigestInventory, tenantID)
 			if queryErr != nil {
 				return mapPGError(queryErr)
 			}
@@ -303,11 +262,7 @@ func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, t
 		)
 		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, `
-				SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
-				FROM image_security.runtime_digest_inventory
-				WHERE tenant_id = $1 AND image_digest = $2
-				ORDER BY updated_at DESC`, tenantID, digest)
+			rows, queryErr := tx.QueryContext(ctx, queries.FindRuntimeDigestInventoryByDigest, tenantID, digest)
 			if queryErr != nil {
 				return mapPGError(queryErr)
 			}

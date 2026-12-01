@@ -15,9 +15,11 @@ cd "${PROJECT_ROOT}"
 
 CLI_PORT=38081
 CLI_ADMIN_PORT=39091
+CLI_METRICS_PORT=39092
 SECRET="real-curl-test-secret-key-production-32bytes"
 export PORT="${CLI_PORT}"
 export ADMIN_PORT="${CLI_ADMIN_PORT}"
+export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="real-curl-bootstrap-secret-32bytes"
 export REDIS_ADDR="127.0.0.1:6379"
@@ -40,13 +42,21 @@ cleanup_image_security_test_data() {
     fi
 }
 
+CALLER_DATABASE_URL="${DATABASE_URL:-}"
 if [ -f "${PROJECT_ROOT}/.env" ]; then
     set -a
     # shellcheck disable=SC1091
     source "${PROJECT_ROOT}/.env"
     set +a
+    if [ -n "${CALLER_DATABASE_URL}" ]; then
+        export DATABASE_URL="${CALLER_DATABASE_URL}"
+    elif [ -f "${PROJECT_ROOT}/deploy/docker/compose/secrets/db_password.txt" ]; then
+        DB_PASS="$(cat "${PROJECT_ROOT}/deploy/docker/compose/secrets/db_password.txt")"
+        export DATABASE_URL="postgres://postgres:${DB_PASS}@127.0.0.1:5432/idp_db?sslmode=disable"
+    fi
     export PORT="${CLI_PORT}"
     export ADMIN_PORT="${CLI_ADMIN_PORT}"
+    export METRICS_PORT="${CLI_METRICS_PORT}"
     export JWT_SECRET="${SECRET}"
     export REDIS_ADDR="127.0.0.1:6379"
     export ARGOCD_TOKEN=""
@@ -1556,7 +1566,7 @@ IMG_INV_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
     \"clusterId\": \"prod-us-central1\",
     \"namespace\": \"payments\",
     \"workloadName\": \"payments-api\",
-    \"slot\": \"app\",
+    \"slot\": \"CONTAINER\",
     \"imageDigest\": \"${IMG_DIGEST}\"
   }")
 echo "${IMG_INV_POST_RESP}"
