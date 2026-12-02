@@ -124,6 +124,9 @@ const (
 	EndpointImageSecurityWaivers           = "/api/v1/image-security/waivers"
 	EndpointImageSecurityInventory         = "/api/v1/image-security/inventory"
 	EndpointImageSecurityInventoryByDigest = "/api/v1/image-security/inventory:by-digest"
+	EndpointImageSecurityVEX               = "/api/v1/image-security/vex"
+	EndpointImageSecurityQuarantine        = "/api/v1/image-security/quarantine"
+	EndpointImageSecurityTriggerRescan     = "/api/v1/image-security/rescans:trigger"
 
 	EndpointProjectsInitialize = "/api/v1/projects:initialize"
 	EndpointProjects           = "/api/v1/projects"

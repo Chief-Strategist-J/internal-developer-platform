@@ -1,0 +1,26 @@
+{
+  "title": "Image Security SLIs & Admission",
+  "uid": "idp-image-security",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Open PRIO-0 Vulnerabilities",
+      "targets": [{ "expr": "sum(idp_image_security_open_vulns{prio=\"PRIO_0\"})" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Stale Running Digests",
+      "targets": [{ "expr": "sum(idp_image_security_stale_digests)" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Quarantined Digests Active",
+      "targets": [{ "expr": "sum(idp_image_security_quarantined_total)" }]
+    }
+  ]
+}

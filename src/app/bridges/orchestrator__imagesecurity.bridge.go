@@ -68,6 +68,7 @@ func (b *OrchestratorImageSecurityBridge) AssessWorkloadImage(ctx context.Contex
 			Namespace:       req.Namespace,
 			ImageRepository: req.ImageRepository,
 			ImageDigest:     req.ImageDigest,
+			Exposure:        req.Exposure,
 		})
 		out = deploymentorchestrator.SecurityGateResult{
 			Admitted:    res.Admitted,

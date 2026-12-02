@@ -127,6 +127,13 @@ func describeService() chassis.ServiceSpec {
 			workloadRBACBridge := bridges.NewWorkloadRBACBridge(rbacMod.BridgeProvider())
 			workloadRegimeBridge := bridges.NewWorkloadRegimeBridge(regimeMod.BridgeProvider())
 			workloadPolicyBridge := bridges.NewWorkloadPolicyBridge(policyMod.BridgeProvider())
+			imageSecMod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+			})
+			workloadImageSecBridge := bridges.NewWorkloadImageSecurityBridge(imageSecMod.BridgeProvider())
 
 			gitopsMod := gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
 				DB:             deps.DB,
@@ -143,6 +150,7 @@ func describeService() chassis.ServiceSpec {
 				AsyncDriftPort: workloadRBACBridge,
 				RegimeGuard:    workloadRegimeBridge,
 				PolicyGuard:    workloadPolicyBridge,
+				ImageSecGuard:  workloadImageSecBridge,
 			})
 			catalogMod := servicecatalog.BuildModule(servicecatalog.ModuleDeps{
 				DB:             deps.DB,
@@ -153,11 +161,6 @@ func describeService() chassis.ServiceSpec {
 				DB:             deps.DB,
 				Config:         deps.Config,
 				RBACMiddleware: rbacMW,
-			})
-			imageSecMod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{
-				DB:                    deps.DB,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
 			})
 
 			selfServiceMod := selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{

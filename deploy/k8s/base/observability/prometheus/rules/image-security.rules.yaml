@@ -1,0 +1,27 @@
+groups:
+  - name: image-security.slis
+    rules:
+      - alert: ImageSecurityPrio0RunningDigest
+        expr: idp_image_security_open_vulns{prio="PRIO_0"} > 0
+        for: 1m
+        labels:
+          severity: page
+          team: security
+        annotations:
+          summary: "PRIO-0 vulnerability or malicious package detected on running digest"
+      - alert: ImageSecurityQuarantinedDigestActive
+        expr: idp_image_security_quarantined_total > 0
+        for: 1m
+        labels:
+          severity: page
+          team: security
+        annotations:
+          summary: "Quarantined digest detected in runtime inventory (RB-I1)"
+      - alert: ImageSecurityStaleScanDetected
+        expr: idp_image_security_stale_digests > 0
+        for: 15m
+        labels:
+          severity: ticket
+          team: platform
+        annotations:
+          summary: "Running digest scan older than cfg.scan.max_age (D01)"

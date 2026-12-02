@@ -38,6 +38,7 @@ type WorkloadProvisioningService struct {
 	gitopsDelivery ports.GitOpsDeliveryPort
 	kmsPort        ports.KmsEncryptionPort
 	asyncDriftPort ports.AsyncJobDriftPort
+	imageSecGuard  ports.ImageSecurityGuardPort
 }
 
 type asyncJobAuthContextKey struct{}
@@ -71,6 +72,11 @@ func (s *WorkloadProvisioningService) WithRegimeGuard(regimeGuard ports.RegimeGu
 
 func (s *WorkloadProvisioningService) WithPolicyGuard(policyGuard ports.PolicyExceptionGuardPort) *WorkloadProvisioningService {
 	s.policyGuard = policyGuard
+	return s
+}
+
+func (s *WorkloadProvisioningService) WithImageSecurityGuard(guard ports.ImageSecurityGuardPort) *WorkloadProvisioningService {
+	s.imageSecGuard = guard
 	return s
 }
 
@@ -395,12 +401,35 @@ func (s *WorkloadProvisioningService) ProvisionWorkload(ctx context.Context, cmd
 		if err := s.validatePlatformRegime(ctx, cmd); err != nil {
 			return nil, err
 		}
+		if err := s.validateImageSecurity(ctx, cmd); err != nil {
+			return nil, err
+		}
 		if err := s.encryptWorkloadSecrets(ctx, &cmd); err != nil {
 			return nil, err
 		}
 
 		return s.executePipeline(ctx, cmd, mutations, report)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("workload.name", cmd.WorkloadName))
+}
+
+func (s *WorkloadProvisioningService) validateImageSecurity(ctx context.Context, cmd contracts.WorkloadProvisionCommand) error {
+	if s.imageSecGuard == nil {
+		return nil
+	}
+	repo := cmd.Image
+	digest := cmd.Image
+	if idx := strings.Index(cmd.Image, "@"); idx != -1 {
+		repo = cmd.Image[:idx]
+		digest = cmd.Image[idx+1:]
+	}
+	admitted, reason, err := s.imageSecGuard.CheckImageAdmission(ctx, cmd.TenantID, cmd.Namespace, repo, digest)
+	if err != nil {
+		return errors.NewDownstreamUnavailableError("image-security gate failed (fail-closed): " + err.Error())
+	}
+	if !admitted {
+		return errors.NewForbiddenError("image-security admission denied: " + reason)
+	}
+	return nil
 }
 
 func (s *WorkloadProvisioningService) validatePlatformRegime(ctx context.Context, cmd contracts.WorkloadProvisionCommand) error {

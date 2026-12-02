@@ -32,6 +32,8 @@
     "image-security/20261130113000_create_image_security_schema.up.sql": "d56e5e990046eae7613891d8af5bf8b8974e3a407a3b6cff8c4f13526f25dd04",
     "image-security/20261130163000_upgrade_image_security_v2.down.sql": "4bc53fe794d401034f6302d9b0cabe394a2c58f6f22621dc9bdd64877d29bbb5",
     "image-security/20261130163000_upgrade_image_security_v2.up.sql": "746c1221e0a425bd5fcda2d530bf39474a3be2f1d30ad0b1bea052748ad20888",
+    "image-security/20261202140000_add_vex_and_quarantine.down.sql": "ebd0b2c061faaefdccb1dc172cef9ad73d71d8d5d5829204b57beb7c36b2de76",
+    "image-security/20261202140000_add_vex_and_quarantine.up.sql": "cb8e88308615d664a9b5613c814562b19cf7a5b1e8b9a4b1a04e30f14e454298",
     "kubernetes-workload-provisioning/20261104000004_create-workload-provisions.down.sql": "81d4f7ba2ff450caf6b32cd714bc6b8f07a608f7decd3e746f664cd3a1393ef6",
     "kubernetes-workload-provisioning/20261104000004_create-workload-provisions.up.sql": "ecbf6c159b1526232a296f1a33d820816213ec7d4f3564aa968acb766fc1da75",
     "kubernetes-workload-provisioning/20261105000005_add-strategy-and-status-constraints.down.sql": "fd464777bc2c2c5fc6d1da66360ccbd14e556407e18fc2d4fe84793b958b15b1",

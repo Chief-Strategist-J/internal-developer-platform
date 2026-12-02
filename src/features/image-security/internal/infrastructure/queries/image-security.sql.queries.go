@@ -82,4 +82,34 @@ const (
 		SELECT id, tenant_id, namespace, workload_name, slot, image_digest
 		FROM image_security.runtime_digest_inventory
 		WHERE last_scanned_at < NOW() - ($1::interval)`
+
+	InsertVEXStatement = `
+		INSERT INTO image_security.vex_statements (
+			id, public_id, tenant_id, image_digest, cve_id, status, justification, approved_by, expires_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+
+	ListActiveVEXByDigest = `
+		SELECT public_id, cve_id, image_digest, status, justification, approved_by, expires_at
+		FROM image_security.vex_statements
+		WHERE tenant_id = $1 AND image_digest = $2 AND expires_at > NOW()
+		ORDER BY created_at DESC`
+
+	InsertDigestQuarantine = `
+		INSERT INTO image_security.digest_quarantines (
+			id, public_id, tenant_id, image_digest, reason, playbook_ref, revoked_by, active
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)`
+
+	IsDigestQuarantined = `
+		SELECT reason
+		FROM image_security.digest_quarantines
+		WHERE tenant_id = $1 AND image_digest = $2 AND active = TRUE
+		ORDER BY revoked_at DESC
+		LIMIT 1`
+
+	FlowCheckImageSecurityVEXAndQuarantines = `
+		SELECT q.id, q.tenant_id, q.image_digest
+		FROM image_security.digest_quarantines q
+		JOIN image_security.runtime_digest_inventory r
+		  ON r.tenant_id = q.tenant_id AND r.image_digest = q.image_digest
+		WHERE q.active = TRUE`
 )
