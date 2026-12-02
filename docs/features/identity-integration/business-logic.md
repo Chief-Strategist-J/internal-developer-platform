@@ -1,211 +1,696 @@
-# Identity Integration — Business Logic Decision Trees
+# Identity Integration — People, CI, Workloads and Platform
 
-## 1. Architectural Overview & Identity Synchronization Decision Tree
+Dec 2, 2026 · @Chief
 
-```
-IDENTITY INTEGRATION ENGINE (AUTHENTICATION & PROVISIONING DECISION TREE)
+## Doubts I need answered
+
+Twelve doubts change this design. The first three decide which identity system is the source of truth for people, so they come before anything else.
+
+| # | Doubt | Why it matters | Provisional default used in this doc |
+| --- | --- | --- | --- |
+| Q-I01 | Which identity provider holds government staff identities (Google Cloud Identity, Microsoft Entra, Okta, a government IdP)? | Decides the issuer we trust, group source and how people reach Google Cloud | One corporate IdP as the only human issuer; read from registry, not code |
+| Q-I02 | Do people reach the Google Cloud console/APIs directly, or only through the platform? | Direct access needs Workforce Identity Federation or Cloud Identity accounts | Only through the platform; break-glass identities are the exception |
+| Q-I03 | Does the IdP support SCIM provisioning to us, or only group claims in tokens? | Decides whether deprovisioning is push (SCIM) or pull (reconcile) | Both: SCIM where available plus scheduled full reconciliation |
+| Q-I04 | Will vendors, contractors or other agencies sign in? | External users need a separate issuer and stricter roles | Separate issuer per external party; never auto-linked to staff accounts |
+| Q-I05 | Is MFA enforced by the IdP, and which factors (phishing-resistant keys?) | Step-up and prod access depend on it | Phishing-resistant MFA required for prod-capable roles; checked via token claims |
+| Q-I06 | Which CI system (D-CI) and Git host (D-SCM)? | CI identity federation conditions are provider-specific | Federation conditions generated per provider from registry |
+| Q-I07 | Maximum session length allowed by policy? | Session and refresh token lifetimes | Short access tokens; session bounded by `cfg.session.max` |
+| Q-I08 | Does the IdP send back-channel logout or security events (shared signals)? | Decides how fast a suspended user loses access | Back-channel logout if offered; otherwise short tokens + reconciliation |
+| Q-I09 | Are user identifiers allowed to leave the country (B-1)? | Identity logs and stores contain personal data | Identity store and logs in the allowed region |
+| Q-I10 | Who approves new group-to-role mappings? | Mapping is privilege; must not be self-served | Security approves; registry records mapping, approver, date |
+| Q-I11 | Is a break-glass identity allowed, and who holds its factors? | IdP outage must not stop incident response | Two break-glass identities, hardware keys held by two named people |
+| Q-I12 | Will AI agents call platform APIs on behalf of people? | Agents need their own identity and delegation rules | Agents get their own workload identity; never reuse a person's session |
+
+## Pending selections
+
+Twelve decisions; D-ID-IDP and D-ID-GROUPS carry the most weight because every authorization decision downstream reads from them.
+
+| ID | Decision | Options | Provisional default | Decider |
+| --- | --- | --- | --- | --- |
+| D-ID-IDP | Human issuer of record | Cloud Identity · Entra · Okta · government IdP | The agency's existing IdP; one issuer for staff | Escalate (Q-I01) |
+| D-ID-GROUPS | Source of group membership | IdP groups via SCIM · groups claim in tokens · both | SCIM for lifecycle + groups claim for each session, reconciled | Core developer (after Q-I03) |
+| D-ID-MAP | Group → platform role mapping | Hardcoded · registry rows with approval | Registry rows; security approves each mapping | Core developer + security |
+| D-ID-SESSION | Session model | Server-side session + short access token · long JWT | Server-side session id; access tokens ≤ `cfg.token.user_ttl`; refresh bound to session | Core developer |
+| D-ID-REVOKE | Revocation signal | Back-channel logout · Shared Signals (CAEP) · reconciliation only | Whatever the IdP supports, plus scheduled reconciliation as floor | Core developer (after Q-I08) |
+| D-ID-MFA | MFA requirement per action class | IdP-wide · step-up per action | Step-up with phishing-resistant factor for SENSITIVE/DESTRUCTIVE and prod access | Escalate (security) |
+| D-ID-CI | CI federation scope | Org-wide · per repository · per repository + branch/environment | Per repository ID + protected ref or deployment environment | Core developer |
+| D-ID-WIFPROJ | Where federation pools live | Each env project · one dedicated identity project | Dedicated identity project, as Google recommends | Core developer |
+| D-ID-EXT | External parties | Same issuer · separate issuer per party | Separate issuer, separate roles, never linked to staff | Escalate (Q-I04) |
+| D-ID-BREAKGLASS | Break-glass identities | None · two hardware-key identities | Two identities, two holders, use pages security | Escalate (Q-I11) |
+| D-ID-AGENT | AI agents acting for people | Not allowed · own workload identity + delegation record | Own identity; actions attributed to agent and requesting person | Core developer (after Q-I12) |
+| D-ID-PROFILE | OIDC security profile | Plain OIDC · OAuth security BCP · government profile (iGov) | OAuth security BCP baseline; adopt iGov profile if the IdP supports it | Core developer + security |
+
+## Business tree
+
+Identity integration exists so every action on the platform — by a person, a pipeline, a workload or the platform itself — is done by a known identity with only the access it needs right now, and stops the moment that need ends.
+
+```text
+IDENTITY INTEGRATION — BUSINESS TREE
 │
-├── 1. INBOUND AUTHENTICATION & TOKEN INGESTION TIER [P0]
-│   └── Real-World: Developer signs into Internal Developer Platform via Corporate Okta / Azure AD OIDC
-│       └── Trigger: Ingress OIDC Callback / Authorization Code Flow
-│           ├── Check: Is State & Nonce parameter valid and matching session cookie?
-│           │   ├── NO ──> [REJECT: HTTP 400 Bad Request — CSRF State Mismatch / Replay Detected]
-│           │   └── YES ──> Action: Exchange Authorization Code with IdP Token Endpoint
-│           │       ├── Check: Token Exchange Successful & IdP TLS Certificate Verified?
-│           │       │   ├── NO ──> [REJECT: HTTP 502 Bad Gateway — IdP Communication Failed]
-│           │       │   └── YES ──> Ingest ID Token & Access Token
-│           │
-├── 2. JWT VALIDATION & CRYPTOGRAPHIC VERIFICATION TIER [P0]
-│   └── Real-World: API gateway evaluates inbound Bearer token from CLI tool vs automated CI runner
-│       └── Evaluation: Signature & Claims Verification
-│           ├── Check: Is `iss` (Issuer) in Allowed Platform Identity Providers list?
-│           │   ├── NO ──> [REJECT: HTTP 401 Unauthorized — Untrusted Issuer]
-│           │   └── YES ──> Check: Is `kid` present in cached JWKS key set?
-│           │       ├── NO ──> Action: Fetch fresh JWKS from IdP (rate-limited to 1 request/min)
-│           │       │   ├── Key Found ──> Proceed
-│           │       │   └── Key Still Missing ──> [REJECT: HTTP 401 Unauthorized — Invalid Key ID]
-│           │       └── YES ──> Verify RSA/ECDSA Signature
-│           │           ├── INVALID ──> [REJECT: HTTP 401 Unauthorized — Signature Verification Failed]
-│           │           └── VALID ──> Check Expiration: `exp > NOW()` & `nbf <= NOW()`
-│           │               ├── EXPIRED ──> [REJECT: HTTP 401 Unauthorized — Token Expired]
-│           │               └── VALID ──> Subject Identity Authenticated
-│           │
-├── 3. JUST-IN-TIME (JIT) PROVISIONING & SCIM SYNC TIER [P1]
-│   └── Real-World: New hire logs into IDP for the first time; account and tenant affiliations must materialize
-│       └── Evaluation: Subject Lookup in Platform Identity Store
-│           ├── Check: Does Subject (`sub` + `iss`) exist in Platform User Database?
-│           │   ├── YES ──> Action: Update `last_login_at`, sync updated claims (email, display_name)
-│           │   └── NO ──> Action: Trigger Just-In-Time (JIT) Provisioning
-│           │       ├── Check: Is domain whitelisted for tenant auto-join?
-│           │       │   ├── NO ──> [HOLD: User Created in PENDING_APPROVAL state; Notify Tenant Admin]
-│           │       │   └── YES ──> Action: Atomically create User record, assign default `Developer` role
-│           │       └── State: USER_PROVISIONED
-│           │
-├── 4. ENTERPRISE GROUP MAPPING & RBAC BINDING TIER [P1]
-│   └── Real-World: Engineer moves from Core Infrastructure team to Payments team in corporate HR system
-│       └── Evaluation: IdP Group Claim to Platform Role Reconciliation
-│           ├── Extract: IdP `groups` or `roles` claim array
-│           ├── Action: Map enterprise groups (e.g. `sg-devops-payments`) to internal IDP Team & Roles
-│           ├── Check: Has user lost membership in a previously mapped privileged group?
-│           │   ├── YES ──> Action: Revoke unmapped internal roles immediately (Group Sync Eviction)
-│           │   └── NO ──> Retain current bindings
-│           └── Action: Bind newly assigned team roles within tenant boundaries
+├── 1. PURPOSE & VALUE
+│   ├── One trusted source for who a person is (the agency IdP)
+│   ├── No long-lived secrets for machines; everything federated and short-lived
+│   ├── Access follows the person's current groups, not a stale copy
+│   ├── Leavers and suspended users lose access within a bounded time
+│   └── Every action attributable to a person or a named workload
 │
-├── 5. WORKLOAD IDENTITY FEDERATION & MESH AUTHENTICATION TIER [P0 / P2]
-│   └── Real-World: GitHub Actions CI workflow exchanges short-lived OIDC token for AWS/K8s credentials
-│       └── Trigger: Workload Requests Token Exchange (RFC 8693)
-│           ├── Check: Is Caller a Workload Subject (Spiffe ID / GitHub OIDC)?
-│           │   ├── YES
-│           │   │   ├── Check: Does repository subject match configured trust policy (`repo:org/service:ref:refs/heads/main`)?
-│           │   │   │   ├── NO ──> [REJECT: HTTP 403 Forbidden — Untrusted Workload Claim]
-│           │   │   │   └── YES ──> Issue short-lived Platform Workload Token (TTL: 15 mins)
-│           │   └── NO ──> Proceed with standard interactive user session
-│           │
-└── 6. SESSION LIFECYCLE & BACK-CHANNEL LOGOUT TIER [P0]
-    └── Real-World: Enterprise security officer suspends employee in IdP; all active sessions must die instantly
-        └── Trigger: Back-Channel Logout Event (OpenID Connect Back-Channel Logout 1.0)
-            ├── Check: Verify Logout Token Signature from IdP
-            │   ├── INVALID ──> [DROP: HTTP 400 Bad Request — Invalid Logout Token]
-            │   └── VALID ──> Action: Extract `sub` or `sid` (Session ID)
-            │       ├── Action: Insert Subject/Session into Distributed Revocation Store (Redis TTL: max token lifetime)
-            │       ├── Action: Sever active WebSockets and Terminate API Gateway session cookies
-            │       └── [RETURN: HTTP 200 OK — Back-Channel Logout Acknowledged]
-```
-
----
-
-## 2. Invariants, Real-Life Rationale & Enforcement Trees
-
-### Invariant P0-01: Cryptographic JWKS Key Pinning & Anti-Tamper
-- Real-Life Incident: An attacker launched a DNS spoofing attack against an unpinned IdP metadata URL, presenting a malicious JWKS public key and forging valid admin JWTs.
-- Rationale: Identity Provider discovery URLs and public keys must be cached securely, fetched strictly over TLS 1.3 with pinned root certificates, and throttled against denial-of-service cache busts.
-- Enforcement Logic:
-```
-INVARIANT ENFORCEMENT: JWKS PINNING (P0-01)
-Trigger: JWKS Refresh Initiated
-├── Check: Is IdP Discovery Host matching strict TLS certificate pin?
-│   ├── NO ──> [SECURITY HALT: TLS Pin Failure — Abort Refresh]
-│   └── YES ──> Check: Has JWKS refresh been called more than 5 times in 60 seconds?
-│       ├── YES ──> [THROTTLE: Rate-limit key refresh; serve stale cached keys if valid]
-│       └── NO ──> [FETCH: Update In-Memory JWKS Cache atomically]
-```
-
-### Invariant P0-02: Subject Identifier Immutability
-- Real-Life Incident: An IDP integration matched users by mutable `email`. When an engineer's surname changed, their email was updated, creating a duplicate account and severing access to their production services.
-- Rationale: Users must be uniquely and immutably keyed by `(issuer, subject_id)`. Email addresses are attributes, never primary foreign keys.
-- Enforcement Logic:
-```
-INVARIANT ENFORCEMENT: IMMUTABLE SUBJECT KEY (P0-02)
-Trigger: User Ingestion or Authentication Lookup
-├── Extract: `iss` (Issuer URL) AND `sub` (Subject Identifier)
-├── Primary Key Lookup: `SELECT * FROM identity_users WHERE issuer = :iss AND subject_id = :sub`
-├── Check: Does Record Exist?
-│   ├── YES ──> Match Found: Bind existing internal `user_id` (UUIDv7)
-│   └── NO ──> Create New User with immutable `(issuer, subject_id)` composite constraint
-```
-
-### Invariant P1-03: Ephemeral Workload Identity Lifespans
-- Real-Life Incident: A developer generated a long-lived machine API token for a CI runner; the token was accidentally committed to a public Git repository, remaining active for 90 days.
-- Rationale: Automated machine identities must never use static API keys. All machine auth must use OIDC workload federation with maximum token TTL capped at 15 minutes.
-- Enforcement Logic:
-```
-INVARIANT ENFORCEMENT: WORKLOAD TOKEN TTL (P1-03)
-Trigger: Workload Token Generation Request
-├── Check: Is Token Type `WORKLOAD_FEDERATION`?
-│   ├── YES
-│   │   ├── Check: Requested TTL <= 900 seconds (15 minutes)?
-│   │   │   ├── YES ──> Issue short-lived token with non-renewable claim
-│   │   │   └── NO ──> [CLAMP: Force TTL to 900 seconds]
-│   └── NO ──> Interactive User Token: Max TTL 3600 seconds with refresh lease
-```
-
----
-
-## 3. Real-Life Edge Cases & Decision Trees
-
-### Case 01: IdP Outage During Active Developer Shift
-- Real-Life Incident: Okta experienced a global 4-hour outage; thousands of developers were locked out of deploying critical bug fixes to production.
-- Decision Tree:
-```
-EDGE CASE 01: IDP OUTAGE RESILIENCE
-Trigger: IdP Returns HTTP 5xx or Connection Timeout
-├── Check: Does User possess an Active, Unexpired Platform Session JWT?
-│   ├── YES ──> [CONTINUE: Authenticate via Local Platform Session — IdP roundtrip not required]
-│   └── NO (User Session Expired or New Login)
-│       ├── Check: Is Platform Break-Glass Local Identity Mode activated by 2 Platform Admins?
-│       │   ├── YES ──> [EMERGENCY: Allow local break-glass password + Hardware YubiKey MFA]
-│       │   └── NO ──> [FAIL CLOSED: Return HTTP 503 IdP Unavailable — Do not compromise security]
-```
-
-### Case 02: Replay Attack on Authorization Code Exchange
-- Real-Life Incident: An eavesdropping proxy intercepted an OIDC authorization code and attempted to exchange it for an access token simultaneously with the legitimate user.
-- Decision Tree:
-```
-EDGE CASE 02: CODE REPLAY DETECTION
-Trigger: Token Exchange Request for Authorization Code
-├── Action: Atomic Check-And-Delete code in Redis `GETDEL oidc_code:<code_hash>`
-├── Check: Was code successfully retrieved and deleted?
-│   ├── YES ──> [EXCHANGE: Code valid and consumed; return tokens]
-│   └── NO (Code already consumed or absent)
-│       └── [SECURITY REVOCATION: Reject Request + Invalidate all tokens issued from this code tree]
-```
-
-### Case 03: Conflicting Email Claims Across Federated Identity Providers
-- Real-Life Incident: A user logged in via GitHub with `alice@company.com` and later via Corporate Okta with `alice@company.com`; the system collided on email and linked the accounts, allowing a hijacked GitHub account to compromise internal enterprise resources.
-- Decision Tree:
-```
-EDGE CASE 03: CROSS-IDP IDENTITY COLLISION
-Trigger: Login with Email matching existing user under different Issuer
-├── Check: Does existing user have `issuer_A` while incoming login has `issuer_B`?
-│   ├── YES
-│   │   ├── Check: Has Enterprise Admin explicitly configured Cross-IdP Trust Link?
-│   │   │   ├── YES ──> Require Step-Up Verification from primary IdP before linking
-│   │   │   └── NO ──> [HARD ISOLATION: Create separate distinct user account; DO NOT automatically link]
-│   └── NO ──> Same Issuer: Update claims normally
-```
-
-### Case 04: SCIM Group Deprovisioning Event Dropped
-- Real-Life Incident: A SCIM webhook de-provisioning an employee failed due to an ingress timeout; the employee retained access for weeks after termination.
-- Decision Tree:
-```
-EDGE CASE 04: SCIM WEBHOOK DELIVERY FAILURE
-Trigger: SCIM Server returns HTTP 5xx or drops event
-├── Check: Did IdP receive 200 OK from SCIM endpoint?
-│   ├── NO
-│   │   ├── Action: IdP retries with exponential backoff
-│   │   └── Platform Reconciliation: Run nightly full-state SCIM reconciliation cron
-│   │       ├── Diff: Compare IdP active users list with Platform User DB
-│   │       └── Action: Automatically suspend any user absent from IdP roster
-│   └── YES ──> Deprovisioning committed synchronously
-```
-
----
-
-## 4. Phase-Gated Engineering Delivery Roadmap Tree
-
-```
-IDENTITY INTEGRATION ROADMAP
+├── 2. ACTORS & WHAT THEY OWN
+│   ├── Agency IdP administrators → people, groups, MFA, suspension
+│   ├── Security → group-to-role mappings, MFA rules, break-glass, external parties
+│   ├── Platform team (core developer) → sign-in, token validation, federation, session store
+│   ├── Service owners → which CI repositories may deploy their services
+│   └── Auditors → read-only identity and access history
 │
-├── PHASE 0: CORE OIDC AUTHENTICATION (P0 - WEEKS 1-3)
-│   ├── Ingress OIDC Authorization Code Flow + PKCE implementation
-│   ├── Robust cryptographic JWT verifier with cached JWKS provider
-│   ├── Database models for users, sessions, and identity provider configs
-│   └── Deliverable: Secure, authenticated developer sessions via Corporate IdP
+├── 3. OFFERINGS
+│   ├── Single sign-on to portal, API and CLI-less REST clients
+│   ├── Group-driven roles with automatic eviction on group loss
+│   ├── CI federation per repository and protected ref
+│   ├── Workload identity per app per environment
+│   ├── Step-up for sensitive actions; JIT elevation for prod
+│   └── Break-glass path when the IdP is down
 │
-├── PHASE 1: SCIM 2.0 & GROUP RECONCILIATION (P1 - WEEKS 4-6)
-│   ├── SCIM 2.0 Ingress endpoints (`/Users`, `/Groups`)
-│   ├── Enterprise group-to-platform team mapping engine
-│   ├── Nightly drift detection reconciliation worker
-│   └── Deliverable: Zero-touch user lifecycle automation from HR systems
+├── 4. BUSINESS RULES
+│   ├── People are keyed by (issuer, subject), never by email
+│   ├── No automatic account linking across issuers
+│   ├── No self-sign-up: new users wait for approval or arrive via SCIM
+│   ├── No service-account keys or static API tokens
+│   ├── Group-to-role mappings are data, approved by security
+│   └── Agents never borrow a person's session
 │
-├── PHASE 2: WORKLOAD IDENTITY FEDERATION (P2 - WEEKS 7-9)
-│   ├── RFC 8693 token exchange for GitHub Actions, GitLab CI, and K8s ServiceAccounts
-│   ├── SPIFFE/SPIRE mTLS integration for inter-service workload identities
-│   ├── Short-lived credential issuer for cloud providers (AWS STS, GCP Workload)
-│   └── Deliverable: Elimination of static API tokens across all CI/CD pipelines
+├── 5. LIFECYCLE
+│   ├── Joiner → SCIM create or approved first login → groups → roles
+│   ├── Mover  → group change → roles re-evaluated → old roles evicted
+│   ├── Leaver → SCIM deactivate / logout event / reconciliation → sessions killed
+│   └── Machine → federation config per repo/env → retired with the service
 │
-└── PHASE 3: REAL-TIME THREAT REVOCATION & ZERO-TRUST SIGNALS (P3 - WEEKS 10-12)
-    ├── Shared Signals and Events (SSE) / Continuous Access Evaluation Protocol (CAEP)
-    ├── Real-time back-channel logout WebSocket killer
-    └── Deliverable: Instantaneous enterprise-wide access termination (< 500ms)
+├── 6. BUSINESS RISKS
+│   ├── Leaver keeps access because a deprovisioning event was lost
+│   ├── Any repository on a shared CI host can impersonate your deployer
+│   ├── Email reuse or cross-issuer linking hands one person's access to another
+│   ├── IdP outage blocks incident response
+│   └── Identity data stored outside allowed residency
+│
+└── 7. KPIs
+    ├── Time from IdP suspension to zero platform access
+    ├── Static credentials in use (target 0)
+    ├── Unmapped or unapproved role bindings (target 0)
+    ├── Federation providers without attribute conditions (target 0)
+    └── Break-glass uses (each reviewed)
 ```
+
+## At a glance
+
+People, pipelines, workloads and the platform itself each prove who they are differently, and each ends up with something short-lived and narrowly scoped.
+
+&#91;embedded content: the four identity planes\]
+
+The highlighted step is the one most often misconfigured in practice: a federation provider for a shared CI host without an owner-ID condition trusts every customer of that host.
+
+## Human sign-in and token validation
+
+People sign in with the authorization code flow plus PKCE; the implicit flow is never used, following the OAuth security best current practice. Two of the template's mechanisms are replaced: certificate pinning of the IdP becomes exact-issuer configuration plus normal TLS validation (pins break on every IdP certificate rotation), and authorization-code replay protection is the IdP's job — the platform's job is PKCE, state and nonce.
+
+```text
+SIGN-IN — DECISION TREE (portal, API clients)
+│
+├── 1. START
+│   ├── Issuer, client ID, redirect URIs, scopes read from registry (never in code)
+│   ├── Generate state, nonce, PKCE verifier (S256); bind to a pre-session cookie
+│   └── Redirect to IdP authorization endpoint from the issuer's discovery document
+│
+├── 2. CALLBACK
+│   ├── state matches pre-session?                         NO ──> 400, log as CSRF attempt
+│   ├── redirect URI exact match (no wildcards)?           NO ──> 400
+│   ├── Exchange code + PKCE verifier at token endpoint (server-side, TLS validated)
+│   │   └── IdP unreachable ──> 503; no fallback login
+│   └── Receive ID token (+ access/refresh per IdP)
+│
+├── 3. ID TOKEN VALIDATION (every check, in order)
+│   ├── iss == configured issuer exactly                 NO ──> 401
+│   ├── aud contains our client ID; azp if multiple aud   NO ──> 401
+│   ├── alg ∈ allowlist for this issuer (asymmetric only; never "none", never HMAC)
+│   ├── kid found in cached JWKS?
+│   │   ├── NO ──> one refresh per cfg.jwks.min_interval; still missing ──> 401
+│   │   └── YES ──> verify signature
+│   ├── exp > now − skew; nbf/iat ≤ now + skew (skew = cfg.clock.skew)
+│   ├── nonce == session nonce                            NO ──> 401
+│   └── acr/amr satisfy MFA requirement for this client?  NO ──> re-auth with higher level
+│
+├── 4. SUBJECT RESOLUTION
+│   ├── Key = (iss, sub). Email is an attribute only
+│   ├── Known subject? ──> update attributes, continue
+│   └── Unknown subject?
+│       ├── Provisioned by SCIM? (should be)       YES ──> continue
+│       └── NO ──> PENDING_APPROVAL (no roles); notify tenant admin; never auto-join by domain
+│
+└── 5. SESSION
+    ├── Server-side session record (sid, iss, sub, groups snapshot, auth time, acr)
+    ├── Cookie: HttpOnly, Secure, SameSite, session id only (no tokens in browser storage)
+    └── Platform access tokens minted per downstream audience, ≤ cfg.token.user_ttl
+```
+
+**API calls from REST clients.** Scripts and tools without a browser use a device or PKCE flow to get a user token, then call the platform with an audience-restricted platform token; the same validation chain applies at every API, and every API re-checks authorization rather than trusting the gateway.
+
+## Provisioning, groups and role mapping
+
+Groups decide roles, and roles decide everything else, so group data arrives through two independent paths that check each other: SCIM pushes changes as they happen, and a scheduled full reconciliation catches whatever SCIM missed.
+
+```text
+JOINER / MOVER / LEAVER — DECISION TREE
+│
+├── SCIM PUSH (from IdP)
+│   ├── Authenticate SCIM caller (dedicated client, mTLS or bearer from registry, rotated)
+│   ├── User create   ──> record (iss, sub, attributes); state ACTIVE; no roles until groups map
+│   ├── User update   ──> attributes only; email change never changes identity key
+│   ├── User deactivate ──> state SUSPENDED; revoke sessions; remove role bindings
+│   ├── Group membership change ──> recompute roles for affected users (below)
+│   └── Every event idempotent by SCIM resource version; duplicates ignored
+│
+├── RECONCILIATION (every cfg.recon.interval, independent of SCIM)
+│   ├── Pull full active-user and group roster from IdP (read-only client)
+│   ├── Platform ACTIVE user absent or disabled in IdP?   ──> SUSPENDED + PAGE if they held prod roles
+│   ├── Group membership differs?                         ──> recompute roles
+│   ├── Roster fetch failed or returned suspiciously few users (< cfg.recon.min_ratio of last)?
+│   │   └── STOP: never mass-suspend on a partial roster; alert platform
+│   └── Record diff and actions in audit sink
+│
+└── ROLE COMPUTATION (same code path for SCIM, reconciliation and sign-in)
+    ├── Input: user's current IdP groups
+    ├── Mapping rows from registry: group_id → role × scope (tenant, env class), approved_by
+    │   └── Mapping keyed by immutable IdP group ID, never display name
+    ├── Desired roles = union of mapped roles; prod write roles never mapped directly ──> PAM only
+    ├── Remove bindings not in desired set (eviction)
+    ├── Add missing bindings
+    └── Kill sessions whose groups snapshot lost a privileged role
+```
+
+**Where roles land.** Platform roles are enforced by the platform APIs and the portal; Google Cloud roles for people are granted only to Google groups or workforce principal sets that mirror IdP groups, never to individual users, matching the identity model in the Environment Management doc.
+
+## Workload and CI identity
+
+Machines never hold keys. CI pipelines and outside workloads federate their own OIDC tokens through Workload Identity Federation; GKE workloads use Workload Identity Federation for GKE. The dangerous part is the trust condition: hosted CI providers use one issuer for every customer, so without an attribute condition any repository on that host could present a valid token. Google recommends attribute conditions for such multi-tenant providers, a dedicated project for pools, and immutable IDs over names.
+
+&#91;embedded content: CI trust gates\]
+
+```text
+CI FEDERATION — TRUST DECISION TREE
+Trigger: CI job presents its OIDC token to STS
+│
+├── 1. POOL / PROVIDER (generated by Terraform from registry)
+│   ├── One pool per external provider (no subject collisions across providers)
+│   ├── Issuer URL exact; allowed audiences exact
+│   ├── Attribute mapping: google.subject = assertion.sub, plus repository_id,
+│   │   repository_owner_id, ref, environment (provider-specific names from registry)
+│   └── ATTRIBUTE CONDITION (mandatory, provider-level)
+│       └── owner ID == your organization's immutable ID (never the display name)
+│
+├── 2. STS EXCHANGE
+│   ├── Condition false?                     ──> rejected by Google before any token
+│   └── True ──> federated token for principal(Set)
+│
+├── 3. IMPERSONATION GRANT (per service account, Terraform-owned)
+│   ├── Token Creator / Workload Identity User granted to a principalSet scoped to:
+│   │   repository_id == <repo id from registry>
+│   │   AND (ref == protected ref  OR  environment == approved deployment environment)
+│   ├── Deployer for prod: only the prod deployment environment, which needs CI-side approval
+│   └── Pull-request workflows from forks: no grant at all
+│
+└── 4. USE
+    ├── Access token lifetime ≤ cfg.token.ci_ttl (default 1 h is the platform maximum; never extended)
+    └── Every call carries the job's run ID in request metadata for audit correlation
+```
+
+```text
+WORKLOAD IDENTITY (in cluster)
+├── One Kubernetes service account per app per environment (names derived from env_uid)
+├── Bound to one Google service account, or granted roles directly via principal identifiers
+├── Mesh identity (SPIFFE-style) issued by the managed mesh CA for service-to-service mTLS
+├── Authorization between services = mesh policy on those identities (default deny)
+└── No workload reads another workload's secrets or impersonates another service account
+```
+
+## Sessions, revocation and logout
+
+A suspended person must lose access within a known bound. Three signals feed one revocation path, from fastest to slowest: Shared Signals / CAEP events (now final OpenID standards), back-channel logout, and scheduled reconciliation — which is the floor that still works if the IdP sends nothing.
+
+&#91;embedded content: revocation signals and effects\]
+
+```text
+REVOCATION — DECISION TREE
+│
+├── SIGNAL IN
+│   ├── CAEP session-revoked / credential-change event (if IdP supports Shared Signals)
+│   ├── Back-channel logout token (if IdP supports it)
+│   ├── SCIM deactivate
+│   └── Reconciliation finds user disabled
+│
+├── VALIDATE SIGNAL
+│   ├── Signed by configured issuer; alg allowlisted; aud = us; fresh (iat within cfg.signal.max_age)
+│   ├── Logout token: has events claim for back-channel logout; has sub or sid; has NO nonce
+│   └── Invalid ──> 400, log; never act on unsigned events
+│
+├── ACT (idempotent)
+│   ├── Mark sessions for (iss, sub) or sid revoked in session store
+│   ├── Refuse refresh for those sessions immediately
+│   ├── Close open streams (SSE / WebSocket) bound to those sessions
+│   ├── Platform access tokens: every API checks session status on each call
+│   │   (short TTL is the backstop, not the mechanism)
+│   ├── Active PAM grants for the person ──> revoke
+│   └── Record revocation with signal source and timings
+│
+└── GOOGLE-SIDE ACCESS
+    ├── Impersonated access tokens can't be recalled; permissions are checked per request
+    ├── So revocation = remove group membership / PAM grant ──> next request fails
+    └── Token lifetimes kept at the 1-hour default or lower to bound any gap
+```
+
+**Lifetimes (all `cfg.*`, owned by security).** User access token ≤ `cfg.token.user_ttl`; session idle timeout `cfg.session.idle`; absolute session `cfg.session.max`; step-up freshness `cfg.stepup.max_age`; CI token ≤ `cfg.token.ci_ttl`; platform service-account tokens default one hour, never extended past it.
+
+## Platform-to-Google identities
+
+The platform talks to Google as a set of function-scoped service accounts (listed in the Environment Management doc), reached only by impersonation. Access tokens default to one hour; extending to as much as twelve hours needs an org-policy exception, which this design never requests.
+
+```text
+PLATFORM IDENTITY CHAIN
+│
+├── Runtime identity of the platform service (GKE workload identity)
+│   └── Holds ONLY Service Account Token Creator on the specific sa-* it needs
+│
+├── Function service accounts (sa-project-factory, sa-iam-binder, sa-terraform-<stack> …)
+│   ├── Each has roles on its own scopes only
+│   ├── No keys (org policy)
+│   └── Token lifetime ≤ 1 h (no lifetime-extension exception)
+│
+├── Delegation chains
+│   ├── Avoided; if unavoidable, each hop granted Token Creator on the next only
+│   └── Maximum chain length cfg.delegation.max (default 1 hop)
+│
+└── Acting on behalf of a person
+    ├── The person's identity is recorded with every call (request ID → actor)
+    ├── Authorization decided by the platform using the person's roles BEFORE impersonating
+    └── The service account is the tool, never the authority
+```
+
+## Permissions to request
+
+Identity needs grants from two owners you don't control — the agency IdP administrators and the Google Cloud org administrators — plus roles inside the dedicated identity project, which you manage.
+
+```text
+IDENTITY PERMISSION REQUEST TREE
+│
+├── A. AGENCY IdP ADMINISTRATORS
+│   ├── OIDC client registration for the platform
+│   │   ├── Confidential client, auth code + PKCE, exact redirect URIs (from registry)
+│   │   ├── Scopes: openid, profile, email, groups (or group claim equivalent)
+│   │   └── Back-channel logout URI and/or Shared Signals stream, if supported
+│   ├── SCIM provisioning connection to the platform (if supported)
+│   ├── Read-only directory client for reconciliation (users + groups)
+│   ├── MFA policy: phishing-resistant factor for platform admin and prod groups
+│   └── Groups created for platform roles (names from registry, IDs returned to us)
+│
+├── B. GOOGLE CLOUD ORG ADMINISTRATORS
+│   ├── Dedicated identity project under the platform folder
+│   ├── sa-identity-admin ── Workload Identity Pool Admin ON identity project only
+│   ├── If people need direct Google access (Q-I02): Workforce Identity Federation pool at org,
+│   │   created by them, with our IdP as provider
+│   └── Org policies: no SA keys; no lifetime extension; allowed workload identity providers
+│
+└── C. INSIDE THE IDENTITY PROJECT (you manage)
+    ├── Pools: one per external provider (CI host, other clouds if any)
+    ├── Providers with mandatory attribute conditions
+    └── Impersonation grants generated per repository/environment by Terraform
+```
+
+| Request | From | Scope | Why |
+| --- | --- | --- | --- |
+| OIDC confidential client with PKCE | IdP admins | Platform app | Human sign-in |
+| SCIM connection | IdP admins | Platform tenant | Push joiner/mover/leaver events |
+| Read-only directory client | IdP admins | Users + groups | Reconciliation floor |
+| Back-channel logout / Shared Signals | IdP admins | Platform app | Fast revocation |
+| Phishing-resistant MFA for privileged groups | IdP admins | Named groups | Step-up and prod access |
+| Workload Identity Pool Admin for sa-identity-admin | Org admins | Identity project | Create pools/providers via Terraform |
+| Workforce Identity Federation (only if Q-I02 = yes) | Org admins | Organization | People reaching Google directly |
+
+### Email to IdP administrators
+
+```text
+Subject: Identity integration request — [platform name] (OIDC client, SCIM, logout signals)
+
+Hi [IdP admin group],
+
+I'm the core developer of [platform name] for [project/agency]. The platform will use
+[IdP name] as its only source of staff identity. To integrate securely, I'm requesting:
+
+1. OIDC confidential client: authorization code flow with PKCE; redirect URIs [list];
+   scopes openid, profile, email and group membership.
+2. SCIM provisioning to [SCIM endpoint] for users and groups (if available).
+3. A read-only directory client for nightly reconciliation of users and groups.
+4. Back-channel logout to [logout URI] and/or a Shared Signals (CAEP) stream, if supported.
+5. Phishing-resistant MFA enforced for groups [list] that can reach production.
+6. Groups for platform roles: [list]; please send us their immutable group IDs.
+
+We key users by issuer + subject (never email), never auto-link accounts across
+providers, and never self-provision users by email domain.
+
+Could you confirm what your IdP supports for items 2 and 4, and a date for the rest?
+
+Thanks,
+[name], [role], [contact]
+```
+
+## Terraform integration
+
+Federation configuration is security-critical and changes rarely, so it lives in its own Terraform stack with security as co-approver. Runtime identity data — users, sessions, group snapshots — is never in Terraform.
+
+```text
+IDENTITY — WRITER OWNERSHIP
+│
+├── Terraform stack: identity-federation   (generated by Identity API; security co-approves)
+│   ├── Workload identity pools (one per provider)
+│   ├── Providers: issuer, audiences, attribute mapping, ATTRIBUTE CONDITION
+│   └── Plan check: provider without condition, or condition on mutable names ──> block
+│
+├── Terraform stack: env-<env_uid>         (from Environment Management)
+│   ├── Per-env service accounts
+│   └── Impersonation grants to principalSets (repository_id + ref/environment)
+│       └── Generated from registry rows: service → repository_id → allowed refs/environments
+│
+├── Terraform stack: org-identity          (org admins apply)
+│   └── Workforce pool (if Q-I02 = yes), org policies on keys and token lifetime
+│
+└── NOT Terraform (runtime, Identity API owns)
+    ├── User records, sessions, revocations, group snapshots
+    ├── Group → role mapping rows (registry, approved by security)
+    └── Platform role bindings computed from groups
+```
+
+```text
+CHANGE FLOW — ADD A CI REPOSITORY THAT MAY DEPLOY A SERVICE
+Trigger: POST /v1/ci-trust {service, env, repository_id, refs | environment}
+├── Requester owns the service? approver = service owner + security for prod
+├── Repository ID resolved via Git host API (immutable ID, not name)
+├── Identity API writes registry row ──> regenerates env stack JSON ──> PR
+├── Plan shows ONLY the new principalSet grant on that env's deployer SA
+├── Approve (hash-bound) ──> apply saved plan
+└── Verify via REST: getIamPolicy on the SA shows exactly the expected member
+```
+
+## REST call reference (curl only)
+
+All identity operations are plain HTTPS; values in capitals come from the registry. The token chain itself is the same as in the Environment Management doc and is not repeated here.
+
+```bash
+# OIDC discovery for the configured issuer (cache; refresh on schedule)
+curl -sS --fail-with-body "${ISSUER}/.well-known/openid-configuration"
+
+# Signing keys (use jwks_uri from discovery; refresh at most every cfg.jwks.min_interval)
+curl -sS --fail-with-body "${JWKS_URI}"
+
+# Code exchange with PKCE (server-side; client auth per IdP registration)
+curl -sS --fail-with-body -X POST "${TOKEN_ENDPOINT}" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "grant_type=authorization_code" \
+  --data-urlencode "code=${AUTH_CODE}" \
+  --data-urlencode "redirect_uri=${REDIRECT_URI}" \
+  --data-urlencode "code_verifier=${PKCE_VERIFIER}" \
+  --data-urlencode "client_id=${CLIENT_ID}" \
+  --config "${CLIENT_SECRET_CURL_CONFIG}"     # secret read from file, never argv
+
+# Platform SA token with explicit short lifetime (≤ 1 h; no extension)
+curl -sS --fail-with-body -X POST -H @"${AUTH_HEADER_FILE}" -H "Content-Type: application/json" \
+  "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA_EMAIL}:generateAccessToken" \
+  -d "{\"scope\":[\"https://www.googleapis.com/auth/cloud-platform\"],\"lifetime\":\"${TOKEN_LIFETIME}\"}"
+
+# Verify a federation provider still has its attribute condition (posture check)
+curl -sS --fail-with-body -H @"${AUTH_HEADER_FILE}" \
+  "https://iam.googleapis.com/v1/projects/${IDENTITY_PROJECT}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}"
+
+# Who can impersonate a service account (verify after each Terraform apply)
+curl -sS --fail-with-body -X POST -H @"${AUTH_HEADER_FILE}" -H "Content-Type: application/json" \
+  "https://iam.googleapis.com/v1/projects/${PROJECT_ID}/serviceAccounts/${SA_EMAIL}:getIamPolicy" \
+  -d '{"options":{"requestedPolicyVersion":3}}'
+```
+
+```text
+INBOUND ENDPOINTS THE PLATFORM EXPOSES (called by the IdP)
+├── POST /scim/v2/Users · PATCH /scim/v2/Users/{id} · POST/PATCH /scim/v2/Groups
+│   └── Authenticated SCIM client only; idempotent by resource version
+├── POST /oidc/backchannel-logout          ── logout token, signed by issuer
+└── POST /ssf/events                       ── Shared Signals push delivery (if used)
+```
+
+## Identity API surface
+
+Mutations require an Idempotency-Key, a step-up-fresh session for anything privileged, and are audited with the acting person.
+
+```text
+IDENTITY API
+│
+├── ISSUERS (security role only)
+│   ├── GET/POST/PATCH /v1/issuers          ── issuer URL, client ID ref, alg allowlist, MFA rules
+│   └── Changes take effect for new sessions; existing sessions re-validated
+│
+├── USERS
+│   ├── GET  /v1/users/{user_id}            ── (iss, sub), attributes, state, groups, roles
+│   ├── POST /v1/users/{user_id}:approve    ── PENDING_APPROVAL → ACTIVE (tenant admin)
+│   └── POST /v1/users/{user_id}:suspend    ── immediate revocation path
+│
+├── GROUP → ROLE MAPPINGS
+│   ├── POST /v1/role-mappings              ── group_id, role, scope; requires security approval
+│   ├── POST /v1/role-mappings/{id}:approve
+│   └── DELETE /v1/role-mappings/{id}       ── triggers eviction for affected users
+│
+├── SESSIONS
+│   ├── GET    /v1/sessions?user={id}       ── active sessions, auth time, acr
+│   └── DELETE /v1/sessions/{sid}           ── revoke one session
+│
+├── CI TRUST
+│   ├── POST /v1/ci-trust                   ── service, env, repository_id, refs/environment
+│   ├── POST /v1/ci-trust/{id}:approve      ── service owner (+ security for prod)
+│   └── DELETE /v1/ci-trust/{id}            ── removes grant via Terraform
+│
+├── TOKENS
+│   └── POST /v1/token:exchange             ── user session → audience-restricted platform token
+│
+└── ERRORS
+    ├── 400 bad signal / malformed · 401 invalid token · 403 not permitted / step-up needed
+    ├── 409 conflict (mapping exists, session already revoked) · 422 validation
+    └── 503 IdP unavailable (sign-in only; existing sessions unaffected)
+```
+
+## Invariants
+
+Fifteen invariants; ID-01 to ID-05 are the ones attackers target first.
+
+| ID | Invariant | Enforce | Detect | Production handling |
+| --- | --- | --- | --- | --- |
+| ID-01 | Every federation provider on a multi-tenant issuer has an attribute condition on immutable owner ID | Terraform plan check; posture REST check | Provider without condition (target 0) | PAGE security; disable provider until fixed |
+| ID-02 | Users keyed by (issuer, subject); email never a key | Unique constraint on (iss, sub) | Accounts sharing email across issuers flagged | TICKET security |
+| ID-03 | No automatic linking across issuers | No link code path; linking is an explicit admin action with step-up from both issuers | Links created without approval record | PAGE security |
+| ID-04 | No service-account keys or static API tokens | Org policy; WIF only | Key and token inventory (target 0) | PAGE security |
+| ID-05 | Token validation checks iss, aud, alg allowlist, signature, time, nonce on every token | One shared validator library; conformance tests | Validator bypass in code review / tests | Block release |
+| ID-06 | Suspension removes all access within `cfg.revoke.max_lag` | Signal-driven revocation + per-call session check + reconciliation | Measured lag per event | PAGE if exceeded |
+| ID-07 | Reconciliation never mass-suspends on a partial roster | Minimum-ratio guard | Guard trips | PAGE platform; manual review |
+| ID-08 | Roles come only from approved group mappings keyed by group ID | Registry + approval | Bindings without mapping row | Evict; TICKET |
+| ID-09 | Prod write roles never mapped from groups directly | Mapping validator | Prod write in mapping table | Reject mapping |
+| ID-10 | CI impersonation scoped to repository ID + protected ref or deployment environment | Terraform generation + plan check | principalSet broader than one repository | Block plan |
+| ID-11 | No self-provisioning by email domain | No auto-join code path | Users ACTIVE without SCIM or approval | PAGE security |
+| ID-12 | Phishing-resistant MFA for privileged actions | acr/amr checked at step-up | Privileged action without qualifying amr | Block action |
+| ID-13 | Google access tokens ≤ 1 hour; no lifetime extension | Org policy; request lifetime from registry | Extension exception in org policy | PAGE security |
+| ID-14 | Signals (logout, CAEP) acted on only if signed by the configured issuer | Shared validator | Unsigned / foreign-issuer signals | Drop + alert |
+| ID-15 | Every identity change is attributable and retained | Audit sink with B-1 retention | Gaps in audit stream | PAGE platform |
+
+## Critical edge cases
+
+Fifteen cases, then trees for the five that most often become incidents.
+
+| # | Edge case | Handling |
+| --- | --- | --- |
+| EC-I01 | IdP outage | Existing sessions continue to their limits; no new sign-ins; break-glass only with two-person activation |
+| EC-I02 | IdP rotates signing keys | Unknown kid → single bounded JWKS refresh; old keys honored until their tokens expire |
+| EC-I03 | Attacker floods tokens with random kid values | JWKS refresh rate-limited; serve cached keys; reject |
+| EC-I04 | Email reused by a new employee | Different subject → different user; old user stays suspended |
+| EC-I05 | Same email arrives from a second issuer | Separate account; no link (ID-03) |
+| EC-I06 | SCIM deactivate lost | Reconciliation catches it within `cfg.recon.interval`; lag measured |
+| EC-I07 | Reconciliation fetch returns a partial roster | Minimum-ratio guard stops mass suspension (ID-07) |
+| EC-I08 | Group renamed in IdP | Mappings keyed by group ID; no change in access |
+| EC-I09 | Group deleted in IdP | Mapping rows orphaned → eviction for members; TICKET security to retire mapping |
+| EC-I10 | CI repository renamed or transferred | Grants keyed by repository ID; transfer to another owner fails the owner-ID condition |
+| EC-I11 | Pull request from a fork tries to deploy | No grant for fork contexts; STS or impersonation fails |
+| EC-I12 | Clock skew between IdP and platform | Bounded skew `cfg.clock.skew`; larger skew alerts |
+| EC-I13 | Back-channel logout arrives before the session exists (race) | Store revocation by sid/sub with TTL; session creation checks it |
+| EC-I14 | Person moves teams mid-session | Next role computation evicts old roles; sessions with lost privileged roles killed |
+| EC-I15 | Agent acting for a person whose access was revoked | Agent's delegation record checked per call; revoked person → agent action denied |
+
+```text
+EC-I01 — IdP OUTAGE
+Trigger: discovery / token endpoint failing for cfg.idp.outage_after
+├── Existing sessions: continue until idle/absolute limits (no extension)
+├── New sign-ins: 503 with status message
+├── Incident needs prod access?
+│   ├── YES ──> break-glass: two holders activate; hardware key; time-boxed; PAGE security
+│   └── NO  ──> wait; communicate
+└── After recovery: review every break-glass action; rotate break-glass factors if used
+```
+
+```text
+EC-I06 / EC-I07 — DEPROVISIONING THROUGH RECONCILIATION
+Trigger: scheduled reconciliation
+├── Fetch roster (paged, complete?)                ── incomplete ──> stop, alert
+├── Size ≥ cfg.recon.min_ratio × last good size?  ── no ──> stop, alert (likely IdP/API issue)
+├── For each platform ACTIVE user not ACTIVE in IdP
+│   ├── Suspend; revoke sessions; evict roles; revoke PAM grants
+│   └── Held prod roles? ──> PAGE security (SCIM path failed for a privileged user)
+└── Record lag between IdP change time and our action
+```
+
+```text
+EC-I10 / EC-I11 — CI IDENTITY ABUSE ATTEMPTS
+Trigger: STS or impersonation request from CI
+├── Token issuer == configured CI issuer?                 NO ──> reject
+├── repository_owner_id == our org ID (provider condition)? NO ──> reject (other tenant / transfer)
+├── repository_id has a CI-trust row for this service+env?   NO ──> reject
+├── ref protected or environment approved?                  NO ──> reject (fork PR, feature branch)
+└── YES ──> short-lived token; audit with run ID
+```
+
+```text
+EC-I13 — LOGOUT BEFORE SESSION (race)
+Trigger: logout token for sid/sub not found
+├── Store revocation marker (sid or sub + iat) with TTL = max session length
+├── Any session created for that sid/sub with auth time ≤ marker iat ──> rejected
+└── Respond 200 (idempotent) so the IdP doesn't retry forever
+```
+
+```text
+EC-I15 — AGENT ACTING FOR A REVOKED PERSON
+Trigger: agent calls platform API
+├── Agent workload identity valid?                         NO ──> 401
+├── Delegation record: person, scopes, expiry present?     NO ──> 403
+├── Person still ACTIVE with required roles right now?     NO ──> 403; delegation revoked
+└── YES ──> act; audit as agent-for-person
+```
+
+## Critical failure points
+
+Twelve failures, ordered by blast radius.
+
+| # | Failure | Impact | Handling | Detection |
+| --- | --- | --- | --- | --- |
+| CF-I01 | Federation provider without attribute condition | Any tenant of the CI host can deploy as you | Condition mandatory (ID-01); provider disabled on drift | Posture check |
+| CF-I02 | Validator bug accepts bad tokens (alg, aud, iss) | Forged or misdirected tokens accepted | One shared validator; negative-test suite in CI | Conformance tests; anomaly on unknown iss/aud |
+| CF-I03 | Leaver keeps access | Data exposure, audit finding | Signals + reconciliation + per-call session checks | Revocation lag SLI |
+| CF-I04 | Mass suspension from bad roster | Everyone locked out | Minimum-ratio guard (ID-07) | Guard trip alerts |
+| CF-I05 | Group mapping widened by mistake | Many users gain privilege | Security approval; diff preview of affected users | Role-count spike per mapping |
+| CF-I06 | IdP outage during incident | No one can act | Break-glass with two holders | IdP health checks |
+| CF-I07 | Session store unavailable | Can't check revocation | Fail closed for privileged actions; read-only for others | Session store health |
+| CF-I08 | Break-glass credentials misused | Unaudited privileged access | Two-person activation; PAGE on use; factors rotated after | Break-glass use alert |
+| CF-I09 | SCIM endpoint abused (fake creates/updates) | Rogue accounts or changed attributes | Authenticated SCIM client; no roles without group mapping | SCIM calls from unknown client |
+| CF-I10 | Cross-issuer account takeover via email | One person's access handed to another | No linking (ID-03) | Shared-email report |
+| CF-I11 | Clock drift on platform nodes | Valid tokens rejected or expired ones accepted | Time sync; bounded skew | Skew metric |
+| CF-I12 | Identity data or logs outside residency | Compliance breach | Region per B-1 | Location audit |
+
+## Production handling
+
+The one number that matters most is revocation lag: time from the IdP suspending someone to that person having zero platform access.
+
+### SLIs (targets are `cfg.*`, owned by security)
+
+| SLI | Target |
+| --- | --- |
+| Revocation lag (signal path) | ≤ `cfg.revoke.signal_lag` |
+| Revocation lag (reconciliation path) | ≤ `cfg.recon.interval` + processing |
+| Sign-in success rate (excluding user error) | ≥ `cfg.signin.success` |
+| Static credentials in use | 0 |
+| Providers without attribute condition | 0 |
+| Role bindings without approved mapping | 0 |
+| Break-glass uses without review | 0 |
+
+### Alerts
+
+- **PAGE security:** provider condition missing or changed; unsigned/foreign signal accepted; break-glass used; privileged leaver caught only by reconciliation; key or static token found.
+- **PAGE platform:** IdP unreachable beyond `cfg.idp.outage_after`; session store down; reconciliation guard tripped; JWKS refresh failing.
+- **TICKET:** mapping orphaned by group deletion; shared-email accounts; clock skew warnings.
+
+```text
+RUNBOOK TREE — SUSPECTED COMPROMISED ACCOUNT
+Trigger: security report or anomaly on a person
+├── POST /v1/users/{id}:suspend (platform-side, immediate)
+├── Ask IdP admins to suspend at source; confirm signal received
+├── Revoke PAM grants; remove from privileged groups
+├── Query audit: actions by this identity in cfg.forensics.window
+├── Any CI-trust or mapping created by this person? ──> review and revert
+└── Restore only after IdP re-verification + security approval
+```
+
+```text
+RUNBOOK TREE — IdP KEY ROTATION BREAKS SIGN-IN
+Trigger: spike in 401 "unknown kid"
+├── JWKS refresh succeeding?
+│   ├── NO  ──> network / egress allowlist / TLS issue ──> fix path to IdP
+│   └── YES ──> kid present in fresh JWKS?
+│       ├── YES ──> cache not updated ──> force refresh, check rate limiter
+│       └── NO  ──> tokens from another issuer? ──> check issuer config / attack
+└── Never: disable signature verification or widen alg allowlist to recover
+```
+
+### Cadence and ownership
+
+- **Daily:** revocation lag report; reconciliation diff; static credential scan.
+- **Weekly:** new mappings and CI-trust rows reviewed by security.
+- **Monthly:** leaver drill (suspend a test user, measure lag); break-glass access check.
+- **Quarterly:** access review of every privileged mapping; validator negative-test refresh.
+- **Owners:** platform (sign-in, validator, sessions, federation stacks), security (mappings, MFA, break-glass, providers), IdP admins (people, groups, signals).
+
+## Roadmap and go-live gates
+
+Machine identity ships first: it removes keys, which is the largest standing risk, and it doesn't depend on the IdP questions being answered.
+
+```text
+IDENTITY INTEGRATION — ROADMAP TREE (exit gates, no dates)
+│
+├── PHASE 0 — MACHINE IDENTITY [P0]
+│   ├── Dedicated identity project; pools per provider; providers with conditions
+│   ├── CI trust per repository ID + protected ref / environment (Terraform-generated)
+│   ├── GKE workload identity per app per env; mesh identities
+│   └── EXIT: zero keys and static tokens; fork-PR and foreign-org tokens rejected in drill
+│
+├── PHASE 1 — HUMAN SIGN-IN [P0]
+│   ├── OIDC code + PKCE; shared validator with negative tests; server-side sessions
+│   ├── (iss, sub) keying; PENDING_APPROVAL for unknown users; no domain auto-join
+│   └── EXIT: validator rejects every case in the negative suite
+│
+├── PHASE 2 — LIFECYCLE & ROLES [P0]
+│   ├── SCIM endpoints; reconciliation with minimum-ratio guard
+│   ├── Group-ID → role mappings with security approval; eviction
+│   └── EXIT: leaver drill meets cfg.revoke targets on both paths
+│
+├── PHASE 3 — FAST REVOCATION & STEP-UP [P1]
+│   ├── Back-channel logout and/or Shared Signals (CAEP)
+│   ├── Step-up with phishing-resistant factors; PAM integration
+│   └── EXIT: signal-path lag within cfg.revoke.signal_lag; privileged action without step-up blocked
+│
+└── PHASE 4 — BREAK-GLASS & AGENTS [P1]
+    ├── Two-person break-glass with hardware keys
+    ├── Agent identities with delegation records (if Q-I12)
+    └── EXIT: IdP-outage drill completed; agent-for-revoked-person drill denied
+```
+
+**Go-live gates**
+
+- [ ] Q-I01 to Q-I04 answered in writing
+- [ ] ID-01 to ID-15 enforced with detection
+- [ ] Leaver drill and IdP-outage drill passed
+- [ ] Permission email answered by IdP and org admins
+
+## Sources checked
+
+| Claim used in this doc | Source |
+| --- | --- |
+| Use attribute conditions for multi-tenant providers like GitHub and Terraform Cloud; dedicated project for pools | [Google Cloud: Best practices for Workload Identity Federation](https://docs.cloud.google.com/iam/docs/best-practices-for-using-workload-identity-federation) |
+| CI token claims (repository\_id, repository\_owner\_id), google.subject mapping, Workload Identity Pool Admin role | [Google Cloud: WIF with deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) |
+| Prefer immutable IDs over names; one pool per external provider to avoid subject collisions | [Google Cloud blog: WIF for GitHub Actions and Terraform Cloud](https://cloud.google.com/blog/products/identity-security/secure-your-use-of-third-party-tools-with-identity-federation) |
+| Access tokens default to 1 hour; up to 12 hours only with lifetime-extension org policy | [IAM Credentials: generateAccessToken](https://docs.cloud.google.com/iam/credentials/reference/rest/v1/projects.serviceAccounts/generateAccessToken) |
+| Shared Signals Framework, CAEP and RISC approved as Final Specifications | [OpenID Foundation press release](https://openid.net/press-release-openid-foundation-finalizes-global-standards-for-real-time-identity-security/) |
+| Back-Channel Logout is a Final OpenID specification; iGov profile exists as implementer's draft | [OpenID specifications](https://openid.net/developers/specs/) |
+| Implicit grant deprecated; audience-restricted tokens (OAuth security BCP) | [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) |

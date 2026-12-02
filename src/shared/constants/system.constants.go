@@ -121,6 +121,9 @@ const (
 	EndpointCostAllocationRunsPrefix = "/api/v1/cost-allocation/runs/"
 
 	EndpointImageSecurityAssess            = "/api/v1/image-security/scans:assess"
+	EndpointImageSecurityAssessSelfHosted  = "/api/v1/image-security/scans:self-hosted"
+	EndpointImageSecurityAssessCloudGCP    = "/api/v1/image-security/scans:cloud-gcp"
+	EndpointImageSecurityBackends          = "/api/v1/image-security/backends"
 	EndpointImageSecurityWaivers           = "/api/v1/image-security/waivers"
 	EndpointImageSecurityInventory         = "/api/v1/image-security/inventory"
 	EndpointImageSecurityInventoryByDigest = "/api/v1/image-security/inventory:by-digest"

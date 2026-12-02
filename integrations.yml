@@ -926,6 +926,38 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: image-security-gcp-artifact-analysis
+    class: third-party
+    status: active
+    owner_feature: image-security
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Queries GCP Container Analysis vulnerability, SBOM, and Binary Authorization attestation occurrences in cloud mode."
+    port: "image-security.scanner.port"
+    adapters: [gcp]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "regional"
+    identity: "workload:idp-image-security"
+    secrets: ["gcp-artifact-analysis/bearer-token"]
+    egress_hosts: ["containeranalysis.googleapis.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 30, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "gcp-scan:{tenant}:{digest}"
+    degradation: fail-closed
+    kill_switch: "enable_image_security_gcp_scanner"
+    runbook: "docs/features/image-security/failure-cases.md#runbook-scanner-unavailable"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: workload-image-security-bridge
     class: cross-feature
     status: active

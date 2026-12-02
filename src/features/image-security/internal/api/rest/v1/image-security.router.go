@@ -43,6 +43,9 @@ func (r *ImageSecurityRouter) wrapUnsafe(next http.HandlerFunc) http.HandlerFunc
 
 func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 	assess := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleAssessScan))
+	assessSelfHosted := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleAssessSelfHosted))
+	assessCloudGCP := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleAssessCloudGCP))
+	backends := r.guard(authz.ActionRead, r.handler.HandleBackends)
 	waiver := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateWaiver))
 	invRead := r.guard(authz.ActionRead, r.handler.HandleInventory)
 	invWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleInventory))
@@ -109,11 +112,35 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		rescan(w, req)
 	})
+	mux.HandleFunc(constants.EndpointImageSecurityAssessSelfHosted, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		assessSelfHosted(w, req)
+	})
+	mux.HandleFunc(constants.EndpointImageSecurityAssessCloudGCP, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		assessCloudGCP(w, req)
+	})
+	mux.HandleFunc(constants.EndpointImageSecurityBackends, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		backends(w, req)
+	})
 }
 
 func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssess, Handler: http.HandlerFunc(r.handler.HandleAssessScan)},
+		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssessSelfHosted, Handler: http.HandlerFunc(r.handler.HandleAssessSelfHosted)},
+		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssessCloudGCP, Handler: http.HandlerFunc(r.handler.HandleAssessCloudGCP)},
+		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityBackends, Handler: http.HandlerFunc(r.handler.HandleBackends)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityWaivers, Handler: http.HandlerFunc(r.handler.HandleCreateWaiver)},
 		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},

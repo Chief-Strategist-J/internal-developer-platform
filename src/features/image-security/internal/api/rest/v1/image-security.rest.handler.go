@@ -281,3 +281,46 @@ func (h *ImageSecurityHandler) HandleTriggerRescan(w http.ResponseWriter, r *htt
 		return nil
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }
+
+func (h *ImageSecurityHandler) handleAssessWithMode(w http.ResponseWriter, r *http.Request, spanName, mode string) {
+	_ = instrument.Span(r.Context(), spanName, func(ctx context.Context) error {
+		var cmd contracts.ImageScanCommand
+		if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid JSON payload"))
+			return nil
+		}
+		verdict, err := h.svc.AssessImageAdmissionWithMode(ctx, cmd, mode)
+		if err != nil {
+			if verdict.ScanStatus == contracts.ScanStatusBlocked {
+				setTraceHeaders(w, r.WithContext(ctx))
+				writeJSON(w, http.StatusServiceUnavailable, verdict)
+				return nil
+			}
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		status := http.StatusOK
+		if !verdict.Admitted {
+			status = http.StatusUnprocessableEntity
+		}
+		setTraceHeaders(w, r.WithContext(ctx))
+		writeJSON(w, status, verdict)
+		return nil
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
+
+func (h *ImageSecurityHandler) HandleAssessSelfHosted(w http.ResponseWriter, r *http.Request) {
+	h.handleAssessWithMode(w, r, "image-security.assess_self_hosted.handler", "self-hosted")
+}
+
+func (h *ImageSecurityHandler) HandleAssessCloudGCP(w http.ResponseWriter, r *http.Request) {
+	h.handleAssessWithMode(w, r, "image-security.assess_cloud_gcp.handler", "gcp-artifact-analysis")
+}
+
+func (h *ImageSecurityHandler) HandleBackends(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "image-security.backends.handler", func(ctx context.Context) error {
+		setTraceHeaders(w, r.WithContext(ctx))
+		writeJSON(w, http.StatusOK, h.svc.BackendStatus())
+		return nil
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}

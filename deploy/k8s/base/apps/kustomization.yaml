@@ -5,4 +5,5 @@ resources:
   - deployment.yaml
   - service.yaml
   - sweeper-cronjob.yaml
+  - trivy-scanner.yaml
   - image-security-admission-policy.yaml
