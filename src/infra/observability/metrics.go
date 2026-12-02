@@ -252,3 +252,34 @@ func initializeBaselineMetrics(m *SSPMetrics) {
 		m.DownstreamDurationSeconds.WithLabelValues(downstream).Observe(0)
 	}
 }
+
+var (
+	imageSecurityOpenVulns = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "idp_image_security_open_vulns",
+		Help: "Open vulnerabilities on assessed/running digests by priority class",
+	}, []string{"prio"})
+	imageSecurityStaleDigests = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "idp_image_security_stale_digests",
+		Help: "Number of running digests exceeding cfg.scan.max_age",
+	})
+	imageSecurityQuarantinedTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "idp_image_security_quarantined_total",
+		Help: "Total quarantined digest hits",
+	})
+)
+
+func init() {
+	prometheus.MustRegister(imageSecurityOpenVulns, imageSecurityStaleDigests, imageSecurityQuarantinedTotal)
+}
+
+func RecordImageSecurityOpenVulns(prio string, count int) {
+	imageSecurityOpenVulns.WithLabelValues(prio).Set(float64(count))
+}
+
+func SetImageSecurityStaleDigests(count int) {
+	imageSecurityStaleDigests.Set(float64(count))
+}
+
+func IncImageSecurityQuarantined() {
+	imageSecurityQuarantinedTotal.Inc()
+}

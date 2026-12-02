@@ -1,0 +1,21 @@
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: idp-prod-cosign-slsa-policy
+spec:
+  images:
+    - glob: "ghcr.io/scaibu/**"
+    - glob: "*-docker.pkg.dev/**"
+  authorities:
+    - keyless:
+        url: https://fulcio.sigstore.dev
+        identities:
+          - issuer: https://token.actions.githubusercontent.com
+            subjectRegExp: "^https://github.com/Chief-Strategist-J/internal-developer-platform/.github/workflows/.*"
+      ctlog:
+        url: https://rekor.sigstore.dev
+      attestations:
+        - name: slsa-provenance
+          predicateType: https://slsa.dev/provenance/v1
+        - name: sbom-spdx
+          predicateType: https://spdx.dev/Document

@@ -897,6 +897,35 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: image-security-k8s-inventory
+    class: infra-control-plane
+    status: active
+    owner_feature: image-security
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Enumerates running Pod container/init/ephemeral/volume digests via Kubernetes API."
+    port: "image-security.k8s_inventory.port"
+    adapters: [k8s]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "in-cluster"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: ["kubernetes.default.svc:443"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "inventory:list"
+    degradation: fail-closed
+    kill_switch: "enable_image_security_k8s_inventory"
+    runbook: "docs/features/image-security/failure-cases.md#runbook-scanner-unavailable"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: workload-image-security-bridge
     class: cross-feature
     status: active

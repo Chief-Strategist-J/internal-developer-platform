@@ -46,6 +46,16 @@ func (b *WorkloadImageSecurityBridge) SetDisabled(disabled bool) {
 	b.disabled.Store(disabled)
 }
 
+func (b *WorkloadImageSecurityBridge) CheckImageAdmission(ctx context.Context, tenantID, namespace, repo, digest string) (bool, string, error) {
+	res, err := b.AssessWorkloadImage(ctx, imagesecurity.AdmissionCheckRequest{
+		TenantID:        tenantID,
+		Namespace:       namespace,
+		ImageRepository: repo,
+		ImageDigest:     digest,
+	})
+	return res.Admitted, res.BlockReason, err
+}
+
 func (b *WorkloadImageSecurityBridge) AssessWorkloadImage(ctx context.Context, req imagesecurity.AdmissionCheckRequest) (imagesecurity.AdmissionCheckResult, error) {
 	start := time.Now()
 	out := imagesecurity.AdmissionCheckResult{Admitted: false, ScanStatus: "BLOCKED", BlockReason: "image-security bridge unavailable"}

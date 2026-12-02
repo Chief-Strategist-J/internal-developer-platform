@@ -16,6 +16,7 @@ type AdmissionCheckRequest struct {
 	Namespace       string
 	ImageRepository string
 	ImageDigest     string
+	Exposure        string
 }
 
 type AdmissionCheckResult struct {

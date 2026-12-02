@@ -251,3 +251,95 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 		}
 	}
 }
+
+func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
+	scanner := adapters.NewMemoryImageScannerAdapter()
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	digest := "sha256:" + strings.Repeat("b", 64)
+	vexPayload, _ := json.Marshal(map[string]any{
+		"tenantId": "t1",
+		"vex": contracts.VEXStatement{
+			CVEID:         "CVE-2026-9999",
+			TargetDigest:  digest,
+			Status:        "not_affected",
+			Justification: "vulnerable_code_not_in_execute_path",
+			ApprovedBy:    "secops",
+			ExpiresAt:     time.Now().UTC().Add(24 * time.Hour),
+		},
+	})
+	vexRec := httptest.NewRecorder()
+	mux.ServeHTTP(vexRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/vex", bytes.NewReader(vexPayload)))
+	if vexRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for VEX create, got %d body=%s", vexRec.Code, vexRec.Body.String())
+	}
+
+	quarPayload, _ := json.Marshal(map[string]any{
+		"tenantId":    "t1",
+		"imageDigest": digest,
+		"reason":      "compromised upstream package",
+		"playbookRef": "RB-I1",
+		"revokedBy":   "secops",
+	})
+	quarRec := httptest.NewRecorder()
+	mux.ServeHTTP(quarRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/quarantine", bytes.NewReader(quarPayload)))
+	if quarRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for quarantine, got %d body=%s", quarRec.Code, quarRec.Body.String())
+	}
+
+	assessBody, _ := json.Marshal(contracts.ImageScanCommand{
+		TenantID:        "t1",
+		Namespace:       "dev",
+		ImageRepository: "ghcr.io/scaibu/demo",
+		ImageDigest:     digest,
+	})
+	assessRec := httptest.NewRecorder()
+	mux.ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(assessBody)))
+	if assessRec.Code != http.StatusUnprocessableEntity || !strings.Contains(assessRec.Body.String(), "RB-I1") {
+		t.Fatalf("expected 422 RB-I1 quarantine block, got %d body=%s", assessRec.Code, assessRec.Body.String())
+	}
+
+	rescanRec := httptest.NewRecorder()
+	mux.ServeHTTP(rescanRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/rescans:trigger?tenantId=t1", nil))
+	if rescanRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for rescan trigger, got %d body=%s", rescanRec.Code, rescanRec.Body.String())
+	}
+
+	prioUBreachBody, _ := json.Marshal(contracts.ImageScanCommand{
+		TenantID:              "t1",
+		Namespace:             "dev",
+		ImageRepository:       "ghcr.io/scaibu/demo",
+		ImageDigest:           "sha256:" + strings.Repeat("c", 64),
+		UnknownTriageSLAHours: 24,
+		Vulnerabilities: []contracts.VulnerabilityItem{
+			{
+				CVEID:       "CVE-2026-0000",
+				PackageName: "unknown-lib",
+				DetectedAt:  time.Now().UTC().Add(-72 * time.Hour),
+			},
+		},
+	})
+	prioURec := httptest.NewRecorder()
+	mux.ServeHTTP(prioURec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(prioUBreachBody)))
+	if prioURec.Code != http.StatusUnprocessableEntity || !strings.Contains(prioURec.Body.String(), "D04") {
+		t.Fatalf("expected 422 D04 PRIO-U SLA block, got %d body=%s", prioURec.Code, prioURec.Body.String())
+	}
+
+	prio0WaiverBody, _ := json.Marshal(map[string]any{
+		"tenantId":    "t1",
+		"imageDigest": digest,
+		"waiver": contracts.SecurityExceptionWaiver{
+			CVEID:        "CVE-2026-BACKDOOR",
+			ApprovedBy:   "secops",
+			Compensating: "none",
+			ExpiresAt:    time.Now().UTC().Add(24 * time.Hour),
+		},
+	})
+	waiverRec := httptest.NewRecorder()
+	mux.ServeHTTP(waiverRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(prio0WaiverBody)))
+	if waiverRec.Code != http.StatusBadRequest || !strings.Contains(waiverRec.Body.String(), "PRIO-0") {
+		t.Fatalf("expected 400 PRIO-0 waiver block, got %d body=%s", waiverRec.Code, waiverRec.Body.String())
+	}
+}

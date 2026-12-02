@@ -47,6 +47,10 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 	invRead := r.guard(authz.ActionRead, r.handler.HandleInventory)
 	invWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleInventory))
 	invByDigest := r.guard(authz.ActionRead, r.handler.HandleInventoryByDigest)
+	vexRead := r.guard(authz.ActionRead, r.handler.HandleVEX)
+	vexWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleVEX))
+	quarantine := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleQuarantine))
+	rescan := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleTriggerRescan))
 
 	mux.HandleFunc(constants.EndpointImageSecurityAssess, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -80,6 +84,31 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		invByDigest(w, req)
 	})
+	mux.HandleFunc(constants.EndpointImageSecurityVEX, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			vexRead(w, req)
+			return
+		}
+		if req.Method == http.MethodPost {
+			vexWrite(w, req)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	})
+	mux.HandleFunc(constants.EndpointImageSecurityQuarantine, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		quarantine(w, req)
+	})
+	mux.HandleFunc(constants.EndpointImageSecurityTriggerRescan, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		rescan(w, req)
+	})
 }
 
 func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
@@ -89,5 +118,9 @@ func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
 		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventoryByDigest, Handler: http.HandlerFunc(r.handler.HandleInventoryByDigest)},
+		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityVEX, Handler: http.HandlerFunc(r.handler.HandleVEX)},
+		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityVEX, Handler: http.HandlerFunc(r.handler.HandleVEX)},
+		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityQuarantine, Handler: http.HandlerFunc(r.handler.HandleQuarantine)},
+		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityTriggerRescan, Handler: http.HandlerFunc(r.handler.HandleTriggerRescan)},
 	}
 }

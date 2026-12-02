@@ -94,6 +94,20 @@ type RBACConfig struct {
 	BootstrapSecret        string `yaml:"bootstrap_secret"`
 }
 
+type ImageSecurityConfig struct {
+	ScannerBaseURL         string   `yaml:"scanner_base_url"`
+	VerifierBaseURL        string   `yaml:"verifier_base_url"`
+	ScannerTimeoutSeconds  int      `yaml:"scanner_timeout_seconds"`
+	TrustedBuilders        []string `yaml:"trusted_builders"`
+	BaseImageRepoAllowlist []string `yaml:"base_image_repo_allowlist"`
+	ScanMaxAgeHours        int      `yaml:"scan_max_age_hours"`
+	ExceptionMaxTTLDays    int      `yaml:"exception_max_ttl_days"`
+	UnknownTriageSLAHours  int      `yaml:"unknown_triage_sla_hours"`
+	HighFixSLADays         int      `yaml:"high_fix_sla_days"`
+	USCVVulnCheckEnabled   bool     `yaml:"us_cv_vuln_check_enabled"`
+	BreakglassGroup        string   `yaml:"breakglass_group"`
+}
+
 type FeatureFlags struct {
 	EnableStatefulRollback       bool `yaml:"enable_stateful_rollback"`
 	EnableStrictWaveGating       bool `yaml:"enable_strict_wave_gating"`
@@ -128,6 +142,7 @@ type AppConfig struct {
 	ArgoCD        ArgoCDConfig        `yaml:"argocd"`
 	GCP           GCPConfig           `yaml:"gcp"`
 	RBAC          RBACConfig          `yaml:"rbac"`
+	ImageSecurity ImageSecurityConfig `yaml:"image_security"`
 	Observability ObservabilityConfig `yaml:"observability"`
 	DRCLI         DRCLIConfig         `yaml:"dr_cli"`
 	FeatureFlags  FeatureFlags        `yaml:"feature_flags"`

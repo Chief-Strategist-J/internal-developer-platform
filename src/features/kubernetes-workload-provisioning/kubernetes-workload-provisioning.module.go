@@ -27,6 +27,10 @@ import (
 	"internal-developer-platform/src/shared/kernel"
 )
 
+type ImageSecurityGuard interface {
+	CheckImageAdmission(ctx context.Context, tenantID, namespace, repo, digest string) (bool, string, error)
+}
+
 type ModuleDeps struct {
 	DB             *sql.DB
 	Config         *config.AppConfig
@@ -35,6 +39,7 @@ type ModuleDeps struct {
 	AsyncDriftPort AsyncDriftBridge
 	RegimeGuard    RegimeGuardBridge
 	PolicyGuard    PolicyExceptionBridge
+	ImageSecGuard  ImageSecurityGuard
 }
 
 type asyncDriftPortAdapter struct {
@@ -118,6 +123,9 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	}
 	if deps.PolicyGuard != nil {
 		svc.WithPolicyGuard(&policyGuardPortAdapter{bridge: deps.PolicyGuard})
+	}
+	if deps.ImageSecGuard != nil {
+		svc.WithImageSecurityGuard(deps.ImageSecGuard)
 	}
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouter(handler, deps.RBACMiddleware)

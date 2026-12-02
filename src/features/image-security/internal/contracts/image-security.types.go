@@ -93,8 +93,11 @@ type VulnerabilityItem struct {
 	FixedVersion  string                `json:"fixedVersion,omitempty"`
 	Severity      VulnerabilitySeverity `json:"severity"`
 	CVSSScore     float64               `json:"cvssScore"`
+	CVSSVersion   string                `json:"cvssVersion,omitempty"`
 	PublishedDate time.Time             `json:"publishedDate"`
+	DetectedAt    time.Time             `json:"detectedAt,omitempty"`
 	HasFix        bool                  `json:"hasFix"`
+	DistroFixed   bool                  `json:"distroFixed,omitempty"`
 	Exploitation  ExploitationEvidence  `json:"exploitation,omitempty"`
 	IsBackdoor    bool                  `json:"isBackdoor,omitempty"`
 	Priority      PriorityClass         `json:"priority,omitempty"`
@@ -137,6 +140,10 @@ type ImageScanCommand struct {
 	Provenance      *ProvenanceAttestation   `json:"provenance,omitempty"`
 	VEXStatements   []VEXStatement           `json:"vexStatements,omitempty"`
 	Exposure        WorkloadExposure         `json:"exposure,omitempty"`
+	TrustedBuilders       []string                 `json:"trustedBuilders,omitempty"`
+	RepoAllowlist         []string                 `json:"repoAllowlist,omitempty"`
+	HighFixSLADays        int                      `json:"highFixSlaDays,omitempty"`
+	UnknownTriageSLAHours int                      `json:"unknownTriageSlaHours,omitempty"`
 }
 
 type ImageAdmissionVerdict struct {

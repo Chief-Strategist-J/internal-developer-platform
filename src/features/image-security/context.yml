@@ -27,6 +27,12 @@ ports:
     adapters: [postgres, memory]
   - name: inventory
     adapters: [postgres, memory]
+  - name: vex
+    adapters: [postgres, memory]
+  - name: quarantines
+    adapters: [postgres, memory]
+  - name: k8s-inventory
+    adapters: [k8s]
 
 lifecycles:
   - name: runtime-inventory-freshness-rescan
@@ -38,6 +44,7 @@ integrations:
   - image-security-attestor-verifier
   - image-security-postgres-store
   - workload-image-security-bridge
+  - image-security-k8s-inventory
 
 entities:
   - entity: image_scans
@@ -183,6 +190,96 @@ entities:
       - text: "Every running slot records a valid sha256 digest"
         enforced_by: is_inv_digest_sha256_ck
     owner: "@platform-core"
+
+  - entity: vex_statements
+    owner_feature: image-security
+    criticality: critical
+    nature: entity
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: vex_statements
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [vex_statements_pk, is_vex_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [vex_statements_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [vex_statements_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_vex_digest_sha256_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every VEX statement is bound to an immutable sha256 digest (D05)"
+        enforced_by: is_vex_digest_sha256_ck
+      - text: "Identity columns id, public_id, tenant_id, correlation_id are immutable"
+        enforced_by: trg_is_vex_immutable_identity
+    owner: "@platform-security"
+
+  - entity: digest_quarantines
+    owner_feature: image-security
+    criticality: critical
+    nature: ledger
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: digest_quarantines
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [digest_quarantines_pk, is_quar_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [digest_quarantines_pk]
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_quar_digest_sha256_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every quarantined digest is an immutable sha256 digest (RB-I1)"
+        enforced_by: is_quar_digest_sha256_ck
+      - text: "Identity columns id, public_id, tenant_id, correlation_id are immutable"
+        enforced_by: trg_is_quar_immutable_identity
+    owner: "@platform-security"
 
 deviations: []
 waivers: []

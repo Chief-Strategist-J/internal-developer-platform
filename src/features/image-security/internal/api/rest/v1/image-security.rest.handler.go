@@ -208,3 +208,76 @@ func (h *ImageSecurityHandler) HandleInventoryByDigest(w http.ResponseWriter, r 
 		return nil
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }
+
+func (h *ImageSecurityHandler) HandleVEX(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "image-security.vex.handler", func(ctx context.Context) error {
+		if r.Method == http.MethodGet {
+			tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+			digest := strings.TrimSpace(r.URL.Query().Get("digest"))
+			items, err := h.svc.ListActiveVEXByDigest(ctx, tenantID, digest)
+			if err != nil {
+				writeDomainError(w, r.WithContext(ctx), err)
+				return nil
+			}
+			setTraceHeaders(w, r.WithContext(ctx))
+			writeJSON(w, http.StatusOK, map[string]any{"digest": digest, "vexStatements": items})
+			return nil
+		}
+		var req struct {
+			TenantID string                 `json:"tenantId"`
+			VEX      contracts.VEXStatement `json:"vex"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid JSON payload"))
+			return nil
+		}
+		if err := h.svc.SaveVEXStatement(ctx, req.TenantID, req.VEX); err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setTraceHeaders(w, r.WithContext(ctx))
+		writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
+		return nil
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
+
+func (h *ImageSecurityHandler) HandleQuarantine(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "image-security.quarantine.handler", func(ctx context.Context) error {
+		var req struct {
+			TenantID    string `json:"tenantId"`
+			ImageDigest string `json:"imageDigest"`
+			Reason      string `json:"reason"`
+			PlaybookRef string `json:"playbookRef"`
+			RevokedBy   string `json:"revokedBy"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid JSON payload"))
+			return nil
+		}
+		affected, err := h.svc.QuarantineDigest(ctx, req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setTraceHeaders(w, r.WithContext(ctx))
+		writeJSON(w, http.StatusOK, map[string]any{"status": "quarantined", "affectedWorkloads": affected})
+		return nil
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
+
+func (h *ImageSecurityHandler) HandleTriggerRescan(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "image-security.trigger_rescan.handler", func(ctx context.Context) error {
+		tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+		if tenantID == "" {
+			tenantID = "default"
+		}
+		count, err := h.svc.TriggerStaleRescan(ctx, tenantID, 0)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setTraceHeaders(w, r.WithContext(ctx))
+		writeJSON(w, http.StatusOK, map[string]any{"status": "completed", "rescannedCount": count})
+		return nil
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
