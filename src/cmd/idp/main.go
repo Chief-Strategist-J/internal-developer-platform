@@ -179,40 +179,6 @@ func runDir() string {
 	return filepath.Join(home, ".local", "share", "idp-platform")
 }
 
-func resolveIDPRoot() (string, error) {
-	if envRoot := strings.TrimSpace(os.Getenv("IDP_HOME")); envRoot != "" {
-		return envRoot, nil
-	}
-	cwd, err := os.Getwd()
-	if err == nil {
-		candidate := cwd
-		for i := 0; i < 6; i++ {
-			if _, statErr := os.Stat(filepath.Join(candidate, "deploy", "k8s", "overlays", "dev", "kustomization.yaml")); statErr == nil {
-				return candidate, nil
-			}
-			parent := filepath.Dir(candidate)
-			if parent == candidate {
-				break
-			}
-			candidate = parent
-		}
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		if resolved, evalErr := filepath.EvalSymlinks(exe); evalErr == nil {
-			exe = resolved
-		}
-		candidate := filepath.Dir(exe)
-		for i := 0; i < 6; i++ {
-			if _, statErr := os.Stat(filepath.Join(candidate, "deploy", "k8s", "overlays", "dev", "kustomization.yaml")); statErr == nil {
-				return candidate, nil
-			}
-			candidate = filepath.Dir(candidate)
-		}
-	}
-	return "", errors.New("IDP_HOME not set and repository root not found")
-}
-
 func ensureBinaryInstalled(bin string, downloadURL string) error {
 	if _, err := exec.LookPath(bin); err == nil {
 		return nil
@@ -250,11 +216,7 @@ func runInstall() error {
 	if err := ensureBinaryInstalled("kind", fmt.Sprintf("https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-%s", arch)); err != nil {
 		return err
 	}
-	root, err := resolveIDPRoot()
-	if err != nil {
-		return err
-	}
-	return installClusterStack(root)
+	return installClusterStack()
 }
 
 func runStart() error {
