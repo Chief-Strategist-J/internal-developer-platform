@@ -124,7 +124,7 @@ jobs:
       - name: Start Tempo (real tracing backend)
         run: |
           docker run -d --name tempo \
-            -v "${{ github.workspace }}/deploy/docker/compose/tempo-config.yaml:/etc/tempo.yaml:ro" \
+            -v "${{ github.workspace }}/deploy/k8s/overlays/local-polyglot/config/tempo.yaml:/etc/tempo.yaml:ro" \
             -p 3200:3200 -p 4318:4318 \
             grafana/tempo:2.6.1 -config.file=/etc/tempo.yaml
           for i in $(seq 1 60); do
