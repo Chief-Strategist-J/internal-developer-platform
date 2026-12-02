@@ -677,6 +677,63 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	if !strings.HasPrefix(appData["prRef"].(string), "pr/ci-trust-") {
 		t.Fatalf("expected PR ref on approve, got %+v", appData)
 	}
+
+	failCI := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
+		TenantID:         "t-sec",
+		ServiceName:      "orders",
+		Environment:      "prod",
+		RepositoryID:     "org/missing-repo",
+		OwnerIDCondition: "github.repository_owner_id == '42'",
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if failCI.Code < 400 {
+		t.Fatalf("expected fail-closed error when Git host cannot resolve slug, got %d body=%s", failCI.Code, failCI.Body.String())
+	}
+
+	provPost := postJSON(mux, "/api/v1/identity/providers", contracts.IdentityIssuer{
+		TenantID: "t-sec", IssuerURL: "https://prov-idp.example.com", ClientID: "prov-c",
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if provPost.Code != http.StatusCreated {
+		t.Fatalf("expected 201 POST /api/v1/identity/providers, got %d body=%s", provPost.Code, provPost.Body.String())
+	}
+
+	auth2Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb", nil)
+	auth2Rec := httptest.NewRecorder()
+	mux.ServeHTTP(auth2Rec, auth2Req)
+	st2 := decodeEnvelope(t, auth2Rec.Body.Bytes()).Data.(map[string]any)["state"].(string)
+	n2 := decodeEnvelope(t, auth2Rec.Body.Bytes()).Data.(map[string]any)["nonce"].(string)
+	var st2Cookie *http.Cookie
+	for _, ck := range auth2Rec.Result().Cookies() {
+		if ck.Name == "idp_oidc_state" {
+			st2Cookie = ck
+		}
+	}
+	getCBReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId=t-sec&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb&state="+st2+"&nonce="+n2, nil)
+	_ = getCBReq
+	tok2 := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "https://jwks-idp.example.com", "sub": "get-cb-user", "aud": "sec-client",
+		"nonce": nonce, "iat": now.Unix(), "nbf": now.Add(-time.Second).Unix(), "exp": now.Add(15 * time.Minute).Unix(),
+	})
+	tok2.Header["kid"] = "kid-1"
+	raw2, _ := tok2.SignedString(privKey)
+	auth3Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
+	auth3Rec := httptest.NewRecorder()
+	mux.ServeHTTP(auth3Rec, auth3Req)
+	st3 := decodeEnvelope(t, auth3Rec.Body.Bytes()).Data.(map[string]any)["state"].(string)
+	n3 := decodeEnvelope(t, auth3Rec.Body.Bytes()).Data.(map[string]any)["nonce"].(string)
+	tok3 := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "https://jwks-idp.example.com", "sub": "get-cb-user", "aud": "sec-client",
+		"nonce": n3, "iat": now.Unix(), "nbf": now.Add(-time.Second).Unix(), "exp": now.Add(15 * time.Minute).Unix(),
+	})
+	tok3.Header["kid"] = "kid-1"
+	raw3, _ := tok3.SignedString(privKey)
+	_ = raw2
+	_ = st2Cookie
+	getCB := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb&state="+st3+"&id_token="+raw3, nil)
+	getCBRec := httptest.NewRecorder()
+	mux.ServeHTTP(getCBRec, getCB)
+	if getCBRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 GET /api/v1/identity/oidc/callback, got %d body=%s", getCBRec.Code, getCBRec.Body.String())
+	}
 }
 
 func TestIdentityPostgresLivePersistenceAndRLS(t *testing.T) {

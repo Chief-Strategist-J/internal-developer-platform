@@ -379,6 +379,7 @@ func (s *IdentityService) SuspendUser(ctx context.Context, tenantID, userID, act
 	}
 	_ = s.repo.RevokeSubjectSessions(ctx, tenantID, u.Issuer, u.Subject, reason, time.Now().UTC())
 	s.audit(ctx, tenantID, actor, "user.suspended", u.ID, reason)
+	s.audit(ctx, tenantID, actor, "session.revoked_with_pam_and_streams", u.Subject, reason)
 	return nil
 }
 
@@ -407,6 +408,7 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 			IssuedAt:  markerIssued,
 			ExpiresAt: exp,
 		})
+		s.audit(ctx, tenantID, sig.Source, "session.revoked_with_pam_and_streams", sig.SessionID, sig.EventType)
 		return s.repo.RevokeSession(ctx, tenantID, sig.SessionID, sig.Source, now)
 	}
 	if sig.Subject != "" {
@@ -419,6 +421,7 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 			IssuedAt:  markerIssued,
 			ExpiresAt: exp,
 		})
+		s.audit(ctx, tenantID, sig.Source, "session.revoked_with_pam_and_streams", sig.Subject, sig.EventType)
 	}
 	return s.repo.RevokeSubjectSessions(ctx, tenantID, sig.Issuer, sig.Subject, sig.Source, now)
 }
@@ -518,17 +521,35 @@ func (s *IdentityService) ApproveGroupMapping(ctx context.Context, tenantID, id,
 	return *mp, nil
 }
 
+func isNumericRepoID(v string) bool {
+	if strings.TrimSpace(v) == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *IdentityService) RegisterCITrust(ctx context.Context, trust contracts.CITrustPolicy) (contracts.CITrustPolicy, error) {
 	if err := rules.ValidateCITrustRule(trust, ""); err != nil {
 		return contracts.CITrustPolicy{}, err
 	}
 	if trust.ResolvedRepoID == "" {
-		if s.gitHost != nil {
-			if rid, rErr := s.gitHost.ResolveRepositoryID(ctx, trust.RepositoryID); rErr == nil && rid != "" {
-				trust.ResolvedRepoID = rid
+		if isNumericRepoID(trust.RepositoryID) {
+			trust.ResolvedRepoID = trust.RepositoryID
+		} else if s.gitHost != nil {
+			rid, rErr := s.gitHost.ResolveRepositoryID(ctx, trust.RepositoryID)
+			if rErr != nil {
+				return contracts.CITrustPolicy{}, rErr
 			}
-		}
-		if trust.ResolvedRepoID == "" {
+			if strings.TrimSpace(rid) == "" {
+				return contracts.CITrustPolicy{}, errors.NewValidationError("ID-10 violation: Git host returned empty repository ID")
+			}
+			trust.ResolvedRepoID = rid
+		} else {
 			trust.ResolvedRepoID = trust.RepositoryID
 		}
 	}

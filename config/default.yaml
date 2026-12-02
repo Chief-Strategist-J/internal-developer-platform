@@ -65,7 +65,7 @@ identity_integration:
   delegation_max_hops: 1
   directory_base_url: "https://directory.idp.internal"
   wif_base_url: "https://iamcredentials.googleapis.com"
-  git_host_base_url: "https://api.github.com"
+  git_host_base_url: ""
   client_bearer_token: ""
   client_timeout_seconds: 5
 

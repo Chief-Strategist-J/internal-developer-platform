@@ -50,11 +50,15 @@ func (r *IdentityRouter) RegisterRoutes(mux *http.ServeMux) {
 		r.handler.HandleOIDCAuthorize(w, req)
 	})
 	mux.HandleFunc(constants.EndpointIdentityOIDCCallback, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+		if req.Method == http.MethodGet {
+			r.handler.HandleOIDCCallback(w, req)
 			return
 		}
-		r.wrapUnsafe(r.handler.HandleOIDCCallback)(w, req)
+		if req.Method == http.MethodPost {
+			r.wrapUnsafe(r.handler.HandleOIDCCallback)(w, req)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 	mux.HandleFunc(constants.EndpointIdentityOIDCBackchannelLogout, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -169,12 +173,17 @@ func (r *IdentityRouter) RegisterRoutes(mux *http.ServeMux) {
 	})
 
 	providersRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleProviders)
+	providersWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleIssuers))
 	mux.HandleFunc(constants.EndpointIdentityProviders, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+		if req.Method == http.MethodGet {
+			providersRead(w, req)
 			return
 		}
-		providersRead(w, req)
+		if req.Method == http.MethodPost {
+			providersWrite(w, req)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 
 	issuersRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleIssuers)
@@ -319,6 +328,7 @@ func (r *IdentityRouter) RegisterRoutes(mux *http.ServeMux) {
 func (r *IdentityRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCAuthorize, Handler: http.HandlerFunc(r.handler.HandleOIDCAuthorize)},
+		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsRefresh, Handler: http.HandlerFunc(r.handler.HandleSessionsRefresh)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsLogout, Handler: http.HandlerFunc(r.handler.HandleSessionsLogout)},
@@ -337,6 +347,7 @@ func (r *IdentityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodDelete, Pattern: constants.EndpointIdentityGroupMappingsPrefix, Handler: http.HandlerFunc(r.handler.HandleGroupMappingByID)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityGroupMappingsApprove, Handler: http.HandlerFunc(r.handler.HandleGroupMappingsApprove)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleProviders)},
+		{Method: http.MethodPost, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityIssuers, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityIssuers, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleUserByID)},
