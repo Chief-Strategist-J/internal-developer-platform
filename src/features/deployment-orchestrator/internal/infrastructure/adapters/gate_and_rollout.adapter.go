@@ -14,6 +14,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	appsv1 "k8s.io/api/apps/v1"
@@ -23,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -54,6 +57,89 @@ func (a *EcosystemBridgeAdapter) RunPostDeployChecks(ctx context.Context, runID 
 		return nil, nil
 	}
 	return a.postFn(ctx, runID, req)
+}
+
+type ParallelGateRunnerAdapter struct {
+	security  ports.SecurityGatePort
+	policy    ports.PolicyGatePort
+	ecosystem ports.EcosystemGovernancePort
+}
+
+func NewParallelGateRunnerAdapter(
+	security ports.SecurityGatePort,
+	policy ports.PolicyGatePort,
+	ecosystem ports.EcosystemGovernancePort,
+) *ParallelGateRunnerAdapter {
+	return &ParallelGateRunnerAdapter{security: security, policy: policy, ecosystem: ecosystem}
+}
+
+func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+	var wg sync.WaitGroup
+	var secAllowed, polAllowed bool
+	var secReason, polReason, ecoReason string
+	var secErr, polErr, ecoErr error
+	var secDur, polDur int64
+	var ecoStages []contracts.StageResult
+
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		start := time.Now()
+		secAllowed, secReason, secErr = g.security.CheckImageAdmission(ctx, req)
+		secDur = time.Since(start).Milliseconds()
+	}()
+	go func() {
+		defer wg.Done()
+		start := time.Now()
+		polAllowed, polReason, polErr = g.policy.CheckPolicyAdmission(ctx, req)
+		polDur = time.Since(start).Milliseconds()
+	}()
+	go func() {
+		defer wg.Done()
+		if g.ecosystem != nil {
+			ecoStages, ecoReason, ecoErr = g.ecosystem.RunPreDeployChecks(ctx, runID, req)
+		}
+	}()
+	wg.Wait()
+
+	stages := make([]contracts.StageResult, 0, 2+len(ecoStages))
+	if secErr != nil {
+		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusFailed, Message: secErr.Error(), DurationMs: secDur})
+	} else if !secAllowed {
+		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusBlocked, Message: secReason, DurationMs: secDur})
+	} else {
+		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusPassed, Message: "image digest admitted", DurationMs: secDur})
+	}
+
+	if polErr != nil {
+		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusFailed, Message: polErr.Error(), DurationMs: polDur})
+	} else if !polAllowed {
+		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusBlocked, Message: polReason, DurationMs: polDur})
+	} else {
+		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusPassed, Message: "policy admission passed", DurationMs: polDur})
+	}
+
+	stages = append(stages, ecoStages...)
+
+	if secErr != nil {
+		return stages, "", secErr
+	}
+	if polErr != nil {
+		return stages, "", polErr
+	}
+	if ecoErr != nil {
+		return stages, "", ecoErr
+	}
+	if !secAllowed {
+		return stages, secReason, nil
+	}
+	if !polAllowed {
+		return stages, polReason, nil
+	}
+	if ecoReason != "" {
+		return stages, ecoReason, nil
+	}
+	return stages, "", nil
 }
 
 type SecurityGateBridgeAdapter struct {
