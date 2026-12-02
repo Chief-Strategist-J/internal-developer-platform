@@ -50,9 +50,8 @@ if [ -f "${PROJECT_ROOT}/.env" ]; then
     set +a
     if [ -n "${CALLER_DATABASE_URL}" ]; then
         export DATABASE_URL="${CALLER_DATABASE_URL}"
-    elif [ -f "${PROJECT_ROOT}/deploy/docker/compose/secrets/db_password.txt" ]; then
-        DB_PASS="$(cat "${PROJECT_ROOT}/deploy/docker/compose/secrets/db_password.txt")"
-        export DATABASE_URL="postgres://postgres:${DB_PASS}@127.0.0.1:5432/idp_db?sslmode=disable"
+    elif [ -z "${DATABASE_URL:-}" ]; then
+        export DATABASE_URL="postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
     fi
     export PORT="${CLI_PORT}"
     export ADMIN_PORT="${CLI_ADMIN_PORT}"
