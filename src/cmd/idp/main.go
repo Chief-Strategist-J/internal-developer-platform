@@ -151,11 +151,15 @@ Commands:
 }
 
 func envOrDefault(key string, fallback string) string {
-	val := strings.TrimSpace(os.Getenv(key))
-	if val == "" {
+	val, ok := os.LookupEnv(key)
+	if !ok {
 		return fallback
 	}
-	return val
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return fallback
+	}
+	return trimmed
 }
 
 func clusterName() string {
