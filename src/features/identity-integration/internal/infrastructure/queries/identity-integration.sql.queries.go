@@ -64,7 +64,13 @@ const (
 	InsertSession = `
 		INSERT INTO identity_integration.identity_sessions (
 			tenant_id, id, public_id, user_id, issuer, subject, acr, amr, groups_snapshot, stepup_at, expires_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		ON CONFLICT (tenant_id, id) DO UPDATE
+		SET amr = EXCLUDED.amr,
+		    stepup_at = EXCLUDED.stepup_at,
+		    expires_at = EXCLUDED.expires_at,
+		    version = identity_sessions.version + 1,
+		    updated_at = NOW()`
 
 	SelectSession = `
 		SELECT tenant_id, id, public_id, user_id, issuer, subject, acr, amr, groups_snapshot, stepup_at, revoked_at, revoke_reason, expires_at, version

@@ -40,6 +40,9 @@ func newPGID(prefix string) string {
 }
 
 func mapPGError(err error) error {
+	if err == nil {
+		return nil
+	}
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch pqErr.Constraint {
