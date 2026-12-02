@@ -46,6 +46,12 @@ func generatePublicID(prefix string) string {
 func mapPGError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
+		switch pqErr.Constraint {
+		case "vex_statements_pk", "vex_statements_public_id_uk", "digest_quarantines_pk", "digest_quarantines_public_id_uk":
+			return sharedErrors.NewConflictError(pqErr.Constraint + ": " + pqErr.Message)
+		case "is_vex_digest_sha256_ck", "is_vex_status_ck", "is_vex_cve_nonempty_ck", "is_quar_digest_sha256_ck":
+			return sharedErrors.NewValidationError(pqErr.Constraint + ": " + pqErr.Message)
+		}
 		if pqErr.Code == "23505" {
 			return sharedErrors.NewConflictError(pqErr.Message)
 		}
@@ -319,4 +325,59 @@ func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, stal
 		return nil
 	})
 	return orphanScans, staleDigests, err
+}
+
+func (a *PostgresRepositoryAdapter) SaveVEXStatement(ctx context.Context, tenantID string, stmt contracts.VEXStatement) error {
+	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
+			generatePublicID("vex"), stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
+		)
+		return mapPGError(err)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) ListActiveVEXByDigest(ctx context.Context, tenantID string, imageDigest string) ([]contracts.VEXStatement, error) {
+	var out []contracts.VEXStatement
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListActiveVEXByDigest, tenantID, imageDigest)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var st contracts.VEXStatement
+			if sErr := rows.Scan(&st.VEXID, &st.CVEID, &st.TargetDigest, &st.Status, &st.Justification, &st.ApprovedBy, &st.ExpiresAt); sErr != nil {
+				return mapPGError(sErr)
+			}
+			out = append(out, st)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) error {
+	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
+			generatePublicID("quar"), generatePublicID("iquar"), tenantID, imageDigest, reason, playbookRef, revokedBy,
+		)
+		return mapPGError(err)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) IsDigestQuarantined(ctx context.Context, tenantID, imageDigest string) (bool, string, error) {
+	var reason string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.IsDigestQuarantined, tenantID, imageDigest).Scan(&reason)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		found = true
+		return nil
+	})
+	return found, reason, err
 }

@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,15 +23,21 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/image-security/internal/service"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/kernel"
+	"k8s.io/client-go/kubernetes"
 )
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	Config                *config.AppConfig
+	K8sClient             kubernetes.Interface
 	ScannerBaseURL        string
 	ScannerTimeout        time.Duration
 	Scanner               ports.ImageSecurityScannerPort
+	Verifier              ports.AttestationVerifierPort
 	Waivers               ports.SecurityWaiverRepositoryPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
@@ -44,18 +51,45 @@ type ImageSecurityModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *ImageSecurityModule {
+	scannerURL := deps.ScannerBaseURL
+	scannerTimeout := deps.ScannerTimeout
+	if deps.Config != nil {
+		if scannerURL == "" {
+			scannerURL = deps.Config.ImageSecurity.ScannerBaseURL
+		}
+		if scannerTimeout <= 0 && deps.Config.ImageSecurity.ScannerTimeoutSeconds > 0 {
+			scannerTimeout = time.Duration(deps.Config.ImageSecurity.ScannerTimeoutSeconds) * time.Second
+		}
+	}
+
 	scanner := deps.Scanner
+	verifier := deps.Verifier
 	if scanner == nil {
-		if deps.ScannerBaseURL != "" {
-			scanner = adapters.NewHTTPScannerAdapter(deps.ScannerBaseURL, deps.ScannerTimeout)
+		if scannerURL != "" {
+			httpAdapter := adapters.NewHTTPScannerAdapter(scannerURL, scannerTimeout)
+			scanner = httpAdapter
+			if verifier == nil {
+				verifier = httpAdapter
+			}
+		} else if deps.Config != nil && strings.EqualFold(deps.Config.Environment, "production") {
+			httpAdapter := adapters.NewHTTPScannerAdapter("", scannerTimeout)
+			scanner = httpAdapter
+			if verifier == nil {
+				verifier = httpAdapter
+			}
 		} else {
 			scanner = adapters.NewMemoryImageScannerAdapter()
 		}
+	}
+	if verifier == nil && deps.Config != nil && deps.Config.ImageSecurity.VerifierBaseURL != "" {
+		verifier = adapters.NewHTTPScannerAdapter(deps.Config.ImageSecurity.VerifierBaseURL, scannerTimeout)
 	}
 
 	waivers := deps.Waivers
 	var scans ports.ImageScanRepositoryPort
 	var inventory ports.RuntimeInventoryRepositoryPort
+	var vexRepo ports.DigestVEXRepositoryPort
+	var quarantineRepo ports.DigestQuarantineRepositoryPort
 	if deps.DB != nil {
 		pgRepo := adapters.NewPostgresRepositoryAdapter(deps.DB)
 		if waivers == nil {
@@ -63,6 +97,8 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 		}
 		scans = pgRepo
 		inventory = pgRepo
+		vexRepo = pgRepo
+		quarantineRepo = pgRepo
 	} else {
 		memRepo := adapters.NewMemoryRepositoryAdapter()
 		if waivers == nil {
@@ -70,12 +106,33 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 		}
 		scans = memRepo
 		inventory = memRepo
+		vexRepo = memRepo
+		quarantineRepo = memRepo
 	}
 
 	svc := service.NewImageSecurityServiceWithStores(scanner, waivers, scans, inventory)
+	maxExTTL := 30 * 24 * time.Hour
+	if deps.Config != nil && deps.Config.ImageSecurity.ExceptionMaxTTLDays > 0 {
+		maxExTTL = time.Duration(deps.Config.ImageSecurity.ExceptionMaxTTLDays) * 24 * time.Hour
+	}
+	svc.SetVEXAndQuarantineStores(vexRepo, quarantineRepo, maxExTTL)
+	if verifier != nil {
+		svc.SetVerifier(verifier)
+	}
+	if deps.Config != nil {
+		svc.SetProvenancePolicy(deps.Config.ImageSecurity.TrustedBuilders, deps.Config.ImageSecurity.BaseImageRepoAllowlist)
+	}
 	handler := restv1.NewImageSecurityHandler(svc)
 	router := restv1.NewImageSecurityRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	lc := &runtimeInventoryLifecycle{svc: svc, interval: 15 * time.Minute}
+	maxAge := 24 * time.Hour
+	if deps.Config != nil && deps.Config.ImageSecurity.ScanMaxAgeHours > 0 {
+		maxAge = time.Duration(deps.Config.ImageSecurity.ScanMaxAgeHours) * time.Hour
+	}
+	var k8sInv *adapters.K8sRuntimeInventoryAdapter
+	if deps.K8sClient != nil {
+		k8sInv = adapters.NewK8sRuntimeInventoryAdapter(deps.K8sClient, "idp-cluster")
+	}
+	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: maxAge}
 	return &ImageSecurityModule{
 		svc:        svc,
 		router:     router,
@@ -92,7 +149,9 @@ func (m *ImageSecurityModule) Provides() []string                   { return []s
 
 type runtimeInventoryLifecycle struct {
 	svc      *service.ImageSecurityService
+	k8sInv   *adapters.K8sRuntimeInventoryAdapter
 	interval time.Duration
+	maxAge   time.Duration
 	cancel   context.CancelFunc
 	ready    atomic.Bool
 }
@@ -113,7 +172,31 @@ func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				_, _ = l.svc.ListRuntimeInventory(runCtx, "default")
+				if l.k8sInv != nil {
+					if podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx); kErr == nil {
+						for _, pe := range podEntries {
+							_ = l.svc.RecordRuntimeInventory(runCtx, pe)
+						}
+					}
+				}
+				entries, err := l.svc.ListRuntimeInventory(runCtx, "default")
+				if err != nil {
+					continue
+				}
+				cutoff := time.Now().UTC().Add(-l.maxAge)
+				staleCount := 0
+				for _, entry := range entries {
+					if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
+						staleCount++
+						_, _ = l.svc.AssessImageAdmission(runCtx, contracts.ImageScanCommand{
+							ImageDigest:     entry.ImageDigest,
+							ImageRepository: entry.WorkloadName,
+							TenantID:        entry.TenantID,
+							Namespace:       entry.Namespace,
+						})
+					}
+				}
+				observability.SetImageSecurityStaleDigests(staleCount)
 			}
 		}
 	}()

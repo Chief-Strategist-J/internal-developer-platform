@@ -39,3 +39,13 @@ type RuntimeInventoryRepositoryPort interface {
 	ListRuntimeInventory(ctx context.Context, tenantID string) ([]contracts.RuntimeDigestInventoryEntry, error)
 	FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error)
 }
+
+type DigestVEXRepositoryPort interface {
+	SaveVEXStatement(ctx context.Context, tenantID string, stmt contracts.VEXStatement) error
+	ListActiveVEXByDigest(ctx context.Context, tenantID string, imageDigest string) ([]contracts.VEXStatement, error)
+}
+
+type DigestQuarantineRepositoryPort interface {
+	QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) error
+	IsDigestQuarantined(ctx context.Context, tenantID, imageDigest string) (bool, string, error)
+}

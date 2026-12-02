@@ -175,8 +175,28 @@ func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) 
 	p1Count := 0
 	p2Count := 0
 	pUCount := 0
+	pUBreached := 0
+	unknownSLA := 48 * time.Hour
+	if cmd.UnknownTriageSLAHours > 0 {
+		unknownSLA = time.Duration(cmd.UnknownTriageSLAHours) * time.Hour
+	}
 
 	for _, v := range cmd.Vulnerabilities {
+		if len(cmd.VEXStatements) > 0 {
+			vexOk, vexMsg := ValidateDigestVEX(cmd.VEXStatements, cmd.ImageDigest, v.CVEID, now)
+			if strings.Contains(vexMsg, "D05 violation") {
+				return contracts.ImageAdmissionVerdict{
+					Admitted:        false,
+					ScanStatus:      contracts.ScanStatusBlocked,
+					BlockReason:     vexMsg,
+					HasValidSBOM:    cmd.SBOM != nil,
+					HighestPriority: contracts.PriorityPrio0,
+				}
+			}
+			if vexOk {
+				continue
+			}
+		}
 		prio := ClassifyVulnerabilityPriority(v, cmd.Exposure)
 		switch prio {
 		case contracts.PriorityPrio0:
@@ -187,6 +207,9 @@ func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) 
 			p2Count++
 		case contracts.PriorityPrioU:
 			pUCount++
+			if !v.DetectedAt.IsZero() && now.Sub(v.DetectedAt) > unknownSLA {
+				pUBreached++
+			}
 		}
 
 		if v.Severity == contracts.SeverityCritical {
@@ -197,7 +220,11 @@ func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) 
 			}
 		} else if v.Severity == contracts.SeverityHigh {
 			highCount++
-			if v.HasFix && now.Sub(v.PublishedDate) > 30*24*time.Hour {
+			highSLA := 30 * 24 * time.Hour
+			if cmd.HighFixSLADays > 0 {
+				highSLA = time.Duration(cmd.HighFixSLADays) * 24 * time.Hour
+			}
+			if v.HasFix && now.Sub(v.PublishedDate) > highSLA {
 				highOldFix++
 			}
 		}
@@ -245,7 +272,7 @@ func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) 
 		return contracts.ImageAdmissionVerdict{
 			Admitted:         false,
 			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("Rule 2 violation: %d HIGH CVE(s) with available fixes older than 30 days exceeded remediation SLA", highOldFix),
+			BlockReason:      fmt.Sprintf("Rule 2 violation: %d HIGH CVE(s) with available fixes exceeded remediation SLA", highOldFix),
 			SecretsCount:     0,
 			CriticalCVECount: criticalZeroDay,
 			HighCVECount:     highCount,
@@ -256,6 +283,17 @@ func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) 
 			Prio1Count:       p1Count,
 			Prio2Count:       p2Count,
 			PrioUCount:       pUCount,
+		}
+	}
+
+	if pUBreached > 0 {
+		return contracts.ImageAdmissionVerdict{
+			Admitted:        false,
+			ScanStatus:      contracts.ScanStatusBlocked,
+			BlockReason:     fmt.Sprintf("D04 violation: %d PRIO-U vulnerability exceeded triage SLA", pUBreached),
+			HasValidSBOM:    cmd.SBOM != nil,
+			HighestPriority: highestPrio,
+			PrioUCount:      pUCount,
 		}
 	}
 

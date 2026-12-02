@@ -42,3 +42,7 @@ type ActivePolicyException struct {
 type PolicyExceptionGuardPort interface {
 	GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*ActivePolicyException, error)
 }
+
+type ImageSecurityGuardPort interface {
+	CheckImageAdmission(ctx context.Context, tenantID, namespace, repo, digest string) (bool, string, error)
+}

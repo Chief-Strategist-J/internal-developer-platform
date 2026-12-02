@@ -108,8 +108,14 @@ func runSlotProvenanceStep(ctx context.Context, cmd contracts.ImageScanCommand) 
 			}
 		}
 		if isProd && cmd.Provenance != nil {
-			trusted := []string{"cloud-build", "github-actions-idp"}
-			allowed := []string{cmd.ImageRepository}
+			trusted := cmd.TrustedBuilders
+			if len(trusted) == 0 {
+				trusted = []string{"cloud-build", "github-actions-idp"}
+			}
+			allowed := cmd.RepoAllowlist
+			if len(allowed) == 0 {
+				allowed = []string{cmd.ImageRepository}
+			}
 			if ok, reason := rules.ValidateImageProvenance(cmd.Provenance, trusted, allowed); !ok {
 				instrument.AddEvent(ctx, "workflow.step",
 					attribute.String("step.id", "slot_provenance"),

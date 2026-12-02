@@ -70,17 +70,21 @@ func (a *MemoryImageScannerAdapter) GetSBOMAttestation(ctx context.Context, dige
 }
 
 type MemoryRepositoryAdapter struct {
-	mu        sync.RWMutex
-	scans     map[string]contracts.StoredScanRecord
-	waivers   map[string]contracts.SecurityExceptionWaiver
-	inventory map[string]contracts.RuntimeDigestInventoryEntry
+	mu          sync.RWMutex
+	scans       map[string]contracts.StoredScanRecord
+	waivers     map[string]contracts.SecurityExceptionWaiver
+	inventory   map[string]contracts.RuntimeDigestInventoryEntry
+	vex         map[string][]contracts.VEXStatement
+	quarantines map[string]string
 }
 
 func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
 	return &MemoryRepositoryAdapter{
-		scans:     make(map[string]contracts.StoredScanRecord),
-		waivers:   make(map[string]contracts.SecurityExceptionWaiver),
-		inventory: make(map[string]contracts.RuntimeDigestInventoryEntry),
+		scans:       make(map[string]contracts.StoredScanRecord),
+		waivers:     make(map[string]contracts.SecurityExceptionWaiver),
+		inventory:   make(map[string]contracts.RuntimeDigestInventoryEntry),
+		vex:         make(map[string][]contracts.VEXStatement),
+		quarantines: make(map[string]string),
 	}
 }
 
@@ -147,4 +151,39 @@ func (a *MemoryRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, ten
 		}
 	}
 	return out, nil
+}
+
+func (a *MemoryRepositoryAdapter) SaveVEXStatement(_ context.Context, tenantID string, stmt contracts.VEXStatement) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	key := tenantID + ":" + stmt.TargetDigest
+	a.vex[key] = append(a.vex[key], stmt)
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) ListActiveVEXByDigest(_ context.Context, tenantID string, imageDigest string) ([]contracts.VEXStatement, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	now := time.Now().UTC()
+	out := make([]contracts.VEXStatement, 0)
+	for _, st := range a.vex[tenantID+":"+imageDigest] {
+		if st.ExpiresAt.After(now) {
+			out = append(out, st)
+		}
+	}
+	return out, nil
+}
+
+func (a *MemoryRepositoryAdapter) QuarantineDigest(_ context.Context, tenantID, imageDigest, reason, _, _ string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.quarantines[tenantID+":"+imageDigest] = reason
+	return nil
+}
+
+func (a *MemoryRepositoryAdapter) IsDigestQuarantined(_ context.Context, tenantID, imageDigest string) (bool, string, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	reason, ok := a.quarantines[tenantID+":"+imageDigest]
+	return ok, reason, nil
 }
