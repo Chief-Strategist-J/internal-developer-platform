@@ -34,6 +34,9 @@ import (
 type ImageSecurityService struct {
 	scanner         ports.ImageSecurityScannerPort
 	verifier        ports.AttestationVerifierPort
+	cloudScanner    ports.ImageSecurityScannerPort
+	cloudVerifier   ports.AttestationVerifierPort
+	activeMode      string
 	waivers         ports.SecurityWaiverRepositoryPort
 	scans           ports.ImageScanRepositoryPort
 	inventory       ports.RuntimeInventoryRepositoryPort
@@ -42,6 +45,32 @@ type ImageSecurityService struct {
 	trustedBuilders []string
 	repoAllowlist   []string
 	maxExceptionTTL time.Duration
+}
+
+type BackendStatusReport struct {
+	ActiveMode           string `json:"activeMode"`
+	SelfHostedConfigured bool   `json:"selfHostedConfigured"`
+	CloudGCPConfigured   bool   `json:"cloudGcpConfigured"`
+}
+
+func (s *ImageSecurityService) SetCloudBackend(scanner ports.ImageSecurityScannerPort, verifier ports.AttestationVerifierPort, activeMode string) {
+	s.cloudScanner = scanner
+	s.cloudVerifier = verifier
+	if activeMode != "" {
+		s.activeMode = activeMode
+	}
+}
+
+func (s *ImageSecurityService) BackendStatus() BackendStatusReport {
+	mode := s.activeMode
+	if mode == "" {
+		mode = "self-hosted"
+	}
+	return BackendStatusReport{
+		ActiveMode:           mode,
+		SelfHostedConfigured: s.scanner != nil,
+		CloudGCPConfigured:   s.cloudScanner != nil,
+	}
 }
 
 func (s *ImageSecurityService) SetVerifier(verifier ports.AttestationVerifierPort) {
@@ -84,6 +113,23 @@ func newID(prefix string) string {
 	b := make([]byte, 13)
 	_, _ = rand.Read(b)
 	return prefix + "_" + hex.EncodeToString(b)
+}
+
+func (s *ImageSecurityService) AssessImageAdmissionWithMode(ctx context.Context, cmd contracts.ImageScanCommand, mode string) (contracts.ImageAdmissionVerdict, error) {
+	if mode == "gcp-artifact-analysis" {
+		if s.cloudScanner == nil {
+			return contracts.ImageAdmissionVerdict{
+				Admitted:    false,
+				ScanStatus:  contracts.ScanStatusBlocked,
+				BlockReason: "GCP Artifact Analysis backend not configured (fail-closed)",
+			}, errors.NewDownstreamUnavailableError("GCP Artifact Analysis backend not configured")
+		}
+		scoped := *s
+		scoped.scanner = s.cloudScanner
+		scoped.verifier = s.cloudVerifier
+		return scoped.AssessImageAdmission(ctx, cmd)
+	}
+	return s.AssessImageAdmission(ctx, cmd)
 }
 
 func (s *ImageSecurityService) AssessImageAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, error) {

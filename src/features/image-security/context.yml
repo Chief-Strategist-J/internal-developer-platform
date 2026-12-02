@@ -20,7 +20,7 @@ projections:
 
 ports:
   - name: scanner
-    adapters: [http, memory]
+    adapters: [http, gcp, memory]
   - name: waivers
     adapters: [postgres, memory]
   - name: scans
@@ -45,6 +45,7 @@ integrations:
   - image-security-postgres-store
   - workload-image-security-bridge
   - image-security-k8s-inventory
+  - image-security-gcp-artifact-analysis
 
 entities:
   - entity: image_scans

@@ -342,4 +342,28 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	if waiverRec.Code != http.StatusBadRequest || !strings.Contains(waiverRec.Body.String(), "PRIO-0") {
 		t.Fatalf("expected 400 PRIO-0 waiver block, got %d body=%s", waiverRec.Code, waiverRec.Body.String())
 	}
+
+	backendsRec := httptest.NewRecorder()
+	mux.ServeHTTP(backendsRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/backends", nil))
+	if backendsRec.Code != http.StatusOK || !strings.Contains(backendsRec.Body.String(), "self-hosted") {
+		t.Fatalf("expected 200 backends status, got %d body=%s", backendsRec.Code, backendsRec.Body.String())
+	}
+
+	shBody, _ := json.Marshal(contracts.ImageScanCommand{
+		TenantID:        "t1",
+		Namespace:       "dev",
+		ImageRepository: "ghcr.io/scaibu/demo",
+		ImageDigest:     "sha256:" + strings.Repeat("d", 64),
+	})
+	shRec := httptest.NewRecorder()
+	mux.ServeHTTP(shRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:self-hosted", bytes.NewReader(shBody)))
+	if shRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for self-hosted assess, got %d body=%s", shRec.Code, shRec.Body.String())
+	}
+
+	gcpRec := httptest.NewRecorder()
+	mux.ServeHTTP(gcpRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", bytes.NewReader(shBody)))
+	if gcpRec.Code != http.StatusServiceUnavailable || !strings.Contains(gcpRec.Body.String(), "GCP Artifact Analysis") {
+		t.Fatalf("expected 503 fail-closed when GCP backend unconfigured, got %d body=%s", gcpRec.Code, gcpRec.Body.String())
+	}
 }

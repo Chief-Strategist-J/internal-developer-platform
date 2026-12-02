@@ -14,7 +14,7 @@ for ent in ctx["entities"]:
 
 reg = yaml.safe_load(open("integrations.yml"))
 img_entries = [e for e in reg["integrations"] if e.get("owner_feature") == "image-security" or e.get("provider_feature") == "image-security"]
-assert len(img_entries) == 6, f"expected 6 image-security integrations, got {len(img_entries)}"
+assert len(img_entries) == 7, f"expected 7 image-security integrations, got {len(img_entries)}"
 for e in img_entries:
     for k, v in e.get("parameters", {}).items():
         assert v.get("formula", "").startswith("M-"), f"M-R1: {e['id']}.{k} missing M-xx formula"

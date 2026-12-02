@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trivy-scanner
+  labels:
+    app: trivy-scanner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trivy-scanner
+  template:
+    metadata:
+      labels:
+        app: trivy-scanner
+    spec:
+      containers:
+        - name: trivy
+          image: aquasec/trivy:0.58.1
+          args: ["server", "--listen", "0.0.0.0:4954"]
+          ports:
+            - containerPort: 4954
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trivy-scanner
+  labels:
+    app: trivy-scanner
+spec:
+  selector:
+    app: trivy-scanner
+  ports:
+    - name: http
+      port: 4954
+      targetPort: 4954
