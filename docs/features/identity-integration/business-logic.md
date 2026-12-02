@@ -694,3 +694,65 @@ IDENTITY INTEGRATION — ROADMAP TREE (exit gates, no dates)
 | Shared Signals Framework, CAEP and RISC approved as Final Specifications | [OpenID Foundation press release](https://openid.net/press-release-openid-foundation-finalizes-global-standards-for-real-time-identity-security/) |
 | Back-Channel Logout is a Final OpenID specification; iGov profile exists as implementer's draft | [OpenID specifications](https://openid.net/developers/specs/) |
 | Implicit grant deprecated; audience-restricted tokens (OAuth security BCP) | [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) |
+
+## Endpoints
+
+All 22 REST endpoints for `identity-integration` (matching `src/shared/constants/system.constants.go`):
+
+- **Human Sign-in, Sessions & Revocation**
+  - `GET /api/v1/identity/oidc/authorize`
+  - `GET /api/v1/identity/oidc/callback`
+  - `POST /api/v1/identity/sessions:refresh`
+  - `POST /api/v1/identity/sessions:logout`
+  - `POST /api/v1/identity/oidc/backchannel-logout`
+  - `POST /api/v1/identity/ssf/events`
+- **SCIM, Reconciliation & Role Mappings**
+  - `GET|POST /api/v1/identity/scim/v2/Users`
+  - `GET|PATCH|DELETE /api/v1/identity/scim/v2/Users/`
+  - `GET|POST /api/v1/identity/scim/v2/Groups`
+  - `GET|PATCH|DELETE /api/v1/identity/scim/v2/Groups/`
+  - `POST /api/v1/identity/reconcile:trigger`
+  - `GET|POST /api/v1/identity/group-mappings`
+  - `POST /api/v1/identity/group-mappings:approve`
+- **CI Federation, Workload/Agent Exchange & Break-Glass**
+  - `GET|POST /api/v1/identity/providers`
+  - `GET|POST /api/v1/identity/ci-trust`
+  - `DELETE /api/v1/identity/ci-trust/`
+  - `POST /api/v1/identity/tokens:exchange`
+  - `POST /api/v1/identity/break-glass:activate`
+- **Approvals, MFA Step-Up, WIF & Audit**
+  - `POST /api/v1/identity/users:approve`
+  - `POST /api/v1/identity/mfa:step-up`
+  - `GET|POST /api/v1/identity/workload-identities`
+  - `GET /api/v1/identity/audit-logs`
+
+## Endpoints
+
+All 22 REST endpoints for `identity-integration` (matching `src/shared/constants/system.constants.go`):
+
+- **Human Sign-in, Sessions & Revocation**
+  - `GET /api/v1/identity/oidc/authorize`
+  - `GET /api/v1/identity/oidc/callback`
+  - `POST /api/v1/identity/sessions:refresh`
+  - `POST /api/v1/identity/sessions:logout`
+  - `POST /api/v1/identity/oidc/backchannel-logout`
+  - `POST /api/v1/identity/ssf/events`
+- **SCIM, Reconciliation & Role Mappings**
+  - `GET|POST /api/v1/identity/scim/v2/Users`
+  - `GET|PATCH|DELETE /api/v1/identity/scim/v2/Users/`
+  - `GET|POST /api/v1/identity/scim/v2/Groups`
+  - `GET|PATCH|DELETE /api/v1/identity/scim/v2/Groups/`
+  - `POST /api/v1/identity/reconcile:trigger`
+  - `GET|POST /api/v1/identity/group-mappings`
+  - `POST /api/v1/identity/group-mappings:approve`
+- **CI Federation, Workload/Agent Exchange & Break-Glass**
+  - `GET|POST /api/v1/identity/providers`
+  - `GET|POST /api/v1/identity/ci-trust`
+  - `DELETE /api/v1/identity/ci-trust/`
+  - `POST /api/v1/identity/tokens:exchange`
+  - `POST /api/v1/identity/break-glass:activate`
+- **Approvals, MFA Step-Up, WIF & Audit**
+  - `POST /api/v1/identity/users:approve`
+  - `POST /api/v1/identity/mfa:step-up`
+  - `GET|POST /api/v1/identity/workload-identities`
+  - `GET /api/v1/identity/audit-logs`

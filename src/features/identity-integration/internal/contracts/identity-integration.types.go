@@ -1,0 +1,165 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION CONTRACTS (V.3 role 03)
+
+ 1. Role:
+    - Strictly typed request, domain entity, and bridge models for identity-integration.
+ 2. Invariants:
+    - Zero untyped maps or floats for money; zero inline comments below header.
+*/
+package contracts
+
+import "time"
+
+type UserStatus string
+
+const (
+	UserStatusPendingApproval UserStatus = "PENDING_APPROVAL"
+	UserStatusActive          UserStatus = "ACTIVE"
+	UserStatusSuspended       UserStatus = "SUSPENDED"
+)
+
+type IdentityIssuer struct {
+	ID              string   `json:"id"`
+	PublicID        string   `json:"publicId"`
+	TenantID        string   `json:"tenantId"`
+	IssuerURL       string   `json:"issuerUrl"`
+	ClientID        string   `json:"clientId"`
+	AllowedAlgs     []string `json:"allowedAlgs"`
+	MFARequiredProd bool     `json:"mfaRequiredProd"`
+	ExternalParty   bool     `json:"externalParty"`
+	Version         int64    `json:"version"`
+}
+
+type IdentityUser struct {
+	ID             string     `json:"id"`
+	PublicID       string     `json:"publicId"`
+	TenantID       string     `json:"tenantId"`
+	Issuer         string     `json:"issuer"`
+	Subject        string     `json:"subject"`
+	Email          string     `json:"email"`
+	DisplayName    string     `json:"displayName"`
+	Status         UserStatus `json:"status"`
+	Groups         []string   `json:"groups"`
+	Roles          []string   `json:"roles"`
+	ApprovedBy     string     `json:"approvedBy,omitempty"`
+	IdempotencyKey string     `json:"idempotencyKey,omitempty"`
+	Version        int64      `json:"version"`
+}
+
+type IdentitySession struct {
+	ID             string     `json:"id"`
+	PublicID       string     `json:"publicId"`
+	TenantID       string     `json:"tenantId"`
+	UserID         string     `json:"userId"`
+	Issuer         string     `json:"issuer"`
+	Subject        string     `json:"subject"`
+	ACR            string     `json:"acr"`
+	AMR            []string   `json:"amr"`
+	GroupsSnapshot []string   `json:"groupsSnapshot"`
+	StepUpAt       *time.Time `json:"stepUpAt,omitempty"`
+	RevokedAt      *time.Time `json:"revokedAt,omitempty"`
+	RevokeReason   string     `json:"revokeReason,omitempty"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
+	Version        int64      `json:"version"`
+}
+
+type GroupRoleMapping struct {
+	ID         string `json:"id"`
+	PublicID   string `json:"publicId"`
+	TenantID   string `json:"tenantId"`
+	GroupID    string `json:"groupId"`
+	RoleName   string `json:"roleName"`
+	Scope      string `json:"scope"`
+	Status     string `json:"status"`
+	ApprovedBy string `json:"approvedBy,omitempty"`
+	Version    int64  `json:"version"`
+}
+
+type CITrustPolicy struct {
+	ID               string   `json:"id"`
+	PublicID         string   `json:"publicId"`
+	TenantID         string   `json:"tenantId"`
+	ServiceName      string   `json:"serviceName"`
+	Environment      string   `json:"environment"`
+	RepositoryID     string   `json:"repositoryId"`
+	OwnerIDCondition string   `json:"ownerIdCondition"`
+	ProtectedRefs    []string `json:"protectedRefs"`
+	Status           string   `json:"status"`
+	ApprovedBy       string   `json:"approvedBy,omitempty"`
+	Version          int64    `json:"version"`
+}
+
+type WorkloadIdentityBinding struct {
+	ID        string `json:"id"`
+	PublicID  string `json:"publicId"`
+	TenantID  string `json:"tenantId"`
+	AppName   string `json:"appName"`
+	EnvUID    string `json:"envUid"`
+	K8sSA     string `json:"k8sSa"`
+	GCPSA     string `json:"gcpSa"`
+	SPIFFEID  string `json:"spiffeId"`
+	Version   int64  `json:"version"`
+}
+
+type IdentityAuditEvent struct {
+	ID        string    `json:"id"`
+	PublicID  string    `json:"publicId"`
+	TenantID  string    `json:"tenantId"`
+	ActorID   string    `json:"actorId"`
+	EventType string    `json:"eventType"`
+	TargetRef string    `json:"targetRef"`
+	Detail    string    `json:"detail"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type OIDCTokenClaims struct {
+	Issuer    string   `json:"iss"`
+	Subject   string   `json:"sub"`
+	Audiences []string `json:"aud"`
+	AZP       string   `json:"azp"`
+	Alg       string   `json:"alg"`
+	Kid       string   `json:"kid"`
+	Nonce     string   `json:"nonce"`
+	ACR       string   `json:"acr"`
+	AMR       []string `json:"amr"`
+	Email     string   `json:"email"`
+	Groups    []string `json:"groups"`
+	ExpiresAt time.Time `json:"exp"`
+	IssuedAt  time.Time `json:"iat"`
+	NotBefore time.Time `json:"nbf"`
+}
+
+type SignalEvent struct {
+	Issuer    string    `json:"iss"`
+	Audience  string    `json:"aud"`
+	Alg       string    `json:"alg"`
+	Subject   string    `json:"sub"`
+	SessionID string    `json:"sid"`
+	Nonce     string    `json:"nonce"`
+	EventType string    `json:"eventType"`
+	IssuedAt  time.Time `json:"iat"`
+	Source    string    `json:"source"`
+}
+
+type TokenExchangeRequest struct {
+	TenantID          string `json:"tenantId"`
+	SessionID         string `json:"sessionId"`
+	AgentID           string `json:"agentId"`
+	DelegatingSubject string `json:"delegatingSubject"`
+	TargetAudience    string `json:"targetAudience"`
+	RequestedTTLSec   int    `json:"requestedTtlSec"`
+}
+
+type TokenExchangeResult struct {
+	AccessToken       string    `json:"accessToken"`
+	TokenType         string    `json:"tokenType"`
+	Audience          string    `json:"audience"`
+	AgentID           string    `json:"agentId,omitempty"`
+	DelegatingSubject string    `json:"delegatingSubject,omitempty"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+}
+
+type ReconciliationRoster struct {
+	ActiveUsers []IdentityUser `json:"activeUsers"`
+	LastCount   int            `json:"lastCount"`
+}

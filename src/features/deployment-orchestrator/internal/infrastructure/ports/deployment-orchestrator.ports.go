@@ -29,6 +29,10 @@ type PolicyGatePort interface {
 	CheckPolicyAdmission(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
 }
 
+type IdentityGatePort interface {
+	CheckCallerIdentity(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+}
+
 type EcosystemGovernancePort interface {
 	RunPreDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error)
 	RunPostDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error)

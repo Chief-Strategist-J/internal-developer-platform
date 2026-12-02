@@ -46,3 +46,7 @@ type PolicyExceptionGuardPort interface {
 type ImageSecurityGuardPort interface {
 	CheckImageAdmission(ctx context.Context, tenantID, namespace, repo, digest string) (bool, string, error)
 }
+
+type IdentityGuardPort interface {
+	VerifyWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (bool, string, error)
+}

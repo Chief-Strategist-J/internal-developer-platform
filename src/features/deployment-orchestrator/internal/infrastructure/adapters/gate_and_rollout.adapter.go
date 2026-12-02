@@ -33,6 +33,7 @@ import (
 
 type SecurityCheckFunc func(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
 type PolicyCheckFunc func(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+type IdentityCheckFunc func(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
 type PreDeployHookFunc func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error)
 type PostDeployHookFunc func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error)
 
@@ -63,6 +64,7 @@ type ParallelGateRunnerAdapter struct {
 	security  ports.SecurityGatePort
 	policy    ports.PolicyGatePort
 	ecosystem ports.EcosystemGovernancePort
+	identity  ports.IdentityGatePort
 }
 
 func NewParallelGateRunnerAdapter(
@@ -73,12 +75,18 @@ func NewParallelGateRunnerAdapter(
 	return &ParallelGateRunnerAdapter{security: security, policy: policy, ecosystem: ecosystem}
 }
 
+func (g *ParallelGateRunnerAdapter) WithIdentityGate(identity ports.IdentityGatePort) *ParallelGateRunnerAdapter {
+	g.identity = identity
+	return g
+}
+
 func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
 	var wg sync.WaitGroup
 	var secAllowed, polAllowed bool
-	var secReason, polReason, ecoReason string
-	var secErr, polErr, ecoErr error
-	var secDur, polDur int64
+	idAllowed := true
+	var secReason, polReason, ecoReason, idReason string
+	var secErr, polErr, ecoErr, idErr error
+	var secDur, polDur, idDur int64
 	var ecoStages []contracts.StageResult
 
 	wg.Add(3)
@@ -100,9 +108,27 @@ func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID
 			ecoStages, ecoReason, ecoErr = g.ecosystem.RunPreDeployChecks(ctx, runID, req)
 		}
 	}()
+	if g.identity != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			start := time.Now()
+			idAllowed, idReason, idErr = g.identity.CheckCallerIdentity(ctx, req)
+			idDur = time.Since(start).Milliseconds()
+		}()
+	}
 	wg.Wait()
 
-	stages := make([]contracts.StageResult, 0, 2+len(ecoStages))
+	stages := make([]contracts.StageResult, 0, 3+len(ecoStages))
+	if g.identity != nil {
+		if idErr != nil {
+			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusFailed, Message: idErr.Error(), DurationMs: idDur})
+		} else if !idAllowed {
+			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusBlocked, Message: idReason, DurationMs: idDur})
+		} else {
+			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusPassed, Message: "caller identity and trust verified", DurationMs: idDur})
+		}
+	}
 	if secErr != nil {
 		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusFailed, Message: secErr.Error(), DurationMs: secDur})
 	} else if !secAllowed {
@@ -121,6 +147,9 @@ func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID
 
 	stages = append(stages, ecoStages...)
 
+	if idErr != nil {
+		return stages, "", idErr
+	}
 	if secErr != nil {
 		return stages, "", secErr
 	}
@@ -129,6 +158,9 @@ func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID
 	}
 	if ecoErr != nil {
 		return stages, "", ecoErr
+	}
+	if !idAllowed {
+		return stages, idReason, nil
 	}
 	if !secAllowed {
 		return stages, secReason, nil
@@ -168,6 +200,21 @@ func NewPolicyGateBridgeAdapter(fn PolicyCheckFunc) *PolicyGateBridgeAdapter {
 func (a *PolicyGateBridgeAdapter) CheckPolicyAdmission(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
 	if a.fn == nil {
 		return false, "policy-as-code gate bridge unavailable: fail-closed", sharedErrors.NewDownstreamUnavailableError("policy-as-code bridge unavailable")
+	}
+	return a.fn(ctx, req)
+}
+
+type IdentityGateBridgeAdapter struct {
+	fn IdentityCheckFunc
+}
+
+func NewIdentityGateBridgeAdapter(fn IdentityCheckFunc) *IdentityGateBridgeAdapter {
+	return &IdentityGateBridgeAdapter{fn: fn}
+}
+
+func (a *IdentityGateBridgeAdapter) CheckCallerIdentity(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+	if a.fn == nil {
+		return false, "identity-integration gate bridge unavailable: fail-closed", sharedErrors.NewDownstreamUnavailableError("identity-integration bridge unavailable")
 	}
 	return a.fn(ctx, req)
 }

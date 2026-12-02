@@ -32,16 +32,21 @@ const (
 )
 
 type DeployRequest struct {
-	TenantID        string `json:"tenant_id"`
-	ServiceName     string `json:"service_name"`
-	Namespace       string `json:"namespace"`
-	Environment     string `json:"environment"`
-	ImageRepository string `json:"image_repository"`
-	ImageDigest     string `json:"image_digest"`
-	Port            int    `json:"port"`
-	Replicas        int    `json:"replicas"`
-	Strategy        string `json:"strategy"`
-	Wait            bool   `json:"wait"`
+	TenantID          string `json:"tenant_id"`
+	ServiceName       string `json:"service_name"`
+	Namespace         string `json:"namespace"`
+	Environment       string `json:"environment"`
+	ImageRepository   string `json:"image_repository"`
+	ImageDigest       string `json:"image_digest"`
+	Port              int    `json:"port"`
+	Replicas          int    `json:"replicas"`
+	Strategy          string `json:"strategy"`
+	Wait              bool   `json:"wait"`
+	SessionID         string `json:"session_id,omitempty"`
+	RepositoryID      string `json:"repository_id,omitempty"`
+	Ref               string `json:"ref,omitempty"`
+	AgentID           string `json:"agent_id,omitempty"`
+	DelegatingSubject string `json:"delegating_subject,omitempty"`
 }
 
 type StageResult struct {
