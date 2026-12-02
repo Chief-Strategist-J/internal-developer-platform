@@ -16,10 +16,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,9 +42,15 @@ const (
 )
 
 type HTTPScannerAdapter struct {
-	baseURL  string
-	client   *http.Client
-	disabled atomic.Bool
+	baseURL     string
+	bearerToken string
+	client      *http.Client
+	disabled    atomic.Bool
+	rateMu      sync.Mutex
+	tokens      float64
+	lastRefill  time.Time
+	rpsLimit    float64
+	maxAttempts int
 }
 
 func NewHTTPScannerAdapter(baseURL string, timeout time.Duration) *HTTPScannerAdapter {
@@ -57,7 +65,34 @@ func NewHTTPScannerAdapter(baseURL string, timeout time.Duration) *HTTPScannerAd
 				return errors.NewDownstreamUnavailableError("scanner HTTP redirect blocked per I-146")
 			},
 		},
+		tokens:      30,
+		lastRefill:  time.Now(),
+		rpsLimit:    30,
+		maxAttempts: 3,
 	}
+}
+
+func (a *HTTPScannerAdapter) SetBearerToken(token string) {
+	a.rateMu.Lock()
+	defer a.rateMu.Unlock()
+	a.bearerToken = strings.TrimSpace(token)
+}
+
+func (a *HTTPScannerAdapter) allowRequest() bool {
+	a.rateMu.Lock()
+	defer a.rateMu.Unlock()
+	now := time.Now()
+	elapsed := now.Sub(a.lastRefill).Seconds()
+	a.tokens += elapsed * a.rpsLimit
+	if a.tokens > a.rpsLimit {
+		a.tokens = a.rpsLimit
+	}
+	a.lastRefill = now
+	if a.tokens < 1 {
+		return false
+	}
+	a.tokens--
+	return true
 }
 
 func (a *HTTPScannerAdapter) SetDisabled(disabled bool) {
@@ -81,51 +116,79 @@ func (a *HTTPScannerAdapter) doJSON(ctx context.Context, integrationID, op, meth
 		if err := resilience.ValidateDeadlineBudget(adapterCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
 			return err
 		}
-		return instrument.ClientSpan(adapterCtx, "attempt 1", func(attemptCtx context.Context) error {
-			instrument.SetAttrs(attemptCtx,
-				attribute.Int("attempt.number", 1),
-				attribute.String("http.method", method),
-				attribute.String("integration.id", integrationID),
-			)
-			var bodyReader io.Reader
-			if reqBody != nil {
-				raw, mErr := json.Marshal(reqBody)
-				if mErr != nil {
-					return errors.NewInternalError(mErr.Error())
+		if !a.allowRequest() {
+			return errors.NewDownstreamUnavailableError("scanner client-side rate limit exceeded (I-13)")
+		}
+		attempts := a.maxAttempts
+		if attempts <= 0 {
+			attempts = 1
+		}
+		var lastErr error
+		for attempt := 1; attempt <= attempts; attempt++ {
+			lastErr = instrument.ClientSpan(adapterCtx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
+				instrument.SetAttrs(attemptCtx,
+					attribute.Int("attempt.number", attempt),
+					attribute.String("http.method", method),
+					attribute.String("integration.id", integrationID),
+				)
+				var bodyReader io.Reader
+				if reqBody != nil {
+					raw, mErr := json.Marshal(reqBody)
+					if mErr != nil {
+						return errors.NewInternalError(mErr.Error())
+					}
+					bodyReader = bytes.NewReader(raw)
 				}
-				bodyReader = bytes.NewReader(raw)
+				req, rErr := http.NewRequestWithContext(attemptCtx, method, a.baseURL+path, bodyReader)
+				if rErr != nil {
+					return errors.NewInternalError(rErr.Error())
+				}
+				req.Header.Set("Content-Type", "application/json")
+				a.rateMu.Lock()
+				tok := a.bearerToken
+				a.rateMu.Unlock()
+				if tok != "" {
+					req.Header.Set("Authorization", "Bearer "+tok)
+				}
+				instrument.InjectHTTPHeaders(attemptCtx, req.Header)
+				resp, dErr := a.client.Do(req)
+				if dErr != nil {
+					return errors.NewDownstreamUnavailableError(dErr.Error())
+				}
+				defer func() { _ = resp.Body.Close() }()
+				instrument.SetAttrs(attemptCtx, attribute.Int("http.status_code", resp.StatusCode))
+				if resp.StatusCode == http.StatusTooManyRequests {
+					return errors.NewDownstreamUnavailableError("scanner rate limited (429)")
+				}
+				if resp.StatusCode >= 400 {
+					return errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
+				}
+				limited := io.LimitReader(resp.Body, maxScannerResponseBytes+1)
+				payload, readErr := io.ReadAll(limited)
+				if readErr != nil {
+					return errors.NewDownstreamUnavailableError(readErr.Error())
+				}
+				if len(payload) > maxScannerResponseBytes {
+					return errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
+				}
+				if err := json.Unmarshal(payload, dest); err != nil {
+					return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + err.Error())
+				}
+				return nil
+			})
+			if lastErr == nil {
+				return nil
 			}
-			req, rErr := http.NewRequestWithContext(attemptCtx, method, a.baseURL+path, bodyReader)
-			if rErr != nil {
-				return errors.NewInternalError(rErr.Error())
+			if attempt < attempts {
+				backoff := time.Duration(attempt*attempt) * 25 * time.Millisecond
+				select {
+				case <-adapterCtx.Done():
+					return adapterCtx.Err()
+				case <-time.After(backoff):
+				}
 			}
-			req.Header.Set("Content-Type", "application/json")
-			instrument.InjectHTTPHeaders(attemptCtx, req.Header)
-			resp, dErr := a.client.Do(req)
-			if dErr != nil {
-				return errors.NewDownstreamUnavailableError(dErr.Error())
-			}
-			defer func() { _ = resp.Body.Close() }()
-			instrument.SetAttrs(attemptCtx, attribute.Int("http.status_code", resp.StatusCode))
-			if resp.StatusCode == http.StatusTooManyRequests {
-				return errors.NewDownstreamUnavailableError("scanner rate limited (429)")
-			}
-			if resp.StatusCode >= 400 {
-				return errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
-			}
-			limited := io.LimitReader(resp.Body, maxScannerResponseBytes+1)
-			payload, readErr := io.ReadAll(limited)
-			if readErr != nil {
-				return errors.NewDownstreamUnavailableError(readErr.Error())
-			}
-			if len(payload) > maxScannerResponseBytes {
-				return errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
-			}
-			if err := json.Unmarshal(payload, dest); err != nil {
-				return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + err.Error())
-			}
-			return nil
-		})
+		}
+		return lastErr
 	})
 	if err != nil {
 		observability.RecordIntegrationCall(integrationID, op, "error", "unavailable", time.Since(start))
