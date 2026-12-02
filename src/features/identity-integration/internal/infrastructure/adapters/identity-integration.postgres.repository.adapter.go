@@ -415,15 +415,15 @@ func (a *PostgresRepositoryAdapter) SaveCITrust(ctx context.Context, t contracts
 	return a.withTenantTx(ctx, t.TenantID, func(tx *sql.Tx) error {
 		if expectedVersion == 0 {
 			_, err := tx.ExecContext(ctx, queries.InsertCITrust,
-				t.TenantID, t.ID, t.PublicID, t.ServiceName, t.Environment, t.RepositoryID, t.OwnerIDCondition,
-				strings.Join(t.ProtectedRefs, ","), t.Status, t.ApprovedBy,
+				t.TenantID, t.ID, t.PublicID, t.ServiceName, t.Environment, t.RepositoryID, t.ResolvedRepoID,
+				t.OwnerIDCondition, strings.Join(t.ProtectedRefs, ","), t.Status, t.ApprovedBy, t.TerraformStackHCL, t.PRRef,
 			)
 			if err != nil {
 				return mapPGError(err)
 			}
 			return nil
 		}
-		res, err := tx.ExecContext(ctx, queries.UpdateCITrustOptimistic, t.TenantID, t.ID, t.Status, t.ApprovedBy, expectedVersion)
+		res, err := tx.ExecContext(ctx, queries.UpdateCITrustOptimistic, t.TenantID, t.ID, t.Status, t.ApprovedBy, t.TerraformStackHCL, t.PRRef, expectedVersion)
 		if err != nil {
 			return mapPGError(err)
 		}
@@ -441,7 +441,8 @@ func (a *PostgresRepositoryAdapter) GetCITrust(ctx context.Context, tenantID, id
 	var found bool
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectCITrust, tenantID, id).Scan(
-			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.Version,
+			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.ResolvedRepoID,
+			&t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.TerraformStackHCL, &t.PRRef, &t.Version,
 		)
 		if qErr == sql.ErrNoRows {
 			return nil
@@ -465,7 +466,8 @@ func (a *PostgresRepositoryAdapter) FindApprovedCITrust(ctx context.Context, ten
 	var found bool
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.FindApprovedCITrust, tenantID, serviceName, env, repoID).Scan(
-			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.Version,
+			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.ResolvedRepoID,
+			&t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.TerraformStackHCL, &t.PRRef, &t.Version,
 		)
 		if qErr == sql.ErrNoRows {
 			return nil
@@ -547,4 +549,66 @@ func (a *PostgresRepositoryAdapter) ListAuditEvents(ctx context.Context, tenantI
 		return mapPGError(rows.Err())
 	})
 	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) SaveRevocationMarker(ctx context.Context, mk contracts.RevocationMarker) error {
+	return a.withTenantTx(ctx, mk.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.UpsertRevocationMarker,
+			mk.TenantID, mk.MarkerKey, mk.Issuer, mk.Subject, mk.SessionID, mk.Reason, mk.IssuedAt, mk.ExpiresAt,
+		)
+		return mapPGError(err)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) GetRevocationMarker(ctx context.Context, tenantID, markerKey string) (*contracts.RevocationMarker, error) {
+	var mk contracts.RevocationMarker
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectRevocationMarker, tenantID, markerKey).Scan(
+			&mk.TenantID, &mk.MarkerKey, &mk.Issuer, &mk.Subject, &mk.SessionID, &mk.Reason, &mk.IssuedAt, &mk.ExpiresAt,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &mk, nil
+}
+
+func (a *PostgresRepositoryAdapter) SaveOIDCState(ctx context.Context, st contracts.OIDCAuthState) error {
+	return a.withTenantTx(ctx, st.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.UpsertOIDCState,
+			st.TenantID, st.StateToken, st.IssuerURL, st.Nonce, st.RedirectURI, st.ExpiresAt,
+		)
+		return mapPGError(err)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) ConsumeOIDCState(ctx context.Context, tenantID, stateToken string, now time.Time) (*contracts.OIDCAuthState, error) {
+	var st contracts.OIDCAuthState
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.ConsumeOIDCState, tenantID, stateToken, now).Scan(
+			&st.TenantID, &st.StateToken, &st.IssuerURL, &st.Nonce, &st.RedirectURI, &st.Consumed, &st.ExpiresAt,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &st, nil
 }

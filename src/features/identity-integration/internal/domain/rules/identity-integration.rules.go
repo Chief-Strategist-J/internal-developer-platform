@@ -12,6 +12,7 @@ package rules
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -153,4 +154,25 @@ func ValidateCITrustRule(trust contracts.CITrustPolicy, ref string) error {
 		return errors.NewForbiddenError("EC-I11 violation: forked pull requests are denied CI federation")
 	}
 	return nil
+}
+
+func GenerateCITrustTerraformHCL(trust contracts.CITrustPolicy, identityProjectID string) (string, error) {
+	if strings.TrimSpace(trust.OwnerIDCondition) == "" {
+		return "", errors.NewValidationError("ID-01 violation: attribute_condition required for Terraform WIF provider")
+	}
+	repoID := strings.TrimSpace(trust.ResolvedRepoID)
+	if repoID == "" {
+		repoID = strings.TrimSpace(trust.RepositoryID)
+	}
+	if repoID == "" {
+		return "", errors.NewValidationError("ID-10 violation: immutable repository_id required for Terraform IAM binding")
+	}
+	proj := strings.TrimSpace(identityProjectID)
+	if proj == "" {
+		proj = "platform-identity-prod"
+	}
+	return fmt.Sprintf(
+		"resource \"google_iam_workload_identity_pool_provider\" \"ci_%s\" {\n  project = %q\n  attribute_condition = %q\n}\n\nresource \"google_service_account_iam_member\" \"ci_deployer_%s_%s\" {\n  role   = \"roles/iam.workloadIdentityUser\"\n  member = \"principalSet://iam.googleapis.com/projects/%s/locations/global/workloadIdentityPools/ci-pool/attribute.repository_id/%s\"\n}\n",
+		trust.ServiceName, proj, trust.OwnerIDCondition, trust.ServiceName, trust.Environment, proj, repoID,
+	), nil
 }

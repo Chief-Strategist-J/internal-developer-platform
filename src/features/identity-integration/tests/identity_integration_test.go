@@ -14,8 +14,12 @@ package tests
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	_ "github.com/lib/pq"
 
 	identityintegration "internal-developer-platform/src/features/identity-integration"
@@ -457,6 +462,220 @@ func TestIdentityBridgeProviderVerification(t *testing.T) {
 	})
 	if wErr != nil || !bound.Bound || bound.GCPSA != "orders-gcp@proj.iam.gserviceaccount.com" {
 		t.Fatalf("expected bound WIF identity, got %+v err=%v", bound, wErr)
+	}
+}
+
+func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testing.T) {
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa keygen failed: %v", err)
+	}
+	nEnc := base64.RawURLEncoding.EncodeToString(privKey.N.Bytes())
+	eEnc := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(privKey.E)).Bytes())
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"keys": []map[string]any{
+				{"kty": "RSA", "kid": "kid-1", "n": nEnc, "e": eEnc},
+			},
+		})
+	}))
+	defer jwksSrv.Close()
+
+	gitHostSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "org/orders-repo") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":998877}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer gitHostSrv.Close()
+
+	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		GitHostBaseURL: gitHostSrv.URL,
+		Config: &config.AppConfig{
+			Identity: config.IdentityConfig{
+				JWKSMinRefreshSeconds: 60,
+				IdentityProjectID:     "idp-identity-prod",
+				StepUpMaxAgeSeconds:   300,
+			},
+		},
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
+		TenantID:  "t-sec",
+		IssuerURL: "https://jwks-idp.example.com",
+		ClientID:  "sec-client",
+		JWKSURI:   jwksSrv.URL,
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if issRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 issuer create, got %d body=%s", issRec.Code, issRec.Body.String())
+	}
+
+	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
+	authRec := httptest.NewRecorder()
+	mux.ServeHTTP(authRec, authReq)
+	if authRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 authorize, got %d", authRec.Code)
+	}
+	authEnv := decodeEnvelope(t, authRec.Body.Bytes())
+	authData := authEnv.Data.(map[string]any)
+	state := authData["state"].(string)
+	nonce := authData["nonce"].(string)
+	var stateCookie *http.Cookie
+	for _, ck := range authRec.Result().Cookies() {
+		if ck.Name == "idp_oidc_state" {
+			stateCookie = ck
+		}
+	}
+	if stateCookie == nil || !stateCookie.HttpOnly || !stateCookie.Secure || stateCookie.Value != state {
+		t.Fatalf("expected HttpOnly Secure idp_oidc_state cookie matching state, got %+v", stateCookie)
+	}
+
+	now := time.Now().UTC()
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss":   "https://jwks-idp.example.com",
+		"sub":   "carol-sub",
+		"aud":   "sec-client",
+		"nonce": nonce,
+		"acr":   "aal2",
+		"amr":   []string{"fido2"},
+		"email": "carol@example.com",
+		"iat":   now.Unix(),
+		"nbf":   now.Add(-5 * time.Second).Unix(),
+		"exp":   now.Add(15 * time.Minute).Unix(),
+	})
+	tok.Header["kid"] = "kid-1"
+	rawSigned, err := tok.SignedString(privKey)
+	if err != nil {
+		t.Fatalf("sign JWT failed: %v", err)
+	}
+
+	b, _ := json.Marshal(map[string]any{
+		"tenantId":    "t-sec",
+		"issuerUrl":   "https://jwks-idp.example.com",
+		"redirectUri": "https://idp/cb",
+		"state":       state,
+		"rawIdToken":  rawSigned,
+	})
+	cbReq := httptest.NewRequest(http.MethodPost, "/api/v1/identity/oidc/callback", bytes.NewReader(b))
+	cbReq.Header.Set("X-Tenant-Id", "t-sec")
+	cbReq.AddCookie(stateCookie)
+	cbRec := httptest.NewRecorder()
+	mux.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 signed JWKS callback, got %d body=%s", cbRec.Code, cbRec.Body.String())
+	}
+	var sessCookie *http.Cookie
+	for _, ck := range cbRec.Result().Cookies() {
+		if ck.Name == "idp_session_id" {
+			sessCookie = ck
+		}
+	}
+	if sessCookie == nil || !sessCookie.HttpOnly || !sessCookie.Secure {
+		t.Fatalf("expected HttpOnly Secure idp_session_id cookie, got %+v", sessCookie)
+	}
+
+	replayReq := httptest.NewRequest(http.MethodPost, "/api/v1/identity/oidc/callback", bytes.NewReader(b))
+	replayReq.Header.Set("X-Tenant-Id", "t-sec")
+	replayReq.AddCookie(stateCookie)
+	replayRec := httptest.NewRecorder()
+	mux.ServeHTTP(replayRec, replayReq)
+	if replayRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on replayed PKCE state, got %d body=%s", replayRec.Code, replayRec.Body.String())
+	}
+
+	badKidTok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "https://jwks-idp.example.com", "sub": "carol-sub", "aud": "sec-client",
+		"exp": now.Add(15 * time.Minute).Unix(),
+	})
+	badKidTok.Header["kid"] = "unknown-kid"
+	badSigned, _ := badKidTok.SignedString(privKey)
+	badKidRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
+		"tenantId":   "t-sec",
+		"issuerUrl":  "https://jwks-idp.example.com",
+		"rawIdToken": badSigned,
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if badKidRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 rate-limited unknown kid rejection, got %d body=%s", badKidRec.Code, badKidRec.Body.String())
+	}
+
+	preLogout := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", contracts.SignalEvent{
+		Issuer:    "https://jwks-idp.example.com",
+		Audience:  "sec-client",
+		Alg:       "RS256",
+		Subject:   "dave-pre-logout",
+		EventType: "session-revoked",
+		IssuedAt:  now.Add(10 * time.Second),
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if preLogout.Code != http.StatusOK {
+		t.Fatalf("expected 200 pre-session logout marker, got %d body=%s", preLogout.Code, preLogout.Body.String())
+	}
+	daveCB := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
+		"tenantId": "t-sec", "issuerUrl": "https://jwks-idp.example.com", "expectedNonce": "n-d",
+		"claims": contracts.OIDCTokenClaims{
+			Issuer: "https://jwks-idp.example.com", Subject: "dave-pre-logout", Audiences: []string{"sec-client"},
+			Alg: "RS256", Nonce: "n-d", IssuedAt: now, NotBefore: now.Add(-time.Second), ExpiresAt: now.Add(15 * time.Minute),
+		},
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if daveCB.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 EC-I13 pre-session revocation marker block, got %d body=%s", daveCB.Code, daveCB.Body.String())
+	}
+
+	scimUsr := postJSON(mux, "/api/v1/identity/scim/v2/Users", contracts.IdentityUser{
+		TenantID: "t-sec", Issuer: "https://jwks-idp.example.com", Subject: "active-delegator", Status: contracts.UserStatusActive,
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if scimUsr.Code != http.StatusCreated {
+		t.Fatalf("expected 201 scim user, got %d", scimUsr.Code)
+	}
+	usrID := decodeEnvelope(t, scimUsr.Body.Bytes()).Data.(map[string]any)["id"].(string)
+
+	agentOK := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
+		"tenantId": "t-sec", "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if agentOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 agent delegation for active user, got %d body=%s", agentOK.Code, agentOK.Body.String())
+	}
+	delRec := httptest.NewRecorder()
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/users/"+usrID, nil)
+	delReq.Header.Set("X-Tenant-Id", "t-sec")
+	mux.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 suspend delegator, got %d", delRec.Code)
+	}
+	agentBlocked := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
+		"tenantId": "t-sec", "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if agentBlocked.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 EC-I15 block after delegator suspended, got %d body=%s", agentBlocked.Code, agentBlocked.Body.String())
+	}
+
+	ciRec := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
+		TenantID:         "t-sec",
+		ServiceName:      "orders",
+		Environment:      "prod",
+		RepositoryID:     "org/orders-repo",
+		OwnerIDCondition: "github.repository_owner_id == '42'",
+		ProtectedRefs:    []string{"refs/heads/main"},
+	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if ciRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 ci-trust create, got %d body=%s", ciRec.Code, ciRec.Body.String())
+	}
+	ciData := decodeEnvelope(t, ciRec.Body.Bytes()).Data.(map[string]any)
+	ciID := ciData["id"].(string)
+	if ciData["resolvedRepoId"] != "998877" || !strings.Contains(ciData["terraformStackHcl"].(string), "attribute.repository_id/998877") {
+		t.Fatalf("expected resolved repo id 998877 and Terraform HCL, got %+v", ciData)
+	}
+	appRec := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, map[string]string{"X-Tenant-Id": "t-sec"})
+	if appRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 ci-trust approve, got %d", appRec.Code)
+	}
+	appData := decodeEnvelope(t, appRec.Body.Bytes()).Data.(map[string]any)
+	if !strings.HasPrefix(appData["prRef"].(string), "pr/ci-trust-") {
+		t.Fatalf("expected PR ref on approve, got %+v", appData)
 	}
 }
 

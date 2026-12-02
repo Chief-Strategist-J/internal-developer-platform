@@ -109,6 +109,7 @@ type IdentityConfig struct {
 	IdentityProjectID     string   `yaml:"identity_project_id"`
 	DirectoryBaseURL      string   `yaml:"directory_base_url"`
 	WIFBaseURL            string   `yaml:"wif_base_url"`
+	GitHostBaseURL        string   `yaml:"git_host_base_url"`
 	ClientBearerToken     string   `yaml:"client_bearer_token"`
 	ClientTimeoutSeconds  int      `yaml:"client_timeout_seconds"`
 }
@@ -382,6 +383,20 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	}
 	if drToken := os.Getenv("DR_AUTH_TOKEN"); drToken != "" {
 		cfg.DRCLI.AuthToken = drToken
+	}
+	if idDir := os.Getenv("IDENTITY_DIRECTORY_BASE_URL"); idDir != "" {
+		cfg.Identity.DirectoryBaseURL = idDir
+	}
+	if idWIF := os.Getenv("IDENTITY_WIF_BASE_URL"); idWIF != "" {
+		cfg.Identity.WIFBaseURL = idWIF
+	}
+	if idGit := os.Getenv("IDENTITY_GIT_HOST_BASE_URL"); idGit != "" {
+		cfg.Identity.GitHostBaseURL = idGit
+	}
+	if idTok := os.Getenv("IDENTITY_CLIENT_BEARER_TOKEN"); idTok != "" {
+		cfg.Identity.ClientBearerToken = idTok
+	} else if cfg.Identity.ClientBearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
+		cfg.Identity.ClientBearerToken = cfg.GCP.OAuthAccessToken
 	}
 }
 

@@ -18,24 +18,28 @@ import (
 )
 
 type MemoryRepositoryAdapter struct {
-	mu       sync.RWMutex
-	issuers  map[string]contracts.IdentityIssuer
-	users    map[string]contracts.IdentityUser
-	sessions map[string]contracts.IdentitySession
-	mappings map[string]contracts.GroupRoleMapping
-	ciTrusts map[string]contracts.CITrustPolicy
-	wifs     map[string]contracts.WorkloadIdentityBinding
-	audits   []contracts.IdentityAuditEvent
+	mu         sync.RWMutex
+	issuers    map[string]contracts.IdentityIssuer
+	users      map[string]contracts.IdentityUser
+	sessions   map[string]contracts.IdentitySession
+	mappings   map[string]contracts.GroupRoleMapping
+	ciTrusts   map[string]contracts.CITrustPolicy
+	wifs       map[string]contracts.WorkloadIdentityBinding
+	markers    map[string]contracts.RevocationMarker
+	oidcStates map[string]contracts.OIDCAuthState
+	audits     []contracts.IdentityAuditEvent
 }
 
 func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
 	return &MemoryRepositoryAdapter{
-		issuers:  make(map[string]contracts.IdentityIssuer),
-		users:    make(map[string]contracts.IdentityUser),
-		sessions: make(map[string]contracts.IdentitySession),
-		mappings: make(map[string]contracts.GroupRoleMapping),
-		ciTrusts: make(map[string]contracts.CITrustPolicy),
-		wifs:     make(map[string]contracts.WorkloadIdentityBinding),
+		issuers:    make(map[string]contracts.IdentityIssuer),
+		users:      make(map[string]contracts.IdentityUser),
+		sessions:   make(map[string]contracts.IdentitySession),
+		mappings:   make(map[string]contracts.GroupRoleMapping),
+		ciTrusts:   make(map[string]contracts.CITrustPolicy),
+		wifs:       make(map[string]contracts.WorkloadIdentityBinding),
+		markers:    make(map[string]contracts.RevocationMarker),
+		oidcStates: make(map[string]contracts.OIDCAuthState),
 	}
 }
 
@@ -294,4 +298,46 @@ func (m *MemoryRepositoryAdapter) ListAuditEvents(_ context.Context, tenantID st
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryRepositoryAdapter) SaveRevocationMarker(_ context.Context, mk contracts.RevocationMarker) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := mk.TenantID + ":" + mk.MarkerKey
+	if prev, ok := m.markers[key]; ok && prev.IssuedAt.After(mk.IssuedAt) {
+		mk.IssuedAt = prev.IssuedAt
+	}
+	m.markers[key] = mk
+	return nil
+}
+
+func (m *MemoryRepositoryAdapter) GetRevocationMarker(_ context.Context, tenantID, markerKey string) (*contracts.RevocationMarker, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	mk, ok := m.markers[tenantID+":"+markerKey]
+	if !ok || time.Now().UTC().After(mk.ExpiresAt) {
+		return nil, nil
+	}
+	return &mk, nil
+}
+
+func (m *MemoryRepositoryAdapter) SaveOIDCState(_ context.Context, st contracts.OIDCAuthState) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st.Consumed = false
+	m.oidcStates[st.TenantID+":"+st.StateToken] = st
+	return nil
+}
+
+func (m *MemoryRepositoryAdapter) ConsumeOIDCState(_ context.Context, tenantID, stateToken string, now time.Time) (*contracts.OIDCAuthState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := tenantID + ":" + stateToken
+	st, ok := m.oidcStates[key]
+	if !ok || st.Consumed || !st.ExpiresAt.After(now) {
+		return nil, nil
+	}
+	st.Consumed = true
+	m.oidcStates[key] = st
+	return &st, nil
 }

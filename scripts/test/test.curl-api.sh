@@ -264,6 +264,19 @@ TRACE_ID=$(openssl rand -hex 16 2>/dev/null || python3 -c "import secrets; print
 SPAN_ID=$(openssl rand -hex 8 2>/dev/null || python3 -c "import secrets; print(secrets.token_hex(8))")
 TRACEPARENT="00-${TRACE_ID}-${SPAN_ID}-01"
 
+FINTECH_ADMIN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/auth/token" \
+  -H "Content-Type: application/json" \
+  -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
+  -d '{"subjectId":"fintech-admin-e2e","tenantId":"fintech-team","roles":["PlatformAdmin"],"ttlSeconds":3600}')
+FINTECH_ADMIN_TOKEN=$(echo "${FINTECH_ADMIN_RESP}" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
+WIF_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/workload-identities" \
+  -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
+  -H "X-Tenant-ID: fintech-team" \
+  -H "Idempotency-Key: wif-${WKLD_ID}" \
+  -H "Content-Type: application/json" \
+  -d "{\"tenantId\":\"fintech-team\",\"appName\":\"ledger-worker\",\"envUid\":\"fintech-dev\",\"k8sSa\":\"ledger-worker-sa\",\"gcpSa\":\"ledger-worker@idp-identity.iam.gserviceaccount.com\",\"spiffeId\":\"spiffe://idp.svc.id.goog/ns/fintech-dev/sa/ledger-worker-sa\"}")
+echo "${WIF_RESP}"
+
 WORKLOAD_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/workloads" \
   -H "Authorization: Bearer ${WKLD_TOKEN}" \
   -H "X-Tenant-ID: fintech-team" \
@@ -1799,9 +1812,15 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[CURL TEST 70] POST /api/v1/identity/issuers & GET /api/v1/identity/providers"
 echo "--------------------------------------------------------------------------------"
+ID_ADMIN_TOKEN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/auth/token" \
+  -H "Content-Type: application/json" \
+  -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
+  -d '{"subjectId":"id-admin-curl","tenantId":"system-admin","roles":["PlatformAdmin"],"ttlSeconds":3600}')
+ID_ADMIN_TOKEN=$(echo "${ID_ADMIN_TOKEN_RESP}" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
 ID_ISSUER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/issuers" \
-  -H "Authorization: Bearer ${TOKEN:-${IMG_TOKEN:-}}" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-iss-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","issuerUrl":"https://curl-idp.example.com","clientId":"curl-client"}')
 if echo "${ID_ISSUER_RESP}" | grep -q "201 Created"; then
@@ -1812,7 +1831,7 @@ else
     exit 1
 fi
 ID_PROVIDERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/providers" \
-  -H "Authorization: Bearer ${TOKEN:-${IMG_TOKEN:-}}" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
 if echo "${ID_PROVIDERS_RESP}" | grep -q "200 OK"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/providers returned 200 OK"

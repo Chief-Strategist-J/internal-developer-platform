@@ -31,11 +31,14 @@ type ModuleDeps struct {
 	Config                *config.AppConfig
 	DirectoryBaseURL      string
 	WIFBaseURL            string
+	GitHostBaseURL        string
 	BearerToken           string
 	ClientTimeout         time.Duration
 	OIDC                  ports.OIDCProviderPort
 	Directory             ports.DirectoryClientPort
 	WIF                   ports.GCPWIFClientPort
+	JWKS                  ports.JWKSClientPort
+	GitHost               ports.GitHostResolverPort
 	Repo                  ports.IdentityRepositoryPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
@@ -61,7 +64,12 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 			repo = adapters.NewMemoryRepositoryAdapter()
 		}
 	}
-	httpClients := adapters.NewHTTPIdentityClientsAdapter(deps.DirectoryBaseURL, deps.WIFBaseURL, deps.BearerToken, deps.ClientTimeout)
+	timeout := deps.ClientTimeout
+	if timeout <= 0 && cfg.ClientTimeoutSeconds > 0 {
+		timeout = time.Duration(cfg.ClientTimeoutSeconds) * time.Second
+	}
+	httpClients := adapters.NewHTTPIdentityClientsAdapter(deps.DirectoryBaseURL, deps.WIFBaseURL, deps.BearerToken, timeout).
+		WithGitHostBaseURL(deps.GitHostBaseURL)
 	oidc := deps.OIDC
 	if oidc == nil {
 		oidc = httpClients
@@ -74,8 +82,17 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 	if wif == nil {
 		wif = httpClients
 	}
+	jwks := deps.JWKS
+	if jwks == nil {
+		jwks = httpClients
+	}
+	gitHost := deps.GitHost
+	if gitHost == nil && deps.GitHostBaseURL != "" {
+		gitHost = httpClients
+	}
 
 	svc := service.NewIdentityService(repo, oidc, dir, wif, cfg)
+	svc.SetJWKSAndGitHost(jwks, gitHost)
 	handler := restv1.NewIdentityHandler(svc)
 	router := restv1.NewIdentityRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 
