@@ -45,6 +45,26 @@ type PolicyGateBridge interface {
 	CheckWorkloadPolicy(ctx context.Context, req PolicyGateRequest) (PolicyGateResult, error)
 }
 
+type IdentityGateRequest struct {
+	TenantID          string
+	SessionID         string
+	Environment       string
+	ServiceName       string
+	RepositoryID      string
+	Ref               string
+	AgentID           string
+	DelegatingSubject string
+}
+
+type IdentityGateResult struct {
+	Allowed    bool
+	DenyReason string
+}
+
+type IdentityGateBridge interface {
+	VerifyCallerAuthorization(ctx context.Context, req IdentityGateRequest) (IdentityGateResult, error)
+}
+
 type EcosystemStageReport struct {
 	Module  string
 	Allowed bool

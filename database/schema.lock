@@ -28,6 +28,8 @@
     "gitops-reconciliation/20261127120001_create-gitops-reconciliation-schema.up.sql": "2ea440f2ff183042ef7182dcb4c2062f9818939793306ffdf174201913c58a47",
     "gitops-reconciliation/20261127120002_move-gitops-reconciliation-tables-to-schema.down.sql": "7258188a8b6b71267b9c01f4b440a7cfb878d248448875aaa7889689658df6f2",
     "gitops-reconciliation/20261127120002_move-gitops-reconciliation-tables-to-schema.up.sql": "0e9ccf9682a727303a7d3b3c6df021c8c2d26d1586217ef362255b0655aabaf2",
+    "identity-integration/20261202160000_create_identity_integration_schema.down.sql": "ad996b0ae5687bb892bc7eef9b3f9c109b466d4c35262dccbb219b3b9c5080d6",
+    "identity-integration/20261202160000_create_identity_integration_schema.up.sql": "3c51dc47432165ffb0636efff17ced21d47ee7df92d76e72abd7d4a9be371830",
     "image-security/20261130113000_create_image_security_schema.down.sql": "63f03255d07335d3d465e68b6dfe0d4713bdf16d909f6456d681ca271d84d314",
     "image-security/20261130113000_create_image_security_schema.up.sql": "d56e5e990046eae7613891d8af5bf8b8974e3a407a3b6cff8c4f13526f25dd04",
     "image-security/20261130163000_upgrade_image_security_v2.down.sql": "4bc53fe794d401034f6302d9b0cabe394a2c58f6f22621dc9bdd64877d29bbb5",

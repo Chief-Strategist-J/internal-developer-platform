@@ -31,6 +31,10 @@ type ImageSecurityGuard interface {
 	CheckImageAdmission(ctx context.Context, tenantID, namespace, repo, digest string) (bool, string, error)
 }
 
+type IdentityGuard interface {
+	VerifyWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (bool, string, error)
+}
+
 type ModuleDeps struct {
 	DB             *sql.DB
 	Config         *config.AppConfig
@@ -40,6 +44,7 @@ type ModuleDeps struct {
 	RegimeGuard    RegimeGuardBridge
 	PolicyGuard    PolicyExceptionBridge
 	ImageSecGuard  ImageSecurityGuard
+	IdentityGuard  IdentityGuard
 }
 
 type asyncDriftPortAdapter struct {
@@ -126,6 +131,9 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	}
 	if deps.ImageSecGuard != nil {
 		svc.WithImageSecurityGuard(deps.ImageSecGuard)
+	}
+	if deps.IdentityGuard != nil {
+		svc.WithIdentityGuard(deps.IdentityGuard)
 	}
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouter(handler, deps.RBACMiddleware)

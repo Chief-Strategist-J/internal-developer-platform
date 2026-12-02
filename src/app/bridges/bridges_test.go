@@ -2,19 +2,31 @@
 package bridges_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/app/bridges"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
+	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
+	identityintegration "internal-developer-platform/src/features/identity-integration"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	"internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
 )
 
 type stubRBACBridgeProvider struct{}
@@ -232,5 +244,124 @@ func TestCostCatalogBridge_AndHardenedBridgesFailClosed(t *testing.T) {
 	wrbacKill.SetDisabled(true)
 	if res, err := wrbacKill.EvaluateAsyncJobDrift(context.Background(), kubernetesworkloadprovisioning.AsyncJobDriftRequest{}); err == nil || !res.Revoked {
 		t.Fatalf("expected kill-switched workload-rbac bridge to fail closed, got res=%+v err=%v", res, err)
+	}
+}
+
+type idTestSecGate struct{}
+
+func (idTestSecGate) AssessWorkloadImage(_ context.Context, _ deploymentorchestrator.SecurityGateRequest) (deploymentorchestrator.SecurityGateResult, error) {
+	return deploymentorchestrator.SecurityGateResult{Admitted: true, ScanStatus: "COMPLETED"}, nil
+}
+
+type idTestPolGate struct{}
+
+func (idTestPolGate) CheckWorkloadPolicy(_ context.Context, _ deploymentorchestrator.PolicyGateRequest) (deploymentorchestrator.PolicyGateResult, error) {
+	return deploymentorchestrator.PolicyGateResult{Allowed: true}, nil
+}
+
+func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
+	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		Config: &config.AppConfig{
+			Identity: config.IdentityConfig{StepUpMaxAgeSeconds: 300},
+		},
+	})
+	idMux := http.NewServeMux()
+	idMod.RegisterRoutes(idMux)
+
+	orchBridge := bridges.NewOrchestratorIdentityBridge(idMod.BridgeProvider())
+	workloadBridge := bridges.NewWorkloadIdentityBridge(idMod.BridgeProvider())
+
+	fakeCS := k8sfake.NewSimpleClientset()
+	kubeClient := kubernetes.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
+	orchMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		KubeClient:   kubeClient,
+		SecurityGate: idTestSecGate{},
+		PolicyGate:   idTestPolGate{},
+		IdentityGate: orchBridge,
+	})
+	orchMux := http.NewServeMux()
+	orchMod.RegisterRoutes(orchMux)
+
+	ciBody, _ := json.Marshal(map[string]any{
+		"tenantId":         "default",
+		"serviceName":      "orders-api",
+		"environment":      "prod",
+		"repositoryId":     "repo-orders",
+		"ownerIdCondition": "github.repository_owner == 'org'",
+		"protectedRefs":    []string{"refs/heads/main"},
+	})
+	ciRec := httptest.NewRecorder()
+	idMux.ServeHTTP(ciRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust", bytes.NewReader(ciBody)))
+	if ciRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 ci-trust create, got %d body=%s", ciRec.Code, ciRec.Body.String())
+	}
+	var ciEnv struct {
+		Data map[string]any `json:"data"`
+	}
+	_ = json.Unmarshal(ciRec.Body.Bytes(), &ciEnv)
+	ciID := ciEnv.Data["id"].(string)
+
+	depPayload, _ := json.Marshal(map[string]any{
+		"tenant_id":        "default",
+		"service_name":     "orders-api",
+		"environment":      "prod",
+		"image_repository": "ghcr.io/org/orders",
+		"image_digest":     "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"port":             8080,
+		"replicas":         2,
+		"strategy":         "rolling",
+		"repository_id":    "repo-orders",
+		"ref":              "refs/heads/main",
+	})
+	blockedRec := httptest.NewRecorder()
+	orchMux.ServeHTTP(blockedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
+	if !strings.Contains(blockedRec.Body.String(), "BLOCKED") {
+		t.Fatalf("expected orchestrator run BLOCKED before ci-trust approval, got %s", blockedRec.Body.String())
+	}
+
+	appRec := httptest.NewRecorder()
+	idMux.ServeHTTP(appRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust/"+ciID+":approve", strings.NewReader(`{"approver":"sec-lead"}`)))
+	if appRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 ci-trust approve, got %d body=%s", appRec.Code, appRec.Body.String())
+	}
+
+	allowedRec := httptest.NewRecorder()
+	orchMux.ServeHTTP(allowedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
+	if strings.Contains(allowedRec.Body.String(), `"status":"BLOCKED"`) {
+		t.Fatalf("expected orchestrator run to pass identity-integration gate once CI trust approved, got %s", allowedRec.Body.String())
+	}
+
+	orchBridge.SetDisabled(true)
+	if res, err := orchBridge.VerifyCallerAuthorization(context.Background(), deploymentorchestrator.IdentityGateRequest{
+		TenantID: "default", ServiceName: "orders-api", RepositoryID: "repo-orders",
+	}); err == nil || res.Allowed {
+		t.Fatalf("expected fail-closed error when OrchestratorIdentityBridge kill switch enabled")
+	}
+
+	bound, _, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod")
+	if wErr != nil || bound {
+		t.Fatalf("expected unbound result before workload identity registration, bound=%v err=%v", bound, wErr)
+	}
+	wifBody, _ := json.Marshal(map[string]any{
+		"tenantId": "default",
+		"appName":  "orders-api",
+		"envUid":   "prod",
+		"k8sSa":    "orders-sa",
+		"gcpSa":    "orders-gcp@proj.iam.gserviceaccount.com",
+		"spiffeId": "spiffe://proj.svc.id.goog/ns/prod/sa/orders-sa",
+	})
+	wifRec := httptest.NewRecorder()
+	idMux.ServeHTTP(wifRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/workload-identities", bytes.NewReader(wifBody)))
+	if wifRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 WIF registration, got %d body=%s", wifRec.Code, wifRec.Body.String())
+	}
+	bound, detail, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod")
+	if wErr != nil || !bound || !strings.Contains(detail, "orders-gcp@proj.iam.gserviceaccount.com") {
+		t.Fatalf("expected bound WIF identity via bridge, got bound=%v detail=%s err=%v", bound, detail, wErr)
+	}
+
+	workloadBridge.SetDisabled(true)
+	if b2, _, err := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod"); err == nil || b2 {
+		t.Fatalf("expected fail-closed error when WorkloadIdentityBridge kill switch enabled")
 	}
 }

@@ -1,0 +1,59 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION PORTS (V.3 role 08)
+
+ 1. Role:
+    - Defines persistence and external IdP/WIF boundary ports for identity-integration.
+ 2. Invariants:
+    - Zero vendor SDK types in port signatures; zero inline comments below header.
+*/
+package ports
+
+import (
+	"context"
+	"time"
+
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
+)
+
+type IdentityRepositoryPort interface {
+	SaveIssuer(ctx context.Context, issuer contracts.IdentityIssuer) error
+	GetIssuerByURL(ctx context.Context, tenantID, issuerURL string) (*contracts.IdentityIssuer, error)
+	ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error)
+
+	GetUserBySubject(ctx context.Context, tenantID, issuer, subject string) (*contracts.IdentityUser, error)
+	GetUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error)
+	SaveUser(ctx context.Context, user contracts.IdentityUser, expectedVersion int64, eventTopic, eventPayload string) error
+	ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error)
+
+	SaveSession(ctx context.Context, session contracts.IdentitySession) error
+	GetSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error)
+	ListUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error)
+	RevokeSession(ctx context.Context, tenantID, sessionID, reason string, revokedAt time.Time) error
+	RevokeSubjectSessions(ctx context.Context, tenantID, issuer, subject, reason string, revokedAt time.Time) error
+
+	SaveGroupMapping(ctx context.Context, mapping contracts.GroupRoleMapping, expectedVersion int64) error
+	GetGroupMapping(ctx context.Context, tenantID, id string) (*contracts.GroupRoleMapping, error)
+	ListGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error)
+
+	SaveCITrust(ctx context.Context, trust contracts.CITrustPolicy, expectedVersion int64) error
+	GetCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error)
+	FindApprovedCITrust(ctx context.Context, tenantID, serviceName, env, repoID string) (*contracts.CITrustPolicy, error)
+
+	SaveWorkloadIdentity(ctx context.Context, binding contracts.WorkloadIdentityBinding) error
+	ResolveWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (*contracts.WorkloadIdentityBinding, error)
+
+	RecordAuditEvent(ctx context.Context, event contracts.IdentityAuditEvent) error
+	ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error)
+}
+
+type OIDCProviderPort interface {
+	ExchangeCode(ctx context.Context, issuerURL, clientID, code, redirectURI, pkceVerifier string) (contracts.OIDCTokenClaims, error)
+}
+
+type DirectoryClientPort interface {
+	FetchActiveRoster(ctx context.Context, tenantID string) (contracts.ReconciliationRoster, error)
+}
+
+type GCPWIFClientPort interface {
+	MintScopedToken(ctx context.Context, k8sSA, gcpSA, audience string, ttlSeconds int) (contracts.TokenExchangeResult, error)
+}

@@ -33,6 +33,7 @@ type ModuleDeps struct {
 	KubeClient            *k8sclient.KubernetesClient
 	SecurityGate          SecurityGateBridge
 	PolicyGate            PolicyGateBridge
+	IdentityGate          IdentityGateBridge
 	Ecosystem             EcosystemBridge
 	RolloutExecutor       ports.RolloutExecutorPort
 	RBACMiddleware        *middleware.RBACMiddleware
@@ -132,6 +133,22 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 		adapters.NewPolicyGateBridgeAdapter(polFn),
 		ecoAdapter,
 	)
+	if deps.IdentityGate != nil {
+		idFn := func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+			res, err := deps.IdentityGate.VerifyCallerAuthorization(ctx, IdentityGateRequest{
+				TenantID:          req.TenantID,
+				SessionID:         req.SessionID,
+				Environment:       req.Environment,
+				ServiceName:       req.ServiceName,
+				RepositoryID:      req.RepositoryID,
+				Ref:               req.Ref,
+				AgentID:           req.AgentID,
+				DelegatingSubject: req.DelegatingSubject,
+			})
+			return res.Allowed, res.DenyReason, err
+		}
+		gateRunner.WithIdentityGate(adapters.NewIdentityGateBridgeAdapter(idFn))
+	}
 
 	svc := service.NewDeploymentOrchestratorService(
 		repo,

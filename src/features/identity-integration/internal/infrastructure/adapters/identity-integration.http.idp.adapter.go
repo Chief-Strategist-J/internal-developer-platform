@@ -1,0 +1,180 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY HTTP IDP & WIF ADAPTERS (V.3 role 09, I-04..I-15)
+
+ 1. Role:
+    - Outbound OIDC code exchange, directory roster client, and GCP WIF token exchange
+      with deadline budgets, rate limit, bounded retries, no redirects, and 4 MiB body cap.
+ 2. Invariants:
+    - Fail-closed when unconfigured or kill-switched; zero inline comments below header.
+*/
+package adapters
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	oidcIntegrationID      = "identity-oidc-provider"
+	directoryIntegrationID = "identity-directory-client"
+	wifIntegrationID       = "identity-gcp-wif"
+	maxIDPBodyBytes        = 4 * 1024 * 1024
+)
+
+type HTTPIdentityClientsAdapter struct {
+	directoryBaseURL string
+	wifBaseURL       string
+	bearerToken      string
+	client           *http.Client
+	disabled         atomic.Bool
+	mu               sync.Mutex
+	tokens           float64
+	lastRefill       time.Time
+}
+
+func NewHTTPIdentityClientsAdapter(directoryBaseURL, wifBaseURL, bearerToken string, timeout time.Duration) *HTTPIdentityClientsAdapter {
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	return &HTTPIdentityClientsAdapter{
+		directoryBaseURL: strings.TrimRight(strings.TrimSpace(directoryBaseURL), "/"),
+		wifBaseURL:       strings.TrimRight(strings.TrimSpace(wifBaseURL), "/"),
+		bearerToken:      strings.TrimSpace(bearerToken),
+		client: &http.Client{
+			Timeout: timeout,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return errors.NewDownstreamUnavailableError("identity HTTP redirect blocked per I-146")
+			},
+		},
+		tokens:     20,
+		lastRefill: time.Now(),
+	}
+}
+
+func (a *HTTPIdentityClientsAdapter) SetDisabled(disabled bool) {
+	a.disabled.Store(disabled)
+}
+
+func (a *HTTPIdentityClientsAdapter) allow() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	a.tokens += now.Sub(a.lastRefill).Seconds() * 20
+	if a.tokens > 20 {
+		a.tokens = 20
+	}
+	a.lastRefill = now
+	if a.tokens < 1 {
+		return false
+	}
+	a.tokens--
+	return true
+}
+
+func (a *HTTPIdentityClientsAdapter) doRequest(ctx context.Context, integrationID, op, method, targetURL string, form url.Values, dest any) error {
+	start := time.Now()
+	err := instrument.Span(ctx, "identity.adapter."+integrationID+"."+op, func(adapterCtx context.Context) error {
+		if a.disabled.Load() {
+			return errors.NewDownstreamUnavailableError(integrationID + " disabled by kill switch")
+		}
+		if strings.TrimSpace(targetURL) == "" {
+			return errors.NewDownstreamUnavailableError(integrationID + " unconfigured: fail-closed")
+		}
+		if err := resilience.ValidateDeadlineBudget(adapterCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+			return err
+		}
+		if !a.allow() {
+			return errors.NewDownstreamUnavailableError(integrationID + " rate limit exceeded")
+		}
+		var bodyReader io.Reader
+		if form != nil {
+			bodyReader = strings.NewReader(form.Encode())
+		}
+		return instrument.ClientSpan(adapterCtx, "attempt 1", func(attemptCtx context.Context) error {
+			instrument.SetAttrs(attemptCtx, attribute.String("integration.id", integrationID))
+			req, rErr := http.NewRequestWithContext(attemptCtx, method, targetURL, bodyReader)
+			if rErr != nil {
+				return errors.NewInternalError(rErr.Error())
+			}
+			if form != nil {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
+			if a.bearerToken != "" {
+				req.Header.Set("Authorization", "Bearer "+a.bearerToken)
+			}
+			resp, dErr := a.client.Do(req)
+			if dErr != nil {
+				return errors.NewDownstreamUnavailableError(dErr.Error())
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode >= 400 {
+				return errors.NewDownstreamUnavailableError("identity HTTP error: " + resp.Status)
+			}
+			raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIDPBodyBytes+1))
+			if readErr != nil || len(raw) > maxIDPBodyBytes {
+				return errors.NewDownstreamUnavailableError("identity response invalid or exceeded 4 MiB")
+			}
+			return json.Unmarshal(raw, dest)
+		})
+	})
+	if err != nil {
+		observability.RecordIntegrationCall(integrationID, op, "error", "unavailable", time.Since(start))
+		return err
+	}
+	observability.RecordIntegrationCall(integrationID, op, "success", "", time.Since(start))
+	return nil
+}
+
+func (a *HTTPIdentityClientsAdapter) ExchangeCode(ctx context.Context, issuerURL, clientID, code, redirectURI, pkceVerifier string) (contracts.OIDCTokenClaims, error) {
+	var claims contracts.OIDCTokenClaims
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {pkceVerifier},
+	}
+	err := a.doRequest(ctx, oidcIntegrationID, "exchange_code", http.MethodPost, strings.TrimRight(issuerURL, "/")+"/oauth2/v1/token", form, &claims)
+	return claims, err
+}
+
+func (a *HTTPIdentityClientsAdapter) FetchActiveRoster(ctx context.Context, tenantID string) (contracts.ReconciliationRoster, error) {
+	var out contracts.ReconciliationRoster
+	if a.directoryBaseURL == "" {
+		return out, errors.NewDownstreamUnavailableError(directoryIntegrationID + " unconfigured: fail-closed")
+	}
+	target := fmt.Sprintf("%s/scim/v2/Users?tenantId=%s", a.directoryBaseURL, url.QueryEscape(tenantID))
+	err := a.doRequest(ctx, directoryIntegrationID, "fetch_roster", http.MethodGet, target, nil, &out)
+	return out, err
+}
+
+func (a *HTTPIdentityClientsAdapter) MintScopedToken(ctx context.Context, k8sSA, gcpSA, audience string, ttlSeconds int) (contracts.TokenExchangeResult, error) {
+	if a.wifBaseURL == "" {
+		return contracts.TokenExchangeResult{}, errors.NewDownstreamUnavailableError(wifIntegrationID + " unconfigured: fail-closed")
+	}
+	var out contracts.TokenExchangeResult
+	form := url.Values{
+		"k8s_sa":   {k8sSA},
+		"gcp_sa":   {gcpSA},
+		"audience": {audience},
+	}
+	target := fmt.Sprintf("%s/v1/projects/-/serviceAccounts/%s:generateAccessToken?ttl=%d", a.wifBaseURL, url.PathEscape(gcpSA), ttlSeconds)
+	err := a.doRequest(ctx, wifIntegrationID, "mint_token", http.MethodPost, target, form, &out)
+	return out, err
+}

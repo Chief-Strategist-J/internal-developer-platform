@@ -2440,6 +2440,72 @@ paths:
       responses:
         '200':
           description: Matching running workloads
+  /api/v1/image-security/scans:self-hosted:
+    post:
+      summary: Assess container image admission using self-hosted Trivy scanner
+      tags: [image-security]
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+        '422':
+          description: Image blocked by policy
+        '503':
+          description: Scanner unavailable (fail-closed)
+  /api/v1/image-security/scans:cloud-gcp:
+    post:
+      summary: Assess container image admission using GCP Artifact Analysis
+      tags: [image-security]
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+        '422':
+          description: Image blocked by policy
+        '503':
+          description: Scanner unavailable (fail-closed)
+  /api/v1/image-security/backends:
+    get:
+      summary: List configured image security scanner backends
+      tags: [image-security]
+      responses:
+        '200':
+          description: Configured scanner backends
+  /api/v1/image-security/vex:
+    get:
+      summary: List VEX statements for a tenant
+      tags: [image-security]
+      responses:
+        '200':
+          description: VEX statements
+    post:
+      summary: Record a VEX (Vulnerability Exploitability eXchange) statement
+      tags: [image-security]
+      responses:
+        '201':
+          description: VEX statement recorded
+        '400':
+          description: Invalid payload
+  /api/v1/image-security/quarantine:
+    post:
+      summary: Quarantine a vulnerable container image digest
+      tags: [image-security]
+      responses:
+        '200':
+          description: Image quarantined
+        '400':
+          description: Invalid payload
+  /api/v1/image-security/rescans:trigger:
+    post:
+      summary: Trigger an asynchronous image rescan
+      tags: [image-security]
+      responses:
+        '202':
+          description: Rescan triggered
+        '400':
+          description: Invalid payload
   /api/v1/projects:initialize:
     post:
       summary: Initialize a new or existing GCP project via APIs only (CREATE_NEW or ATTACH_EXISTING)
@@ -2506,6 +2572,225 @@ paths:
                 $ref: '#/components/schemas/DeploymentRunResponseWrapper'
         '404':
           description: Deployment run not found
+  /api/v1/identity/oidc/authorize:
+    get:
+      summary: Start OIDC authorization code flow with PKCE
+      tags: [identity-integration]
+      responses:
+        '302':
+          description: Redirect to IdP authorization endpoint
+  /api/v1/identity/oidc/callback:
+    get:
+      summary: Exchange OIDC code and mint server-side session
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Session established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityEnvelope'
+  /api/v1/identity/sessions:refresh:
+    post:
+      summary: Refresh access token within session limits
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Session refreshed
+  /api/v1/identity/sessions:logout:
+    post:
+      summary: Logout and revoke active session
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Logged out
+  /api/v1/identity/oidc/backchannel-logout:
+    post:
+      summary: Ingest OIDC Back-Channel Logout token
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Logout processed
+  /api/v1/identity/ssf/events:
+    post:
+      summary: Ingest Shared Signals / CAEP security event
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Signal processed
+  /api/v1/identity/scim/v2/Users:
+    post:
+      summary: Provision or list SCIM users
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: User created
+  /api/v1/identity/scim/v2/Groups:
+    post:
+      summary: Provision or update SCIM groups
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Group synced
+  /api/v1/identity/reconcile:trigger:
+    post:
+      summary: Trigger full directory reconciliation
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Reconciliation completed
+  /api/v1/identity/group-mappings:
+    post:
+      summary: Register security-reviewed IdP group to platform role mapping
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: Mapping created
+  /api/v1/identity/group-mappings:approve:
+    post:
+      summary: Approve pending group-to-role mapping
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Mapping approved
+  /api/v1/identity/group-mappings/{id}:
+    delete:
+      summary: Revoke group-to-role mapping
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Mapping revoked
+  /api/v1/identity/providers:
+    get:
+      summary: List public SSO identity providers
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Providers list
+  /api/v1/identity/issuers:
+    get:
+      summary: List configured OIDC issuers
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Issuers list
+    post:
+      summary: Register OIDC issuer
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: Issuer registered
+  /api/v1/identity/users/{id}:
+    get:
+      summary: Get identity user by ID
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Identity user
+    patch:
+      summary: Update identity user status with If-Match optimistic lock
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Identity user updated
+        '412':
+          description: ETag precondition failed
+  /api/v1/identity/sessions:
+    get:
+      summary: List active sessions for user
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Sessions list
+  /api/v1/identity/sessions/{sid}:
+    get:
+      summary: Inspect identity session
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Session record
+    delete:
+      summary: Revoke specific identity session
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Session revoked
+  /api/v1/identity/scim/v2/Users/{id}:
+    get:
+      summary: SCIM 2.0 get provisioned user
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: SCIM user
+  /api/v1/identity/scim/v2/Groups/{id}:
+    patch:
+      summary: SCIM 2.0 sync group membership
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: SCIM group synced
+  /api/v1/identity/ci-trust:
+    post:
+      summary: Register CI repository federation trust
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: CI trust registered
+  /api/v1/identity/ci-trust/{id}:
+    get:
+      summary: Get CI federation trust policy
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: CI trust policy
+    delete:
+      summary: Revoke CI federation trust policy
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: CI trust revoked
+  /api/v1/identity/tokens:exchange:
+    post:
+      summary: RFC 8693 workload and AI agent token exchange
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Scoped token issued
+  /api/v1/identity/break-glass:activate:
+    post:
+      summary: Two-person hardware-key break-glass activation
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Break-glass activated
+  /api/v1/identity/users:approve:
+    post:
+      summary: Approve pending non-SCIM user
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: User approved
+  /api/v1/identity/mfa:step-up:
+    post:
+      summary: Record phishing-resistant MFA step-up challenge
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Step-up verified
+  /api/v1/identity/workload-identities:
+    post:
+      summary: Register per-app per-env WIF workload identity binding
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: Workload identity created
+  /api/v1/identity/audit-logs:
+    get:
+      summary: Read-only identity audit log stream
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Audit logs
 components:
 
   schemas:
@@ -4458,5 +4743,23 @@ components:
           type: integer
         data:
           $ref: '#/components/schemas/DeploymentRun'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    IdentityEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
         meta:
           $ref: '#/components/schemas/ResponseMeta'

@@ -27,6 +27,7 @@ import (
 	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	healthchecks "internal-developer-platform/src/features/health-checks"
+	identityintegration "internal-developer-platform/src/features/identity-integration"
 	imagesecurity "internal-developer-platform/src/features/image-security"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
@@ -52,6 +53,7 @@ type AppServices struct {
 	HealthModule               *healthchecks.HealthChecksModule
 	DRModule                   *disasterrecovery.DisasterRecoveryModule
 	ImageSecModule             *imagesecurity.ImageSecurityModule
+	IdentityModule             *identityintegration.IdentityModule
 	SelfServiceModule          *selfserviceprovisioning.SelfServiceProvisioningModule
 	AutoscalingModule          *autoscaling.AutoscalingModule
 	CostAllocationModule       *costallocation.CostAllocationModule
@@ -133,7 +135,14 @@ func describeService() chassis.ServiceSpec {
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})
+			identityMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+			})
 			workloadImageSecBridge := bridges.NewWorkloadImageSecurityBridge(imageSecMod.BridgeProvider())
+			workloadIdentityBridge := bridges.NewWorkloadIdentityBridge(identityMod.BridgeProvider())
 
 			gitopsMod := gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
 				DB:             deps.DB,
@@ -151,6 +160,7 @@ func describeService() chassis.ServiceSpec {
 				RegimeGuard:    workloadRegimeBridge,
 				PolicyGuard:    workloadPolicyBridge,
 				ImageSecGuard:  workloadImageSecBridge,
+				IdentityGuard:  workloadIdentityBridge,
 			})
 			catalogMod := servicecatalog.BuildModule(servicecatalog.ModuleDeps{
 				DB:             deps.DB,
@@ -203,6 +213,7 @@ func describeService() chassis.ServiceSpec {
 			})
 
 			orchestratorSecurityBridge := bridges.NewOrchestratorImageSecurityBridge(imageSecMod.BridgeProvider())
+			orchestratorIdentityBridge := bridges.NewOrchestratorIdentityBridge(identityMod.BridgeProvider())
 			orchestratorPolicyBridge := bridges.NewOrchestratorPolicyBridge(policyMod.BridgeProvider())
 			orchestratorEcosystemBridge := &bridges.OrchestratorEcosystemBridge{
 				Regime:       regimeMod.BridgeProvider(),
@@ -223,6 +234,7 @@ func describeService() chassis.ServiceSpec {
 				ResilienceCfg:         resConfig,
 				SecurityGate:          orchestratorSecurityBridge,
 				PolicyGate:            orchestratorPolicyBridge,
+				IdentityGate:          orchestratorIdentityBridge,
 				Ecosystem:             orchestratorEcosystemBridge,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
@@ -238,6 +250,7 @@ func describeService() chassis.ServiceSpec {
 				healthMod,
 				drMod,
 				imageSecMod,
+				identityMod,
 				selfServiceMod,
 				autoscalingMod,
 				deploymentStrategiesMod,
@@ -258,6 +271,7 @@ func describeService() chassis.ServiceSpec {
 				HealthModule:               healthMod,
 				DRModule:                   drMod,
 				ImageSecModule:             imageSecMod,
+				IdentityModule:             identityMod,
 				SelfServiceModule:          selfServiceMod,
 				AutoscalingModule:          autoscalingMod,
 				CostAllocationModule:       costAllocationMod,
@@ -275,6 +289,7 @@ func describeService() chassis.ServiceSpec {
 			appServices.PolicyModule.RegisterRoutes(mux)
 			appServices.DRModule.RegisterRoutes(mux)
 			appServices.ImageSecModule.RegisterRoutes(mux)
+			appServices.IdentityModule.RegisterRoutes(mux)
 			appServices.SelfServiceModule.RegisterRoutes(mux)
 			appServices.AutoscalingModule.RegisterRoutes(mux)
 			appServices.CostAllocationModule.RegisterRoutes(mux)

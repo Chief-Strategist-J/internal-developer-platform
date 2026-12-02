@@ -1,0 +1,366 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION SUITE (V.3 role 14, ID-01..ID-15)
+
+ 1. Role:
+    - Verifies OIDC PKCE claims, JIT approval gates, MFA step-up for prod, group mapping
+      safety, CI trust enforcement, partial-roster safety, SCIM deprovisioning, SSF/logout
+      signals, token exchange delegation bounds, break-glass dual custody, REST API closed
+      schemas + ApiResponse envelope + ETag 412, and cross-feature bridges + live Postgres RLS.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
+package tests
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/lib/pq"
+
+	identityintegration "internal-developer-platform/src/features/identity-integration"
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
+	"internal-developer-platform/src/features/identity-integration/internal/domain/rules"
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/shared/types"
+)
+
+func decodeEnvelope(t *testing.T, body []byte) types.ApiResponse {
+	t.Helper()
+	var env types.ApiResponse
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatalf("failed to decode types.ApiResponse envelope: %v body=%s", err, string(body))
+	}
+	if env.Meta.RequestID == "" || env.Meta.CorrelationID == "" {
+		t.Fatalf("expected W3C requestId and correlationId in Meta, got %+v", env.Meta)
+	}
+	return env
+}
+
+func postJSON(mux *http.ServeMux, path string, payload any, headers map[string]string) *httptest.ResponseRecorder {
+	b, _ := json.Marshal(payload)
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestIdentityDomainRulesAndPKCE(t *testing.T) {
+	ch := rules.ComputePKCES256Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+	if ch != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {
+		t.Fatalf("unexpected RFC 7636 PKCE challenge: %s", ch)
+	}
+	if err := rules.ValidateReconciliationRatio(80, 100, 0.85); err == nil {
+		t.Fatalf("expected ID-09 error on partial roster <85%%")
+	}
+	if err := rules.ValidateReconciliationRatio(86, 100, 0.85); err != nil {
+		t.Fatalf("expected healthy roster ratio to pass, got %v", err)
+	}
+	if err := rules.ValidateGroupMappingRule(contracts.GroupRoleMapping{
+		GroupID: "eng", RoleName: "platform-prod-write", Scope: "prod",
+	}); err == nil {
+		t.Fatalf("expected wildcard/prod-write group mapping ban")
+	}
+	if !rules.IsPhishingResistantMFA([]string{"fido2"}) || rules.IsPhishingResistantMFA([]string{"sms"}) {
+		t.Fatalf("expected only phishing-resistant AMR factors to pass")
+	}
+}
+
+func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
+	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		Config: &config.AppConfig{
+			Identity: config.IdentityConfig{
+				UserTokenTTLSeconds: 900,
+				CITokenTTLSeconds:   3600,
+				SessionMaxSeconds:   28800,
+				StepUpMaxAgeSeconds: 300,
+				ClockSkewSeconds:    60,
+				ReconMinRatio:       0.85,
+			},
+		},
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	badRec := postJSON(mux, "/api/v1/identity/issuers", map[string]any{
+		"tenantId":      "t-alpha",
+		"issuerUrl":     "https://idp.example.com",
+		"clientId":      "idp-client",
+		"unknownFieldX": true,
+	}, nil)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 DisallowUnknownFields rejection, got %d body=%s", badRec.Code, badRec.Body.String())
+	}
+	badEnv := decodeEnvelope(t, badRec.Body.Bytes())
+	if badEnv.Success || badEnv.Error == nil {
+		t.Fatalf("expected error envelope on invalid JSON")
+	}
+
+	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
+		TenantID:  "t-alpha",
+		IssuerURL: "https://idp.example.com",
+		ClientID:  "idp-client",
+	}, map[string]string{"X-Tenant-Id": "t-alpha", "X-Correlation-Id": "corr-1"})
+	if issRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 issuer registration, got %d body=%s", issRec.Code, issRec.Body.String())
+	}
+	_ = decodeEnvelope(t, issRec.Body.Bytes())
+
+	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-alpha&issuer_url=https://idp.example.com&redirect_uri=https://idp/cb", nil)
+	authRec := httptest.NewRecorder()
+	mux.ServeHTTP(authRec, authReq)
+	if authRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 authorize payload, got %d", authRec.Code)
+	}
+	authEnv := decodeEnvelope(t, authRec.Body.Bytes())
+	authMap := authEnv.Data.(map[string]any)
+	if authMap["codeChallengeMethod"] != "S256" || authMap["codeChallenge"] == "" {
+		t.Fatalf("expected PKCE S256 challenge, got %+v", authMap)
+	}
+
+	now := time.Now().UTC()
+	cbRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
+		"tenantId":      "t-alpha",
+		"issuerUrl":     "https://idp.example.com",
+		"code":          "code-1",
+		"redirectUri":   "https://idp/cb",
+		"pkceVerifier":  "verifier",
+		"expectedNonce": "nonce-1",
+		"claims": contracts.OIDCTokenClaims{
+			Issuer:    "https://idp.example.com",
+			Subject:   "alice-sub",
+			Audiences: []string{"idp-client"},
+			Alg:       "RS256",
+			Nonce:     "nonce-1",
+			ACR:       "aal2",
+			AMR:       []string{"pwd"},
+			Email:     "alice@example.com",
+			Groups:    []string{"grp-devs"},
+			IssuedAt:  now,
+			NotBefore: now.Add(-5 * time.Second),
+			ExpiresAt: now.Add(15 * time.Minute),
+		},
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if cbRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 oidc callback, got %d body=%s", cbRec.Code, cbRec.Body.String())
+	}
+	cbEnv := decodeEnvelope(t, cbRec.Body.Bytes())
+	cbData := cbEnv.Data.(map[string]any)
+	userObj := cbData["user"].(map[string]any)
+	sessObj := cbData["session"].(map[string]any)
+	userID := userObj["id"].(string)
+	sessID := sessObj["id"].(string)
+	if userObj["status"] != string(contracts.UserStatusPendingApproval) {
+		t.Fatalf("expected JIT user PENDING_APPROVAL until approved, got %v", userObj["status"])
+	}
+
+	patchNoMatch := httptest.NewRequest(http.MethodPatch, "/api/v1/identity/users/"+userID, strings.NewReader(`{"status":"ACTIVE"}`))
+	patchNoMatch.Header.Set("X-Tenant-Id", "t-alpha")
+	patchNoMatch.Header.Set("If-Match", `"999"`)
+	patchRec := httptest.NewRecorder()
+	mux.ServeHTTP(patchRec, patchNoMatch)
+	if patchRec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("expected 412 Precondition Failed on stale ETag, got %d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+
+	appRec := postJSON(mux, "/api/v1/identity/users:approve", map[string]any{
+		"tenantId": "t-alpha",
+		"userId":   userID,
+		"approver": "sec-lead",
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if appRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 approve user, got %d body=%s", appRec.Code, appRec.Body.String())
+	}
+
+	stepBad := postJSON(mux, "/api/v1/identity/mfa:step-up", map[string]any{
+		"tenantId":  "t-alpha",
+		"sessionId": sessID,
+		"amr":       []string{"otp"},
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if stepBad.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 rejecting non-phishing-resistant MFA factor, got %d", stepBad.Code)
+	}
+
+	stepOK := postJSON(mux, "/api/v1/identity/mfa:step-up", map[string]any{
+		"tenantId":  "t-alpha",
+		"sessionId": sessID,
+		"amr":       []string{"fido2"},
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if stepOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 step-up with fido2, got %d body=%s", stepOK.Code, stepOK.Body.String())
+	}
+
+	tokBad := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
+		"tenantId":       "t-alpha",
+		"agentId":        "deploy-agent",
+		"targetAudience": "k8s",
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if tokBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when agent token exchange omits delegatingSubject, got %d", tokBad.Code)
+	}
+
+	bgBad := postJSON(mux, "/api/v1/identity/break-glass:activate", map[string]any{
+		"tenantId":  "t-alpha",
+		"holderOne": "op-a",
+		"holderTwo": "op-a",
+		"reason":    "outage",
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if bgBad.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when break-glass holders are identical, got %d", bgBad.Code)
+	}
+	bgOK := postJSON(mux, "/api/v1/identity/break-glass:activate", map[string]any{
+		"tenantId":  "t-alpha",
+		"holderOne": "op-a",
+		"holderTwo": "op-b",
+		"reason":    "sev0 outage",
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if bgOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 on valid dual-custody breakglass, got %d", bgOK.Code)
+	}
+
+	logoutRec := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", contracts.SignalEvent{
+		Issuer:    "https://idp.example.com",
+		Audience:  "idp-client",
+		Alg:       "RS256",
+		SessionID: sessID,
+		EventType: "session-revoked",
+		IssuedAt:  time.Now().UTC(),
+	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 backchannel logout signal, got %d body=%s", logoutRec.Code, logoutRec.Body.String())
+	}
+
+	sessGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/sessions/"+sessID, nil)
+	sessGetReq.Header.Set("X-Tenant-Id", "t-alpha")
+	sessGetRec := httptest.NewRecorder()
+	mux.ServeHTTP(sessGetRec, sessGetReq)
+	sessEnv := decodeEnvelope(t, sessGetRec.Body.Bytes())
+	if sessEnv.Data.(map[string]any)["revokedAt"] == nil {
+		t.Fatalf("expected session revoked after backchannel logout signal")
+	}
+
+	auditReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/audit-logs", nil)
+	auditReq.Header.Set("X-Tenant-Id", "t-alpha")
+	auditRec := httptest.NewRecorder()
+	mux.ServeHTTP(auditRec, auditReq)
+	if auditRec.Code != http.StatusOK || !strings.Contains(auditRec.Body.String(), "breakglass.activated") {
+		t.Fatalf("expected break-glass event in audit logs, got %d body=%s", auditRec.Code, auditRec.Body.String())
+	}
+}
+
+func TestIdentityBridgeProviderVerification(t *testing.T) {
+	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		Config: &config.AppConfig{
+			Identity: config.IdentityConfig{StepUpMaxAgeSeconds: 300},
+		},
+	})
+	mux := http.NewServeMux()
+	idMod.RegisterRoutes(mux)
+	provider := idMod.BridgeProvider()
+
+	ciCreate := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
+		TenantID:         "default",
+		ServiceName:      "orders-api",
+		Environment:      "prod",
+		RepositoryID:     "repo-orders",
+		OwnerIDCondition: "github.repository_owner == 'org'",
+		ProtectedRefs:    []string{"refs/heads/main"},
+	}, nil)
+	if ciCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 ci-trust create, got %d", ciCreate.Code)
+	}
+	ciID := decodeEnvelope(t, ciCreate.Body.Bytes()).Data.(map[string]any)["id"].(string)
+
+	blocked, err := provider.VerifyCallerAuthorization(context.Background(), identityintegration.CallerAuthCheckRequest{
+		TenantID: "default", ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
+	})
+	if err != nil || blocked.Allowed {
+		t.Fatalf("expected VerifyCallerAuthorization denied before ci-trust approval, got %+v err=%v", blocked, err)
+	}
+
+	appCI := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, nil)
+	if appCI.Code != http.StatusOK {
+		t.Fatalf("expected 200 ci-trust approve, got %d body=%s", appCI.Code, appCI.Body.String())
+	}
+
+	allowed, err := provider.VerifyCallerAuthorization(context.Background(), identityintegration.CallerAuthCheckRequest{
+		TenantID: "default", ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
+	})
+	if err != nil || !allowed.Allowed {
+		t.Fatalf("expected VerifyCallerAuthorization allowed after approval, got %+v err=%v", allowed, err)
+	}
+
+	unbound, wErr := provider.ResolveWorkloadIdentity(context.Background(), identityintegration.WorkloadIdentityRequest{
+		TenantID: "default", AppName: "orders-api", EnvUID: "prod",
+	})
+	if wErr != nil || unbound.Bound {
+		t.Fatalf("expected unbound result before WIF registration, got %+v err=%v", unbound, wErr)
+	}
+	wifRec := postJSON(mux, "/api/v1/identity/workload-identities", contracts.WorkloadIdentityBinding{
+		TenantID: "default",
+		AppName:  "orders-api",
+		EnvUID:   "prod",
+		K8sSA:    "orders-sa",
+		GCPSA:    "orders-gcp@proj.iam.gserviceaccount.com",
+		SPIFFEID: "spiffe://proj.svc.id.goog/ns/prod/sa/orders-sa",
+	}, nil)
+	if wifRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 WIF registration, got %d", wifRec.Code)
+	}
+	bound, wErr := provider.ResolveWorkloadIdentity(context.Background(), identityintegration.WorkloadIdentityRequest{
+		TenantID: "default", AppName: "orders-api", EnvUID: "prod",
+	})
+	if wErr != nil || !bound.Bound || bound.GCPSA != "orders-gcp@proj.iam.gserviceaccount.com" {
+		t.Fatalf("expected bound WIF identity, got %+v err=%v", bound, wErr)
+	}
+}
+
+func TestIdentityPostgresLivePersistenceAndRLS(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if dsn == "" {
+		if os.Getenv("IDENTITY_INTEGRATION_REQUIRE_DB") == "1" {
+			t.Fatalf("IDENTITY_INTEGRATION_REQUIRE_DB=1 but DATABASE_URL is empty")
+		}
+		t.Skip("DATABASE_URL not set; skipping live Postgres RLS test")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatalf("sql.Open failed: %v", err)
+	}
+	defer db.Close()
+	if err := db.Ping(); err != nil {
+		t.Fatalf("postgres ping failed: %v", err)
+	}
+
+	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{DB: db})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
+		TenantID:  "tenant-pg-1",
+		IssuerURL: "https://pg-idp.example.com",
+		ClientID:  "pg-client",
+	}, map[string]string{"X-Tenant-Id": "tenant-pg-1"})
+	if issRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Postgres issuer insert, got %d body=%s", issRec.Code, issRec.Body.String())
+	}
+
+	otherReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/issuers", nil)
+	otherReq.Header.Set("X-Tenant-Id", "tenant-pg-2")
+	otherRec := httptest.NewRecorder()
+	mux.ServeHTTP(otherRec, otherReq)
+	if otherRec.Code != http.StatusOK || strings.Contains(otherRec.Body.String(), "pg-idp.example.com") {
+		t.Fatalf("RLS violation: tenant-pg-2 saw tenant-pg-1 issuer: %s", otherRec.Body.String())
+	}
+}

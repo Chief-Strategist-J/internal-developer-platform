@@ -1,0 +1,547 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY POSTGRES REPOSITORY (V.3 role 09, Data v2.0)
+
+ 1. Role:
+    - Tenant-isolated PostgreSQL persistence with optimistic version checks (412 PreconditionFailed)
+      and atomic transactional outbox writes.
+ 2. Invariants:
+    - Every query runs inside withTenantTx (SET LOCAL app.current_tenant_id); zero inline comments below header.
+*/
+package adapters
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/lib/pq"
+
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
+	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
+	sharedErrors "internal-developer-platform/src/shared/errors"
+)
+
+type PostgresRepositoryAdapter struct {
+	db *sql.DB
+}
+
+func NewPostgresRepositoryAdapter(db *sql.DB) *PostgresRepositoryAdapter {
+	return &PostgresRepositoryAdapter{db: db}
+}
+
+func newPGID(prefix string) string {
+	b := make([]byte, 13)
+	_, _ = rand.Read(b)
+	return prefix + "_" + hex.EncodeToString(b)
+}
+
+func mapPGError(err error) error {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) {
+		switch pqErr.Constraint {
+		case "identity_issuers_pk", "identity_issuers_url_uk", "identity_users_pk", "identity_users_iss_sub_uk",
+			"identity_sessions_pk", "identity_group_mappings_pk", "identity_ci_trusts_pk", "identity_wif_app_env_uk":
+			return sharedErrors.NewConflictError(pqErr.Constraint + ": " + pqErr.Message)
+		case "is_iss_alg_nonempty_ck", "is_usr_status_ck", "is_map_no_prod_write_ck", "is_ci_owner_cond_ck":
+			return sharedErrors.NewValidationError(pqErr.Constraint + ": " + pqErr.Message)
+		}
+		if pqErr.Code == "23505" {
+			return sharedErrors.NewConflictError(pqErr.Message)
+		}
+		if pqErr.Code == "23514" || pqErr.Code == "23502" {
+			return sharedErrors.NewValidationError(pqErr.Message)
+		}
+	}
+	return sharedErrors.NewInternalError(err.Error())
+}
+
+func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return sharedErrors.NewInternalError(err.Error())
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, queries.SetTenantContext, tenantID); err != nil {
+		return sharedErrors.NewInternalError(err.Error())
+	}
+	if _, err := tx.ExecContext(ctx, queries.EnsureTenantRef, tenantID); err != nil {
+		return mapPGError(err)
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return sharedErrors.NewInternalError(err.Error())
+	}
+	return nil
+}
+
+func splitCSV(v string) []string {
+	if strings.TrimSpace(v) == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (a *PostgresRepositoryAdapter) SaveIssuer(ctx context.Context, issuer contracts.IdentityIssuer) error {
+	return a.withTenantTx(ctx, issuer.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.UpsertIssuer,
+			issuer.TenantID, issuer.ID, issuer.PublicID, issuer.IssuerURL, issuer.ClientID,
+			strings.Join(issuer.AllowedAlgs, ","), issuer.MFARequiredProd, issuer.ExternalParty,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) GetIssuerByURL(ctx context.Context, tenantID, issuerURL string) (*contracts.IdentityIssuer, error) {
+	var out contracts.IdentityIssuer
+	var algsCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectIssuerByURL, tenantID, issuerURL).Scan(
+			&out.TenantID, &out.ID, &out.PublicID, &out.IssuerURL, &out.ClientID,
+			&algsCSV, &out.MFARequiredProd, &out.ExternalParty, &out.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		out.AllowedAlgs = splitCSV(algsCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (a *PostgresRepositoryAdapter) ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error) {
+	var out []contracts.IdentityIssuer
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListIssuers, tenantID)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var it contracts.IdentityIssuer
+			var algsCSV string
+			if sErr := rows.Scan(&it.TenantID, &it.ID, &it.PublicID, &it.IssuerURL, &it.ClientID, &algsCSV, &it.MFARequiredProd, &it.ExternalParty, &it.Version); sErr != nil {
+				return mapPGError(sErr)
+			}
+			it.AllowedAlgs = splitCSV(algsCSV)
+			out = append(out, it)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) GetUserBySubject(ctx context.Context, tenantID, issuer, subject string) (*contracts.IdentityUser, error) {
+	var u contracts.IdentityUser
+	var groupsCSV, rolesCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectUserBySubject, tenantID, issuer, subject).Scan(
+			&u.TenantID, &u.ID, &u.PublicID, &u.Issuer, &u.Subject, &u.Email, &u.DisplayName,
+			&u.Status, &groupsCSV, &rolesCSV, &u.ApprovedBy, &u.IdempotencyKey, &u.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		u.Groups = splitCSV(groupsCSV)
+		u.Roles = splitCSV(rolesCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (a *PostgresRepositoryAdapter) GetUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error) {
+	var u contracts.IdentityUser
+	var groupsCSV, rolesCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectUserByID, tenantID, userID).Scan(
+			&u.TenantID, &u.ID, &u.PublicID, &u.Issuer, &u.Subject, &u.Email, &u.DisplayName,
+			&u.Status, &groupsCSV, &rolesCSV, &u.ApprovedBy, &u.IdempotencyKey, &u.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		u.Groups = splitCSV(groupsCSV)
+		u.Roles = splitCSV(rolesCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (a *PostgresRepositoryAdapter) SaveUser(ctx context.Context, user contracts.IdentityUser, expectedVersion int64, eventTopic, eventPayload string) error {
+	return a.withTenantTx(ctx, user.TenantID, func(tx *sql.Tx) error {
+		if expectedVersion == 0 {
+			_, err := tx.ExecContext(ctx, queries.InsertUser,
+				user.TenantID, user.ID, user.PublicID, user.Issuer, user.Subject, user.Email, user.DisplayName,
+				user.Status, strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, user.IdempotencyKey,
+			)
+			if err != nil {
+				return mapPGError(err)
+			}
+		} else {
+			res, err := tx.ExecContext(ctx, queries.UpdateUserOptimistic,
+				user.TenantID, user.ID, user.Email, user.DisplayName, user.Status,
+				strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, expectedVersion,
+			)
+			if err != nil {
+				return mapPGError(err)
+			}
+			affected, _ := res.RowsAffected()
+			if affected == 0 {
+				return sharedErrors.NewValidationError("412 precondition failed: user version conflict")
+			}
+		}
+		if eventTopic != "" {
+			if _, oErr := tx.ExecContext(ctx, queries.InsertOutboxEvent, user.TenantID, newPGID("out"), eventTopic, eventPayload); oErr != nil {
+				return mapPGError(oErr)
+			}
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
+	var out []contracts.IdentityUser
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListActiveUsers, tenantID)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var u contracts.IdentityUser
+			var groupsCSV, rolesCSV string
+			if sErr := rows.Scan(&u.TenantID, &u.ID, &u.PublicID, &u.Issuer, &u.Subject, &u.Email, &u.DisplayName, &u.Status, &groupsCSV, &rolesCSV, &u.ApprovedBy, &u.IdempotencyKey, &u.Version); sErr != nil {
+				return mapPGError(sErr)
+			}
+			u.Groups = splitCSV(groupsCSV)
+			u.Roles = splitCSV(rolesCSV)
+			out = append(out, u)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) SaveSession(ctx context.Context, s contracts.IdentitySession) error {
+	return a.withTenantTx(ctx, s.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.InsertSession,
+			s.TenantID, s.ID, s.PublicID, s.UserID, s.Issuer, s.Subject,
+			s.ACR, strings.Join(s.AMR, ","), strings.Join(s.GroupsSnapshot, ","), s.StepUpAt, s.ExpiresAt,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) GetSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error) {
+	var s contracts.IdentitySession
+	var amrCSV, groupsCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectSession, tenantID, sessionID).Scan(
+			&s.TenantID, &s.ID, &s.PublicID, &s.UserID, &s.Issuer, &s.Subject,
+			&s.ACR, &amrCSV, &groupsCSV, &s.StepUpAt, &s.RevokedAt, &s.RevokeReason, &s.ExpiresAt, &s.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		s.AMR = splitCSV(amrCSV)
+		s.GroupsSnapshot = splitCSV(groupsCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func (a *PostgresRepositoryAdapter) ListUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error) {
+	var out []contracts.IdentitySession
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListUserSessions, tenantID, userID)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var s contracts.IdentitySession
+			var amrCSV, groupsCSV string
+			if sErr := rows.Scan(&s.TenantID, &s.ID, &s.PublicID, &s.UserID, &s.Issuer, &s.Subject, &s.ACR, &amrCSV, &groupsCSV, &s.StepUpAt, &s.RevokedAt, &s.RevokeReason, &s.ExpiresAt, &s.Version); sErr != nil {
+				return mapPGError(sErr)
+			}
+			s.AMR = splitCSV(amrCSV)
+			s.GroupsSnapshot = splitCSV(groupsCSV)
+			out = append(out, s)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) RevokeSession(ctx context.Context, tenantID, sessionID, reason string, revokedAt time.Time) error {
+	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.RevokeSession, tenantID, sessionID, revokedAt, reason)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, tenantID, issuer, subject, reason string, revokedAt time.Time) error {
+	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.RevokeSubjectSessions, tenantID, issuer, subject, revokedAt, reason)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m contracts.GroupRoleMapping, expectedVersion int64) error {
+	return a.withTenantTx(ctx, m.TenantID, func(tx *sql.Tx) error {
+		if expectedVersion == 0 {
+			_, err := tx.ExecContext(ctx, queries.InsertGroupMapping,
+				m.TenantID, m.ID, m.PublicID, m.GroupID, m.RoleName, m.Scope, m.Status, m.ApprovedBy,
+			)
+			if err != nil {
+				return mapPGError(err)
+			}
+			return nil
+		}
+		res, err := tx.ExecContext(ctx, queries.UpdateGroupMappingOptimistic, m.TenantID, m.ID, m.Status, m.ApprovedBy, expectedVersion)
+		if err != nil {
+			return mapPGError(err)
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			return sharedErrors.NewValidationError("412 precondition failed: mapping version conflict")
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) GetGroupMapping(ctx context.Context, tenantID, id string) (*contracts.GroupRoleMapping, error) {
+	var m contracts.GroupRoleMapping
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectGroupMapping, tenantID, id).Scan(
+			&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func (a *PostgresRepositoryAdapter) ListGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error) {
+	var out []contracts.GroupRoleMapping
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListGroupMappings, tenantID)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var m contracts.GroupRoleMapping
+			if sErr := rows.Scan(&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.Version); sErr != nil {
+				return mapPGError(sErr)
+			}
+			out = append(out, m)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) SaveCITrust(ctx context.Context, t contracts.CITrustPolicy, expectedVersion int64) error {
+	return a.withTenantTx(ctx, t.TenantID, func(tx *sql.Tx) error {
+		if expectedVersion == 0 {
+			_, err := tx.ExecContext(ctx, queries.InsertCITrust,
+				t.TenantID, t.ID, t.PublicID, t.ServiceName, t.Environment, t.RepositoryID, t.OwnerIDCondition,
+				strings.Join(t.ProtectedRefs, ","), t.Status, t.ApprovedBy,
+			)
+			if err != nil {
+				return mapPGError(err)
+			}
+			return nil
+		}
+		res, err := tx.ExecContext(ctx, queries.UpdateCITrustOptimistic, t.TenantID, t.ID, t.Status, t.ApprovedBy, expectedVersion)
+		if err != nil {
+			return mapPGError(err)
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			return sharedErrors.NewValidationError("412 precondition failed: ci-trust version conflict")
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) GetCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error) {
+	var t contracts.CITrustPolicy
+	var refsCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectCITrust, tenantID, id).Scan(
+			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		t.ProtectedRefs = splitCSV(refsCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (a *PostgresRepositoryAdapter) FindApprovedCITrust(ctx context.Context, tenantID, serviceName, env, repoID string) (*contracts.CITrustPolicy, error) {
+	var t contracts.CITrustPolicy
+	var refsCSV string
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.FindApprovedCITrust, tenantID, serviceName, env, repoID).Scan(
+			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		t.ProtectedRefs = splitCSV(refsCSV)
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (a *PostgresRepositoryAdapter) SaveWorkloadIdentity(ctx context.Context, b contracts.WorkloadIdentityBinding) error {
+	return a.withTenantTx(ctx, b.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.UpsertWorkloadIdentity,
+			b.TenantID, b.ID, b.PublicID, b.AppName, b.EnvUID, b.K8sSA, b.GCPSA, b.SPIFFEID,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) ResolveWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (*contracts.WorkloadIdentityBinding, error) {
+	var b contracts.WorkloadIdentityBinding
+	var found bool
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		qErr := tx.QueryRowContext(ctx, queries.SelectWorkloadIdentity, tenantID, appName, envUID).Scan(
+			&b.TenantID, &b.ID, &b.PublicID, &b.AppName, &b.EnvUID, &b.K8sSA, &b.GCPSA, &b.SPIFFEID, &b.Version,
+		)
+		if qErr == sql.ErrNoRows {
+			return nil
+		}
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		found = true
+		return nil
+	})
+	if !found || err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (a *PostgresRepositoryAdapter) RecordAuditEvent(ctx context.Context, ev contracts.IdentityAuditEvent) error {
+	return a.withTenantTx(ctx, ev.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.InsertAuditEvent,
+			ev.TenantID, ev.ID, ev.PublicID, ev.ActorID, ev.EventType, ev.TargetRef, ev.Detail,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+		return nil
+	})
+}
+
+func (a *PostgresRepositoryAdapter) ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error) {
+	var out []contracts.IdentityAuditEvent
+	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListAuditEvents, tenantID)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var ev contracts.IdentityAuditEvent
+			if sErr := rows.Scan(&ev.TenantID, &ev.ID, &ev.PublicID, &ev.ActorID, &ev.EventType, &ev.TargetRef, &ev.Detail, &ev.CreatedAt); sErr != nil {
+				return mapPGError(sErr)
+			}
+			out = append(out, ev)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
