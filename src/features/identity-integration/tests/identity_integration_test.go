@@ -363,4 +363,38 @@ func TestIdentityPostgresLivePersistenceAndRLS(t *testing.T) {
 	if otherRec.Code != http.StatusOK || strings.Contains(otherRec.Body.String(), "pg-idp.example.com") {
 		t.Fatalf("RLS violation: tenant-pg-2 saw tenant-pg-1 issuer: %s", otherRec.Body.String())
 	}
+
+	now := time.Now().UTC()
+	cbRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
+		"tenantId":      "tenant-pg-1",
+		"issuerUrl":     "https://pg-idp.example.com",
+		"code":          "pg-code",
+		"redirectUri":   "https://idp/cb",
+		"expectedNonce": "pg-nonce",
+		"claims": contracts.OIDCTokenClaims{
+			Issuer:    "https://pg-idp.example.com",
+			Subject:   "pg-alice",
+			Audiences: []string{"pg-client"},
+			Alg:       "RS256",
+			Nonce:     "pg-nonce",
+			ACR:       "aal2",
+			AMR:       []string{"pwd"},
+			Email:     "alice@pg.example.com",
+			IssuedAt:  now,
+			NotBefore: now.Add(-5 * time.Second),
+			ExpiresAt: now.Add(15 * time.Minute),
+		},
+	}, map[string]string{"X-Tenant-Id": "tenant-pg-1"})
+	if cbRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 pg callback, got %d body=%s", cbRec.Code, cbRec.Body.String())
+	}
+	sessID := decodeEnvelope(t, cbRec.Body.Bytes()).Data.(map[string]any)["session"].(map[string]any)["id"].(string)
+	stepRec := postJSON(mux, "/api/v1/identity/mfa:step-up", map[string]any{
+		"tenantId":  "tenant-pg-1",
+		"sessionId": sessID,
+		"amr":       []string{"fido2"},
+	}, map[string]string{"X-Tenant-Id": "tenant-pg-1"})
+	if stepRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 pg mfa step-up upsert, got %d body=%s", stepRec.Code, stepRec.Body.String())
+	}
 }
