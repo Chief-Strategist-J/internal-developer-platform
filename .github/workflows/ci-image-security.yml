@@ -53,11 +53,11 @@ jobs:
       - name: Go Vet
         run: go vet ./src/features/image-security/... ./src/app/bridges/...
 
-      - name: Run Contract Checks
-        run: bash scripts/check/check-image-security.sh
-
       - name: Apply Database Roles And Per-Feature Migrations
         run: bash scripts/migrate/migrate.sh
+
+      - name: Run Contract Checks
+        run: bash scripts/check/check-image-security.sh
 
       - name: Run Feature & Live Postgres Tests
         run: go test -v -race -timeout 120s ./src/features/image-security/... ./src/app/bridges/...
