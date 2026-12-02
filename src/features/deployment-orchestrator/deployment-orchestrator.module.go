@@ -126,11 +126,17 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 		}
 	}
 
-	svc := service.NewDeploymentOrchestratorService(
-		repo,
+	ecoAdapter := adapters.NewEcosystemBridgeAdapter(preFn, postFn)
+	gateRunner := adapters.NewParallelGateRunnerAdapter(
 		adapters.NewSecurityGateBridgeAdapter(secFn),
 		adapters.NewPolicyGateBridgeAdapter(polFn),
-		adapters.NewEcosystemBridgeAdapter(preFn, postFn),
+		ecoAdapter,
+	)
+
+	svc := service.NewDeploymentOrchestratorService(
+		repo,
+		gateRunner,
+		ecoAdapter,
 		rollout,
 	)
 	handler := restv1.NewDeploymentOrchestratorHandler(svc)

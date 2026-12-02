@@ -2,11 +2,10 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR SERVICE (V.3 role 07)
 
  1. Role:
-    - Coordinates single-command deployment runs: normalizes input, runs parallel security,
-      policy, and ecosystem pre-deploy gates, provisions & rolls out via live Kubernetes,
-      and runs Day-2 governance hooks across all active platform modules.
+    - Coordinates single-command deployment runs: normalizes input, invokes pre-deploy
+      gate runner, provisions & rolls out via live Kubernetes, and runs Day-2 hooks.
  2. Invariants:
-    - Parallel gate execution with fail-closed semantics; zero inline comments below header.
+    - Zero raw goroutines in service layer (G-11); zero inline comments below header.
 */
 package service
 
@@ -14,7 +13,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -29,23 +27,20 @@ import (
 
 type DeploymentOrchestratorService struct {
 	repo      ports.OrchestratorRepositoryPort
-	security  ports.SecurityGatePort
-	policy    ports.PolicyGatePort
+	gates     ports.GateRunnerPort
 	ecosystem ports.EcosystemGovernancePort
 	rollout   ports.RolloutExecutorPort
 }
 
 func NewDeploymentOrchestratorService(
 	repo ports.OrchestratorRepositoryPort,
-	security ports.SecurityGatePort,
-	policy ports.PolicyGatePort,
+	gates ports.GateRunnerPort,
 	ecosystem ports.EcosystemGovernancePort,
 	rollout ports.RolloutExecutorPort,
 ) *DeploymentOrchestratorService {
 	return &DeploymentOrchestratorService{
 		repo:      repo,
-		security:  security,
-		policy:    policy,
+		gates:     gates,
 		ecosystem: ecosystem,
 		rollout:   rollout,
 	}
@@ -90,7 +85,7 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 			return contracts.DeploymentRun{}, err
 		}
 
-		gateStages, blockedReason, gateErr := s.runParallelGates(ctx, run.ID, req)
+		gateStages, blockedReason, gateErr := s.gates.RunPreDeployGates(ctx, run.ID, req)
 		run.Stages = append(run.Stages, gateStages...)
 		if gateErr != nil {
 			_ = machines.Transition(&run, contracts.RunStatusFailed)
@@ -172,75 +167,6 @@ func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID s
 		tenantID = "default"
 	}
 	return s.repo.ListRuns(ctx, tenantID)
-}
-
-func (s *DeploymentOrchestratorService) runParallelGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
-	var wg sync.WaitGroup
-	var secAllowed, polAllowed bool
-	var secReason, polReason, ecoReason string
-	var secErr, polErr, ecoErr error
-	var secDur, polDur int64
-	var ecoStages []contracts.StageResult
-
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		start := time.Now()
-		secAllowed, secReason, secErr = s.security.CheckImageAdmission(ctx, req)
-		secDur = time.Since(start).Milliseconds()
-	}()
-	go func() {
-		defer wg.Done()
-		start := time.Now()
-		polAllowed, polReason, polErr = s.policy.CheckPolicyAdmission(ctx, req)
-		polDur = time.Since(start).Milliseconds()
-	}()
-	go func() {
-		defer wg.Done()
-		if s.ecosystem != nil {
-			ecoStages, ecoReason, ecoErr = s.ecosystem.RunPreDeployChecks(ctx, runID, req)
-		}
-	}()
-	wg.Wait()
-
-	stages := make([]contracts.StageResult, 0, 2+len(ecoStages))
-	if secErr != nil {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusFailed, Message: secErr.Error(), DurationMs: secDur})
-	} else if !secAllowed {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusBlocked, Message: secReason, DurationMs: secDur})
-	} else {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusPassed, Message: "image digest admitted", DurationMs: secDur})
-	}
-
-	if polErr != nil {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusFailed, Message: polErr.Error(), DurationMs: polDur})
-	} else if !polAllowed {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusBlocked, Message: polReason, DurationMs: polDur})
-	} else {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusPassed, Message: "policy admission passed", DurationMs: polDur})
-	}
-
-	stages = append(stages, ecoStages...)
-
-	if secErr != nil {
-		return stages, "", secErr
-	}
-	if polErr != nil {
-		return stages, "", polErr
-	}
-	if ecoErr != nil {
-		return stages, "", ecoErr
-	}
-	if !secAllowed {
-		return stages, secReason, nil
-	}
-	if !polAllowed {
-		return stages, polReason, nil
-	}
-	if ecoReason != "" {
-		return stages, ecoReason, nil
-	}
-	return stages, "", nil
 }
 
 func generateRunID() string {
