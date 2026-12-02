@@ -310,9 +310,30 @@ func (h *IdentityHandler) HandleOIDCCallback(w http.ResponseWriter, r *http.Requ
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.oidc.callback.handler", func(ctx context.Context) error {
 		var req oidcCallbackRequest
-		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+		if r.Method == http.MethodGet {
+			q := r.URL.Query()
+			req.TenantID = strings.TrimSpace(q.Get("tenantId"))
+			req.IssuerURL = strings.TrimSpace(q.Get("issuer_url"))
+			if req.IssuerURL == "" {
+				req.IssuerURL = strings.TrimSpace(q.Get("issuerUrl"))
+			}
+			req.Code = strings.TrimSpace(q.Get("code"))
+			req.RedirectURI = strings.TrimSpace(q.Get("redirect_uri"))
+			if req.RedirectURI == "" {
+				req.RedirectURI = strings.TrimSpace(q.Get("redirectUri"))
+			}
+			req.PKCEVerifier = strings.TrimSpace(q.Get("code_verifier"))
+			if req.PKCEVerifier == "" {
+				req.PKCEVerifier = strings.TrimSpace(q.Get("pkceVerifier"))
+			}
+			req.State = strings.TrimSpace(q.Get("state"))
+			req.ExpectedNonce = strings.TrimSpace(q.Get("nonce"))
+			req.RawIDToken = strings.TrimSpace(q.Get("id_token"))
+		} else {
+			if err := decodeClosedJSON(r, &req); err != nil {
+				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
+				return nil
+			}
 		}
 		if c, cErr := r.Cookie("idp_oidc_state"); cErr == nil && strings.TrimSpace(c.Value) != "" {
 			if req.State == "" || c.Value != req.State {

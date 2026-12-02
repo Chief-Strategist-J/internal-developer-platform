@@ -2590,6 +2590,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/IdentityEnvelope'
+    post:
+      summary: Exchange OIDC code or ID token and mint server-side session
+      tags: [identity-integration]
+      responses:
+        '200':
+          description: Session established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityEnvelope'
   /api/v1/identity/sessions:refresh:
     post:
       summary: Refresh access token within session limits
@@ -2667,6 +2677,12 @@ paths:
       responses:
         '200':
           description: Providers list
+    post:
+      summary: Register SSO identity provider issuer
+      tags: [identity-integration]
+      responses:
+        '201':
+          description: Provider registered
   /api/v1/identity/issuers:
     get:
       summary: List configured OIDC issuers
