@@ -2,6 +2,26 @@
 
 > **Status**: `deployment-orchestrator` (`POST /api/v1/deployments`, `GET /api/v1/deployments/{id}`), live `k8s.io/client-go` rollout, `examples/demo-service`, the Next.js portal UI (`typescript-modules/`), and all **14 active Go modules** in `src/main.go` are wired and verified. **11** additional feature directories remain pending wiring into `src/main.go` and the orchestrator.
 
+## Quick Start (End User — Zero Repo Clone)
+
+Download the standalone `idp` binary and install:
+
+```bash
+curl -fsSL -o ~/.local/bin/idp https://github.com/Chief-Strategist-J/internal-developer-platform/releases/latest/download/idp-linux-amd64 && chmod +x ~/.local/bin/idp
+idp install
+```
+
+Or via Go:
+
+```bash
+go install github.com/Chief-Strategist-J/internal-developer-platform/src/cmd/idp@latest
+idp install
+```
+
+Commands: `idp install` · `idp start` · `idp stop` · `idp deploy <dir-or-image>` · `idp view` · `idp ai`
+
+---
+
 ## Target Goal
 
 Enable any developer to go from **application code + `Dockerfile`** (see `examples/demo-service/`) to a **scanned, policy-compliant, observable production workload** in **2–10 minutes** using a single command or API call—without writing Kubernetes YAML, Terraform, OPA rules, or rollback scripts.

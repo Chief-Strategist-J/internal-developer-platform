@@ -1,24 +1,31 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: IDP GO CLUSTER INSTALLER
+ALGORITHM & ARCHITECTURE BLUEPRINT: IDP ZERO-CLONE CLUSTER INSTALLER
 
  1. Role:
-    - Replaces scripts/run/k8s-local.sh entirely in Go: provisions Kind cluster, CoreDNS,
-      ExternalSecrets CRDs, metrics-server, ingress-nginx, ArgoCD, platform-api and
-      developer-portal images, Kustomize dev overlay, and per-feature Postgres migrations.
+    - Provisions Kind cluster, addons, prebuilt platform images, embedded Kustomize dev
+      overlay, and embedded per-feature PostgreSQL migrations from a standalone binary.
  2. Invariants:
-    - Zero shell wrapper dependencies; zero inline comments below this header.
+    - Zero repository clone or local build fallback required; zero inline comments below header.
 */
 package main
 
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	idpassets "internal-developer-platform"
+)
+
+const (
+	platformAPIImage     = "ghcr.io/scaibu/platform-api:latest"
+	developerPortalImage = "ghcr.io/scaibu/developer-portal:latest"
 )
 
 const kindClusterManifest = `kind: Cluster
@@ -34,17 +41,23 @@ nodes:
     protocol: TCP
 `
 
-func installClusterStack(root string) error {
+func installClusterStack() error {
+	tmpRoot, err := extractEmbeddedDeployTree()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpRoot) }()
+
 	if err := ensureKindCluster(); err != nil {
 		return err
 	}
 	if err := installClusterAddons(); err != nil {
 		return err
 	}
-	if err := buildAndLoadPlatformImages(root); err != nil {
+	if err := pullAndLoadPlatformImages(); err != nil {
 		return err
 	}
-	if err := applyPlatformManifests(root); err != nil {
+	if err := applyPlatformManifests(tmpRoot); err != nil {
 		return err
 	}
 	if err := waitForPlatformServices(); err != nil {
@@ -53,11 +66,37 @@ func installClusterStack(root string) error {
 	if err := startPortForwards(); err != nil {
 		return err
 	}
-	if err := applyDatabaseMigrations(root); err != nil {
+	if err := applyDatabaseMigrations(); err != nil {
 		return err
 	}
 	printInstallSummary()
 	return nil
+}
+
+func extractEmbeddedDeployTree() (string, error) {
+	tmpRoot, err := os.MkdirTemp("", "idp-manifests-*")
+	if err != nil {
+		return "", err
+	}
+	err = fs.WalkDir(idpassets.Assets, "deploy", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		target := filepath.Join(tmpRoot, path)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, readErr := idpassets.Assets.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		_ = os.RemoveAll(tmpRoot)
+		return "", err
+	}
+	return tmpRoot, nil
 }
 
 func ensureKindCluster() error {
@@ -133,20 +172,19 @@ func installClusterAddons() error {
 	return runStreamed("kubectl", "wait", "--for=condition=available", "deployment/argocd-server", "-n", "argocd", "--timeout=300s")
 }
 
-func buildAndLoadPlatformImages(root string) error {
-	fmt.Println("[INFO] Building and loading ghcr.io/scaibu/platform-api:latest...")
-	if err := runStreamedInDir(root, "docker", "build", "-f", "deploy/docker/service/Dockerfile", "-t", "ghcr.io/scaibu/platform-api:latest", "."); err != nil {
-		return err
+func pullAndLoadPlatformImages() error {
+	for _, img := range []string{platformAPIImage, developerPortalImage} {
+		if exec.Command("docker", "image", "inspect", img).Run() != nil {
+			fmt.Printf("[INFO] Pulling %s...\n", img)
+			if err := runStreamed("docker", "pull", img); err != nil {
+				return err
+			}
+		}
+		if err := importImageIntoCluster(img); err != nil {
+			return err
+		}
 	}
-	if err := importImageIntoCluster("ghcr.io/scaibu/platform-api:latest"); err != nil {
-		return err
-	}
-
-	fmt.Println("[INFO] Building and loading ghcr.io/scaibu/developer-portal:latest...")
-	if err := runStreamedInDir(root, "docker", "build", "-f", "deploy/docker/service/Dockerfile.typescript", "-t", "ghcr.io/scaibu/developer-portal:latest", "."); err != nil {
-		return err
-	}
-	return importImageIntoCluster("ghcr.io/scaibu/developer-portal:latest")
+	return nil
 }
 
 func applyPlatformManifests(root string) error {
@@ -182,17 +220,16 @@ func waitForPlatformServices() error {
 	return nil
 }
 
-func applyDatabaseMigrations(root string) error {
-	fmt.Println("[INFO] Applying PostgreSQL roles and per-feature migrations in dev/postgres-0...")
-	rolesSQL, err := os.ReadFile(filepath.Join(root, "database", "roles.sql"))
-	if err == nil {
+func applyDatabaseMigrations() error {
+	fmt.Println("[INFO] Applying embedded PostgreSQL roles and per-feature migrations in dev/postgres-0...")
+	if rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql"); err == nil {
 		_ = execSQLInPod(string(rolesSQL))
 	}
 	_ = execSQLInPod("CREATE SCHEMA IF NOT EXISTS platform; CREATE TABLE IF NOT EXISTS platform.schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")
 
 	var migrations []string
-	_ = filepath.Walk(filepath.Join(root, "src", "features"), func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr == nil && !info.IsDir() && strings.HasSuffix(info.Name(), ".up.sql") && strings.Contains(path, filepath.Join("database", "migrations")) {
+	_ = fs.WalkDir(idpassets.Assets, "src/features", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".up.sql") {
 			migrations = append(migrations, path)
 		}
 		return nil
@@ -202,20 +239,19 @@ func applyDatabaseMigrations(root string) error {
 	})
 
 	for _, file := range migrations {
-		rel, _ := filepath.Rel(root, file)
-		checkOut, _ := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", fmt.Sprintf("SELECT 1 FROM platform.schema_migrations WHERE filename = '%s' LIMIT 1;", rel), "-U", "postgres", "-d", "idp_db").Output()
+		checkOut, _ := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", fmt.Sprintf("SELECT 1 FROM platform.schema_migrations WHERE filename = '%s' LIMIT 1;", file), "-U", "postgres", "-d", "idp_db").Output()
 		if strings.TrimSpace(string(checkOut)) == "1" {
 			continue
 		}
-		fmt.Printf("[MIGRATE] Applying %s...\n", rel)
-		sqlBytes, readErr := os.ReadFile(file)
+		fmt.Printf("[MIGRATE] Applying %s...\n", file)
+		sqlBytes, readErr := idpassets.Assets.ReadFile(file)
 		if readErr != nil {
 			return readErr
 		}
 		if err := execSQLInPod(string(sqlBytes)); err != nil {
 			return err
 		}
-		_ = execSQLInPod(fmt.Sprintf("INSERT INTO platform.schema_migrations (filename) VALUES ('%s') ON CONFLICT (filename) DO NOTHING;", rel))
+		_ = execSQLInPod(fmt.Sprintf("INSERT INTO platform.schema_migrations (filename) VALUES ('%s') ON CONFLICT (filename) DO NOTHING;", file))
 	}
 	return nil
 }
@@ -233,14 +269,6 @@ func execSQLInPod(sqlText string) error {
 
 func runStreamed(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func runStreamedInDir(dir string, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
