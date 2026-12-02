@@ -23,6 +23,13 @@ export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="real-curl-bootstrap-secret-32bytes"
 export REDIS_ADDR="127.0.0.1:6379"
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
+if command -v kubectl >/dev/null 2>&1; then
+    K8S_SERVER_URL=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)
+    if [ -n "${K8S_SERVER_URL}" ]; then
+        export KUBERNETES_API_URL="${K8S_SERVER_URL}"
+    fi
+fi
 
 cleanup_ssp_test_data() {
     if [ -n "${DATABASE_URL:-}" ] && command -v psql >/dev/null 2>&1; then
@@ -1602,6 +1609,122 @@ else
     exit 1
 fi
 
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 67] GET /api/v1/image-security/backends -> List Scanner Backends"
+echo "--------------------------------------------------------------------------------"
+IMG_BACKENDS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/backends" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+if echo "${IMG_BACKENDS_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/backends returned 200 OK"
+else
+    echo "${IMG_BACKENDS_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/image-security/backends"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 68] POST & GET /api/v1/image-security/vex -> Record & List VEX"
+echo "--------------------------------------------------------------------------------"
+IMG_VEX_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -H "Idempotency-Key: idem-vex-$(date +%s%N)" \
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"cveId\":\"CVE-2026-0001\",\"digest\":\"${IMG_DIGEST}\",\"status\":\"not_affected\",\"justification\":\"vulnerable_code_not_in_execute_path\"}")
+if echo "${IMG_VEX_POST_RESP}" | grep -qE "200 OK|201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/vex succeeded"
+else
+    echo "${IMG_VEX_POST_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200/201 for POST /api/v1/image-security/vex"
+    exit 1
+fi
+
+IMG_VEX_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex?tenantId=${IMG_TENANT}" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "X-Tenant-Id: ${IMG_TENANT}")
+if echo "${IMG_VEX_GET_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/vex returned 200 OK"
+else
+    echo "${IMG_VEX_GET_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/image-security/vex"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 69] POST /api/v1/image-security/quarantine -> Quarantine Digest"
+echo "--------------------------------------------------------------------------------"
+IMG_QUARANTINE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/quarantine" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -H "Idempotency-Key: idem-quar-$(date +%s%N)" \
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"digest\":\"${IMG_DIGEST}\",\"reason\":\"critical cve\"}")
+if echo "${IMG_QUARANTINE_RESP}" | grep -qE "200 OK|201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/quarantine succeeded"
+else
+    echo "${IMG_QUARANTINE_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200/201 for POST /api/v1/image-security/quarantine"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 70] POST /api/v1/image-security/rescans:trigger -> Trigger Rescan"
+echo "--------------------------------------------------------------------------------"
+IMG_RESCAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/rescans:trigger" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -H "Idempotency-Key: idem-rescan-$(date +%s%N)" \
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"digest\":\"${IMG_DIGEST}\"}")
+if echo "${IMG_RESCAN_RESP}" | grep -qE "200 OK|202 Accepted"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/rescans:trigger succeeded"
+else
+    echo "${IMG_RESCAN_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200/202 for POST /api/v1/image-security/rescans:trigger"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 71] POST /api/v1/image-security/scans:self-hosted -> Trivy Mode"
+echo "--------------------------------------------------------------------------------"
+IMG_SH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/scans:self-hosted" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -H "Idempotency-Key: idem-sh-$(date +%s%N)" \
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageRef\":\"ghcr.io/idp/checkout:1.0.0\",\"digest\":\"${IMG_DIGEST}\"}")
+if echo "${IMG_SH_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:self-hosted returned valid response"
+else
+    echo "${IMG_SH_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Unexpected response for POST /api/v1/image-security/scans:self-hosted"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 72] POST /api/v1/image-security/scans:cloud-gcp -> GCP Mode"
+echo "--------------------------------------------------------------------------------"
+IMG_GCP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/scans:cloud-gcp" \
+  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: ${IMG_TENANT}" \
+  -H "Idempotency-Key: idem-gcp-$(date +%s%N)" \
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageRef\":\"us-central1-docker.pkg.dev/idp/repo/checkout:1.0.0\",\"digest\":\"${IMG_DIGEST}\"}")
+if echo "${IMG_GCP_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:cloud-gcp returned valid response"
+else
+    echo "${IMG_GCP_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Unexpected response for POST /api/v1/image-security/scans:cloud-gcp"
+    exit 1
+fi
+
 run_autoscaling_checks
 
 echo ""
@@ -1670,4 +1793,31 @@ if curl --noproxy "*" -s "http://127.0.0.1:8080/healthz" | grep -q "alive"; then
     fi
     cleanup_ca_test_data
     echo -e "\033[1;32m[PASS]\033[0m Cleaned up generated cost-allocation test data from PostgreSQL"
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 70] POST /api/v1/identity/issuers & GET /api/v1/identity/providers"
+echo "--------------------------------------------------------------------------------"
+ID_ISSUER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/issuers" \
+  -H "Authorization: Bearer ${TOKEN:-${IMG_TOKEN:-}}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","issuerUrl":"https://curl-idp.example.com","clientId":"curl-client"}')
+if echo "${ID_ISSUER_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/issuers returned 201 Created"
+else
+    echo "${ID_ISSUER_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/issuers"
+    exit 1
+fi
+ID_PROVIDERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/providers" \
+  -H "Authorization: Bearer ${TOKEN:-${IMG_TOKEN:-}}" \
+  -H "X-Tenant-Id: system-admin")
+if echo "${ID_PROVIDERS_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/providers returned 200 OK"
+else
+    echo "${ID_PROVIDERS_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from GET /api/v1/identity/providers"
+    exit 1
 fi

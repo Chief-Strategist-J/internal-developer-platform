@@ -107,6 +107,10 @@ type IdentityConfig struct {
 	BreakglassHolders     []string `yaml:"breakglass_holders"`
 	DelegationMaxHops     int      `yaml:"delegation_max_hops"`
 	IdentityProjectID     string   `yaml:"identity_project_id"`
+	DirectoryBaseURL      string   `yaml:"directory_base_url"`
+	WIFBaseURL            string   `yaml:"wif_base_url"`
+	ClientBearerToken     string   `yaml:"client_bearer_token"`
+	ClientTimeoutSeconds  int      `yaml:"client_timeout_seconds"`
 }
 
 type ImageSecurityConfig struct {
