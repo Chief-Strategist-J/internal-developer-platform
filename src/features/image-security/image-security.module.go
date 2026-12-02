@@ -55,6 +55,9 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	scannerTimeout := deps.ScannerTimeout
 	if deps.Config != nil {
 		if scannerURL == "" {
+			scannerURL = deps.Config.ImageSecurity.SelfHostedScannerURL
+		}
+		if scannerURL == "" {
 			scannerURL = deps.Config.ImageSecurity.ScannerBaseURL
 		}
 		if scannerTimeout <= 0 && deps.Config.ImageSecurity.ScannerTimeoutSeconds > 0 {
@@ -121,6 +124,17 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	}
 	if deps.Config != nil {
 		svc.SetProvenancePolicy(deps.Config.ImageSecurity.TrustedBuilders, deps.Config.ImageSecurity.BaseImageRepoAllowlist)
+		if deps.Config.ImageSecurity.GCPProjectID != "" || deps.Config.ImageSecurity.GCPContainerAnalysisURL != "" {
+			gcpAdapter := adapters.NewGCPArtifactAnalysisAdapter(
+				deps.Config.ImageSecurity.GCPContainerAnalysisURL,
+				deps.Config.ImageSecurity.GCPProjectID,
+				deps.Config.ImageSecurity.GCPBearerToken,
+				scannerTimeout,
+			)
+			svc.SetCloudBackend(gcpAdapter, gcpAdapter, deps.Config.ImageSecurity.ScannerMode)
+		} else if deps.Config.ImageSecurity.ScannerMode != "" {
+			svc.SetCloudBackend(nil, nil, deps.Config.ImageSecurity.ScannerMode)
+		}
 	}
 	handler := restv1.NewImageSecurityHandler(svc)
 	router := restv1.NewImageSecurityRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)

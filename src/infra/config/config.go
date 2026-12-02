@@ -95,8 +95,13 @@ type RBACConfig struct {
 }
 
 type ImageSecurityConfig struct {
-	ScannerBaseURL         string   `yaml:"scanner_base_url"`
-	VerifierBaseURL        string   `yaml:"verifier_base_url"`
+	ScannerMode             string   `yaml:"scanner_mode"`
+	SelfHostedScannerURL    string   `yaml:"self_hosted_scanner_url"`
+	GCPProjectID            string   `yaml:"gcp_project_id"`
+	GCPContainerAnalysisURL string   `yaml:"gcp_container_analysis_url"`
+	GCPBearerToken          string   `yaml:"gcp_bearer_token"`
+	ScannerBaseURL          string   `yaml:"scanner_base_url"`
+	VerifierBaseURL         string   `yaml:"verifier_base_url"`
 	ScannerTimeoutSeconds  int      `yaml:"scanner_timeout_seconds"`
 	TrustedBuilders        []string `yaml:"trusted_builders"`
 	BaseImageRepoAllowlist []string `yaml:"base_image_repo_allowlist"`
