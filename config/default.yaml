@@ -63,6 +63,10 @@ identity_integration:
   recon_interval_seconds: 300
   recon_min_ratio: 0.85
   delegation_max_hops: 1
+  directory_base_url: ""
+  wif_base_url: ""
+  client_bearer_token: ""
+  client_timeout_seconds: 5
 
 endpoints:
   base_path: "/api/v1"
