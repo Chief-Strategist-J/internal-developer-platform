@@ -39,6 +39,7 @@ type WorkloadProvisioningService struct {
 	kmsPort        ports.KmsEncryptionPort
 	asyncDriftPort ports.AsyncJobDriftPort
 	imageSecGuard  ports.ImageSecurityGuardPort
+	identityGuard  ports.IdentityGuardPort
 }
 
 type asyncJobAuthContextKey struct{}
@@ -77,6 +78,11 @@ func (s *WorkloadProvisioningService) WithPolicyGuard(policyGuard ports.PolicyEx
 
 func (s *WorkloadProvisioningService) WithImageSecurityGuard(guard ports.ImageSecurityGuardPort) *WorkloadProvisioningService {
 	s.imageSecGuard = guard
+	return s
+}
+
+func (s *WorkloadProvisioningService) WithIdentityGuard(guard ports.IdentityGuardPort) *WorkloadProvisioningService {
+	s.identityGuard = guard
 	return s
 }
 
@@ -404,6 +410,9 @@ func (s *WorkloadProvisioningService) ProvisionWorkload(ctx context.Context, cmd
 		if err := s.validateImageSecurity(ctx, cmd); err != nil {
 			return nil, err
 		}
+		if err := s.validateIdentityBinding(ctx, cmd); err != nil {
+			return nil, err
+		}
 		if err := s.encryptWorkloadSecrets(ctx, &cmd); err != nil {
 			return nil, err
 		}
@@ -428,6 +437,20 @@ func (s *WorkloadProvisioningService) validateImageSecurity(ctx context.Context,
 	}
 	if !admitted {
 		return errors.NewForbiddenError("image-security admission denied: " + reason)
+	}
+	return nil
+}
+
+func (s *WorkloadProvisioningService) validateIdentityBinding(ctx context.Context, cmd contracts.WorkloadProvisionCommand) error {
+	if s.identityGuard == nil {
+		return nil
+	}
+	bound, detail, err := s.identityGuard.VerifyWorkloadIdentity(ctx, cmd.TenantID, cmd.WorkloadName, cmd.Namespace)
+	if err != nil {
+		return errors.NewDownstreamUnavailableError("identity-integration WIF gate failed (fail-closed): " + err.Error())
+	}
+	if !bound {
+		return errors.NewForbiddenError("identity-integration WIF binding required: " + detail)
 	}
 	return nil
 }

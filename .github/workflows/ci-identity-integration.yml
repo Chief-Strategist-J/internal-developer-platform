@@ -1,0 +1,69 @@
+name: CI — Identity Integration
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/features/identity-integration/**'
+      - 'src/features/deployment-orchestrator/**'
+      - 'src/features/kubernetes-workload-provisioning/**'
+      - 'src/app/bridges/**'
+      - 'docs/features/identity-integration/**'
+      - 'database/roles.sql'
+      - 'scripts/migrate/**'
+      - '.github/workflows/ci-identity-integration.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/features/identity-integration/**'
+      - 'src/features/deployment-orchestrator/**'
+      - 'src/features/kubernetes-workload-provisioning/**'
+      - 'src/app/bridges/**'
+      - 'docs/features/identity-integration/**'
+      - 'database/roles.sql'
+      - 'scripts/migrate/**'
+      - '.github/workflows/ci-identity-integration.yml'
+
+concurrency:
+  group: identity-int-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Identity Integration Unit, Architecture & Live Postgres Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: idp_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      IDENTITY_INTEGRATION_REQUIRE_DB: '1'
+      DB_PASSWORD: ci_password
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Go Vet
+        run: go vet ./src/features/identity-integration/... ./src/features/deployment-orchestrator/... ./src/features/kubernetes-workload-provisioning/... ./src/app/bridges/...
+
+      - name: Apply Database Roles And Per-Feature Migrations
+        run: bash scripts/migrate/migrate.sh
+
+      - name: Run Contract Checks
+        run: bash scripts/check/check-identity-integration.sh
+
+      - name: Run Full Identity & Orchestrator Tests
+        run: go test -v -race -timeout 180s ./src/features/identity-integration/... ./src/features/deployment-orchestrator/... ./src/features/kubernetes-workload-provisioning/... ./src/app/bridges/...

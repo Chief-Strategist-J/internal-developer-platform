@@ -1255,3 +1255,186 @@ integrations:
     runbook: "docs/exit/platform-integrations.md#cross-feature"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
+
+  - id: identity-oidc-provider
+    class: third-party
+    status: active
+    owner_feature: identity-integration
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Performs OIDC discovery, JWKS key fetch, and PKCE authorization code exchange with agency IdP."
+    port: "identity-integration.oidc.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "regional"
+    identity: "workload:idp-identity"
+    secrets: ["oidc/client-secret"]
+    egress_hosts: ["*.okta.com:443", "login.microsoftonline.com:443", "accounts.google.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "300ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "oidc:{issuer}:{state}"
+    degradation: fail-closed
+    kill_switch: "enable_identity_oidc_provider"
+    runbook: "docs/exit/platform-integrations.md#third-party"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: identity-directory-client
+    class: third-party
+    status: active
+    owner_feature: identity-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Pulls full active user and group roster from IdP directory for scheduled reconciliation."
+    port: "identity-integration.directory.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "regional"
+    identity: "workload:idp-identity"
+    secrets: ["directory/ro-bearer-token"]
+    egress_hosts: ["graph.microsoft.com:443", "admin.googleapis.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 10, formula: M-76, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "recon:{tenant}"
+    degradation: fail-closed
+    kill_switch: "enable_identity_directory_client"
+    runbook: "docs/exit/platform-integrations.md#third-party"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: identity-gcp-wif
+    class: infra-control-plane
+    status: active
+    owner_feature: identity-integration
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Manages and verifies GCP Workload Identity Federation pools, providers, and short-lived impersonated tokens."
+    port: "identity-integration.wif.port"
+    adapters: [http, memory]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "regional"
+    identity: "workload:sa-identity-admin"
+    secrets: []
+    egress_hosts: ["iam.googleapis.com:443", "iamcredentials.googleapis.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "wif:{tenant}:{env_uid}"
+    degradation: fail-closed
+    kill_switch: "enable_identity_gcp_wif"
+    runbook: "docs/exit/platform-integrations.md#infra"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: identity-postgres-store
+    class: data
+    status: active
+    owner_feature: identity-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "identity-integration.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [personal]
+    data_region: "regional"
+    identity: "role:svc_identity_integration"
+    secrets: ["postgres/svc_identity_integration"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "id:{tenant}:{idempotency_key}"
+    degradation: fail-closed
+    kill_switch: "enable_identity_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: orchestrator-identity-bridge
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: identity-integration
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies caller session status, prod MFA step-up, CI trust, and agent delegation prior to deployment rollout."
+    port: "deployment-orchestrator.identity_gate.port"
+    bridge: "src/app/bridges/orchestrator__identity.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "verify:{tenant}:{session_id}"
+    degradation: fail-closed
+    kill_switch: "enable_orchestrator_identity_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: workload-identity-bridge
+    class: cross-feature
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    provider_feature: identity-integration
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves per-app per-environment Kubernetes ServiceAccount and GCP WIF bindings without static keys."
+    port: "kubernetes-workload-provisioning.identity_guard.port"
+    bridge: "src/app/bridges/workload__identity.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "wif-resolve:{tenant}:{app}:{env}"
+    degradation: fail-closed
+    kill_switch: "enable_workload_identity_bridge"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"

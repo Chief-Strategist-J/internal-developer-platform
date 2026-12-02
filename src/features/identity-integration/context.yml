@@ -1,2 +1,323 @@
 feature: identity-integration
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-security"
+status: active
+aliases: []
+
+provides:
+  - identity-integration
+exposes:
+  - IdentityBridgeProvider
+asks: []
+
+events:
+  produces:
+    - identity.user.suspended.v1
+    - identity.session.revoked.v1
+  consumes: []
+
+projections:
+  - name: tenant_ref
+    owner_feature: identity-integration
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: oidc-idp
+    adapters: [http, memory]
+  - name: directory-scim
+    adapters: [http, memory]
+  - name: gcp-wif
+    adapters: [http, memory]
+
+lifecycles:
+  - name: directory-reconciliation-sync
+
+tiers: [rules, machine, workflow, postgres, rest, lifecycle]
+
+integrations:
+  - identity-oidc-provider
+  - identity-directory-client
+  - identity-gcp-wif
+  - identity-postgres-store
+  - orchestrator-identity-bridge
+  - workload-identity-bridge
+
+entities:
+  - entity: identity_issuers
+    owner_feature: identity-integration
+    criticality: critical
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: identity_issuers
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_issuers_pk, is_iss_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_issuers_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_issuers_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: issuer_url
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_issuers_url_uk]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Asymmetric signing algorithms only; alg=none and HMAC rejected (ID-05)"
+        enforced_by: is_iss_alg_nonempty_ck
+    owner: "@platform-security"
+
+  - entity: identity_users
+    owner_feature: identity-integration
+    criticality: critical
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: identity_users
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_users_pk, is_usr_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_users_pk]
+        mutability: immutable
+        data_class: internal
+      - name: issuer
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_users_iss_sub_uk]
+        mutability: immutable
+        data_class: internal
+      - name: subject
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_users_iss_sub_uk]
+        mutability: immutable
+        data_class: personal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: PENDING_APPROVAL
+        normalize: none
+        constraints: [is_usr_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Users keyed strictly by (tenant_id, issuer, subject); email never a key (ID-02)"
+        enforced_by: identity_users_iss_sub_uk
+      - text: "Identity columns immutable"
+        enforced_by: trg_id_users_immutable_identity
+    owner: "@platform-security"
+
+  - entity: identity_sessions
+    owner_feature: identity-integration
+    criticality: critical
+    nature: ledger
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: identity_sessions
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_sessions_pk, is_sess_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_sessions_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every session carries bounded expiration and revocation timestamp (ID-06)"
+        enforced_by: identity_sessions_pk
+    owner: "@platform-security"
+
+  - entity: identity_group_mappings
+    owner_feature: identity-integration
+    criticality: critical
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: identity_group_mappings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_group_mappings_pk, is_map_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_group_mappings_pk]
+        mutability: immutable
+        data_class: internal
+      - name: role_name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_map_no_prod_write_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Prod write roles never mapped directly from IdP groups (ID-09)"
+        enforced_by: is_map_no_prod_write_ck
+    owner: "@platform-security"
+
+  - entity: identity_ci_trusts
+    owner_feature: identity-integration
+    criticality: critical
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: identity_ci_trusts
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_ci_trusts_pk, is_ci_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_ci_trusts_pk]
+        mutability: immutable
+        data_class: internal
+      - name: owner_id_condition
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_ci_owner_cond_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Multi-tenant CI trust requires non-empty immutable owner_id_condition (ID-01, ID-10)"
+        enforced_by: is_ci_owner_cond_ck
+    owner: "@platform-security"
+
+  - entity: identity_workload_identities
+    owner_feature: identity-integration
+    criticality: critical
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: identity_workload_identities
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_workload_identities_pk, is_wif_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_workload_identities_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Unique per tenant app and environment (ID-04)"
+        enforced_by: identity_wif_app_env_uk
+    owner: "@platform-security"
+
+  - entity: identity_outbox
+    owner_feature: identity-integration
+    criticality: critical
+    nature: ledger
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: identity_outbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_outbox_pk, is_outbox_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_outbox_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "State mutations and events persisted atomically in one transaction (G-09)"
+        enforced_by: identity_outbox_pk
+    owner: "@platform-core"
+
+deviations: []
+waivers: []

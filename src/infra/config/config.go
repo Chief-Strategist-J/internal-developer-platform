@@ -94,6 +94,21 @@ type RBACConfig struct {
 	BootstrapSecret        string `yaml:"bootstrap_secret"`
 }
 
+type IdentityConfig struct {
+	UserTokenTTLSeconds   int      `yaml:"user_token_ttl_seconds"`
+	CITokenTTLSeconds     int      `yaml:"ci_token_ttl_seconds"`
+	SessionIdleSeconds    int      `yaml:"session_idle_seconds"`
+	SessionMaxSeconds     int      `yaml:"session_max_seconds"`
+	StepUpMaxAgeSeconds   int      `yaml:"stepup_max_age_seconds"`
+	ClockSkewSeconds      int      `yaml:"clock_skew_seconds"`
+	JWKSMinRefreshSeconds int      `yaml:"jwks_min_refresh_seconds"`
+	ReconIntervalSeconds  int      `yaml:"recon_interval_seconds"`
+	ReconMinRatio         float64  `yaml:"recon_min_ratio"`
+	BreakglassHolders     []string `yaml:"breakglass_holders"`
+	DelegationMaxHops     int      `yaml:"delegation_max_hops"`
+	IdentityProjectID     string   `yaml:"identity_project_id"`
+}
+
 type ImageSecurityConfig struct {
 	ScannerMode             string   `yaml:"scanner_mode"`
 	SelfHostedScannerURL    string   `yaml:"self_hosted_scanner_url"`
@@ -147,6 +162,7 @@ type AppConfig struct {
 	ArgoCD        ArgoCDConfig        `yaml:"argocd"`
 	GCP           GCPConfig           `yaml:"gcp"`
 	RBAC          RBACConfig          `yaml:"rbac"`
+	Identity      IdentityConfig      `yaml:"identity_integration"`
 	ImageSecurity ImageSecurityConfig `yaml:"image_security"`
 	Observability ObservabilityConfig `yaml:"observability"`
 	DRCLI         DRCLIConfig         `yaml:"dr_cli"`
