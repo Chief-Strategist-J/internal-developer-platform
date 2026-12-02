@@ -10,6 +10,7 @@ package ports
 
 import (
 	"context"
+	"crypto"
 	"time"
 
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
@@ -44,6 +45,20 @@ type IdentityRepositoryPort interface {
 
 	RecordAuditEvent(ctx context.Context, event contracts.IdentityAuditEvent) error
 	ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error)
+
+	SaveRevocationMarker(ctx context.Context, m contracts.RevocationMarker) error
+	GetRevocationMarker(ctx context.Context, tenantID, markerKey string) (*contracts.RevocationMarker, error)
+
+	SaveOIDCState(ctx context.Context, st contracts.OIDCAuthState) error
+	ConsumeOIDCState(ctx context.Context, tenantID, stateToken string, now time.Time) (*contracts.OIDCAuthState, error)
+}
+
+type JWKSClientPort interface {
+	FetchJWKS(ctx context.Context, jwksURL string) (map[string]crypto.PublicKey, error)
+}
+
+type GitHostResolverPort interface {
+	ResolveRepositoryID(ctx context.Context, repoSlug string) (string, error)
 }
 
 type OIDCProviderPort interface {

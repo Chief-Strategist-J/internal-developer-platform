@@ -24,6 +24,7 @@ type IdentityIssuer struct {
 	TenantID        string   `json:"tenantId"`
 	IssuerURL       string   `json:"issuerUrl"`
 	ClientID        string   `json:"clientId"`
+	JWKSURI         string   `json:"jwksUri,omitempty"`
 	AllowedAlgs     []string `json:"allowedAlgs"`
 	MFARequiredProd bool     `json:"mfaRequiredProd"`
 	ExternalParty   bool     `json:"externalParty"`
@@ -76,17 +77,20 @@ type GroupRoleMapping struct {
 }
 
 type CITrustPolicy struct {
-	ID               string   `json:"id"`
-	PublicID         string   `json:"publicId"`
-	TenantID         string   `json:"tenantId"`
-	ServiceName      string   `json:"serviceName"`
-	Environment      string   `json:"environment"`
-	RepositoryID     string   `json:"repositoryId"`
-	OwnerIDCondition string   `json:"ownerIdCondition"`
-	ProtectedRefs    []string `json:"protectedRefs"`
-	Status           string   `json:"status"`
-	ApprovedBy       string   `json:"approvedBy,omitempty"`
-	Version          int64    `json:"version"`
+	ID                string   `json:"id"`
+	PublicID          string   `json:"publicId"`
+	TenantID          string   `json:"tenantId"`
+	ServiceName       string   `json:"serviceName"`
+	Environment       string   `json:"environment"`
+	RepositoryID      string   `json:"repositoryId"`
+	ResolvedRepoID    string   `json:"resolvedRepoId,omitempty"`
+	OwnerIDCondition  string   `json:"ownerIdCondition"`
+	ProtectedRefs     []string `json:"protectedRefs"`
+	Status            string   `json:"status"`
+	ApprovedBy        string   `json:"approvedBy,omitempty"`
+	TerraformStackHCL string   `json:"terraformStackHcl,omitempty"`
+	PRRef             string   `json:"prRef,omitempty"`
+	Version           int64    `json:"version"`
 }
 
 type WorkloadIdentityBinding struct {
@@ -162,4 +166,25 @@ type TokenExchangeResult struct {
 type ReconciliationRoster struct {
 	ActiveUsers []IdentityUser `json:"activeUsers"`
 	LastCount   int            `json:"lastCount"`
+}
+
+type RevocationMarker struct {
+	TenantID  string    `json:"tenantId"`
+	MarkerKey string    `json:"markerKey"`
+	Issuer    string    `json:"issuer"`
+	Subject   string    `json:"subject"`
+	SessionID string    `json:"sessionId"`
+	Reason    string    `json:"reason"`
+	IssuedAt  time.Time `json:"issuedAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type OIDCAuthState struct {
+	TenantID    string    `json:"tenantId"`
+	StateToken  string    `json:"stateToken"`
+	IssuerURL   string    `json:"issuerUrl"`
+	Nonce       string    `json:"nonce"`
+	RedirectURI string    `json:"redirectUri"`
+	Consumed    bool      `json:"consumed"`
+	ExpiresAt   time.Time `json:"expiresAt"`
 }

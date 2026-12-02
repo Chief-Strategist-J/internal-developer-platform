@@ -228,7 +228,9 @@ type oidcCallbackRequest struct {
 	Code          string                     `json:"code"`
 	RedirectURI   string                     `json:"redirectUri"`
 	PKCEVerifier  string                     `json:"pkceVerifier"`
+	State         string                     `json:"state,omitempty"`
 	ExpectedNonce string                     `json:"expectedNonce"`
+	RawIDToken    string                     `json:"rawIdToken,omitempty"`
 	Claims        *contracts.OIDCTokenClaims `json:"claims,omitempty"`
 }
 
@@ -290,6 +292,15 @@ func (h *IdentityHandler) HandleOIDCAuthorize(w http.ResponseWriter, r *http.Req
 			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			return nil
 		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     "idp_oidc_state",
+			Value:    res["state"],
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   600,
+		})
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, res, 0)
 		return nil
 	}, attribute.String("tenant.id", meta.TenantID))
@@ -303,12 +314,27 @@ func (h *IdentityHandler) HandleOIDCCallback(w http.ResponseWriter, r *http.Requ
 			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 			return nil
 		}
+		if c, cErr := r.Cookie("idp_oidc_state"); cErr == nil && strings.TrimSpace(c.Value) != "" {
+			if req.State == "" || c.Value != req.State {
+				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, errors.NewValidationError("CSRF violation: OIDC pre-session cookie state mismatch"))
+				return nil
+			}
+		}
 		tenant := effectiveTenant(meta, req.TenantID)
-		sess, usr, err := h.svc.CompleteOIDCCallback(ctx, tenant, req.IssuerURL, req.Code, req.RedirectURI, req.PKCEVerifier, req.ExpectedNonce, req.Claims)
+		sess, usr, err := h.svc.CompleteOIDCCallbackWithToken(ctx, tenant, req.IssuerURL, req.Code, req.RedirectURI, req.PKCEVerifier, req.State, req.ExpectedNonce, req.RawIDToken, req.Claims)
 		if err != nil {
 			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			return nil
 		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     "idp_session_id",
+			Value:    sess.ID,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteStrictMode,
+			MaxAge:   28800,
+		})
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{
 			"session": sess,
 			"user":    usr,

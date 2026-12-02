@@ -140,6 +140,7 @@ func describeService() chassis.ServiceSpec {
 				Config:                deps.Config,
 				DirectoryBaseURL:      deps.Config.Identity.DirectoryBaseURL,
 				WIFBaseURL:            deps.Config.Identity.WIFBaseURL,
+				GitHostBaseURL:        deps.Config.Identity.GitHostBaseURL,
 				BearerToken:           deps.Config.Identity.ClientBearerToken,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
