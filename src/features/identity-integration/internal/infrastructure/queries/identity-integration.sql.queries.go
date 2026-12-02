@@ -115,21 +115,24 @@ const (
 
 	InsertCITrust = `
 		INSERT INTO identity_integration.identity_ci_trusts (
-			tenant_id, id, public_id, service_name, environment, repository_id, owner_id_condition, protected_refs, status, approved_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+			tenant_id, id, public_id, service_name, environment, repository_id, resolved_repo_id,
+			owner_id_condition, protected_refs, status, approved_by, terraform_stack_hcl, pr_ref
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
 
 	UpdateCITrustOptimistic = `
 		UPDATE identity_integration.identity_ci_trusts
-		SET status = $3, approved_by = $4, version = version + 1, updated_at = NOW()
-		WHERE tenant_id = $1 AND id = $2 AND version = $5`
+		SET status = $3, approved_by = $4, terraform_stack_hcl = $5, pr_ref = $6, version = version + 1, updated_at = NOW()
+		WHERE tenant_id = $1 AND id = $2 AND version = $7`
 
 	SelectCITrust = `
-		SELECT tenant_id, id, public_id, service_name, environment, repository_id, owner_id_condition, protected_refs, status, approved_by, version
+		SELECT tenant_id, id, public_id, service_name, environment, repository_id, resolved_repo_id,
+		       owner_id_condition, protected_refs, status, approved_by, terraform_stack_hcl, pr_ref, version
 		FROM identity_integration.identity_ci_trusts
 		WHERE tenant_id = $1 AND id = $2`
 
 	FindApprovedCITrust = `
-		SELECT tenant_id, id, public_id, service_name, environment, repository_id, owner_id_condition, protected_refs, status, approved_by, version
+		SELECT tenant_id, id, public_id, service_name, environment, repository_id, resolved_repo_id,
+		       owner_id_condition, protected_refs, status, approved_by, terraform_stack_hcl, pr_ref, version
 		FROM identity_integration.identity_ci_trusts
 		WHERE tenant_id = $1 AND service_name = $2 AND environment = $3 AND repository_id = $4 AND status = 'APPROVED'
 		LIMIT 1`
@@ -162,6 +165,32 @@ const (
 	InsertOutboxEvent = `
 		INSERT INTO identity_integration.identity_outbox (tenant_id, id, topic, payload)
 		VALUES ($1, $2, $3, $4)`
+
+	UpsertRevocationMarker = `
+		INSERT INTO identity_integration.identity_revocation_markers (
+			tenant_id, marker_key, issuer, subject, session_id, reason, issued_at, expires_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (tenant_id, marker_key)
+		DO UPDATE SET issued_at = GREATEST(identity_revocation_markers.issued_at, EXCLUDED.issued_at),
+		              expires_at = EXCLUDED.expires_at, reason = EXCLUDED.reason`
+
+	SelectRevocationMarker = `
+		SELECT tenant_id, marker_key, issuer, subject, session_id, reason, issued_at, expires_at
+		FROM identity_integration.identity_revocation_markers
+		WHERE tenant_id = $1 AND marker_key = $2 AND expires_at > NOW()`
+
+	UpsertOIDCState = `
+		INSERT INTO identity_integration.identity_oidc_states (
+			tenant_id, state_token, issuer_url, nonce, redirect_uri, consumed, expires_at
+		) VALUES ($1, $2, $3, $4, $5, FALSE, $6)
+		ON CONFLICT (tenant_id, state_token)
+		DO UPDATE SET nonce = EXCLUDED.nonce, redirect_uri = EXCLUDED.redirect_uri, consumed = FALSE, expires_at = EXCLUDED.expires_at`
+
+	ConsumeOIDCState = `
+		UPDATE identity_integration.identity_oidc_states
+		SET consumed = TRUE
+		WHERE tenant_id = $1 AND state_token = $2 AND consumed = FALSE AND expires_at > $3
+		RETURNING tenant_id, state_token, issuer_url, nonce, redirect_uri, consumed, expires_at`
 
 	FlowCheckIdentityIntegrity = `
 		SELECT s.id FROM identity_integration.identity_sessions s
