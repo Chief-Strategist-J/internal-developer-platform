@@ -207,10 +207,10 @@ func applyPlatformManifests(root string) error {
 func waitForPlatformServices() error {
 	fmt.Println("[INFO] Waiting for cluster services in namespace 'dev'...")
 	checks := [][]string{
-		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=120s"},
-		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=redis", "-n", "dev", "--timeout=120s"},
-		{"wait", "--for=condition=available", "deployment/platform-api", "-n", "dev", "--timeout=120s"},
-		{"wait", "--for=condition=available", "deployment/developer-portal", "-n", "dev", "--timeout=120s"},
+		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s"},
+		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=redis", "-n", "dev", "--timeout=300s"},
+		{"wait", "--for=condition=available", "deployment/platform-api", "-n", "dev", "--timeout=300s"},
+		{"wait", "--for=condition=available", "deployment/developer-portal", "-n", "dev", "--timeout=300s"},
 	}
 	for _, args := range checks {
 		if err := runStreamed("kubectl", args...); err != nil {
