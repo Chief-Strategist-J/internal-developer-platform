@@ -259,6 +259,140 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	}
 }
 
+func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
+	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		Config: &config.AppConfig{
+			Identity: config.IdentityConfig{
+				UserTokenTTLSeconds: 900,
+				CITokenTTLSeconds:   3600,
+				SessionMaxSeconds:   28800,
+				StepUpMaxAgeSeconds: 300,
+				ClockSkewSeconds:    60,
+				ReconMinRatio:       0.85,
+			},
+		},
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	scimCreate := postJSON(mux, "/api/v1/identity/scim/v2/Users", contracts.IdentityUser{
+		TenantID:    "t-scim",
+		Issuer:      "https://idp.example.com",
+		Subject:     "bob-sub",
+		Email:       "bob@example.com",
+		DisplayName: "Bob",
+		Groups:      []string{"grp-sre"},
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if scimCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 SCIM user create, got %d body=%s", scimCreate.Code, scimCreate.Body.String())
+	}
+	scimID := decodeEnvelope(t, scimCreate.Body.Bytes()).Data.(map[string]any)["id"].(string)
+
+	scimGet := httptest.NewRecorder()
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/identity/scim/v2/Users/"+scimID, nil)
+	reqGet.Header.Set("X-Tenant-Id", "t-scim")
+	mux.ServeHTTP(scimGet, reqGet)
+	if scimGet.Code != http.StatusOK || !strings.Contains(scimGet.Body.String(), "bob@example.com") {
+		t.Fatalf("expected 200 SCIM user get, got %d body=%s", scimGet.Code, scimGet.Body.String())
+	}
+
+	grpCreate := postJSON(mux, "/api/v1/identity/scim/v2/Groups", map[string]any{
+		"tenantId":    "t-scim",
+		"groupId":     "grp-sre",
+		"displayName": "SRE Team",
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if grpCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 SCIM group sync, got %d body=%s", grpCreate.Code, grpCreate.Body.String())
+	}
+
+	mapCreate := postJSON(mux, "/api/v1/identity/group-mappings", contracts.GroupRoleMapping{
+		TenantID: "t-scim",
+		GroupID:  "grp-sre",
+		RoleName: "platform-viewer",
+		Scope:    "staging",
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if mapCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 group-mapping create, got %d body=%s", mapCreate.Code, mapCreate.Body.String())
+	}
+	mapID := decodeEnvelope(t, mapCreate.Body.Bytes()).Data.(map[string]any)["id"].(string)
+
+	mapApprove := postJSON(mux, "/api/v1/identity/group-mappings:approve", map[string]any{
+		"tenantId": "t-scim",
+		"id":       mapID,
+		"approver": "sec-lead",
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if mapApprove.Code != http.StatusOK {
+		t.Fatalf("expected 200 group-mapping approve, got %d body=%s", mapApprove.Code, mapApprove.Body.String())
+	}
+
+	mapDelReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/group-mappings/"+mapID, nil)
+	mapDelReq.Header.Set("X-Tenant-Id", "t-scim")
+	mapDelRec := httptest.NewRecorder()
+	mux.ServeHTTP(mapDelRec, mapDelReq)
+	if mapDelRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 group-mapping delete, got %d body=%s", mapDelRec.Code, mapDelRec.Body.String())
+	}
+
+	reconBad := postJSON(mux, "/api/v1/identity/reconcile:trigger", map[string]any{
+		"tenantId": "t-scim",
+		"roster": map[string]any{
+			"activeUsers": []any{},
+			"lastCount":   100,
+		},
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if reconBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 ID-09 partial-roster abort, got %d body=%s", reconBad.Code, reconBad.Body.String())
+	}
+
+	reconOK := postJSON(mux, "/api/v1/identity/reconcile:trigger", map[string]any{
+		"tenantId": "t-scim",
+		"roster": map[string]any{
+			"activeUsers": []contracts.IdentityUser{
+				{Issuer: "https://idp.example.com", Subject: "bob-sub"},
+			},
+			"lastCount": 1,
+		},
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if reconOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 reconcile trigger, got %d body=%s", reconOK.Code, reconOK.Body.String())
+	}
+
+	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
+		TenantID: "t-scim", IssuerURL: "https://idp.example.com", ClientID: "c1",
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if issRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 issuer, got %d", issRec.Code)
+	}
+	now := time.Now().UTC()
+	cbRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
+		"tenantId": "t-scim", "issuerUrl": "https://idp.example.com", "code": "c",
+		"redirectUri": "https://idp/cb", "expectedNonce": "n1",
+		"claims": contracts.OIDCTokenClaims{
+			Issuer: "https://idp.example.com", Subject: "bob-sub", Audiences: []string{"c1"},
+			Alg: "RS256", Nonce: "n1", IssuedAt: now, NotBefore: now.Add(-time.Second), ExpiresAt: now.Add(15 * time.Minute),
+		},
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if cbRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 callback, got %d", cbRec.Code)
+	}
+	sessID := decodeEnvelope(t, cbRec.Body.Bytes()).Data.(map[string]any)["session"].(map[string]any)["id"].(string)
+
+	refRec := postJSON(mux, "/api/v1/identity/sessions:refresh", map[string]any{
+		"tenantId": "t-scim", "sessionId": sessID,
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if refRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 session refresh, got %d body=%s", refRec.Code, refRec.Body.String())
+	}
+
+	ssfRec := postJSON(mux, "/api/v1/identity/ssf/events", contracts.SignalEvent{
+		Issuer: "https://idp.example.com", Audience: "c1", Alg: "RS256",
+		SessionID: sessID, EventType: "caep-session-revoked", IssuedAt: time.Now().UTC(),
+	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	if ssfRec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 SSF event accepted, got %d body=%s", ssfRec.Code, ssfRec.Body.String())
+	}
+}
+
 func TestIdentityBridgeProviderVerification(t *testing.T) {
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 		Config: &config.AppConfig{

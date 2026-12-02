@@ -138,6 +138,9 @@ func describeService() chassis.ServiceSpec {
 			identityMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 				DB:                    deps.DB,
 				Config:                deps.Config,
+				DirectoryBaseURL:      deps.Config.Identity.DirectoryBaseURL,
+				WIFBaseURL:            deps.Config.Identity.WIFBaseURL,
+				BearerToken:           deps.Config.Identity.ClientBearerToken,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})
