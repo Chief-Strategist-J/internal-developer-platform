@@ -15,7 +15,6 @@ spec:
       labels:
         app.kubernetes.io/name: developer-portal
         app.kubernetes.io/part-of: developer-platform
-        sidecar.istio.io/inject: "true"
     spec:
       securityContext:
         runAsNonRoot: true
