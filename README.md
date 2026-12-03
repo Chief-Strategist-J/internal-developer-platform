@@ -41,7 +41,7 @@ flowchart TB
         direction LR
         rbac["role-based-access-control [DONE]"]
         regime["platform-regime [DONE]"]
-        id_int["identity-integration [PENDING]"]
+        id_int["identity-integration [DONE]"]
     end
 
     subgraph L1["Layer 1: Pre-Deploy Gates (Sync Parallel)"]
@@ -128,7 +128,7 @@ POST /api/v1/deployments
 
 The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployment_runs` and executes:
 
-1. **Auth & Context (Sync)**: Enforces `role-based-access-control` via `RBACMiddleware` and evaluates `platform-regime` compliance (`identity-integration` pending).
+1. **Auth & Context (Sync)**: Enforces `role-based-access-control` via `RBACMiddleware`, evaluates `platform-regime` compliance, and resolves `identity-integration` context.
 2. **Pre-Deploy Gates (Sync Parallel)**:
    - `image-security`: Scans/evaluates the image digest and active waivers.
    - `policy-as-code`: Evaluates workload admission policies/exceptions.
@@ -148,7 +148,7 @@ The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployme
 | Layer | Complete (Wired) | Pending (Not Yet Wired in `main.go`) |
 |---|---|---|
 | **Entry & Orchestrator** | `deployment-orchestrator`, `developer-portal` (`typescript-modules/`), `service-catalog` | — |
-| **Auth & Context** | `role-based-access-control`, `platform-regime` | `identity-integration` |
+| **Auth & Context** | `role-based-access-control`, `platform-regime`, `identity-integration` | — |
 | **Pre-Deploy Gates** | `image-security`, `policy-as-code`, `disaster-recovery`, `health-checks` | `service-templates`, `secrets-management` |
 | **Provision & Rollout** | `environment-management`, `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, `deployment-strategies` | `infrastructure-as-code`, `automated-rollback` |
 | **Day-2 & Observability** | `autoscaling`, `cost-allocation` | `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` |
