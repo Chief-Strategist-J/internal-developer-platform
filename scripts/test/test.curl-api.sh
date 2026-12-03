@@ -1444,7 +1444,8 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 59] POST /api/v1/image-security/waivers -> Create Security Waiver"
 echo "--------------------------------------------------------------------------------"
 IMG_DIGEST="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-IMG_TENANT="imgsec-curl-tenant"
+IMG_TENANT="fintech-team"
+IMG_EXPIRES_AT=$(date -u -d "+7 days" +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || python3 -c "import datetime; print((datetime.datetime.utcnow()+datetime.timedelta(days=7)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
 IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/waivers" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
@@ -1457,7 +1458,7 @@ IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
       \"approvedBy\": \"sec-lead\",
       \"reason\": \"false positive in static binary\",
       \"compensatingControls\": \"distroless networkpolicy\",
-      \"expiresAt\": \"2027-12-31T00:00:00Z\"
+      \"expiresAt\": \"${IMG_EXPIRES_AT}\"
     }
   }")
 echo "${IMG_WAIVER_RESP}"
@@ -1627,7 +1628,7 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 67] GET /api/v1/image-security/backends -> List Scanner Backends"
 echo "--------------------------------------------------------------------------------"
 IMG_BACKENDS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/backends" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 if echo "${IMG_BACKENDS_RESP}" | grep -q "200 OK"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/backends returned 200 OK"
@@ -1642,11 +1643,11 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 68] POST & GET /api/v1/image-security/vex -> Record & List VEX"
 echo "--------------------------------------------------------------------------------"
 IMG_VEX_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-vex-$(date +%s%N)" \
-  -d "{\"tenantId\":\"${IMG_TENANT}\",\"cveId\":\"CVE-2026-0001\",\"digest\":\"${IMG_DIGEST}\",\"status\":\"not_affected\",\"justification\":\"vulnerable_code_not_in_execute_path\"}")
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"vex\":{\"cveId\":\"CVE-2026-0001\",\"targetDigest\":\"${IMG_DIGEST}\",\"approvedBy\":\"sec-lead\",\"status\":\"not_affected\",\"justification\":\"vulnerable_code_not_in_execute_path\"}}")
 if echo "${IMG_VEX_POST_RESP}" | grep -qE "200 OK|201 Created"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/vex succeeded"
 else
@@ -1655,8 +1656,8 @@ else
     exit 1
 fi
 
-IMG_VEX_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex?tenantId=${IMG_TENANT}" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+IMG_VEX_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex?tenantId=${IMG_TENANT}&digest=${IMG_DIGEST}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 if echo "${IMG_VEX_GET_RESP}" | grep -q "200 OK"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/vex returned 200 OK"
@@ -1671,11 +1672,11 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 69] POST /api/v1/image-security/quarantine -> Quarantine Digest"
 echo "--------------------------------------------------------------------------------"
 IMG_QUARANTINE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/quarantine" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-quar-$(date +%s%N)" \
-  -d "{\"tenantId\":\"${IMG_TENANT}\",\"digest\":\"${IMG_DIGEST}\",\"reason\":\"critical cve\"}")
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageDigest\":\"${IMG_DIGEST}\",\"reason\":\"critical cve\",\"revokedBy\":\"sec-lead\"}")
 if echo "${IMG_QUARANTINE_RESP}" | grep -qE "200 OK|201 Created"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/quarantine succeeded"
 else
@@ -1688,12 +1689,12 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[CURL TEST 70] POST /api/v1/image-security/rescans:trigger -> Trigger Rescan"
 echo "--------------------------------------------------------------------------------"
-IMG_RESCAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/rescans:trigger" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+IMG_RESCAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/rescans:trigger?tenantId=${IMG_TENANT}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-rescan-$(date +%s%N)" \
-  -d "{\"tenantId\":\"${IMG_TENANT}\",\"digest\":\"${IMG_DIGEST}\"}")
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageDigest\":\"${IMG_DIGEST}\"}")
 if echo "${IMG_RESCAN_RESP}" | grep -qE "200 OK|202 Accepted"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/rescans:trigger succeeded"
 else
@@ -1707,11 +1708,11 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 71] POST /api/v1/image-security/scans:self-hosted -> Trivy Mode"
 echo "--------------------------------------------------------------------------------"
 IMG_SH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/scans:self-hosted" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-sh-$(date +%s%N)" \
-  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageRef\":\"ghcr.io/idp/checkout:1.0.0\",\"digest\":\"${IMG_DIGEST}\"}")
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"namespace\":\"payments\",\"imageRepository\":\"ghcr.io/idp/checkout:1.0.0\",\"imageDigest\":\"${IMG_DIGEST}\"}")
 if echo "${IMG_SH_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:self-hosted returned valid response"
 else
@@ -1725,16 +1726,167 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 72] POST /api/v1/image-security/scans:cloud-gcp -> GCP Mode"
 echo "--------------------------------------------------------------------------------"
 IMG_GCP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/scans:cloud-gcp" \
-  -H "Authorization: Bearer ${IMG_TOKEN}" \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-gcp-$(date +%s%N)" \
-  -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageRef\":\"us-central1-docker.pkg.dev/idp/repo/checkout:1.0.0\",\"digest\":\"${IMG_DIGEST}\"}")
+  -d "{\"tenantId\":\"${IMG_TENANT}\",\"namespace\":\"payments\",\"imageRepository\":\"us-central1-docker.pkg.dev/idp/repo/checkout:1.0.0\",\"imageDigest\":\"${IMG_DIGEST}\"}")
 if echo "${IMG_GCP_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:cloud-gcp returned valid response"
 else
     echo "${IMG_GCP_RESP}"
     echo -e "\033[1;31m[FAIL]\033[0m Unexpected response for POST /api/v1/image-security/scans:cloud-gcp"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 73] POST /api/v1/identity/issuers & GET /api/v1/identity/providers"
+echo "--------------------------------------------------------------------------------"
+ID_ADMIN_TOKEN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/auth/token" \
+  -H "Content-Type: application/json" \
+  -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
+  -d '{"subjectId":"id-admin-curl","tenantId":"system-admin","roles":["PlatformAdmin"],"ttlSeconds":3600}')
+ID_ADMIN_TOKEN=$(echo "${ID_ADMIN_TOKEN_RESP}" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
+ID_ISSUER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/issuers" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-iss-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","issuerUrl":"https://curl-idp.example.com","clientId":"curl-client"}')
+if echo "${ID_ISSUER_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/issuers returned 201 Created"
+else
+    echo "${ID_ISSUER_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/issuers"
+    exit 1
+fi
+ID_PROVIDERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/providers" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+if echo "${ID_PROVIDERS_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/providers returned 200 OK"
+else
+    echo "${ID_PROVIDERS_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from GET /api/v1/identity/providers"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 74] SCIM Users, Groups, Role Mappings & Reconciliation"
+echo "--------------------------------------------------------------------------------"
+ID_SCIM_USER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/scim/v2/Users" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-scim-usr-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","issuer":"https://curl-idp.example.com","subject":"alice-curl-sub","email":"alice-curl@example.com","displayName":"Alice Curl","groups":["grp-curl-sre"]}')
+if echo "${ID_SCIM_USER_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Users returned 201 Created"
+else
+    echo "${ID_SCIM_USER_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/scim/v2/Users"
+    exit 1
+fi
+
+ID_SCIM_GRP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/scim/v2/Groups" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-scim-grp-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","displayName":"Curl SRE Team"}')
+if echo "${ID_SCIM_GRP_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups returned 201 Created"
+else
+    echo "${ID_SCIM_GRP_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/scim/v2/Groups"
+    exit 1
+fi
+
+ID_MAP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/group-mappings" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-map-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","roleName":"platform-viewer","scope":"staging"}')
+if echo "${ID_MAP_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/group-mappings returned 201 Created"
+else
+    echo "${ID_MAP_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/group-mappings"
+    exit 1
+fi
+
+ID_MAP_ID=$(echo "${ID_MAP_RESP}" | grep -o '"id":"[^"]*' | head -n 1 | cut -d'"' -f4)
+ID_MAP_APP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/group-mappings:approve" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-mapapp-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d "{\"tenantId\":\"system-admin\",\"id\":\"${ID_MAP_ID}\",\"approver\":\"sec-lead\"}")
+if echo "${ID_MAP_APP_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/group-mappings:approve returned 200 OK"
+else
+    echo "${ID_MAP_APP_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from POST /api/v1/identity/group-mappings:approve"
+    exit 1
+fi
+
+ID_RECON_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/reconcile:trigger" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-recon-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","roster":{"activeUsers":[{"issuer":"https://curl-idp.example.com","subject":"alice-curl-sub"}],"lastCount":1}}')
+if echo "${ID_RECON_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/reconcile:trigger returned 200 OK"
+else
+    echo "${ID_RECON_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from POST /api/v1/identity/reconcile:trigger"
+    exit 1
+fi
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST 75] Identity Break-Glass Dual Custody, WIF & Audit Logs"
+echo "--------------------------------------------------------------------------------"
+ID_BG_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/break-glass:activate" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-bg-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","holderOne":"op-1","holderTwo":"op-2","reason":"curl verification"}')
+if echo "${ID_BG_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/break-glass:activate returned 200 OK"
+else
+    echo "${ID_BG_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from POST /api/v1/identity/break-glass:activate"
+    exit 1
+fi
+
+ID_WIF_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/workload-identities" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin" \
+  -H "Idempotency-Key: idem-curl-wif-$(date +%s%N)" \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"system-admin","appName":"payments-curl","envUid":"prod-us-c1","k8sSa":"payments-sa","gcpSa":"payments@idp.iam.gserviceaccount.com","spiffeId":"spiffe://idp.svc.id.goog/ns/prod-us-c1/sa/payments-sa"}')
+if echo "${ID_WIF_RESP}" | grep -q "201 Created"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/workload-identities returned 201 Created"
+else
+    echo "${ID_WIF_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/workload-identities"
+    exit 1
+fi
+
+ID_AUDIT_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/audit-logs?tenantId=system-admin" \
+  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "X-Tenant-Id: system-admin")
+if echo "${ID_AUDIT_RESP}" | grep -q "200 OK"; then
+    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/audit-logs returned 200 OK"
+else
+    echo "${ID_AUDIT_RESP}"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from GET /api/v1/identity/audit-logs"
     exit 1
 fi
 
@@ -1806,37 +1958,4 @@ if curl --noproxy "*" -s "http://127.0.0.1:8080/healthz" | grep -q "alive"; then
     fi
     cleanup_ca_test_data
     echo -e "\033[1;32m[PASS]\033[0m Cleaned up generated cost-allocation test data from PostgreSQL"
-fi
-
-echo ""
-echo "--------------------------------------------------------------------------------"
-echo "[CURL TEST 70] POST /api/v1/identity/issuers & GET /api/v1/identity/providers"
-echo "--------------------------------------------------------------------------------"
-ID_ADMIN_TOKEN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/auth/token" \
-  -H "Content-Type: application/json" \
-  -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
-  -d '{"subjectId":"id-admin-curl","tenantId":"system-admin","roles":["PlatformAdmin"],"ttlSeconds":3600}')
-ID_ADMIN_TOKEN=$(echo "${ID_ADMIN_TOKEN_RESP}" | grep -o '"accessToken":"[^"]*' | cut -d'"' -f4)
-ID_ISSUER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/issuers" \
-  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
-  -H "X-Tenant-Id: system-admin" \
-  -H "Idempotency-Key: idem-curl-iss-$(date +%s%N)" \
-  -H "Content-Type: application/json" \
-  -d '{"tenantId":"system-admin","issuerUrl":"https://curl-idp.example.com","clientId":"curl-client"}')
-if echo "${ID_ISSUER_RESP}" | grep -q "201 Created"; then
-    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/issuers returned 201 Created"
-else
-    echo "${ID_ISSUER_RESP}"
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/issuers"
-    exit 1
-fi
-ID_PROVIDERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/providers" \
-  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
-  -H "X-Tenant-Id: system-admin")
-if echo "${ID_PROVIDERS_RESP}" | grep -q "200 OK"; then
-    echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/providers returned 200 OK"
-else
-    echo "${ID_PROVIDERS_RESP}"
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from GET /api/v1/identity/providers"
-    exit 1
 fi

@@ -14,9 +14,11 @@ cd "${PROJECT_ROOT}"
 # Port configuration (avoid colliding with parallel test suites)
 CLI_PORT=38082
 CLI_ADMIN_PORT=39092
+CLI_METRICS_PORT=39093
 SECRET="real-curl-test-secret-key-production-32bytes"
 export PORT="${CLI_PORT}"
 export ADMIN_PORT="${CLI_ADMIN_PORT}"
+export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="real-curl-bootstrap-secret-32bytes"
 export REDIS_ADDR="127.0.0.1:6379"

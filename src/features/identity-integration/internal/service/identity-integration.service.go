@@ -473,37 +473,46 @@ func (s *IdentityService) SCIMSyncUser(ctx context.Context, u contracts.Identity
 }
 
 func (s *IdentityService) TriggerReconciliation(ctx context.Context, tenantID string, providedRoster *contracts.ReconciliationRoster) (int, error) {
-	var roster contracts.ReconciliationRoster
-	var err error
-	if providedRoster != nil {
-		roster = *providedRoster
-	} else if s.directory != nil {
-		roster, err = s.directory.FetchActiveRoster(ctx, tenantID)
+	return instrument.SpanResult(ctx, "identity.service.trigger_reconciliation", func(ctx context.Context) (int, error) {
+		var roster contracts.ReconciliationRoster
+		var err error
+		if providedRoster != nil {
+			roster = *providedRoster
+		} else if s.directory != nil {
+			roster, err = s.directory.FetchActiveRoster(ctx, tenantID)
+			if err != nil {
+				return 0, err
+			}
+		} else {
+			return 0, errors.NewDownstreamUnavailableError("directory client unavailable")
+		}
+		if err := rules.ValidateReconciliationRatio(len(roster.ActiveUsers), roster.LastCount, s.cfg.ReconMinRatio); err != nil {
+			instrument.AddEvent(ctx, "rule.decision",
+				attribute.String("rule.table", "reconciliation_ratio"),
+				attribute.String("rule.id", "ID-07"),
+				attribute.String("decision", "abort"),
+			)
+			return 0, err
+		}
+		activeSet := make(map[string]contracts.IdentityUser, len(roster.ActiveUsers))
+		for _, au := range roster.ActiveUsers {
+			activeSet[au.Issuer+"|"+au.Subject] = au
+		}
+		currentActive, err := s.repo.ListActiveUsers(ctx, tenantID)
 		if err != nil {
 			return 0, err
 		}
-	} else {
-		return 0, errors.NewDownstreamUnavailableError("directory client unavailable")
-	}
-	if err := rules.ValidateReconciliationRatio(len(roster.ActiveUsers), roster.LastCount, s.cfg.ReconMinRatio); err != nil {
-		return 0, err
-	}
-	activeSet := make(map[string]contracts.IdentityUser, len(roster.ActiveUsers))
-	for _, au := range roster.ActiveUsers {
-		activeSet[au.Issuer+"|"+au.Subject] = au
-	}
-	currentActive, err := s.repo.ListActiveUsers(ctx, tenantID)
-	if err != nil {
-		return 0, err
-	}
-	suspendedCount := 0
-	for _, cur := range currentActive {
-		if _, present := activeSet[cur.Issuer+"|"+cur.Subject]; !present {
-			_ = s.SuspendUser(ctx, tenantID, cur.ID, "reconciliation-job", "missing_from_idp_roster", cur.Version)
-			suspendedCount++
+		suspendedCount := 0
+		for _, cur := range currentActive {
+			if _, present := activeSet[cur.Issuer+"|"+cur.Subject]; !present {
+				if sErr := s.SuspendUser(ctx, tenantID, cur.ID, "reconciliation-job", "missing_from_idp_roster", cur.Version); sErr != nil {
+					return suspendedCount, sErr
+				}
+				suspendedCount++
+			}
 		}
-	}
-	return suspendedCount, nil
+		return suspendedCount, nil
+	}, attribute.String("app.feature", "identity-integration"), attribute.String("app.role", "service"))
 }
 
 func (s *IdentityService) CreateGroupMapping(ctx context.Context, mp contracts.GroupRoleMapping) (contracts.GroupRoleMapping, error) {
