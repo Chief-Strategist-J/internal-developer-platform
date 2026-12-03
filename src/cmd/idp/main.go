@@ -271,6 +271,17 @@ func portOpen(port string) bool {
 	return true
 }
 
+func waitForPortOpen(port string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if portOpen(port) {
+			return true
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return false
+}
+
 func startPortForwards() error {
 	pidsDir := filepath.Join(runDir(), "pids")
 	logsDir := filepath.Join(runDir(), "logs")
@@ -299,6 +310,12 @@ func startPortForwards() error {
 		}
 		_ = logFile.Close()
 		_ = os.WriteFile(filepath.Join(pidsDir, t.Name+".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+		if !waitForPortOpen(t.LocalPort, 3*time.Second) {
+			if t.Name == "postgres" || t.Name == "platform-api" {
+				return fmt.Errorf("port-forward for %s (%s:%s) failed to listen on 127.0.0.1:%s", t.Name, t.Resource, t.RemotePort, t.LocalPort)
+			}
+			fmt.Printf("[WARN] port-forward for %s did not bind 127.0.0.1:%s within 3s\n", t.Name, t.LocalPort)
+		}
 	}
 	return nil
 }
