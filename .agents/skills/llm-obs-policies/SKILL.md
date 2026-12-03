@@ -34,3 +34,11 @@ Whenever you are designing, writing, modifying, or reviewing code in any reposit
    - **Security & Governance**: `folder-structure/function-structures/security.md`, `folder-structure/function-structures/audit-logging.md`, `folder-structure/function-structures/tenancy-architecture.md`, `folder-structure/function-structures/feature-flags.md`, `folder-structure/function-structures/fleet-governance.md`, `folder-structure/function-structures/operational-commands.md`, `folder-structure/security-scanning-and-vulnerability-discovery-contract-v1.0.md`
    - **Lifecycle & Packaging**: `folder-structure/function-structures/main-file.md`, `folder-structure/function-structures/configuration.md`, `folder-structure/08-docker-file-writing-rule.md`, `folder-structure/function-structures/delivery-rollout.md`, `folder-structure/function-structures/disaster-recovery.md`
    - **Verification & Testing**: `folder-structure/09-test-writing.md`, `folder-structure/function-structures/testing-strategy.md`
+
+4. **Core Contracts** (always enforce when relevant):
+   - `folder-structure/package-feature-structure-contract-v3.0.md`
+   - `folder-structure/observability-and-debuggability-contract-v4.0.md`
+   - `folder-structure/integration-measurement-contract-v1.0.md`
+   - `folder-structure/security-scanning-and-vulnerability-discovery-contract-v1.0.md`
+   - `database/design/data-contract-v2.0.md`
+   - `database/design/contract-adoption-and-gap-register-v1.0.md`
