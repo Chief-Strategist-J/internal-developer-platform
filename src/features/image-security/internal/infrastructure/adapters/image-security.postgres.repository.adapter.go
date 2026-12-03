@@ -332,6 +332,9 @@ func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, stal
 
 func (a *PostgresRepositoryAdapter) SaveVEXStatement(ctx context.Context, tenantID string, stmt contracts.VEXStatement) error {
 	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
+			return mapPGError(err)
+		}
 		_, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
 			generatePublicID("vex"), stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
 		)
@@ -361,6 +364,9 @@ func (a *PostgresRepositoryAdapter) ListActiveVEXByDigest(ctx context.Context, t
 
 func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) error {
 	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
+			return mapPGError(err)
+		}
 		_, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
 			generatePublicID("quar"), generatePublicID("iquar"), tenantID, imageDigest, reason, playbookRef, revokedBy,
 		)

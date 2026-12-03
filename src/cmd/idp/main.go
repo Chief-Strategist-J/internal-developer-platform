@@ -227,6 +227,7 @@ func runStart() error {
 	container := clusterName() + "-control-plane"
 	fmt.Printf("[INFO] Starting %s...\n", container)
 	_ = exec.Command("docker", "start", container).Run()
+	_ = exec.Command("kind", "export", "kubeconfig", "--name", clusterName()).Run()
 
 	ctxName := "kind-" + clusterName()
 	ready := false
