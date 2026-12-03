@@ -2,11 +2,10 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MODULE (V.3 role 15, X-05, G-11)
 
  1. Role:
-    - Assembles EnvironmentManagementService with Postgres/memory repo, GCP HTTP/memory provisioner,
-      REST router, and satisfies kernel.Module.
+    - Assembles EnvironmentManagementService and EnvironmentRegistryService with Postgres/memory
+      repositories, GCP/ControlPlane HTTP/memory adapters, preview-reaper Lifecycle, and REST router.
  2. Invariants:
-    - Zero goroutines or tickers in constructors (G-11).
-    - Zero inline comments below this header.
+    - Zero goroutines or tickers in constructors (G-11); zero inline comments below this header.
 */
 package environmentmanagement
 
@@ -17,70 +16,149 @@ import (
 	"time"
 
 	restv1 "internal-developer-platform/src/features/environment-management/internal/api/rest/v1"
+	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
 	DB                     *sql.DB
+	Config                 *config.AppConfig
 	ResourceManagerBaseURL string
 	ServiceUsageBaseURL    string
 	CloudBillingBaseURL    string
 	GCPBearerToken         string
 	HTTPTimeout            time.Duration
 	Provisioner            ports.GCPProjectProvisionerPort
+	ControlPlane           ports.ControlPlanePort
 	RBACMiddleware         *middleware.RBACMiddleware
 	IdempotencyMiddleware  *middleware.IdempotencyMiddleware
 }
 
 type EnvironmentManagementModule struct {
-	svc    *service.EnvironmentManagementService
-	router *restv1.EnvironmentManagementRouter
-	routes []kernel.Route
+	svc        *service.EnvironmentManagementService
+	regSvc     *service.EnvironmentRegistryService
+	router     *restv1.EnvironmentManagementRouter
+	routes     []kernel.Route
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
-	var repo ports.ProjectRepositoryPort
-	var regRepo ports.EnvironmentRegistryRepositoryPort
-	if deps.DB != nil {
-		repo = adapters.NewPostgresRepositoryAdapter(deps.DB)
-		regRepo = adapters.NewPostgresRegistryAdapter(deps.DB)
-	} else {
-		repo = adapters.NewMemoryRepositoryAdapter()
-		regRepo = adapters.NewMemoryRegistryAdapter()
-	}
-
-	provisioner := deps.Provisioner
-	if provisioner == nil {
-		if deps.ResourceManagerBaseURL != "" || deps.ServiceUsageBaseURL != "" || deps.CloudBillingBaseURL != "" {
-			provisioner = adapters.NewGCPHTTPProvisionerAdapter(
-				deps.ResourceManagerBaseURL,
-				deps.ServiceUsageBaseURL,
-				deps.CloudBillingBaseURL,
-				deps.GCPBearerToken,
-				deps.HTTPTimeout,
-			)
-		} else {
-			provisioner = adapters.NewMemoryProjectProvisionerAdapter()
-		}
-	}
-
-	svc := service.NewEnvironmentManagementService(repo, provisioner)
-	regSvc := service.NewEnvironmentRegistryService(regRepo)
+	repo, regRepo := buildRepositories(deps.DB)
+	provisioner := buildProvisioner(deps)
+	cp := buildControlPlane(deps)
+	settings := buildSettings(deps.Config)
+	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
+	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 	handler := restv1.NewEnvironmentManagementHandler(svc)
 	regHandler := restv1.NewEnvironmentRegistryHandler(regSvc)
 	router := restv1.NewEnvironmentManagementRouter(handler, regHandler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &EnvironmentManagementModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	lc := lifecycle.NewPreviewReaperLifecycle(regSvc, time.Duration(settings.ReaperIntervalSeconds)*time.Second)
+	return &EnvironmentManagementModule{
+		svc:        svc,
+		regSvc:     regSvc,
+		router:     router,
+		routes:     router.KernelRoutes(),
+		lifecycles: []kernel.Lifecycle{lc},
+	}
+}
+
+func buildRepositories(db *sql.DB) (ports.ProjectRepositoryPort, ports.EnvironmentRegistryRepositoryPort) {
+	if db != nil {
+		return adapters.NewPostgresRepositoryAdapter(db), adapters.NewPostgresRegistryAdapter(db)
+	}
+	return adapters.NewMemoryRepositoryAdapter(), adapters.NewMemoryRegistryAdapter()
+}
+
+func buildProvisioner(deps ModuleDeps) ports.GCPProjectProvisionerPort {
+	if deps.Provisioner != nil {
+		return deps.Provisioner
+	}
+	rm, su, cb, tok, timeout := resolveGCPEndpoints(deps)
+	if rm != "" || su != "" || cb != "" {
+		return adapters.NewGCPHTTPProvisionerAdapter(rm, su, cb, tok, timeout)
+	}
+	return adapters.NewMemoryProjectProvisionerAdapter()
+}
+
+func resolveGCPEndpoints(deps ModuleDeps) (string, string, string, string, time.Duration) {
+	rm, su, cb, tok, timeout := deps.ResourceManagerBaseURL, deps.ServiceUsageBaseURL, deps.CloudBillingBaseURL, deps.GCPBearerToken, deps.HTTPTimeout
+	if deps.Config != nil {
+		em := deps.Config.EnvironmentManagement
+		if rm == "" {
+			rm = em.ResourceManagerBaseURL
+		}
+		if su == "" {
+			su = em.ServiceUsageBaseURL
+		}
+		if cb == "" {
+			cb = em.CloudBillingBaseURL
+		}
+		if tok == "" {
+			tok = em.BearerToken
+		}
+		if timeout <= 0 && em.ClientTimeoutSeconds > 0 {
+			timeout = time.Duration(em.ClientTimeoutSeconds) * time.Second
+		}
+	}
+	return rm, su, cb, tok, timeout
+}
+
+func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
+	if deps.ControlPlane != nil {
+		return deps.ControlPlane
+	}
+	if deps.Config != nil {
+		em := deps.Config.EnvironmentManagement
+		return adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
+			STSBaseURL:           em.STSBaseURL,
+			IAMCredentialsURL:    em.IAMCredentialsBaseURL,
+			OrgPolicyBaseURL:     em.OrgPolicyBaseURL,
+			AccessContextBaseURL: em.AccessContextBaseURL,
+			PAMBaseURL:           em.PAMBaseURL,
+			GitHostBaseURL:       em.GitHostBaseURL,
+			CIRunnerBaseURL:      em.CIRunnerBaseURL,
+			BearerToken:          em.BearerToken,
+			Timeout:              time.Duration(em.ClientTimeoutSeconds) * time.Second,
+		})
+	}
+	return adapters.NewMemoryControlPlaneAdapter()
+}
+
+func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
+	s := contracts.DefaultRegistrySettings()
+	if cfg == nil {
+		return s
+	}
+	em := cfg.EnvironmentManagement
+	if em.JITMaxSeconds > 0 {
+		s.JITMaxSeconds = int64(em.JITMaxSeconds)
+	}
+	if em.PromoSoakSeconds > 0 {
+		s.PromoSoakSeconds = int64(em.PromoSoakSeconds)
+	}
+	if em.ReaperIntervalSeconds > 0 {
+		s.ReaperIntervalSeconds = int64(em.ReaperIntervalSeconds)
+	}
+	if em.FlowWarnSeconds > 0 {
+		s.FlowWarnSeconds = int64(em.FlowWarnSeconds)
+	}
+	if em.TenantDefaultQuota > 0 {
+		s.TenantDefaultQuota = em.TenantDefaultQuota
+	}
+	return s
 }
 
 func (m *EnvironmentManagementModule) Name() string                         { return "environment-management" }
 func (m *EnvironmentManagementModule) Routes() []kernel.Route               { return m.routes }
 func (m *EnvironmentManagementModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *EnvironmentManagementModule) Lifecycles() []kernel.Lifecycle       { return nil }
-func (m *EnvironmentManagementModule) Provides() []string                   { return []string{"environment-management"} }
+func (m *EnvironmentManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
+func (m *EnvironmentManagementModule) Provides() []string                   { return nil }
 
 func (m *EnvironmentManagementModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
