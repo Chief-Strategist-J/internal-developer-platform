@@ -44,10 +44,13 @@ type EnvironmentManagementModule struct {
 
 func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
 	var repo ports.ProjectRepositoryPort
+	var regRepo ports.EnvironmentRegistryRepositoryPort
 	if deps.DB != nil {
 		repo = adapters.NewPostgresRepositoryAdapter(deps.DB)
+		regRepo = adapters.NewPostgresRegistryAdapter(deps.DB)
 	} else {
 		repo = adapters.NewMemoryRepositoryAdapter()
+		regRepo = adapters.NewMemoryRegistryAdapter()
 	}
 
 	provisioner := deps.Provisioner
@@ -66,8 +69,10 @@ func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
 	}
 
 	svc := service.NewEnvironmentManagementService(repo, provisioner)
+	regSvc := service.NewEnvironmentRegistryService(regRepo)
 	handler := restv1.NewEnvironmentManagementHandler(svc)
-	router := restv1.NewEnvironmentManagementRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	regHandler := restv1.NewEnvironmentRegistryHandler(regSvc)
+	router := restv1.NewEnvironmentManagementRouter(handler, regHandler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &EnvironmentManagementModule{svc: svc, router: router, routes: router.KernelRoutes()}
 }
 

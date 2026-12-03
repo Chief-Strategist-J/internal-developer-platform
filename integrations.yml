@@ -1105,6 +1105,33 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: environment-management-postgres-registry
+    class: data
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "environment-management.environment-registry.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    identity: "role:svc_environment_management"
+    secrets: ["postgres/svc_environment_management"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "env:{env_uid}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_registry"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: deployment-orchestrator-postgres
     class: data
     status: active

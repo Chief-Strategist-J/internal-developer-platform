@@ -18,18 +18,22 @@ projections: []
 ports:
   - name: repository
     adapters: [postgres, memory]
+  - name: environment-registry
+    adapters: [postgres, memory]
   - name: gcp-provisioner
     adapters: [http, memory]
 
-lifecycles: []
+lifecycles:
+  - preview-reaper
 
-tiers: [machine, postgres, rest]
+tiers: [machine, rules, postgres, rest]
 
 integrations:
   - environment-management-gcp-resourcemanager
   - environment-management-gcp-serviceusage
   - environment-management-gcp-billing
   - environment-management-postgres-store
+  - environment-management-postgres-registry
 
 deviations: []
 waivers: []
