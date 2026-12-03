@@ -103,7 +103,7 @@ func writeEnvelopeSuccess(w http.ResponseWriter, r *http.Request, meta utils.Ing
 	})
 }
 
-func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, statusOverride int, err error) {
+func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, statusOverride int, err error) error {
 	status := http.StatusBadRequest
 	code := "BAD_REQUEST"
 	retryable := false
@@ -137,16 +137,15 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 		}
 	}
 
-	logger := observability.GetLogger()
 	if status >= 500 {
-		logger.Error(r.Context(), "identity-integration handler server error",
+		instrument.Log(r.Context(), observability.LogLevelError, "identity-integration handler server error",
 			observability.String("error", msg),
 			observability.Int("http.status_code", status),
 			observability.String("http.method", r.Method),
 			observability.String("http.path", r.URL.Path),
 		)
 	} else {
-		logger.Warn(r.Context(), "identity-integration handler client error",
+		instrument.Log(r.Context(), observability.LogLevelWarn, "identity-integration handler client error",
 			observability.String("error", msg),
 			observability.Int("http.status_code", status),
 			observability.String("http.method", r.Method),
@@ -167,6 +166,7 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 		},
 		Meta: utils.BuildResponseMeta(meta),
 	})
+	return err
 }
 
 func decodeClosedJSON(r *http.Request, dst any) error {
@@ -289,8 +289,7 @@ func (h *IdentityHandler) HandleOIDCAuthorize(w http.ResponseWriter, r *http.Req
 		verifier := strings.TrimSpace(r.URL.Query().Get("code_verifier"))
 		res, err := h.svc.BuildOIDCAuthorizePayload(ctx, meta.TenantID, issuerURL, redirectURI, verifier)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		http.SetCookie(w, &http.Cookie{
 			Name:     "idp_oidc_state",
@@ -331,21 +330,18 @@ func (h *IdentityHandler) HandleOIDCCallback(w http.ResponseWriter, r *http.Requ
 			req.RawIDToken = strings.TrimSpace(q.Get("id_token"))
 		} else {
 			if err := decodeClosedJSON(r, &req); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 			}
 		}
 		if c, cErr := r.Cookie("idp_oidc_state"); cErr == nil && strings.TrimSpace(c.Value) != "" {
 			if req.State == "" || c.Value != req.State {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, errors.NewValidationError("CSRF violation: OIDC pre-session cookie state mismatch"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, errors.NewValidationError("CSRF violation: OIDC pre-session cookie state mismatch"))
 			}
 		}
 		tenant := effectiveTenant(meta, req.TenantID)
 		sess, usr, err := h.svc.CompleteOIDCCallbackWithToken(ctx, tenant, req.IssuerURL, req.Code, req.RedirectURI, req.PKCEVerifier, req.State, req.ExpectedNonce, req.RawIDToken, req.Claims)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		http.SetCookie(w, &http.Cookie{
 			Name:     "idp_session_id",
@@ -369,13 +365,11 @@ func (h *IdentityHandler) HandleSessionsRefresh(w http.ResponseWriter, r *http.R
 	_ = instrument.Span(r.Context(), "identity.sessions.refresh.handler", func(ctx context.Context) error {
 		var req sessionRefRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		sess, err := h.svc.RefreshSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, sess, sess.Version)
 		return nil
@@ -387,16 +381,14 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 	_ = instrument.Span(r.Context(), "identity.sessions.logout.handler", func(ctx context.Context) error {
 		var req sessionRefRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		reason := req.Reason
 		if reason == "" {
 			reason = "user_logout"
 		}
 		if err := h.svc.RevokeSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, reason); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "sessionId": req.SessionID}, 0)
 		return nil
@@ -408,15 +400,13 @@ func (h *IdentityHandler) HandleOIDCBackchannelLogout(w http.ResponseWriter, r *
 	_ = instrument.Span(r.Context(), "identity.oidc.backchannel_logout.handler", func(ctx context.Context) error {
 		var sig contracts.SignalEvent
 		if err := decodeClosedJSON(r, &sig); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		if sig.Source == "" {
 			sig.Source = "oidc-backchannel-logout"
 		}
 		if err := h.svc.IngestSecuritySignal(ctx, meta.TenantID, sig); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"accepted": true}, 0)
 		return nil
@@ -428,15 +418,13 @@ func (h *IdentityHandler) HandleSSFEvents(w http.ResponseWriter, r *http.Request
 	_ = instrument.Span(r.Context(), "identity.ssf.events.handler", func(ctx context.Context) error {
 		var sig contracts.SignalEvent
 		if err := decodeClosedJSON(r, &sig); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		if sig.Source == "" {
 			sig.Source = "ssf-receiver"
 		}
 		if err := h.svc.IngestSecuritySignal(ctx, meta.TenantID, sig); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusAccepted, map[string]any{"processed": true}, 0)
 		return nil
@@ -449,22 +437,19 @@ func (h *IdentityHandler) HandleSCIMUsers(w http.ResponseWriter, r *http.Request
 		if r.Method == http.MethodGet {
 			users, err := h.svc.ListActiveUsers(ctx, meta.TenantID)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, users, 0)
 			return nil
 		}
 		var u contracts.IdentityUser
 		if err := decodeClosedJSON(r, &u); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		u.TenantID = effectiveTenant(meta, u.TenantID)
 		saved, err := h.svc.SCIMSyncUser(ctx, u)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, saved, saved.Version)
 		return nil
@@ -478,12 +463,10 @@ func (h *IdentityHandler) HandleSCIMUserByID(w http.ResponseWriter, r *http.Requ
 		if r.Method == http.MethodGet {
 			usr, err := h.svc.GetUserByID(ctx, meta.TenantID, id)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			if usr == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, usr, usr.Version)
 			return nil
@@ -494,23 +477,20 @@ func (h *IdentityHandler) HandleSCIMUserByID(w http.ResponseWriter, r *http.Requ
 				expected = v
 			}
 			if err := h.svc.SuspendUser(ctx, meta.TenantID, id, effectiveActor(meta, ""), "scim_delete", expected); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"suspended": true, "id": id}, 0)
 			return nil
 		}
 		var u contracts.IdentityUser
 		if err := decodeClosedJSON(r, &u); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		u.TenantID = effectiveTenant(meta, u.TenantID)
 		u.ID = id
 		saved, err := h.svc.SCIMSyncUser(ctx, u)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, saved, saved.Version)
 		return nil
@@ -523,21 +503,18 @@ func (h *IdentityHandler) HandleSCIMGroups(w http.ResponseWriter, r *http.Reques
 		if r.Method == http.MethodGet {
 			maps, err := h.svc.ListGroupMappings(ctx, meta.TenantID)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, maps, 0)
 			return nil
 		}
 		var req scimGroupRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		res, err := h.svc.SyncSCIMGroup(ctx, effectiveTenant(meta, req.TenantID), req.GroupID, req.DisplayName)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, res, 0)
 		return nil
@@ -550,8 +527,7 @@ func (h *IdentityHandler) HandleSCIMGroupByID(w http.ResponseWriter, r *http.Req
 		id := extractPathSegment(r.URL.Path, "/api/v1/identity/scim/v2/Groups/")
 		res, err := h.svc.SyncSCIMGroup(ctx, meta.TenantID, id, id)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, res, 0)
 		return nil
@@ -563,13 +539,11 @@ func (h *IdentityHandler) HandleReconcileTrigger(w http.ResponseWriter, r *http.
 	_ = instrument.Span(r.Context(), "identity.reconcile.trigger.handler", func(ctx context.Context) error {
 		var req reconcileTriggerRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		suspended, err := h.svc.TriggerReconciliation(ctx, effectiveTenant(meta, req.TenantID), req.Roster)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"suspendedCount": suspended}, 0)
 		return nil
@@ -582,22 +556,19 @@ func (h *IdentityHandler) HandleGroupMappings(w http.ResponseWriter, r *http.Req
 		if r.Method == http.MethodGet {
 			items, err := h.svc.ListGroupMappings(ctx, meta.TenantID)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, items, 0)
 			return nil
 		}
 		var mp contracts.GroupRoleMapping
 		if err := decodeClosedJSON(r, &mp); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		mp.TenantID = effectiveTenant(meta, mp.TenantID)
 		created, err := h.svc.CreateGroupMapping(ctx, mp)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, created, created.Version)
 		return nil
@@ -614,14 +585,12 @@ func (h *IdentityHandler) HandleGroupMappingByID(w http.ResponseWriter, r *http.
 		}
 		if r.Method == http.MethodDelete {
 			if err := h.svc.RevokeGroupMapping(ctx, meta.TenantID, id, effectiveActor(meta, ""), expected); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "id": id}, 0)
 			return nil
 		}
-		writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
-		return nil
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
 	})
 }
 
@@ -630,8 +599,7 @@ func (h *IdentityHandler) HandleGroupMappingsApprove(w http.ResponseWriter, r *h
 	_ = instrument.Span(r.Context(), "identity.group_mappings.approve.handler", func(ctx context.Context) error {
 		var req approveByIDRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		ver := req.ExpectedVersion
 		if v, ok := parseIfMatchVersion(meta.IfMatch); ok {
@@ -643,8 +611,7 @@ func (h *IdentityHandler) HandleGroupMappingsApprove(w http.ResponseWriter, r *h
 			if meta.IfMatch != "" && errors.IsConflictError(err) {
 				statusOverride = http.StatusPreconditionFailed
 			}
-			writeEnvelopeError(w, r.WithContext(ctx), meta, statusOverride, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, statusOverride, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, res, res.Version)
 		return nil
@@ -656,8 +623,7 @@ func (h *IdentityHandler) HandleProviders(w http.ResponseWriter, r *http.Request
 	_ = instrument.Span(r.Context(), "identity.providers.list.handler", func(ctx context.Context) error {
 		items, err := h.svc.ListIssuers(ctx, meta.TenantID)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, items, 0)
 		return nil
@@ -670,22 +636,19 @@ func (h *IdentityHandler) HandleIssuers(w http.ResponseWriter, r *http.Request) 
 		if r.Method == http.MethodGet {
 			items, err := h.svc.ListIssuers(ctx, meta.TenantID)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, items, 0)
 			return nil
 		}
 		var iss contracts.IdentityIssuer
 		if err := decodeClosedJSON(r, &iss); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		iss.TenantID = effectiveTenant(meta, iss.TenantID)
 		saved, err := h.svc.RegisterIssuer(ctx, iss)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, saved, saved.Version)
 		return nil
@@ -699,12 +662,10 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 		if r.Method == http.MethodGet {
 			usr, err := h.svc.GetUserByID(ctx, meta.TenantID, id)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			if usr == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, usr, usr.Version)
 			return nil
@@ -715,8 +676,7 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 				ver = 0
 			}
 			if err := h.svc.SuspendUser(ctx, meta.TenantID, id, effectiveActor(meta, ""), "user_deleted", ver); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"suspended": true, "id": id}, 0)
 			return nil
@@ -724,41 +684,34 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 		if r.Method == http.MethodPatch {
 			ifVer, hasIfMatch := parseIfMatchVersion(meta.IfMatch)
 			if !hasIfMatch {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionFailed, errors.NewConflictError("If-Match header with numeric ETag version required for PATCH"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionFailed, errors.NewConflictError("If-Match header with numeric ETag version required for PATCH"))
 			}
 			var req userPatchRequest
 			if err := decodeClosedJSON(r, &req); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 			}
 			usr, err := h.svc.GetUserByID(ctx, meta.TenantID, id)
 			if err != nil || usr == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
 			}
 			if usr.Version != ifVer {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionFailed, errors.NewConflictError("ETag mismatch"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionFailed, errors.NewConflictError("ETag mismatch"))
 			}
 			if strings.EqualFold(req.Status, string(contracts.UserStatusActive)) {
 				updated, err := h.svc.ApproveUser(ctx, meta.TenantID, id, effectiveActor(meta, ""), ifVer)
 				if err != nil {
-					writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-					return nil
+					return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 				}
 				writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, updated, updated.Version)
 				return nil
 			}
 			if err := h.svc.SuspendUser(ctx, meta.TenantID, id, effectiveActor(meta, ""), req.Reason, ifVer); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"id": id, "status": "SUSPENDED"}, ifVer+1)
 			return nil
 		}
-		writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
-		return nil
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
 	})
 }
 
@@ -767,8 +720,7 @@ func (h *IdentityHandler) HandleUsersApprove(w http.ResponseWriter, r *http.Requ
 	_ = instrument.Span(r.Context(), "identity.users.approve.handler", func(ctx context.Context) error {
 		var req approveByIDRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		userID := req.UserID
 		if userID == "" {
@@ -784,8 +736,7 @@ func (h *IdentityHandler) HandleUsersApprove(w http.ResponseWriter, r *http.Requ
 			if meta.IfMatch != "" && errors.IsConflictError(err) {
 				statusOverride = http.StatusPreconditionFailed
 			}
-			writeEnvelopeError(w, r.WithContext(ctx), meta, statusOverride, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, statusOverride, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, updated, updated.Version)
 		return nil
@@ -798,8 +749,7 @@ func (h *IdentityHandler) HandleSessions(w http.ResponseWriter, r *http.Request)
 		userID := strings.TrimSpace(r.URL.Query().Get("userId"))
 		items, err := h.svc.ListUserSessions(ctx, meta.TenantID, userID)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, items, 0)
 		return nil
@@ -813,26 +763,22 @@ func (h *IdentityHandler) HandleSessionByID(w http.ResponseWriter, r *http.Reque
 		if r.Method == http.MethodGet {
 			sess, err := h.svc.GetSession(ctx, meta.TenantID, sid)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			if sess == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, sess, sess.Version)
 			return nil
 		}
 		if r.Method == http.MethodDelete {
 			if err := h.svc.RevokeSession(ctx, meta.TenantID, sid, "admin_revoke"); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "sessionId": sid}, 0)
 			return nil
 		}
-		writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
-		return nil
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
 	})
 }
 
@@ -843,22 +789,19 @@ func (h *IdentityHandler) HandleCITrust(w http.ResponseWriter, r *http.Request) 
 			id := strings.TrimSpace(r.URL.Query().Get("id"))
 			item, err := h.svc.GetCITrust(ctx, meta.TenantID, id)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, item, 0)
 			return nil
 		}
 		var trust contracts.CITrustPolicy
 		if err := decodeClosedJSON(r, &trust); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		trust.TenantID = effectiveTenant(meta, trust.TenantID)
 		created, err := h.svc.RegisterCITrust(ctx, trust)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, created, created.Version)
 		return nil
@@ -879,8 +822,7 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 			}
 			approved, err := h.svc.ApproveCITrust(ctx, effectiveTenant(meta, req.TenantID), id, effectiveActor(meta, req.Approver), ver)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, approved, approved.Version)
 			return nil
@@ -889,12 +831,10 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 		if r.Method == http.MethodGet {
 			item, err := h.svc.GetCITrust(ctx, meta.TenantID, id)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			if item == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("ci-trust not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("ci-trust not found"))
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, item, item.Version)
 			return nil
@@ -905,14 +845,12 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 				expected = v
 			}
 			if err := h.svc.RevokeCITrust(ctx, meta.TenantID, id, effectiveActor(meta, ""), expected); err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "id": id}, 0)
 			return nil
 		}
-		writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
-		return nil
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
 	})
 }
 
@@ -921,14 +859,12 @@ func (h *IdentityHandler) HandleTokensExchange(w http.ResponseWriter, r *http.Re
 	_ = instrument.Span(r.Context(), "identity.tokens.exchange.handler", func(ctx context.Context) error {
 		var req contracts.TokenExchangeRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		req.TenantID = effectiveTenant(meta, req.TenantID)
 		res, err := h.svc.ExchangeToken(ctx, req)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, res, 0)
 		return nil
@@ -940,12 +876,10 @@ func (h *IdentityHandler) HandleMFAStepUp(w http.ResponseWriter, r *http.Request
 	_ = instrument.Span(r.Context(), "identity.mfa.step_up.handler", func(ctx context.Context) error {
 		var req mfaStepUpRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		if err := h.svc.RecordMFAStepUp(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, req.AMR); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"steppedUp": true, "sessionId": req.SessionID}, 0)
 		return nil
@@ -957,12 +891,10 @@ func (h *IdentityHandler) HandleBreakglassActivate(w http.ResponseWriter, r *htt
 	_ = instrument.Span(r.Context(), "identity.breakglass.activate.handler", func(ctx context.Context) error {
 		var req breakglassRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		if err := h.svc.ActivateBreakglass(ctx, effectiveTenant(meta, req.TenantID), req.HolderOne, req.HolderTwo, req.Reason); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"activated": true}, 0)
 		return nil
@@ -977,26 +909,22 @@ func (h *IdentityHandler) HandleWorkloadIdentities(w http.ResponseWriter, r *htt
 			envUID := strings.TrimSpace(r.URL.Query().Get("envUid"))
 			b, err := h.svc.ResolveWorkloadIdentity(ctx, meta.TenantID, appName, envUID)
 			if err != nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 			}
 			if b == nil {
-				writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("workload identity binding not found"))
-				return nil
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("workload identity binding not found"))
 			}
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, b, b.Version)
 			return nil
 		}
 		var b contracts.WorkloadIdentityBinding
 		if err := decodeClosedJSON(r, &b); err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		b.TenantID = effectiveTenant(meta, b.TenantID)
 		saved, err := h.svc.RegisterWorkloadIdentity(ctx, b)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusCreated, saved, saved.Version)
 		return nil
@@ -1008,8 +936,7 @@ func (h *IdentityHandler) HandleAuditLogs(w http.ResponseWriter, r *http.Request
 	_ = instrument.Span(r.Context(), "identity.audit_logs.handler", func(ctx context.Context) error {
 		events, err := h.svc.ListAuditEvents(ctx, meta.TenantID)
 		if err != nil {
-			writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			return nil
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, events, 0)
 		return nil

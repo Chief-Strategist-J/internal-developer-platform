@@ -116,6 +116,7 @@ func ensureKindCluster() error {
 	if exists {
 		fmt.Printf("[INFO] Kind cluster '%s' exists; ensuring control-plane is running...\n", name)
 		_ = exec.Command("docker", "start", name+"-control-plane").Run()
+		_ = exec.Command("kind", "export", "kubeconfig", "--name", name).Run()
 		for i := 0; i < 30; i++ {
 			if exec.Command("kubectl", "cluster-info", "--context", "kind-"+name).Run() == nil {
 				break

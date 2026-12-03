@@ -17,12 +17,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	restv1 "internal-developer-platform/src/features/identity-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/identity-integration/internal/service"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -145,18 +149,31 @@ func (l *directoryReconciliationLifecycle) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
 	l.ready.Store(true)
-	go func() {
+	instrument.Launch(runCtx, func(loopCtx context.Context) {
 		ticker := time.NewTicker(l.interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-runCtx.Done():
+			case <-loopCtx.Done():
 				return
 			case <-ticker.C:
-				_, _ = l.svc.TriggerReconciliation(runCtx, "default", nil)
+				if spanErr := instrument.Span(loopCtx, "identity.lifecycle.reconcile.run", func(iterCtx context.Context) error {
+					_, recErr := l.svc.TriggerReconciliation(iterCtx, "default", nil)
+					if recErr != nil {
+						instrument.Log(iterCtx, observability.LogLevelError, "directory reconciliation run failed",
+							observability.String("error", recErr.Error()),
+						)
+						return recErr
+					}
+					return nil
+				}, attribute.String("app.feature", "identity-integration"), attribute.String("app.role", "lifecycle")); spanErr != nil {
+					instrument.Log(loopCtx, observability.LogLevelWarn, "directory reconciliation iteration ended with error",
+						observability.String("error", spanErr.Error()),
+					)
+				}
 			}
 		}
-	}()
+	})
 	return nil
 }
 

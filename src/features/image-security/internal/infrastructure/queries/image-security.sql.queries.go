@@ -11,6 +11,11 @@ package queries
 const (
 	SetTenantContext = `SELECT set_config('app.current_tenant', $1, true)`
 
+	UpsertTenantRef = `
+		INSERT INTO image_security.tenant_ref (tenant_id)
+		VALUES ($1)
+		ON CONFLICT (tenant_id) DO NOTHING`
+
 	SelectActiveWaiver = `
 		SELECT id, cve_id, approved_by, reason, compensating_controls, expires_at
 		FROM image_security.security_waivers
