@@ -45,6 +45,10 @@ type IdentityBridgeProvider interface {
 	ResolveWorkloadIdentity(ctx context.Context, req WorkloadIdentityRequest) (WorkloadIdentityResult, error)
 }
 
+type DownstreamRevocationGuard interface {
+	RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+}
+
 func NewModule(deps ModuleDeps) *IdentityModule {
 	return BuildModule(deps)
 }

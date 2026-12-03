@@ -37,6 +37,7 @@ type IdentityService struct {
 	wif         ports.GCPWIFClientPort
 	jwks        ports.JWKSClientPort
 	gitHost     ports.GitHostResolverPort
+	revoker     ports.DownstreamRevocationPort
 	cfg         config.IdentityConfig
 	jwksMu      sync.RWMutex
 	jwksKeys    map[string]map[string]crypto.PublicKey
@@ -79,6 +80,10 @@ func NewIdentityService(repo ports.IdentityRepositoryPort, oidc ports.OIDCProvid
 func (s *IdentityService) SetJWKSAndGitHost(jwks ports.JWKSClientPort, gitHost ports.GitHostResolverPort) {
 	s.jwks = jwks
 	s.gitHost = gitHost
+}
+
+func (s *IdentityService) SetDownstreamRevoker(revoker ports.DownstreamRevocationPort) {
+	s.revoker = revoker
 }
 
 func newID(prefix string) string {
@@ -378,6 +383,9 @@ func (s *IdentityService) SuspendUser(ctx context.Context, tenantID, userID, act
 		return err
 	}
 	_ = s.repo.RevokeSubjectSessions(ctx, tenantID, u.Issuer, u.Subject, reason, time.Now().UTC())
+	if s.revoker != nil {
+		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, u.Subject, "", reason)
+	}
 	s.audit(ctx, tenantID, actor, "user.suspended", u.ID, reason)
 	s.audit(ctx, tenantID, actor, "session.revoked_with_pam_and_streams", u.Subject, reason)
 	return nil
@@ -408,6 +416,9 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 			IssuedAt:  markerIssued,
 			ExpiresAt: exp,
 		})
+		if s.revoker != nil {
+			_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, sig.Subject, sig.SessionID, sig.Source)
+		}
 		s.audit(ctx, tenantID, sig.Source, "session.revoked_with_pam_and_streams", sig.SessionID, sig.EventType)
 		return s.repo.RevokeSession(ctx, tenantID, sig.SessionID, sig.Source, now)
 	}
@@ -421,6 +432,9 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 			IssuedAt:  markerIssued,
 			ExpiresAt: exp,
 		})
+		if s.revoker != nil {
+			_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, sig.Subject, "", sig.Source)
+		}
 		s.audit(ctx, tenantID, sig.Source, "session.revoked_with_pam_and_streams", sig.Subject, sig.EventType)
 	}
 	return s.repo.RevokeSubjectSessions(ctx, tenantID, sig.Issuer, sig.Subject, sig.Source, now)
@@ -729,6 +743,9 @@ func (s *IdentityService) ListUserSessions(ctx context.Context, tenantID, userID
 }
 
 func (s *IdentityService) RevokeSession(ctx context.Context, tenantID, sessionID, reason string) error {
+	if s.revoker != nil {
+		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, "", sessionID, reason)
+	}
 	return s.repo.RevokeSession(ctx, tenantID, sessionID, reason, time.Now().UTC())
 }
 

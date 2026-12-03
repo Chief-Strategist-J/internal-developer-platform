@@ -135,6 +135,7 @@ func describeService() chassis.ServiceSpec {
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})
+			identityRBACBridge := bridges.NewIdentityRBACRevocationBridge(rbacMod.RevocationProvider())
 			identityMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 				DB:                    deps.DB,
 				Config:                deps.Config,
@@ -142,6 +143,7 @@ func describeService() chassis.ServiceSpec {
 				WIFBaseURL:            deps.Config.Identity.WIFBaseURL,
 				GitHostBaseURL:        deps.Config.Identity.GitHostBaseURL,
 				BearerToken:           deps.Config.Identity.ClientBearerToken,
+				DownstreamRevoker:     identityRBACBridge,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})

@@ -61,6 +61,10 @@ type GitHostResolverPort interface {
 	ResolveRepositoryID(ctx context.Context, repoSlug string) (string, error)
 }
 
+type DownstreamRevocationPort interface {
+	RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+}
+
 type OIDCProviderPort interface {
 	ExchangeCode(ctx context.Context, issuerURL, clientID, code, redirectURI, pkceVerifier string) (contracts.OIDCTokenClaims, error)
 }

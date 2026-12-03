@@ -365,3 +365,69 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 		t.Fatalf("expected fail-closed error when WorkloadIdentityBridge kill switch enabled")
 	}
 }
+
+type stubRBACRevoker struct {
+	called bool
+	tenant string
+	sub    string
+	sid    string
+	reason string
+}
+
+func (s *stubRBACRevoker) ForceRevokeIdentitySession(_ context.Context, tenantID, subjectID, sessionID, reason string) error {
+	s.called = true
+	s.tenant = tenantID
+	s.sub = subjectID
+	s.sid = sessionID
+	s.reason = reason
+	return nil
+}
+
+func TestIdentityRBACRevocationBridge(t *testing.T) {
+	rev := &stubRBACRevoker{}
+	bridge := bridges.NewIdentityRBACRevocationBridge(rev)
+	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DownstreamRevoker: bridge,
+	})
+	idMux := http.NewServeMux()
+	idMod.RegisterRoutes(idMux)
+
+	issBody, _ := json.Marshal(map[string]any{
+		"tenantId": "t-rev", "issuerUrl": "https://rev-idp.example.com", "clientId": "c-rev",
+	})
+	issRec := httptest.NewRecorder()
+	idMux.ServeHTTP(issRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/issuers", bytes.NewReader(issBody)))
+	if issRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 issuer, got %d", issRec.Code)
+	}
+
+	scimBody, _ := json.Marshal(map[string]any{
+		"tenantId": "t-rev", "issuer": "https://rev-idp.example.com", "subject": "alice-rev", "status": "ACTIVE",
+	})
+	scimRec := httptest.NewRecorder()
+	idMux.ServeHTTP(scimRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/scim/v2/Users", bytes.NewReader(scimBody)))
+	if scimRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 scim user, got %d", scimRec.Code)
+	}
+	var scimEnv struct {
+		Data map[string]any `json:"data"`
+	}
+	_ = json.Unmarshal(scimRec.Body.Bytes(), &scimEnv)
+	uid := scimEnv.Data["id"].(string)
+
+	delRec := httptest.NewRecorder()
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/users/"+uid, nil)
+	delReq.Header.Set("X-Tenant-Id", "t-rev")
+	idMux.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 suspend user, got %d body=%s", delRec.Code, delRec.Body.String())
+	}
+	if !rev.called || rev.sub != "alice-rev" || rev.tenant != "t-rev" {
+		t.Fatalf("expected DownstreamRevoker bridge invoked for alice-rev, got %+v", rev)
+	}
+
+	bridge.SetDisabled(true)
+	if err := bridge.RevokeSessionAndPAMGrants(context.Background(), "t-rev", "alice-rev", "s1", "kill"); err == nil {
+		t.Fatal("expected kill-switched IdentityRBACRevocationBridge to fail closed")
+	}
+}

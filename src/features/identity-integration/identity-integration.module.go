@@ -39,6 +39,7 @@ type ModuleDeps struct {
 	WIF                   ports.GCPWIFClientPort
 	JWKS                  ports.JWKSClientPort
 	GitHost               ports.GitHostResolverPort
+	DownstreamRevoker     DownstreamRevocationGuard
 	Repo                  ports.IdentityRepositoryPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
@@ -93,6 +94,9 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 
 	svc := service.NewIdentityService(repo, oidc, dir, wif, cfg)
 	svc.SetJWKSAndGitHost(jwks, gitHost)
+	if deps.DownstreamRevoker != nil {
+		svc.SetDownstreamRevoker(deps.DownstreamRevoker)
+	}
 	handler := restv1.NewIdentityHandler(svc)
 	router := restv1.NewIdentityRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 
