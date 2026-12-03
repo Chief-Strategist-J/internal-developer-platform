@@ -40,3 +40,7 @@ type RBACBridgeProvider interface {
 	EvaluateTaskLease(ctx context.Context, req TaskLeaseEvalRequest) (TaskLeaseEvalResult, error)
 	EvaluateAsyncJobDrift(ctx context.Context, subjectID string, jti string, queueLatency time.Duration) (AsyncJobDriftEvalResult, error)
 }
+
+type RBACRevocationProvider interface {
+	ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+}
