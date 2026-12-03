@@ -1,0 +1,313 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY TESTS (V.3 role 16)
+
+ 1. Role:
+    - Verifies EnvironmentClass, EnvironmentType, Environment, EphemeralPreview,
+      CrossEnvFlow, Promotion, and AccessRequest lifecycles and invariants EM-01..EM-18.
+ 2. Invariants:
+    - Zero inline comments below this header.
+*/
+package tests
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	envmgmt "internal-developer-platform/src/features/environment-management"
+	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/shared/constants"
+)
+
+func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
+	ctx := context.Background()
+	regRepo := adapters.NewMemoryRegistryAdapter()
+	regSvc := service.NewEnvironmentRegistryService(regRepo)
+
+	ttlMax := int64(3600)
+	nonprodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID:                     "class-nonprod",
+		Name:                   "nonprod",
+		FolderID:               "folders/111",
+		AllowedRegions:         []string{"us-central1", "us-east1"},
+		PerimeterID:            "accessPolicies/1/servicePerimeters/nonprod",
+		TTLMaxSeconds:          &ttlMax,
+		DataPolicy:             "synthetic-only",
+		GuardrailBundleVersion: "v1.0.0",
+	})
+	require.NoError(t, err)
+
+	prodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID:                     "class-prod",
+		Name:                   "prod",
+		FolderID:               "folders/222",
+		AllowedRegions:         []string{"us-central1"},
+		PerimeterID:            "accessPolicies/1/servicePerimeters/prod",
+		DataPolicy:             "production",
+		GuardrailBundleVersion: "v1.0.0",
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
+		ID:       "type-dev",
+		Name:     "dev",
+		ClassRef: nonprodClass.ID,
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
+		ID:            "type-prod",
+		Name:          "prod",
+		ClassRef:      prodClass.ID,
+		PromotionFrom: []string{"dev"},
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a",
+		AppRef:    "app-1",
+		TypeRef:   "type-dev",
+		Mode:      contracts.EnvironmentModeCreate,
+		Regions:   []string{"eu-west1"},
+	})
+	require.Error(t, err)
+
+	devEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a",
+		AppRef:    "app-1",
+		TypeRef:   "type-dev",
+		Mode:      contracts.EnvironmentModeCreate,
+		Regions:   []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateReady, devEnv.State)
+
+	prodEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a",
+		AppRef:    "app-1",
+		TypeRef:   "type-prod",
+		Mode:      contracts.EnvironmentModeCreate,
+		Regions:   []string{"us-central1"},
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.CreateFlow(ctx, contracts.CreateFlowRequest{
+		SourceEnv:  devEnv.EnvUID,
+		TargetEnv:  prodEnv.EnvUID,
+		Kind:       contracts.FlowKindSharedService,
+		Services:   []string{"storage.googleapis.com"},
+		Methods:    []string{"GetObject"},
+		Identities: []string{"sa@proj.iam.gserviceaccount.com"},
+		Direction:  "egress",
+		TTLSeconds: 600,
+	})
+	require.Error(t, err)
+
+	promo, err := regSvc.CreatePromotion(ctx, prodEnv.EnvUID, contracts.CreatePromotionRequest{
+		SourceEnv: devEnv.EnvUID,
+		Digest:    "sha256:abcdef1234567890",
+		PlanHash:  "plan-hash-1",
+		Requester: "alice@example.com",
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.ApprovePromotion(ctx, promo.ID, contracts.ApprovePromotionRequest{
+		Approver: "alice@example.com",
+		PlanHash: "plan-hash-1",
+	})
+	require.Error(t, err)
+
+	approvedPromo, err := regSvc.ApprovePromotion(ctx, promo.ID, contracts.ApprovePromotionRequest{
+		Approver: "bob@example.com",
+		PlanHash: "plan-hash-1",
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.PromotionStateApproved, approvedPromo.State)
+
+	preview, err := regSvc.CreatePreview(ctx, contracts.CreatePreviewRequest{
+		TenantRef:  "tenant-a",
+		AppRef:     "app-1",
+		PRRef:      "pr-42",
+		TypeRef:    "type-dev",
+		TTLSeconds: 7200,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(3600), preview.TTLSeconds)
+
+	reaped, err := regSvc.ReapExpiredPreviews(ctx, time.Now().UTC().Add(2*time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, 1, reaped)
+
+	grant, err := regSvc.CreateAccessRequest(ctx, prodEnv.EnvUID, contracts.CreateAccessRequest{
+		Requester:       "oncall@example.com",
+		Role:            "roles/viewer",
+		Justification:   "INC-123",
+		DurationSeconds: 1800,
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.AccessGrantStateActive, grant.State)
+}
+
+func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
+	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	body, _ := json.Marshal(contracts.EnvironmentClass{
+		ID:                     "class-nonprod",
+		Name:                   "nonprod",
+		FolderID:               "folders/111",
+		AllowedRegions:         []string{"us-central1"},
+		PerimeterID:            "p-1",
+		GuardrailBundleVersion: "v1",
+	})
+	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvClasses, nil)
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+
+	typeBody, _ := json.Marshal(contracts.EnvironmentType{
+		ID:            "type-dev",
+		Name:          "dev",
+		ClassRef:      "class-nonprod",
+		PromotionFrom: []string{},
+	})
+	typeReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewReader(typeBody))
+	typeRec := httptest.NewRecorder()
+	mux.ServeHTTP(typeRec, typeReq)
+	require.Equal(t, http.StatusOK, typeRec.Code)
+
+	planBody, _ := json.Marshal(contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a",
+		AppRef:    "app-1",
+		TypeRef:   "type-dev",
+		Mode:      contracts.EnvironmentModeCreate,
+		Regions:   []string{"us-central1"},
+	})
+	planReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPlan, bytes.NewReader(planBody))
+	planRec := httptest.NewRecorder()
+	mux.ServeHTTP(planRec, planReq)
+	require.Equal(t, http.StatusOK, planRec.Code)
+
+	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewReader(planBody))
+	envRec := httptest.NewRecorder()
+	mux.ServeHTTP(envRec, envReq)
+	require.Equal(t, http.StatusAccepted, envRec.Code)
+
+	var createdEnv contracts.Environment
+	require.NoError(t, json.Unmarshal(envRec.Body.Bytes(), &createdEnv))
+	require.NotEmpty(t, createdEnv.EnvUID)
+
+	auditReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/audit", nil)
+	auditRec := httptest.NewRecorder()
+	mux.ServeHTTP(auditRec, auditReq)
+	require.Equal(t, http.StatusOK, auditRec.Code)
+
+	accessBody, _ := json.Marshal(contracts.CreateAccessRequest{
+		Requester:       "dev@example.com",
+		Role:            "roles/viewer",
+		Justification:   "INC-456",
+		DurationSeconds: 600,
+	})
+	accReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/access-requests", bytes.NewReader(accessBody))
+	accRec := httptest.NewRecorder()
+	mux.ServeHTTP(accRec, accReq)
+	require.Equal(t, http.StatusCreated, accRec.Code)
+
+	retireReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+":retire", nil)
+	retireRec := httptest.NewRecorder()
+	mux.ServeHTTP(retireRec, retireReq)
+	require.Equal(t, http.StatusAccepted, retireRec.Code)
+
+	tfCfg, err := rules.RenderTerraformConfig(createdEnv, contracts.EnvironmentClass{
+		ID:          "class-nonprod",
+		FolderID:    "folders/111",
+		PerimeterID: "p-1",
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, tfCfg.AdditiveIAMOnly)
+	require.True(t, tfCfg.StateLocked)
+	require.NotEmpty(t, tfCfg.ConfigDigestHash)
+}
+
+func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	defer otel.SetTracerProvider(prev)
+
+	ctx := context.Background()
+	regRepo := adapters.NewMemoryRegistryAdapter()
+	regSvc := service.NewEnvironmentRegistryService(regRepo)
+
+	_, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID:                     "class-nonprod",
+		Name:                   "nonprod",
+		FolderID:               "folders/111",
+		AllowedRegions:         []string{"us-central1"},
+		PerimeterID:            "p-1",
+		GuardrailBundleVersion: "v1",
+	})
+	require.NoError(t, err)
+	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
+		ID:       "type-dev",
+		Name:     "dev",
+		ClassRef: "class-nonprod",
+	})
+	require.NoError(t, err)
+
+	_, err = regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a",
+		AppRef:    "app-1",
+		TypeRef:   "type-dev",
+		Mode:      contracts.EnvironmentModeCreate,
+		Regions:   []string{"us-central1"},
+	})
+	require.NoError(t, err)
+
+	spans := sr.Ended()
+	require.GreaterOrEqual(t, len(spans), 2)
+	var foundCreate, foundPlan bool
+	for _, sp := range spans {
+		if sp.Name() == "environment-management.service.create_or_adopt" {
+			foundCreate = true
+		}
+		if sp.Name() == "environment-management.service.plan" {
+			foundPlan = true
+		}
+		var hasCodeFunc, hasCodeFile, hasCodeLine bool
+		for _, attr := range sp.Attributes() {
+			switch attr.Key {
+			case "code.function.name":
+				hasCodeFunc = attr.Value.AsString() != ""
+			case "code.file.path":
+				hasCodeFile = attr.Value.AsString() != ""
+			case "code.line.number":
+				hasCodeLine = attr.Value.AsInt64() > 0
+			}
+		}
+		require.True(t, hasCodeFunc)
+		require.True(t, hasCodeFile)
+		require.True(t, hasCodeLine)
+	}
+	require.True(t, foundCreate)
+	require.True(t, foundPlan)
+}
