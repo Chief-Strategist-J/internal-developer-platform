@@ -60,6 +60,9 @@ func installClusterStack() error {
 	if err := applyPlatformManifests(tmpRoot); err != nil {
 		return err
 	}
+	if err := ensurePostgresHealthy(tmpRoot); err != nil {
+		return err
+	}
 	if err := waitForPlatformServices(); err != nil {
 		return err
 	}
@@ -204,6 +207,34 @@ func applyPlatformManifests(root string) error {
 	return nil
 }
 
+func ensurePostgresHealthy(tmpRoot string) error {
+	phaseOut, err := exec.Command("kubectl", "get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.phase}").Output()
+	phase := strings.TrimSpace(string(phaseOut))
+	reasonOut, _ := exec.Command("kubectl", "get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.containerStatuses[0].state.waiting.reason}").Output()
+	reason := strings.TrimSpace(string(reasonOut))
+
+	corrupted := err != nil || phase == "Failed" || phase == "Unknown" || reason == "CrashLoopBackOff" || reason == "Error" || reason == "ImagePullBackOff"
+	if corrupted {
+		fmt.Printf("[WARN] PostgreSQL pod postgres-0 is missing or unhealthy (phase=%q reason=%q); repairing...\n", phase, reason)
+		_ = exec.Command("kubectl", "delete", "pod", "postgres-0", "-n", "dev", "--ignore-not-found=true").Run()
+		if applyErr := applyPlatformManifests(tmpRoot); applyErr != nil {
+			return applyErr
+		}
+	}
+	return exec.Command("kubectl", "wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s").Run()
+}
+
+func ensureDatabaseExists() error {
+	out, err := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-tAc", "SELECT 1 FROM pg_database WHERE datname='idp_db'").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "1" {
+		fmt.Println("[WARN] Database 'idp_db' missing in postgres-0; creating...")
+		if createErr := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-c", "CREATE DATABASE idp_db;").Run(); createErr != nil {
+			return fmt.Errorf("failed to create idp_db: %w", createErr)
+		}
+	}
+	return nil
+}
+
 func waitForPlatformServices() error {
 	fmt.Println("[INFO] Waiting for cluster services in namespace 'dev'...")
 	checks := [][]string{
@@ -222,6 +253,9 @@ func waitForPlatformServices() error {
 
 func applyDatabaseMigrations() error {
 	fmt.Println("[INFO] Applying embedded PostgreSQL roles and per-feature migrations in dev/postgres-0...")
+	if err := ensureDatabaseExists(); err != nil {
+		return err
+	}
 	if rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql"); err == nil {
 		_ = execSQLInPod(string(rolesSQL))
 	}
