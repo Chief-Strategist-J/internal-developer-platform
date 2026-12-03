@@ -69,5 +69,33 @@ identity_integration:
   client_bearer_token: ""
   client_timeout_seconds: 5
 
+environment_management:
+  jit_max_seconds: 14400
+  promo_soak_seconds: 300
+  emergency_review_seconds: 86400
+  reaper_interval_seconds: 60
+  drift_interval_seconds: 300
+  flow_warn_seconds: 86400
+  perimeter_soak_seconds: 300
+  rest_max_attempts: 3
+  token_lifetime_seconds: 3600
+  env_ready_static_seconds: 1800
+  env_ready_preview_seconds: 300
+  adopt_sla_seconds: 86400
+  env_stuck_seconds: 900
+  tenant_default_quota: 20
+  client_timeout_seconds: 15
+  resource_manager_base_url: "https://cloudresourcemanager.googleapis.com"
+  service_usage_base_url: "https://serviceusage.googleapis.com"
+  cloud_billing_base_url: "https://cloudbilling.googleapis.com"
+  iam_credentials_base_url: "https://iamcredentials.googleapis.com"
+  sts_base_url: "https://sts.googleapis.com"
+  org_policy_base_url: "https://orgpolicy.googleapis.com"
+  access_context_base_url: "https://accesscontextmanager.googleapis.com"
+  pam_base_url: "https://privilegedaccessmanager.googleapis.com"
+  git_host_base_url: ""
+  ci_runner_base_url: ""
+  bearer_token: ""
+
 endpoints:
   base_path: "/api/v1"

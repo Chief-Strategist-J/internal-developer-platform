@@ -133,6 +133,35 @@ type ImageSecurityConfig struct {
 	BreakglassGroup        string   `yaml:"breakglass_group"`
 }
 
+type EnvironmentManagementConfig struct {
+	JITMaxSeconds           int    `yaml:"jit_max_seconds"`
+	PromoSoakSeconds        int    `yaml:"promo_soak_seconds"`
+	EmergencyReviewSeconds  int    `yaml:"emergency_review_seconds"`
+	ReaperIntervalSeconds   int    `yaml:"reaper_interval_seconds"`
+	DriftIntervalSeconds    int    `yaml:"drift_interval_seconds"`
+	FlowWarnSeconds         int    `yaml:"flow_warn_seconds"`
+	PerimeterSoakSeconds    int    `yaml:"perimeter_soak_seconds"`
+	RestMaxAttempts         int    `yaml:"rest_max_attempts"`
+	TokenLifetimeSeconds    int    `yaml:"token_lifetime_seconds"`
+	EnvReadyStaticSeconds   int    `yaml:"env_ready_static_seconds"`
+	EnvReadyPreviewSeconds  int    `yaml:"env_ready_preview_seconds"`
+	AdoptSLASeconds         int    `yaml:"adopt_sla_seconds"`
+	EnvStuckSeconds         int    `yaml:"env_stuck_seconds"`
+	TenantDefaultQuota      int    `yaml:"tenant_default_quota"`
+	ClientTimeoutSeconds    int    `yaml:"client_timeout_seconds"`
+	ResourceManagerBaseURL  string `yaml:"resource_manager_base_url"`
+	ServiceUsageBaseURL     string `yaml:"service_usage_base_url"`
+	CloudBillingBaseURL     string `yaml:"cloud_billing_base_url"`
+	IAMCredentialsBaseURL   string `yaml:"iam_credentials_base_url"`
+	STSBaseURL              string `yaml:"sts_base_url"`
+	OrgPolicyBaseURL        string `yaml:"org_policy_base_url"`
+	AccessContextBaseURL    string `yaml:"access_context_base_url"`
+	PAMBaseURL              string `yaml:"pam_base_url"`
+	GitHostBaseURL          string `yaml:"git_host_base_url"`
+	CIRunnerBaseURL         string `yaml:"ci_runner_base_url"`
+	BearerToken             string `yaml:"bearer_token"`
+}
+
 type FeatureFlags struct {
 	EnableStatefulRollback       bool `yaml:"enable_stateful_rollback"`
 	EnableStrictWaveGating       bool `yaml:"enable_strict_wave_gating"`
@@ -168,8 +197,9 @@ type AppConfig struct {
 	GCP           GCPConfig           `yaml:"gcp"`
 	RBAC          RBACConfig          `yaml:"rbac"`
 	Identity      IdentityConfig      `yaml:"identity_integration"`
-	ImageSecurity ImageSecurityConfig `yaml:"image_security"`
-	Observability ObservabilityConfig `yaml:"observability"`
+	ImageSecurity         ImageSecurityConfig         `yaml:"image_security"`
+	EnvironmentManagement EnvironmentManagementConfig `yaml:"environment_management"`
+	Observability         ObservabilityConfig         `yaml:"observability"`
 	DRCLI         DRCLIConfig         `yaml:"dr_cli"`
 	FeatureFlags  FeatureFlags        `yaml:"feature_flags"`
 	Endpoints     EndpointsConfig     `yaml:"endpoints"`
@@ -397,6 +427,30 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 		cfg.Identity.ClientBearerToken = idTok
 	} else if cfg.Identity.ClientBearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
 		cfg.Identity.ClientBearerToken = cfg.GCP.OAuthAccessToken
+	}
+	applyEnvMgmtOverrides(cfg)
+}
+
+func applyEnvMgmtOverrides(cfg *AppConfig) {
+	if v := os.Getenv("ENV_MGMT_RM_BASE_URL"); v != "" {
+		cfg.EnvironmentManagement.ResourceManagerBaseURL = v
+	}
+	if v := os.Getenv("ENV_MGMT_SU_BASE_URL"); v != "" {
+		cfg.EnvironmentManagement.ServiceUsageBaseURL = v
+	}
+	if v := os.Getenv("ENV_MGMT_CB_BASE_URL"); v != "" {
+		cfg.EnvironmentManagement.CloudBillingBaseURL = v
+	}
+	if v := os.Getenv("ENV_MGMT_GIT_BASE_URL"); v != "" {
+		cfg.EnvironmentManagement.GitHostBaseURL = v
+	}
+	if v := os.Getenv("ENV_MGMT_CI_BASE_URL"); v != "" {
+		cfg.EnvironmentManagement.CIRunnerBaseURL = v
+	}
+	if v := os.Getenv("ENV_MGMT_BEARER_TOKEN"); v != "" {
+		cfg.EnvironmentManagement.BearerToken = v
+	} else if cfg.EnvironmentManagement.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
+		cfg.EnvironmentManagement.BearerToken = cfg.GCP.OAuthAccessToken
 	}
 }
 

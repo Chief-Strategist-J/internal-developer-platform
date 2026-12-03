@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261129150000",
+  "last_migration": "20261203183000",
   "checksums": {
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
@@ -18,6 +18,10 @@
     "disaster-recovery/20261127120002_move-disaster-recovery-tables-to-schema.up.sql": "9411e189f6a2803e1c1647024d4dd8fdd0754ca03cc9cecedcc4adc0dc2adfbe",
     "environment-management/20261130120000_create_environment_management_schema.down.sql": "acf743acf198a3aa8d4e5c6d37812caec5d9cf64f9a8c3ce29e9a4b2efcd66fa",
     "environment-management/20261130120000_create_environment_management_schema.up.sql": "13a4259a92c90bdba8a0728f2666d491635f64bd813f2b15fe814405d3f0059b",
+    "environment-management/20261203170000_create_environment_registry_schema.down.sql": "47c53e75551858b449260c00a02327901e3278530d809de832f24c0c60be17c8",
+    "environment-management/20261203170000_create_environment_registry_schema.up.sql": "366b22023d847404b5d790b359fcb09be7d2c8d40827df78786338ea7acad460",
+    "environment-management/20261203183000_add_environment_outbox_ledger_and_rls.down.sql": "d109fab7dca75655e726ea3061275205b60ef0e7ee174f921bf528ad3e1a435a",
+    "environment-management/20261203183000_add_environment_outbox_ledger_and_rls.up.sql": "fd74733cd511f653b6d25cf6a5924d3c6ad343f7c7691f8c4996d306566599c5",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.down.sql": "06615b70f9472d20726463ce1f07ffa93f1a1f472510e8d8a9b6508e0396e39d",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.up.sql": "3bcd8b245ed6064da3617956fa6676e6570324080d0696fbc0f188f1cab02eaf",
     "gitops-reconciliation/20261118000018_create-gitops-secret-mechanisms.down.sql": "a0027d5fb5a315db94ba1cb164776a2e08cc001122ea46cf7f3da44cf5779871",

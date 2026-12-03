@@ -5,19 +5,25 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY REST HANDLER (V.3 role 
     - HTTP handlers for /v1/env-classes, /v1/env-types, /v1/environments, /v1/previews,
       /v1/flows, /v1/promotions, and /v1/environments/{env_uid}/access*.
  2. Invariants:
-    - Zero business logic; zero inline comments below this header.
+    - Zero business logic; zero inline comments below this header; <= 30 lines per function.
 */
 package restv1
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"go.opentelemetry.io/otel"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 type EnvironmentRegistryHandler struct {
@@ -28,8 +34,26 @@ func NewEnvironmentRegistryHandler(svc *service.EnvironmentRegistryService) *Env
 	return &EnvironmentRegistryHandler{svc: svc}
 }
 
-func writeErr(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+func writeRegistryErr(w http.ResponseWriter, err error, fallbackStatus int) {
+	status := fallbackStatus
+	switch {
+	case sharedErrors.IsNotFoundError(err) || errors.Is(err, adapters.ErrRegistryNotFound):
+		status = http.StatusNotFound
+	case sharedErrors.IsConflictError(err):
+		status = http.StatusConflict
+	case sharedErrors.IsUnauthorizedError(err):
+		status = http.StatusUnauthorized
+	case sharedErrors.IsForbiddenError(err) || errors.Is(err, rules.ErrRequesterForbidden) || errors.Is(err, rules.ErrPromotionTenantDeny) || errors.Is(err, rules.ErrPromotionFreeze):
+		status = http.StatusForbidden
+	case errors.Is(err, rules.ErrRegionNotAllowed), errors.Is(err, rules.ErrInvalidFlowKind), errors.Is(err, rules.ErrTTLBeyondMax),
+		errors.Is(err, rules.ErrPromotionSourceDeny), errors.Is(err, rules.ErrPromotionDigestOnly), errors.Is(err, rules.ErrApproverSameAsReq),
+		errors.Is(err, rules.ErrPlanHashMismatch), errors.Is(err, rules.ErrAccessDurationBounds), errors.Is(err, rules.ErrUnresolvedTemplate),
+		errors.Is(err, rules.ErrCrossEnvHardcoding), errors.Is(err, rules.ErrFlowExpiryRequired), errors.Is(err, rules.ErrFlowScopeRequired):
+		status = http.StatusUnprocessableEntity
+	case strings.Contains(err.Error(), "unavailable"):
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *http.Request) {
@@ -37,19 +61,19 @@ func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *
 	case http.MethodGet:
 		classes, err := h.svc.ListEnvClasses(r.Context())
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeRegistryErr(w, err, http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, classes)
 	case http.MethodPost, http.MethodPatch:
 		var req contracts.EnvironmentClass
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
 		res, err := h.svc.UpsertEnvClass(r.Context(), req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -63,19 +87,19 @@ func (h *EnvironmentRegistryHandler) HandleEnvTypes(w http.ResponseWriter, r *ht
 	case http.MethodGet:
 		types, err := h.svc.ListEnvTypes(r.Context())
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeRegistryErr(w, err, http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, types)
 	case http.MethodPost, http.MethodPatch:
 		var req contracts.EnvironmentType
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
 		res, err := h.svc.UpsertEnvType(r.Context(), req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -91,123 +115,232 @@ func (h *EnvironmentRegistryHandler) HandlePlanEnvironment(w http.ResponseWriter
 	}
 	var req contracts.CreateEnvironmentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeRegistryErr(w, err, http.StatusBadRequest)
 		return
 	}
 	plan, err := h.svc.PlanEnvironment(r.Context(), req)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 		return
 	}
 	writeJSON(w, http.StatusOK, plan)
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvironments(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodGet:
+		tenant := r.URL.Query().Get("tenant")
+		envs, err := h.svc.ListEnvironments(r.Context(), tenant)
+		if err != nil {
+			writeRegistryErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, envs)
+	case http.MethodPost:
+		h.handleCreateEnvironment(w, r)
+	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
 	}
+}
+
+func (h *EnvironmentRegistryHandler) handleCreateEnvironment(w http.ResponseWriter, r *http.Request) {
 	var req contracts.CreateEnvironmentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeRegistryErr(w, err, http.StatusBadRequest)
 		return
+	}
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil && req.Requester == "" {
+		req.Requester = sub.ID
 	}
 	env, err := h.svc.CreateOrAdoptEnvironment(r.Context(), req)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, env)
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvironmentByID(w http.ResponseWriter, r *http.Request) {
-	ctx, span := otel.Tracer("environment-management.http").Start(r.Context(), "HTTP.EnvironmentByID")
-	defer span.End()
-	r = r.WithContext(ctx)
-	path := strings.TrimPrefix(r.URL.Path, constants.EndpointEnvironmentsPrefix)
-	if path == "" {
-		w.WriteHeader(http.StatusNotFound)
-		return
+	_ = instrument.ServerSpan(r.Context(), "HTTP.EnvironmentByID", func(ctx context.Context) error {
+		r = r.WithContext(ctx)
+		path := strings.TrimPrefix(r.URL.Path, constants.EndpointEnvironmentsPrefix)
+		if path == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return nil
+		}
+		if h.dispatchEnvAction(w, r, path) {
+			return nil
+		}
+		parts := strings.Split(path, "/")
+		if h.dispatchEnvSubresource(w, r, parts) {
+			return nil
+		}
+		h.handleEnvResourceMethod(w, r, parts[0])
+		return nil
+	})
+}
+
+func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r *http.Request, path string) bool {
+	if r.Method != http.MethodPost {
+		return false
 	}
-	if strings.HasSuffix(path, ":retire") && r.Method == http.MethodPost {
-		envUID := strings.TrimSuffix(path, ":retire")
-		env, err := h.svc.RetireEnvironment(r.Context(), envUID)
+	if strings.HasSuffix(path, ":retire") {
+		h.handleRetireEnv(w, r, strings.TrimSuffix(path, ":retire"))
+		return true
+	}
+	if strings.HasSuffix(path, constants.EndpointTerraformSuffix) {
+		cfg, err := h.svc.RenderEnvironmentTerraform(r.Context(), strings.TrimSuffix(path, constants.EndpointTerraformSuffix))
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
-			return
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+			return true
 		}
-		writeJSON(w, http.StatusAccepted, env)
+		writeJSON(w, http.StatusOK, cfg)
+		return true
+	}
+	if strings.HasSuffix(path, constants.EndpointPostureSuffix) {
+		h.handleVerifyPosture(w, r, strings.TrimSuffix(path, constants.EndpointPostureSuffix))
+		return true
+	}
+	if strings.HasSuffix(path, constants.EndpointConfigRenderSuffix) {
+		h.handleRenderConfig(w, r, strings.TrimSuffix(path, constants.EndpointConfigRenderSuffix))
+		return true
+	}
+	return false
+}
+
+func (h *EnvironmentRegistryHandler) handleRetireEnv(w http.ResponseWriter, r *http.Request, envUID string) {
+	var req contracts.RetireEnvironmentRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	env, err := h.svc.RetireEnvironment(r.Context(), envUID, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusNotFound)
 		return
 	}
-	parts := strings.Split(path, "/")
-	envUID := parts[0]
-	if len(parts) == 2 && parts[1] == "audit" && r.Method == http.MethodGet {
-		env, err := h.svc.GetEnvironment(r.Context(), envUID)
-		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+	writeJSON(w, http.StatusAccepted, env)
+}
+
+func (h *EnvironmentRegistryHandler) handleVerifyPosture(w http.ResponseWriter, r *http.Request, envUID string) {
+	var in contracts.PostureCheckInput
+	var inPtr *contracts.PostureCheckInput
+	if r.Body != nil && r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, http.StatusOK, contracts.EnvironmentAuditResponse{
-			EnvUID:   env.EnvUID,
-			State:    env.State,
-			Findings: env.AuditFindings,
-		})
+		inPtr = &in
+	}
+	rep, err := h.svc.VerifyEnvironmentPosture(r.Context(), envUID, inPtr)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 		return
 	}
-	if len(parts) == 2 && parts[1] == "promotions" && r.Method == http.MethodPost {
-		var req contracts.CreatePromotionRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		promo, err := h.svc.CreatePromotion(r.Context(), envUID, req)
-		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusAccepted, promo)
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (h *EnvironmentRegistryHandler) handleRenderConfig(w http.ResponseWriter, r *http.Request, envUID string) {
+	var req contracts.ConfigRenderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
 		return
 	}
-	if len(parts) == 2 && parts[1] == "access-requests" && r.Method == http.MethodPost {
-		var req contracts.CreateAccessRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		grant, err := h.svc.CreateAccessRequest(r.Context(), envUID, req)
-		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusCreated, grant)
+	res, err := h.svc.RenderEnvironmentConfig(r.Context(), envUID, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 		return
 	}
-	if len(parts) == 2 && parts[1] == "access" && r.Method == http.MethodGet {
-		grants, err := h.svc.ListAccessGrants(r.Context(), envUID)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, grants)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *EnvironmentRegistryHandler) dispatchEnvSubresource(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) != 2 {
+		return false
+	}
+	envUID, sub := parts[0], parts[1]
+	switch {
+	case sub == "audit" && r.Method == http.MethodGet:
+		h.handleGetAudit(w, r, envUID)
+		return true
+	case sub == "promotions" && r.Method == http.MethodPost:
+		h.handleCreatePromo(w, r, envUID)
+		return true
+	case sub == "access-requests" && r.Method == http.MethodPost:
+		h.handleCreateAccess(w, r, envUID)
+		return true
+	case sub == "access" && r.Method == http.MethodGet:
+		h.handleListAccess(w, r, envUID)
+		return true
+	}
+	return false
+}
+
+func (h *EnvironmentRegistryHandler) handleGetAudit(w http.ResponseWriter, r *http.Request, envUID string) {
+	env, err := h.svc.GetEnvironment(r.Context(), envUID)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusNotFound)
 		return
 	}
+	writeJSON(w, http.StatusOK, contracts.EnvironmentAuditResponse{
+		EnvUID: env.EnvUID, State: env.State, PostureStatus: env.PostureStatus, Findings: env.AuditFindings,
+	})
+}
+
+func (h *EnvironmentRegistryHandler) handleCreatePromo(w http.ResponseWriter, r *http.Request, envUID string) {
+	var req contracts.CreatePromotionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
+		return
+	}
+	promo, err := h.svc.CreatePromotion(r.Context(), envUID, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, promo)
+}
+
+func (h *EnvironmentRegistryHandler) handleCreateAccess(w http.ResponseWriter, r *http.Request, envUID string) {
+	var req contracts.CreateAccessRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
+		return
+	}
+	grant, err := h.svc.CreateAccessRequest(r.Context(), envUID, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusCreated, grant)
+}
+
+func (h *EnvironmentRegistryHandler) handleListAccess(w http.ResponseWriter, r *http.Request, envUID string) {
+	grants, err := h.svc.ListAccessGrants(r.Context(), envUID)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, grants)
+}
+
+func (h *EnvironmentRegistryHandler) handleEnvResourceMethod(w http.ResponseWriter, r *http.Request, envUID string) {
 	switch r.Method {
 	case http.MethodGet:
 		env, err := h.svc.GetEnvironment(r.Context(), envUID)
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+			writeRegistryErr(w, err, http.StatusNotFound)
 			return
 		}
 		writeJSON(w, http.StatusOK, env)
 	case http.MethodPatch:
 		var req contracts.UpdateEnvironmentRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
 		env, err := h.svc.UpdateEnvironment(r.Context(), envUID, req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusOK, env)
@@ -223,12 +356,12 @@ func (h *EnvironmentRegistryHandler) HandlePreviews(w http.ResponseWriter, r *ht
 	}
 	var req contracts.CreatePreviewRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeRegistryErr(w, err, http.StatusBadRequest)
 		return
 	}
 	preview, err := h.svc.CreatePreview(r.Context(), req)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, preview)
@@ -237,15 +370,14 @@ func (h *EnvironmentRegistryHandler) HandlePreviews(w http.ResponseWriter, r *ht
 func (h *EnvironmentRegistryHandler) HandlePreviewByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointPreviewsPrefix)
 	if strings.HasSuffix(path, ":extend") && r.Method == http.MethodPost {
-		id := strings.TrimSuffix(path, ":extend")
 		var req contracts.ExtendPreviewRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
-		preview, err := h.svc.ExtendPreview(r.Context(), id, req)
+		preview, err := h.svc.ExtendPreview(r.Context(), strings.TrimSuffix(path, ":extend"), req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusOK, preview)
@@ -254,7 +386,7 @@ func (h *EnvironmentRegistryHandler) HandlePreviewByID(w http.ResponseWriter, r 
 	if r.Method == http.MethodDelete {
 		preview, err := h.svc.DeletePreview(r.Context(), path)
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+			writeRegistryErr(w, err, http.StatusNotFound)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, preview)
@@ -266,22 +398,21 @@ func (h *EnvironmentRegistryHandler) HandlePreviewByID(w http.ResponseWriter, r 
 func (h *EnvironmentRegistryHandler) HandleFlows(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		envUID := r.URL.Query().Get("env")
-		flows, err := h.svc.ListFlows(r.Context(), envUID)
+		flows, err := h.svc.ListFlows(r.Context(), r.URL.Query().Get("env"))
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeRegistryErr(w, err, http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, flows)
 	case http.MethodPost:
 		var req contracts.CreateFlowRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
 		flow, err := h.svc.CreateFlow(r.Context(), req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, flow)
@@ -297,25 +428,13 @@ func (h *EnvironmentRegistryHandler) HandleFlowByID(w http.ResponseWriter, r *ht
 		return
 	}
 	if strings.HasSuffix(path, ":approve") {
-		id := strings.TrimSuffix(path, ":approve")
-		var req contracts.ApproveFlowRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		flow, err := h.svc.ApproveFlow(r.Context(), id, req)
-		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, flow)
+		h.handleApproveFlow(w, r, strings.TrimSuffix(path, ":approve"))
 		return
 	}
 	if strings.HasSuffix(path, ":revoke") {
-		id := strings.TrimSuffix(path, ":revoke")
-		flow, err := h.svc.RevokeFlow(r.Context(), id)
+		flow, err := h.svc.RevokeFlow(r.Context(), strings.TrimSuffix(path, ":revoke"))
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+			writeRegistryErr(w, err, http.StatusNotFound)
 			return
 		}
 		writeJSON(w, http.StatusOK, flow)
@@ -324,18 +443,31 @@ func (h *EnvironmentRegistryHandler) HandleFlowByID(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusNotFound)
 }
 
+func (h *EnvironmentRegistryHandler) handleApproveFlow(w http.ResponseWriter, r *http.Request, id string) {
+	var req contracts.ApproveFlowRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
+		return
+	}
+	flow, err := h.svc.ApproveFlow(r.Context(), id, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, flow)
+}
+
 func (h *EnvironmentRegistryHandler) HandlePromotionByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointPromotionsPrefix)
 	if strings.HasSuffix(path, ":approve") && r.Method == http.MethodPost {
-		id := strings.TrimSuffix(path, ":approve")
 		var req contracts.ApprovePromotionRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeRegistryErr(w, err, http.StatusBadRequest)
 			return
 		}
-		promo, err := h.svc.ApprovePromotion(r.Context(), id, req)
+		promo, err := h.svc.ApprovePromotion(r.Context(), strings.TrimSuffix(path, ":approve"), req)
 		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
 			return
 		}
 		writeJSON(w, http.StatusOK, promo)
@@ -344,7 +476,7 @@ func (h *EnvironmentRegistryHandler) HandlePromotionByID(w http.ResponseWriter, 
 	if r.Method == http.MethodGet {
 		promo, err := h.svc.GetPromotion(r.Context(), path)
 		if err != nil {
-			writeErr(w, http.StatusNotFound, err.Error())
+			writeRegistryErr(w, err, http.StatusNotFound)
 			return
 		}
 		writeJSON(w, http.StatusOK, promo)

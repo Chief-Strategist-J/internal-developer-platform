@@ -144,6 +144,10 @@ const (
 	EndpointFlows              = "/v1/flows"
 	EndpointFlowsPrefix        = "/v1/flows/"
 	EndpointPromotionsPrefix   = "/v1/promotions/"
+	EndpointTerraformSuffix    = ":terraform"
+	EndpointDriftSuffix        = ":drift"
+	EndpointPostureSuffix      = ":verify"
+	EndpointConfigRenderSuffix = ":render-config"
 
 	EndpointDeployments       = "/api/v1/deployments"
 	EndpointDeploymentsPrefix = "/api/v1/deployments/"

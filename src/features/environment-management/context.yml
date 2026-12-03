@@ -4,16 +4,42 @@ owners: "@platform-core"
 status: active
 aliases: []
 
-provides:
-  - environment-management
-exposes: []
-asks: []
+provides: []
+exposes:
+  - EnvironmentBridgeProvider
+asks:
+  - capability: authz
+    reason: "Authorizes environment registry, lifecycle, promotion, flow, and PAM access routes via middleware"
+    fallback: fail-closed
 
 events:
-  produces: []
+  produces:
+    - type: environment-management.environment.provisioned.v1
+      retention: 30d
+    - type: environment-management.environment.retired.v1
+      retention: 30d
+    - type: environment-management.flow.revoked.v1
+      retention: 30d
+    - type: environment-management.promotion.approved.v1
+      retention: 30d
+    - type: environment-management.preview.reaped.v1
+      retention: 30d
+    - type: environment-management.drift.detected.v1
+      retention: 30d
   consumes: []
 
 projections: []
+
+persistence:
+  schema: environment_management
+  role: svc_environment_management
+  tenant_scoped: true
+  data_classes:
+    tenant_ref: internal
+    project_ids: internal
+    requester: personal
+    approver: personal
+  erasure: delete
 
 ports:
   - name: repository
@@ -22,18 +48,34 @@ ports:
     adapters: [postgres, memory]
   - name: gcp-provisioner
     adapters: [http, memory]
+  - name: control-plane
+    adapters: [http, memory]
 
 lifecycles:
-  - preview-reaper
+  - name: preview-reaper
+    roles: [worker]
+    schedule: "60s"
+    lease: true
 
-tiers: [machine, rules, postgres, rest]
+ingress:
+  rest: contracts/openapi/v1.yaml
+
+tiers: [rules, machine, workflow, queries, postgres, rest, lifecycle]
 
 integrations:
   - environment-management-gcp-resourcemanager
   - environment-management-gcp-serviceusage
   - environment-management-gcp-billing
+  - environment-management-gcp-iam-sts
+  - environment-management-gcp-orgpolicy-acm-pam
+  - environment-management-git-host
+  - environment-management-ci-runner
   - environment-management-postgres-store
   - environment-management-postgres-registry
 
-deviations: []
+deviations:
+  - rule: F-05 / Appendix A (Go file naming <feature>_{role}.go)
+    reason: "Repository-wide convention uses dotted <feature>.<role>.go names across all active Go features"
+  - rule: XI.1 ingress path contracts/openapi/<feature>/v1/openapi.yaml
+    reason: "API rule Guardrail 10 mandates the single package contract contracts/openapi/v1.yaml"
 waivers: []

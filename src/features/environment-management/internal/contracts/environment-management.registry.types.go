@@ -3,7 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY CONTRACTS (V.3 role 04)
 
  1. Role:
     - Strongly-typed DTOs and domain models for EnvironmentClass, EnvironmentType, Environment,
-      EphemeralPreview, CrossEnvFlow, Promotion, and AccessRequest.
+      EphemeralPreview, CrossEnvFlow, Promotion, AccessRequest, OperationLedger, OutboxEvent,
+      AdoptionAudit, PostureReport, ConfigRender, and RuntimeSettings.
  2. Invariants:
     - Zero untyped containers (interface{}/any); zero inline comments below this header.
 */
@@ -21,13 +22,16 @@ const (
 type EnvironmentState string
 
 const (
-	EnvironmentStateRequested       EnvironmentState = "REQUESTED"
-	EnvironmentStatePendingApproval EnvironmentState = "PENDING_APPROVAL"
-	EnvironmentStateAdopting        EnvironmentState = "ADOPTING"
-	EnvironmentStateProvisioning    EnvironmentState = "PROVISIONING"
-	EnvironmentStateReady           EnvironmentState = "READY"
-	EnvironmentStateRetiring        EnvironmentState = "RETIRING"
-	EnvironmentStateRetired         EnvironmentState = "RETIRED"
+	EnvironmentStateRequested        EnvironmentState = "REQUESTED"
+	EnvironmentStatePendingApproval  EnvironmentState = "PENDING_APPROVAL"
+	EnvironmentStateAdopting         EnvironmentState = "ADOPTING"
+	EnvironmentStateAdoptionBlocked  EnvironmentState = "ADOPTION_BLOCKED"
+	EnvironmentStateProvisioning     EnvironmentState = "PROVISIONING"
+	EnvironmentStateReady            EnvironmentState = "READY"
+	EnvironmentStateFailedNeedsHuman EnvironmentState = "FAILED_NEEDS_HUMAN"
+	EnvironmentStateTearingDown      EnvironmentState = "TEARING_DOWN"
+	EnvironmentStateRetiring         EnvironmentState = "RETIRING"
+	EnvironmentStateRetired          EnvironmentState = "RETIRED"
 )
 
 type FlowKind string
@@ -43,7 +47,9 @@ type FlowState string
 
 const (
 	FlowStatePendingApproval FlowState = "PENDING_APPROVAL"
+	FlowStateDryRunSoak      FlowState = "DRY_RUN_SOAK"
 	FlowStateActive          FlowState = "ACTIVE"
+	FlowStateExpiringWarned  FlowState = "EXPIRING_WARNED"
 	FlowStateRevoked         FlowState = "REVOKED"
 	FlowStateExpired         FlowState = "EXPIRED"
 )
@@ -78,6 +84,7 @@ type EnvironmentClass struct {
 	TTLMaxSeconds          *int64            `json:"ttl_max_seconds,omitempty"`
 	DataPolicy             string            `json:"data_policy"`
 	GuardrailBundleVersion string            `json:"guardrail_bundle_version"`
+	MaxQuotaPerTenant      int               `json:"max_quota_per_tenant,omitempty"`
 	Version                int               `json:"version"`
 	EffectiveFrom          time.Time         `json:"effective_from"`
 	CreatedAt              time.Time         `json:"created_at"`
@@ -85,33 +92,40 @@ type EnvironmentClass struct {
 }
 
 type EnvironmentType struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	ClassRef      string    `json:"class_ref"`
-	PromotionFrom []string  `json:"promotion_from"`
-	Gates         []string  `json:"gates"`
-	Version       int       `json:"version"`
-	EffectiveFrom time.Time `json:"effective_from"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	ClassRef       string    `json:"class_ref"`
+	PromotionFrom  []string  `json:"promotion_from"`
+	Gates          []string  `json:"gates"`
+	RequiredAPIs   []string  `json:"required_apis,omitempty"`
+	AllowEmergency bool      `json:"allow_emergency,omitempty"`
+	Version        int       `json:"version"`
+	EffectiveFrom  time.Time `json:"effective_from"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type Environment struct {
-	EnvUID        string            `json:"env_uid"`
-	TenantRef     string            `json:"tenant_ref"`
-	AppRef        string            `json:"app_ref"`
-	TypeRef       string            `json:"type_ref"`
-	ClassRef      string            `json:"class_ref"`
-	Mode          EnvironmentMode   `json:"mode"`
-	Regions       []string          `json:"regions"`
-	ProjectIDs    map[string]string `json:"project_ids"`
-	Identities    map[string]string `json:"identities"`
-	State         EnvironmentState  `json:"state"`
-	ReapAt        *time.Time        `json:"reap_at,omitempty"`
-	AuditFindings []string          `json:"audit_findings,omitempty"`
-	Version       int               `json:"version"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	EnvUID            string            `json:"env_uid"`
+	TenantRef         string            `json:"tenant_ref"`
+	AppRef            string            `json:"app_ref"`
+	TypeRef           string            `json:"type_ref"`
+	ClassRef          string            `json:"class_ref"`
+	Mode              EnvironmentMode   `json:"mode"`
+	Regions           []string          `json:"regions"`
+	ProjectIDs        map[string]string `json:"project_ids"`
+	ProjectNumbers    map[string]string `json:"project_numbers,omitempty"`
+	Identities        map[string]string `json:"identities"`
+	DataClasses       []string          `json:"data_classes,omitempty"`
+	State             EnvironmentState  `json:"state"`
+	PostureStatus     string            `json:"posture_status,omitempty"`
+	RetentionDecision string            `json:"retention_decision,omitempty"`
+	TerraformStack    string            `json:"terraform_stack,omitempty"`
+	ReapAt            *time.Time        `json:"reap_at,omitempty"`
+	AuditFindings     []string          `json:"audit_findings,omitempty"`
+	Version           int               `json:"version"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
 type EnvironmentPlan struct {
@@ -131,6 +145,8 @@ type EphemeralPreview struct {
 	AppRef     string           `json:"app_ref"`
 	PRRef      string           `json:"pr_ref"`
 	EnvUID     string           `json:"env_uid"`
+	Namespace  string           `json:"namespace,omitempty"`
+	DNSRecord  string           `json:"dns_record,omitempty"`
 	TTLSeconds int64            `json:"ttl_seconds"`
 	ReapAt     time.Time        `json:"reap_at"`
 	State      EnvironmentState `json:"state"`
@@ -139,35 +155,42 @@ type EphemeralPreview struct {
 }
 
 type CrossEnvFlow struct {
-	ID         string     `json:"id"`
-	SourceEnv  string     `json:"source_env"`
-	TargetEnv  string     `json:"target_env"`
-	Kind       FlowKind   `json:"kind"`
-	Services   []string   `json:"services"`
-	Methods    []string   `json:"methods"`
-	Identities []string   `json:"identities"`
-	Direction  string     `json:"direction"`
-	State      FlowState  `json:"state"`
-	Approver   string     `json:"approver,omitempty"`
-	ApprovedAt *time.Time `json:"approved_at,omitempty"`
-	ExpiresAt  time.Time  `json:"expires_at"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID               string     `json:"id"`
+	SourceEnv        string     `json:"source_env"`
+	TargetEnv        string     `json:"target_env"`
+	Kind             FlowKind   `json:"kind"`
+	Services         []string   `json:"services"`
+	Methods          []string   `json:"methods"`
+	Identities       []string   `json:"identities"`
+	Direction        string     `json:"direction"`
+	State            FlowState  `json:"state"`
+	RenderedControls []string   `json:"rendered_controls,omitempty"`
+	Approver         string     `json:"approver,omitempty"`
+	ApprovedAt       *time.Time `json:"approved_at,omitempty"`
+	ExpiresAt        time.Time  `json:"expires_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type Promotion struct {
-	ID            string            `json:"id"`
-	TargetEnv     string            `json:"target_env"`
-	SourceEnv     string            `json:"source_env"`
-	Digest        string            `json:"digest"`
-	PlanHash      string            `json:"plan_hash"`
-	Requester     string            `json:"requester"`
-	Approver      string            `json:"approver,omitempty"`
-	State         PromotionState    `json:"state"`
-	GatesStatus   map[string]string `json:"gates_status"`
-	RolloutStatus string            `json:"rollout_status"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	ID                  string            `json:"id"`
+	TargetEnv           string            `json:"target_env"`
+	SourceEnv           string            `json:"source_env"`
+	TenantRef           string            `json:"tenant_ref,omitempty"`
+	AppRef              string            `json:"app_ref,omitempty"`
+	Digest              string            `json:"digest"`
+	PlanHash            string            `json:"plan_hash"`
+	Requester           string            `json:"requester"`
+	Approver            string            `json:"approver,omitempty"`
+	Emergency           bool              `json:"emergency,omitempty"`
+	IncidentLink        string            `json:"incident_link,omitempty"`
+	BreakGlassApprovers []string          `json:"break_glass_approvers,omitempty"`
+	State               PromotionState    `json:"state"`
+	GatesStatus         map[string]string `json:"gates_status"`
+	RolloutStatus       string            `json:"rollout_status"`
+	PRURL               string            `json:"pr_url,omitempty"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
 type AccessRequest struct {
@@ -176,6 +199,7 @@ type AccessRequest struct {
 	Requester       string           `json:"requester"`
 	Role            string           `json:"role"`
 	Justification   string           `json:"justification"`
+	TicketRef       string           `json:"ticket_ref,omitempty"`
 	DurationSeconds int64            `json:"duration_seconds"`
 	State           AccessGrantState `json:"state"`
 	ExpiresAt       time.Time        `json:"expires_at"`
@@ -184,16 +208,26 @@ type AccessRequest struct {
 }
 
 type CreateEnvironmentRequest struct {
-	TenantRef          string            `json:"tenant_ref"`
-	AppRef             string            `json:"app_ref"`
-	TypeRef            string            `json:"type_ref"`
-	Mode               EnvironmentMode   `json:"mode"`
-	Regions            []string          `json:"regions"`
-	ExistingProjectIDs map[string]string `json:"existing_project_ids,omitempty"`
+	TenantRef          string              `json:"tenant_ref"`
+	AppRef             string              `json:"app_ref"`
+	TypeRef            string              `json:"type_ref"`
+	Mode               EnvironmentMode     `json:"mode"`
+	Regions            []string            `json:"regions"`
+	Requester          string              `json:"requester,omitempty"`
+	RequesterRoles     []string            `json:"requester_roles,omitempty"`
+	DataClasses        []string            `json:"data_classes,omitempty"`
+	ExistingProjectIDs map[string]string   `json:"existing_project_ids,omitempty"`
+	AdoptionAudit      *AdoptionAuditInput `json:"adoption_audit,omitempty"`
 }
 
 type UpdateEnvironmentRequest struct {
-	AddRegions []string `json:"add_regions,omitempty"`
+	AddRegions  []string `json:"add_regions,omitempty"`
+	DataClasses []string `json:"data_classes,omitempty"`
+}
+
+type RetireEnvironmentRequest struct {
+	RetentionDecision string `json:"retention_decision"`
+	Reason            string `json:"reason,omitempty"`
 }
 
 type CreatePreviewRequest struct {
@@ -224,26 +258,166 @@ type ApproveFlowRequest struct {
 }
 
 type CreatePromotionRequest struct {
-	SourceEnv string `json:"source_env"`
-	Digest    string `json:"digest"`
-	PlanHash  string `json:"plan_hash"`
-	Requester string `json:"requester"`
+	SourceEnv           string   `json:"source_env"`
+	Digest              string   `json:"digest"`
+	PlanHash            string   `json:"plan_hash"`
+	Requester           string   `json:"requester"`
+	SoakSeconds         int64    `json:"soak_seconds,omitempty"`
+	AttestationValid    bool     `json:"attestation_valid,omitempty"`
+	VulnBlockingCount   int      `json:"vuln_blocking_count,omitempty"`
+	FreezeActive        bool     `json:"freeze_active,omitempty"`
+	Emergency           bool     `json:"emergency,omitempty"`
+	IncidentLink        string   `json:"incident_link,omitempty"`
+	BreakGlassApprovers []string `json:"break_glass_approvers,omitempty"`
 }
 
 type ApprovePromotionRequest struct {
-	Approver string `json:"approver"`
-	PlanHash string `json:"plan_hash"`
+	Approver     string `json:"approver"`
+	ApproverRole string `json:"approver_role,omitempty"`
+	PlanHash     string `json:"plan_hash"`
 }
 
 type CreateAccessRequest struct {
 	Requester       string `json:"requester"`
 	Role            string `json:"role"`
 	Justification   string `json:"justification"`
+	TicketRef       string `json:"ticket_ref,omitempty"`
 	DurationSeconds int64  `json:"duration_seconds"`
 }
 
 type EnvironmentAuditResponse struct {
-	EnvUID   string           `json:"env_uid"`
-	State    EnvironmentState `json:"state"`
-	Findings []string         `json:"findings"`
+	EnvUID        string           `json:"env_uid"`
+	State         EnvironmentState `json:"state"`
+	PostureStatus string           `json:"posture_status,omitempty"`
+	Findings      []string         `json:"findings"`
+}
+
+type AdoptionAuditInput struct {
+	ParentFolderID        string   `json:"parent_folder_id"`
+	AllowedFolders        []string `json:"allowed_folders"`
+	DirectUserBindings    []string `json:"direct_user_bindings"`
+	PrimitiveRoleBindings []string `json:"primitive_role_bindings"`
+	ExternalPrincipals    []string `json:"external_principals"`
+	ServiceAccountKeys    []string `json:"service_account_keys"`
+	DefaultSAHasEditor    bool     `json:"default_sa_has_editor"`
+	DisallowedRegions     []string `json:"disallowed_regions"`
+	PublicEndpoints       []string `json:"public_endpoints"`
+	ExternalIPs           []string `json:"external_ips"`
+	BillingAccountID      string   `json:"billing_account_id"`
+	ExpectedBillingID     string   `json:"expected_billing_id"`
+	HasExistingTFState    bool     `json:"has_existing_tf_state"`
+}
+
+type PostureCheckInput struct {
+	ProjectExists     bool     `json:"project_exists"`
+	BillingLinked     bool     `json:"billing_linked"`
+	EnabledAPIs       []string `json:"enabled_apis"`
+	RequiredAPIs      []string `json:"required_apis"`
+	OrgPoliciesValid  bool     `json:"org_policies_valid"`
+	DenyPoliciesValid bool     `json:"deny_policies_valid"`
+	SharedVPCAttached bool     `json:"shared_vpc_attached"`
+	HasExternalIPs    bool     `json:"has_external_ips"`
+	PerimeterEnforced bool     `json:"perimeter_enforced"`
+	AuditSinksActive  bool     `json:"audit_sinks_active"`
+}
+
+type PostureReport struct {
+	EnvUID     string    `json:"env_uid"`
+	Passed     bool      `json:"passed"`
+	Violations []string  `json:"violations,omitempty"`
+	VerifiedAt time.Time `json:"verified_at"`
+}
+
+type OperationLedgerEntry struct {
+	ID             string    `json:"id"`
+	EnvUID         string    `json:"env_uid"`
+	TenantRef      string    `json:"tenant_ref"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	OperationType  string    `json:"operation_type"`
+	ExternalOpName string    `json:"external_op_name,omitempty"`
+	Step           string    `json:"step"`
+	Status         string    `json:"status"`
+	ErrorMessage   string    `json:"error_message,omitempty"`
+	RequestID      string    `json:"request_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type OutboxEvent struct {
+	ID               string            `json:"id"`
+	AggregateType    string            `json:"aggregate_type"`
+	AggregateID      string            `json:"aggregate_id"`
+	AggregateVersion int64             `json:"aggregate_version"`
+	EventType        string            `json:"event_type"`
+	SchemaVersion    string            `json:"schema_version"`
+	Payload          string            `json:"payload"`
+	Headers          map[string]string `json:"headers"`
+	OccurredAt       time.Time         `json:"occurred_at"`
+	PublishedAt      *time.Time        `json:"published_at,omitempty"`
+}
+
+type ConfigRenderRequest struct {
+	AppRef           string            `json:"app_ref"`
+	Digest           string            `json:"digest"`
+	TemplateDefaults map[string]string `json:"template_defaults"`
+	ClassValues      map[string]string `json:"class_values"`
+	TypeValues       map[string]string `json:"type_values"`
+	EnvValues        map[string]string `json:"env_values"`
+	AppOverrides     map[string]string `json:"app_overrides"`
+}
+
+type ConfigRenderResult struct {
+	EnvUID         string            `json:"env_uid"`
+	AppRef         string            `json:"app_ref"`
+	Digest         string            `json:"digest"`
+	ResolvedValues map[string]string `json:"resolved_values"`
+	SecretRefs     map[string]string `json:"secret_refs"`
+}
+
+type TerraformPlanResource struct {
+	Address     string   `json:"address"`
+	Type        string   `json:"type"`
+	Action      string   `json:"action"`
+	Region      string   `json:"region"`
+	ProjectID   string   `json:"project_id"`
+	OwnerRole   string   `json:"owner_role"`
+	DataBearing bool     `json:"data_bearing"`
+	Roles       []string `json:"roles,omitempty"`
+}
+
+type TerraformDriftResult struct {
+	Stack            string   `json:"stack"`
+	ExitCode         int      `json:"exit_code"`
+	DriftDetected    bool     `json:"drift_detected"`
+	SecurityRelevant bool     `json:"security_relevant"`
+	ActionRequired   string   `json:"action_required"`
+	Findings         []string `json:"findings,omitempty"`
+}
+
+type RegistrySettings struct {
+	JITMaxSeconds          int64
+	PromoSoakSeconds       int64
+	EmergencyReviewSeconds int64
+	ReaperIntervalSeconds  int64
+	DriftIntervalSeconds   int64
+	FlowWarnSeconds        int64
+	PerimeterSoakSeconds   int64
+	RestMaxAttempts        int
+	TokenLifetimeSeconds   int64
+	TenantDefaultQuota     int
+}
+
+func DefaultRegistrySettings() RegistrySettings {
+	return RegistrySettings{
+		JITMaxSeconds:          14400,
+		PromoSoakSeconds:       0,
+		EmergencyReviewSeconds: 86400,
+		ReaperIntervalSeconds:  60,
+		DriftIntervalSeconds:   300,
+		FlowWarnSeconds:        86400,
+		PerimeterSoakSeconds:   300,
+		RestMaxAttempts:        3,
+		TokenLifetimeSeconds:   3600,
+		TenantDefaultQuota:     20,
+	}
 }

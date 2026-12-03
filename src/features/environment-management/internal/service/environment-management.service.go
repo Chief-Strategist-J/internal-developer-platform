@@ -1,12 +1,12 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT SERVICE (V.3 role 07)
+ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT SERVICE (V.3 role 06)
 
  1. Role:
     - Orchestrates API-driven GCP project initialization (CREATE_NEW and ATTACH_EXISTING),
       enables required APIs, links billing, and persists tenant project bindings.
  2. Invariants:
     - Fail-closed when provisioner is nil or GCP API call fails.
-    - Zero inline comments below this header.
+    - Zero inline comments below this header; <= 30 lines per function.
 */
 package service
 
@@ -28,10 +28,22 @@ import (
 type EnvironmentManagementService struct {
 	repo        ports.ProjectRepositoryPort
 	provisioner ports.GCPProjectProvisionerPort
+	clock       ports.ClockPort
 }
 
 func NewEnvironmentManagementService(repo ports.ProjectRepositoryPort, provisioner ports.GCPProjectProvisionerPort) *EnvironmentManagementService {
 	return &EnvironmentManagementService{repo: repo, provisioner: provisioner}
+}
+
+func NewEnvironmentManagementServiceWithClock(repo ports.ProjectRepositoryPort, provisioner ports.GCPProjectProvisionerPort, clock ports.ClockPort) *EnvironmentManagementService {
+	return &EnvironmentManagementService{repo: repo, provisioner: provisioner, clock: clock}
+}
+
+func (s *EnvironmentManagementService) now() time.Time {
+	if s.clock != nil {
+		return s.clock.Now()
+	}
+	return time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 }
 
 func newID(prefix string) string {
@@ -55,66 +67,67 @@ func (s *EnvironmentManagementService) InitializeProject(ctx context.Context, cm
 		if existing != nil && existing.Status == contracts.OnboardingStatusActive {
 			return *existing, nil
 		}
-
-		apis := cmd.RequiredAPIs
-		if len(apis) == 0 {
-			apis = contracts.DefaultRequiredGCPAPIs
-		}
-		now := time.Now().UTC()
-		rec := contracts.TenantProjectRecord{
-			ID:               newID("proj"),
-			PublicID:         newID("tproj"),
-			TenantID:         cmd.TenantID,
-			GCPProjectID:     cmd.GCPProjectID,
-			ParentResource:   cmd.ParentResource,
-			BillingAccountID: cmd.BillingAccountID,
-			Mode:             cmd.Mode,
-			Status:           contracts.OnboardingStatusProvisioning,
-			EnabledAPIs:      apis,
-			CreatedAt:        now,
-			UpdatedAt:        now,
-		}
-		if existing != nil {
-			rec.ID = existing.ID
-			rec.PublicID = existing.PublicID
-			rec.CreatedAt = existing.CreatedAt
-		}
-		if _, tErr := machines.TransitionOnboardingState(contracts.OnboardingStatusPending, contracts.OnboardingStatusProvisioning); tErr != nil {
-			return contracts.TenantProjectRecord{}, tErr
-		}
-		if err := s.repo.SaveProject(spanCtx, rec, contracts.OnboardingStatusPending, "onboarding started"); err != nil {
-			return contracts.TenantProjectRecord{}, err
-		}
-
-		var stepErr error
-		if cmd.Mode == contracts.OnboardingModeCreateNew {
-			stepErr = s.provisioner.CreateProject(spanCtx, cmd.GCPProjectID, cmd.ParentResource)
-		} else {
-			stepErr = s.provisioner.VerifyExistingProject(spanCtx, cmd.GCPProjectID)
-		}
-		if stepErr == nil && cmd.BillingAccountID != "" {
-			stepErr = s.provisioner.LinkBillingAccount(spanCtx, cmd.GCPProjectID, cmd.BillingAccountID)
-		}
-		if stepErr == nil {
-			stepErr = s.provisioner.BatchEnableAPIs(spanCtx, cmd.GCPProjectID, apis)
-		}
-
-		if stepErr != nil {
-			rec.Status = contracts.OnboardingStatusFailed
-			rec.ErrorMessage = stepErr.Error()
-			rec.UpdatedAt = time.Now().UTC()
-			_ = s.repo.SaveProject(spanCtx, rec, contracts.OnboardingStatusProvisioning, stepErr.Error())
-			return rec, stepErr
-		}
-
-		rec.Status = contracts.OnboardingStatusActive
-		rec.ErrorMessage = ""
-		rec.UpdatedAt = time.Now().UTC()
-		if err := s.repo.SaveProject(spanCtx, rec, contracts.OnboardingStatusProvisioning, "gcp apis and billing initialized"); err != nil {
-			return contracts.TenantProjectRecord{}, err
-		}
-		return rec, nil
+		return s.provisionAndSave(spanCtx, cmd, existing)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("gcp.project_id", cmd.GCPProjectID))
+}
+
+func (s *EnvironmentManagementService) provisionAndSave(ctx context.Context, cmd contracts.InitializeProjectCommand, existing *contracts.TenantProjectRecord) (contracts.TenantProjectRecord, error) {
+	rec := s.buildInitialProjectRecord(cmd, existing)
+	if _, tErr := machines.TransitionOnboardingState(contracts.OnboardingStatusPending, contracts.OnboardingStatusProvisioning); tErr != nil {
+		return contracts.TenantProjectRecord{}, tErr
+	}
+	if err := s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusPending, "onboarding started"); err != nil {
+		return contracts.TenantProjectRecord{}, err
+	}
+	if stepErr := s.executeGCPSteps(ctx, cmd, rec.EnabledAPIs); stepErr != nil {
+		rec.Status = contracts.OnboardingStatusFailed
+		rec.ErrorMessage = stepErr.Error()
+		rec.UpdatedAt = s.now()
+		_ = s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusProvisioning, stepErr.Error())
+		return rec, stepErr
+	}
+	rec.Status = contracts.OnboardingStatusActive
+	rec.ErrorMessage = ""
+	rec.UpdatedAt = s.now()
+	if err := s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusProvisioning, "gcp apis and billing initialized"); err != nil {
+		return contracts.TenantProjectRecord{}, err
+	}
+	return rec, nil
+}
+
+func (s *EnvironmentManagementService) buildInitialProjectRecord(cmd contracts.InitializeProjectCommand, existing *contracts.TenantProjectRecord) contracts.TenantProjectRecord {
+	apis := cmd.RequiredAPIs
+	if len(apis) == 0 {
+		apis = contracts.DefaultRequiredGCPAPIs
+	}
+	now := s.now()
+	rec := contracts.TenantProjectRecord{
+		ID: newID("proj"), PublicID: newID("tproj"), TenantID: cmd.TenantID, GCPProjectID: cmd.GCPProjectID,
+		ParentResource: cmd.ParentResource, BillingAccountID: cmd.BillingAccountID, Mode: cmd.Mode,
+		Status: contracts.OnboardingStatusProvisioning, EnabledAPIs: apis, CreatedAt: now, UpdatedAt: now,
+	}
+	if existing != nil {
+		rec.ID = existing.ID
+		rec.PublicID = existing.PublicID
+		rec.CreatedAt = existing.CreatedAt
+	}
+	return rec
+}
+
+func (s *EnvironmentManagementService) executeGCPSteps(ctx context.Context, cmd contracts.InitializeProjectCommand, apis []string) error {
+	var err error
+	if cmd.Mode == contracts.OnboardingModeCreateNew {
+		err = s.provisioner.CreateProject(ctx, cmd.GCPProjectID, cmd.ParentResource)
+	} else {
+		err = s.provisioner.VerifyExistingProject(ctx, cmd.GCPProjectID)
+	}
+	if err == nil && cmd.BillingAccountID != "" {
+		err = s.provisioner.LinkBillingAccount(ctx, cmd.GCPProjectID, cmd.BillingAccountID)
+	}
+	if err == nil {
+		err = s.provisioner.BatchEnableAPIs(ctx, cmd.GCPProjectID, apis)
+	}
+	return err
 }
 
 func (s *EnvironmentManagementService) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {

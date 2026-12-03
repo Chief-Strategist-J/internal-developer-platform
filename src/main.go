@@ -58,6 +58,7 @@ type AppServices struct {
 	AutoscalingModule          *autoscaling.AutoscalingModule
 	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
+	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 }
 
@@ -214,6 +215,7 @@ func describeService() chassis.ServiceSpec {
 
 			envMgmtMod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 				DB:                    deps.DB,
+				Config:                deps.Config,
 				RBACMiddleware:        rbacMW,
 				IdempotencyMiddleware: idempotencyMW,
 			})
@@ -282,6 +284,7 @@ func describeService() chassis.ServiceSpec {
 				AutoscalingModule:          autoscalingMod,
 				CostAllocationModule:       costAllocationMod,
 				DeploymentStrategiesModule: deploymentStrategiesMod,
+				EnvironmentMgmtModule:      envMgmtMod,
 				OrchestratorModule:         orchestratorMod,
 			}, nil
 		},
@@ -300,6 +303,7 @@ func describeService() chassis.ServiceSpec {
 			appServices.AutoscalingModule.RegisterRoutes(mux)
 			appServices.CostAllocationModule.RegisterRoutes(mux)
 			appServices.DeploymentStrategiesModule.RegisterRoutes(mux)
+			appServices.EnvironmentMgmtModule.RegisterRoutes(mux)
 			appServices.OrchestratorModule.RegisterRoutes(mux)
 			appServices.HealthModule.RegisterPublicRoutes(mux)
 		},

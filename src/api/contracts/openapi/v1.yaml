@@ -2526,6 +2526,264 @@ paths:
       responses:
         '200':
           description: Tenant projects
+  /v1/env-classes:
+    get:
+      summary: List environment classes from registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment classes
+    post:
+      summary: Create or update an environment class in registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment class saved
+    patch:
+      summary: Update an environment class in registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment class updated
+  /v1/env-types:
+    get:
+      summary: List environment types from registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment types
+    post:
+      summary: Create or update an environment type in registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment type saved
+    patch:
+      summary: Update an environment type in registry
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environment type updated
+  /v1/environments:plan:
+    post:
+      summary: Dry-run environment creation or adoption plan
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Computed environment plan
+        '422':
+          description: Validation error
+  /v1/environments:
+    get:
+      summary: List environments
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Environments list
+    post:
+      summary: Create or adopt an environment
+      tags: [environment-management]
+      responses:
+        '202':
+          description: Environment lifecycle operation accepted
+        '409':
+          description: Quota or conflict
+        '422':
+          description: Validation or adoption audit blocked
+  /v1/environments/{env_uid}:
+    get:
+      summary: Get environment details
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Environment record
+        '404':
+          description: Environment not found
+    patch:
+      summary: Add regions or update environment
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Environment updated
+        '422':
+          description: Region or data-class validation failure
+  /v1/environments/{env_uid}/audit:
+    get:
+      summary: Get adoption audit findings and posture verification result
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Environment audit report
+  /v1/environments/{env_uid}:retire:
+    post:
+      summary: Ordered environment teardown and project ID retirement
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Environment retirement initiated
+  /v1/environments/{env_uid}/promotions:
+    post:
+      summary: Request digest-only artifact promotion into target environment
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Promotion pending approvals
+  /v1/environments/{env_uid}/access-requests:
+    post:
+      summary: Request time-bound PAM access grant for an environment
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Access grant created
+  /v1/environments/{env_uid}/access:
+    get:
+      summary: List PAM access grants for an environment
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Access grants
+  /v1/previews:
+    post:
+      summary: Provision an ephemeral preview environment with clamped TTL
+      tags: [environment-management]
+      responses:
+        '202':
+          description: Preview provisioned
+  /v1/previews/{id}:extend:
+    post:
+      summary: Extend ephemeral preview TTL up to class ttl_max
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preview extended
+        '422':
+          description: TTL beyond class maximum
+  /v1/previews/{id}:
+    delete:
+      summary: Tear down ephemeral preview (DNS first)
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Preview teardown initiated
+  /v1/flows:
+    get:
+      summary: List cross-environment flows
+      tags: [environment-management]
+      responses:
+        '200':
+          description: Cross-environment flows
+    post:
+      summary: Request a cross-environment flow
+      tags: [environment-management]
+      responses:
+        '202':
+          description: Flow pending approval
+  /v1/flows/{id}:approve:
+    post:
+      summary: Approve cross-environment flow and render perimeter/IAM/mesh controls
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Flow approved
+  /v1/flows/{id}:revoke:
+    post:
+      summary: Revoke cross-environment flow and remove rendered controls
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Flow revoked
+  /v1/promotions/{id}:approve:
+    post:
+      summary: Approve promotion bound to plan hash
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Promotion approved
+  /v1/promotions/{id}:
+    get:
+      summary: Get promotion status and gates
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Promotion record
   /api/v1/deployments:
     post:
       summary: Trigger unified single-command deployment orchestration run

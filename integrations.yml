@@ -1001,7 +1001,7 @@ integrations:
     adapters: [http, memory]
     trust_zone: Z2
     data_classes_sent: [internal]
-    identity: "serviceaccount:idp-project-orchestrator"
+    identity: "serviceaccount:sa-project-factory (resourcemanager.projects.create on env-class folders)"
     secrets: ["gcp/workload-identity"]
     egress_hosts: ["cloudresourcemanager.googleapis.com:443"]
     has_external_state: true
@@ -1009,8 +1009,8 @@ integrations:
     field_owner: "idp-environment-management"
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "15s", formula: M-42, source: "decision: src/features/environment-management/internal/infrastructure/adapters/environment-management.gcp.http.adapter.go" }
-      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: config/default.yaml (environment_management.rest_max_attempts)" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
@@ -1018,7 +1018,8 @@ integrations:
     idempotency: "gcp-project:{tenant}:{gcp_project_id}"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_resourcemanager"
-    runbook: "docs/exit/platform-integrations.md#self-service"
+    budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
@@ -1034,19 +1035,21 @@ integrations:
     adapters: [http, memory]
     trust_zone: Z2
     data_classes_sent: [internal]
-    identity: "serviceaccount:idp-project-orchestrator"
+    identity: "serviceaccount:sa-api-enabler (serviceusage.serviceUsageAdmin on env-class folders)"
     secrets: ["gcp/workload-identity"]
     egress_hosts: ["serviceusage.googleapis.com:443"]
     has_external_state: true
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: config/default.yaml (environment_management.rest_max_attempts)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
     idempotency: "serviceusage:{gcp_project_id}"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_serviceusage"
-    runbook: "docs/exit/platform-integrations.md#self-service"
+    budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
@@ -1062,19 +1065,142 @@ integrations:
     adapters: [http, memory]
     trust_zone: Z2
     data_classes_sent: [internal]
-    identity: "serviceaccount:idp-project-orchestrator"
+    identity: "serviceaccount:sa-billing-linker (billing.user + billing.projectManager)"
     secrets: ["gcp/workload-identity"]
     egress_hosts: ["cloudbilling.googleapis.com:443"]
     has_external_state: true
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: config/default.yaml (environment_management.rest_max_attempts)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
     idempotency: "billing-link:{gcp_project_id}"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_billing"
-    runbook: "docs/exit/platform-integrations.md#self-service"
+    budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-gcp-iam-sts
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Exchanges WIF OIDC tokens via STS and generates short-lived impersonated access tokens (no static SA keys)."
+    port: "environment-management.control-plane.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "workload:idp-environment-management (roles/iam.serviceAccountTokenCreator on sa-*)"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["sts.googleapis.com:443", "iamcredentials.googleapis.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      token.lifetime: { value: "3600s", formula: M-42, source: "decision: config/default.yaml (environment_management.token_lifetime_seconds)" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "300ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "sts-impersonate:{sa_email}:{request_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_iam_sts"
+    budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-gcp-orgpolicy-acm-pam
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Performs read-only posture verification (org policies, VPC-SC perimeters, asset audit) and runtime PAM JIT grant requests."
+    port: "environment-management.control-plane.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "serviceaccount:sa-verifier + sa-pam-manager"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["orgpolicy.googleapis.com:443", "accesscontextmanager.googleapis.com:443", "privilegedaccessmanager.googleapis.com:443", "cloudasset.googleapis.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      jit.max: { value: "14400s", formula: M-120, source: "decision: config/default.yaml (environment_management.jit_max_seconds)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "posture-pam:{env_uid}:{request_id}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_posture_pam"
+    budget_on_path: { route: "POST /v1/environments/{env_uid}/access-requests", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-git-host
+    class: third-party
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "environment-management.control-plane.port"
+    adapters: [http, memory]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "workload:idp-terraform-bot"
+    secrets: ["git-host/bot-token"]
+    egress_hosts: ["api.github.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      limits.rps: { value: 10, formula: M-76, source: "decision: docs/desison/platform-decision-register.md (GitHub REST content limit)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "git-tf:{env_uid}:{plan_hash}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_git_host"
+    budget_on_path: { route: "POST /v1/environments/{env_uid}/terraform:render", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: environment-management-ci-runner
+    class: control-plane
+    status: active
+    owner_feature: environment-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "environment-management.control-plane.port"
+    adapters: [http, memory]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "workload:idp-ci-dispatcher"
+    secrets: ["ci-runner/oidc-token"]
+    egress_hosts: ["ci.idp-system.svc:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "ci-tf:{stack}:{plan_hash}"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_ci_runner"
+    budget_on_path: { route: "POST /v1/environments/{env_uid}/terraform:drift", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
@@ -1101,7 +1227,8 @@ integrations:
     idempotency: "tproj:{tenant}:{gcp_project_id}"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_store"
-    runbook: "docs/exit/platform-integrations.md#data"
+    budget_on_path: { route: "POST /api/v1/projects:initialize", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
@@ -1128,7 +1255,8 @@ integrations:
     idempotency: "env:{env_uid}"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_registry"
-    runbook: "docs/exit/platform-integrations.md#data"
+    budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
+    runbook: "docs/runbooks/environment-management.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
