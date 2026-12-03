@@ -543,6 +543,40 @@ func (s *RBACService) RevokeJTI(ctx context.Context, jti string) error {
 	}, attribute.String("jti", jti))
 }
 
+func (s *RBACService) ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
+	return observability.WithSpan(ctx, rbacSpanPrefix+".force_revoke_identity_session", func(ctx context.Context) error {
+		if subjectID != "" {
+			if err := s.RevokeSubject(ctx, subjectID); err != nil {
+				return err
+			}
+			if s.grantRepo != nil && tenantID != "" {
+				if grants, gErr := s.grantRepo.ListActiveGrants(ctx, tenantID, subjectID); gErr == nil {
+					for _, g := range grants {
+						_ = s.persistRevokeGrant(ctx, tenantID, g.ID)
+					}
+				}
+			}
+		}
+		if sessionID != "" {
+			_ = s.RevokeJTI(ctx, sessionID)
+		}
+		s.streamingSessions.Range(func(key, value interface{}) bool {
+			sid, okKey := key.(string)
+			sess, okVal := value.(activeStreamingSession)
+			if !okKey || !okVal {
+				return true
+			}
+			if (sessionID != "" && sid == sessionID) || (subjectID != "" && strings.Contains(sid, subjectID)) {
+				_ = sess.conn.Close()
+				s.streamingSessions.Delete(sid)
+			}
+			return true
+		})
+		_ = s.dispatchLifecycleAudit(ctx, tenantID, subjectID, rbacContracts.ResourceAuth, rbacContracts.ActionWrite, "DENY", "identity revocation cascade: "+reason)
+		return nil
+	}, attribute.String("tenant_id", tenantID), attribute.String("subject.id", subjectID), attribute.String("session.id", sessionID))
+}
+
 func (s *RBACService) InvalidateLocalCache(subjectID string) {
 	if s.permitCache != nil && subjectID != "" {
 		s.permitCache.invalidateSubject(subjectID)

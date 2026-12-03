@@ -63,6 +63,10 @@ func (a *rbacBridgeAdapter) EvaluateAsyncJobDrift(ctx context.Context, subjectID
 	}, err
 }
 
+func (a *rbacBridgeAdapter) ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
+	return a.svc.ForceRevokeIdentitySession(ctx, tenantID, subjectID, sessionID, reason)
+}
+
 type RBACModule struct {
 	svc        *service.RBACService
 	authorizer authz.Authorizer
@@ -173,3 +177,7 @@ func (m *RBACModule) Provides() []string { return []string{"authz"} }
 func (m *RBACModule) Authorizer() authz.Authorizer { return m.authorizer }
 
 func (m *RBACModule) BridgeProvider() RBACBridgeProvider { return m.bridge }
+
+func (m *RBACModule) RevocationProvider() RBACRevocationProvider {
+	return &rbacBridgeAdapter{svc: m.svc}
+}
