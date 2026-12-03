@@ -1,20 +1,33 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MEMORY ADAPTERS (V.3 role 09)
+ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MEMORY ADAPTERS (V.3 role 11)
 
  1. Role:
-    - Isolated in-memory adapters for unit testing project onboarding without live GCP or Postgres.
+    - Isolated in-memory adapters for unit testing project onboarding, control-plane WIF/PR/PAM/drift,
+      and deterministic ClockPort / IDGeneratorPort implementations.
  2. Invariants:
-    - Zero inline comments below this header.
+    - Zero inline comments below this header; <= 30 lines per function.
 */
 package adapters
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"time"
+
+	"github.com/google/uuid"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/shared/errors"
 )
+
+type SystemClock struct{}
+
+func (SystemClock) Now() time.Time { return time.Now().UTC() }
+
+type UUIDGenerator struct{}
+
+func (UUIDGenerator) NewID() string { return uuid.NewString() }
 
 type MemoryRepositoryAdapter struct {
 	mu       sync.RWMutex
@@ -55,10 +68,10 @@ func (a *MemoryRepositoryAdapter) ListProjects(ctx context.Context, tenantID str
 }
 
 type MemoryProjectProvisionerAdapter struct {
-	mu             sync.RWMutex
-	Existing       map[string]bool
-	EnabledAPIs    map[string][]string
-	LinkedBilling  map[string]string
+	mu            sync.RWMutex
+	Existing      map[string]bool
+	EnabledAPIs   map[string][]string
+	LinkedBilling map[string]string
 }
 
 func NewMemoryProjectProvisionerAdapter() *MemoryProjectProvisionerAdapter {
@@ -96,5 +109,108 @@ func (a *MemoryProjectProvisionerAdapter) BatchEnableAPIs(ctx context.Context, p
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.EnabledAPIs[projectID] = append([]string(nil), apis...)
+	return nil
+}
+
+type MemoryControlPlaneAdapter struct {
+	mu            sync.RWMutex
+	CommittedPRs  map[string]string
+	PAMGrants     map[string]int64
+	DriftResults  map[string]contracts.TerraformDriftResult
+	PostureOverride *contracts.PostureCheckInput
+	AuditOverride   *contracts.AdoptionAuditInput
+	Disabled      bool
+}
+
+func NewMemoryControlPlaneAdapter() *MemoryControlPlaneAdapter {
+	return &MemoryControlPlaneAdapter{
+		CommittedPRs: make(map[string]string),
+		PAMGrants:    make(map[string]int64),
+		DriftResults: make(map[string]contracts.TerraformDriftResult),
+	}
+}
+
+func (m *MemoryControlPlaneAdapter) ExchangeSTSToken(_ context.Context, audience, subjectToken string) (string, error) {
+	if m.Disabled || audience == "" || subjectToken == "" {
+		return "", errors.NewDownstreamUnavailableError("sts exchange unavailable or invalid")
+	}
+	return "sts-federated-token", nil
+}
+
+func (m *MemoryControlPlaneAdapter) ImpersonateServiceAccount(_ context.Context, authToken, saEmail string, lifetimeSeconds int64) (string, error) {
+	if m.Disabled || authToken == "" || saEmail == "" || lifetimeSeconds <= 0 {
+		return "", errors.NewDownstreamUnavailableError("impersonation unavailable or invalid")
+	}
+	return "short-lived-access-token", nil
+}
+
+func (m *MemoryControlPlaneAdapter) VerifyPosture(_ context.Context, _ string, _ string, _ string) (contracts.PostureCheckInput, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.Disabled {
+		return contracts.PostureCheckInput{}, errors.NewDownstreamUnavailableError("control-plane verifier disabled")
+	}
+	if m.PostureOverride != nil {
+		return *m.PostureOverride, nil
+	}
+	return contracts.PostureCheckInput{
+		ProjectExists:     true,
+		BillingLinked:     true,
+		EnabledAPIs:       contracts.DefaultRequiredGCPAPIs,
+		OrgPoliciesValid:  true,
+		DenyPoliciesValid: true,
+		SharedVPCAttached: true,
+		HasExternalIPs:    false,
+		PerimeterEnforced: true,
+		AuditSinksActive:  true,
+	}, nil
+}
+
+func (m *MemoryControlPlaneAdapter) AuditProject(_ context.Context, _ string, expectedFolder, expectedBilling string) (contracts.AdoptionAuditInput, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.Disabled {
+		return contracts.AdoptionAuditInput{}, errors.NewDownstreamUnavailableError("control-plane audit disabled")
+	}
+	if m.AuditOverride != nil {
+		return *m.AuditOverride, nil
+	}
+	return contracts.AdoptionAuditInput{
+		ParentFolderID:    expectedFolder,
+		BillingAccountID:  expectedBilling,
+		ExpectedBillingID: expectedBilling,
+	}, nil
+}
+
+func (m *MemoryControlPlaneAdapter) CommitTerraformAndOpenPR(_ context.Context, stackName, branchName, renderedJSON string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return "", errors.NewDownstreamUnavailableError("git-host disabled")
+	}
+	prURL := fmt.Sprintf("https://git.internal/pulls/%s/%s", stackName, branchName)
+	m.CommittedPRs[stackName] = renderedJSON
+	return prURL, nil
+}
+
+func (m *MemoryControlPlaneAdapter) TriggerTerraformDrift(_ context.Context, stackName string) (contracts.TerraformDriftResult, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.Disabled {
+		return contracts.TerraformDriftResult{}, errors.NewDownstreamUnavailableError("ci-runner disabled")
+	}
+	if d, ok := m.DriftResults[stackName]; ok {
+		return d, nil
+	}
+	return contracts.TerraformDriftResult{Stack: stackName, ExitCode: 0, DriftDetected: false, ActionRequired: "NONE"}, nil
+}
+
+func (m *MemoryControlPlaneAdapter) RequestPAMGrant(_ context.Context, envUID string, req contracts.CreateAccessRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return errors.NewDownstreamUnavailableError("pam disabled")
+	}
+	m.PAMGrants[envUID+":"+req.Requester] = req.DurationSeconds
 	return nil
 }

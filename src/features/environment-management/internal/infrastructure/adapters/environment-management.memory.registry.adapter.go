@@ -1,10 +1,11 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: MEMORY REGISTRY ADAPTER (V.3 role 09)
+ALGORITHM & ARCHITECTURE BLUEPRINT: MEMORY REGISTRY ADAPTER (V.3 role 11)
 
  1. Role:
-    - Thread-safe in-memory implementation of EnvironmentRegistryRepositoryPort.
+    - Thread-safe in-memory implementation of EnvironmentRegistryRepositoryPort with parity
+      to PostgresRegistryAdapter (quota counts, preview key uniqueness, operation ledger, outbox).
  2. Invariants:
-    - Zero inline comments below this header.
+    - Zero inline comments below this header; <= 30 lines per function.
 */
 package adapters
 
@@ -15,20 +16,23 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 var ErrRegistryNotFound = errors.New("registry record not found")
 
 type MemoryRegistryAdapter struct {
-	mu          sync.RWMutex
-	classes     map[string]contracts.EnvironmentClass
-	types       map[string]contracts.EnvironmentType
-	envs        map[string]contracts.Environment
-	previews    map[string]contracts.EphemeralPreview
-	flows       map[string]contracts.CrossEnvFlow
-	promotions  map[string]contracts.Promotion
-	accessReqs  map[string]contracts.AccessRequest
-	retiredIDs  map[string]time.Time
+	mu         sync.RWMutex
+	classes    map[string]contracts.EnvironmentClass
+	types      map[string]contracts.EnvironmentType
+	envs       map[string]contracts.Environment
+	previews   map[string]contracts.EphemeralPreview
+	flows      map[string]contracts.CrossEnvFlow
+	promotions map[string]contracts.Promotion
+	accessReqs map[string]contracts.AccessRequest
+	retiredIDs map[string]time.Time
+	operations map[string]contracts.OperationLedgerEntry
+	outbox     []contracts.OutboxEvent
 }
 
 func NewMemoryRegistryAdapter() *MemoryRegistryAdapter {
@@ -41,6 +45,7 @@ func NewMemoryRegistryAdapter() *MemoryRegistryAdapter {
 		promotions: make(map[string]contracts.Promotion),
 		accessReqs: make(map[string]contracts.AccessRequest),
 		retiredIDs: make(map[string]time.Time),
+		operations: make(map[string]contracts.OperationLedgerEntry),
 	}
 }
 
@@ -135,6 +140,18 @@ func (m *MemoryRegistryAdapter) ListEnvironments(_ context.Context, tenantRef st
 	return out, nil
 }
 
+func (m *MemoryRegistryAdapter) CountActiveEnvironmentsByTenantClass(_ context.Context, tenantRef, classRef string) (int, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	for _, env := range m.envs {
+		if env.TenantRef == tenantRef && env.ClassRef == classRef && env.State != contracts.EnvironmentStateRetired {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (m *MemoryRegistryAdapter) IsProjectIDRetired(_ context.Context, projectID string) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -152,6 +169,11 @@ func (m *MemoryRegistryAdapter) RetireProjectID(_ context.Context, projectID str
 func (m *MemoryRegistryAdapter) SavePreview(_ context.Context, p contracts.EphemeralPreview) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, existing := range m.previews {
+		if existing.ID != p.ID && existing.TenantRef == p.TenantRef && existing.AppRef == p.AppRef && existing.PRRef == p.PRRef {
+			return sharedErrors.NewConflictError("duplicate preview key")
+		}
+	}
 	m.previews[p.ID] = p
 	return nil
 }
@@ -164,6 +186,29 @@ func (m *MemoryRegistryAdapter) GetPreview(_ context.Context, id string) (contra
 		return contracts.EphemeralPreview{}, ErrRegistryNotFound
 	}
 	return p, nil
+}
+
+func (m *MemoryRegistryAdapter) GetPreviewByKey(_ context.Context, tenantRef, appRef, prRef string) (contracts.EphemeralPreview, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, p := range m.previews {
+		if p.TenantRef == tenantRef && p.AppRef == appRef && p.PRRef == prRef {
+			return p, nil
+		}
+	}
+	return contracts.EphemeralPreview{}, ErrRegistryNotFound
+}
+
+func (m *MemoryRegistryAdapter) CountActivePreviewsByTenant(_ context.Context, tenantRef string) (int, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	for _, p := range m.previews {
+		if p.TenantRef == tenantRef && p.State != contracts.EnvironmentStateRetired {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (m *MemoryRegistryAdapter) ListExpiredPreviews(_ context.Context, now time.Time) ([]contracts.EphemeralPreview, error) {
@@ -207,6 +252,18 @@ func (m *MemoryRegistryAdapter) ListFlowsByEnv(_ context.Context, envUID string)
 	return out, nil
 }
 
+func (m *MemoryRegistryAdapter) ListExpiringFlows(_ context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.CrossEnvFlow, 0)
+	for _, f := range m.flows {
+		if f.State == contracts.FlowStateActive && !f.ExpiresAt.After(warnBefore) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryRegistryAdapter) SavePromotion(_ context.Context, p contracts.Promotion) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -240,5 +297,37 @@ func (m *MemoryRegistryAdapter) ListAccessRequestsByEnv(_ context.Context, envUI
 			out = append(out, a)
 		}
 	}
+	return out, nil
+}
+
+func (m *MemoryRegistryAdapter) SaveOperation(_ context.Context, op contracts.OperationLedgerEntry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.operations[op.IdempotencyKey] = op
+	return nil
+}
+
+func (m *MemoryRegistryAdapter) GetOperationByKey(_ context.Context, idempotencyKey string) (contracts.OperationLedgerEntry, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	op, ok := m.operations[idempotencyKey]
+	if !ok {
+		return contracts.OperationLedgerEntry{}, ErrRegistryNotFound
+	}
+	return op, nil
+}
+
+func (m *MemoryRegistryAdapter) AppendOutbox(_ context.Context, ev contracts.OutboxEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.outbox = append(m.outbox, ev)
+	return nil
+}
+
+func (m *MemoryRegistryAdapter) ListOutbox(_ context.Context) ([]contracts.OutboxEvent, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.OutboxEvent, len(m.outbox))
+	copy(out, m.outbox)
 	return out, nil
 }

@@ -28,7 +28,10 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
@@ -310,4 +313,93 @@ func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
 	}
 	require.True(t, foundCreate)
 	require.True(t, foundPlan)
+}
+
+type stubAuthorizer struct {
+	actions []authz.Action
+}
+
+func (s *stubAuthorizer) Check(_ context.Context, _ authz.CheckRequest) (authz.Decision, *kernel.PortError) {
+	return authz.DecisionPermit, nil
+}
+
+func (s *stubAuthorizer) AuthenticateAndAuthorizeHTTP(_ context.Context, _ string, req authz.RouteCheckRequest) (*authz.SubjectContext, error) {
+	s.actions = append(s.actions, req.Action)
+	return &authz.SubjectContext{ID: "u-1", TenantID: "tenant-a", Roles: []string{"PlatformAdmin"}}, nil
+}
+
+func (s *stubAuthorizer) VerifyImpersonation(_ context.Context, _ bool, _ bool, _ bool) error {
+	return nil
+}
+
+func (s *stubAuthorizer) VerifyDelegationScope(_ context.Context, _ bool, _ string, _ string) error {
+	return nil
+}
+
+func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.EnvironmentRegistryService, *adapters.MemoryRegistryAdapter) {
+	t.Helper()
+	repo := adapters.NewMemoryRegistryAdapter()
+	svc := service.NewEnvironmentRegistryService(repo)
+	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID: "class-nonprod", Name: "nonprod", FolderID: "folders/111",
+		AllowedRegions: []string{"us-central1", "us-east1"}, PerimeterID: "p-1", GuardrailBundleVersion: "v1",
+	})
+	require.NoError(t, err)
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "type-dev", Name: "dev", ClassRef: "class-nonprod"})
+	require.NoError(t, err)
+	return svc, repo
+}
+
+func TestUpdateEnvironment_AndRetireProjectIDNonReuse(t *testing.T) {
+	ctx := context.Background()
+	svc, repo := setupSeededRegistry(t, ctx)
+	env, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a", AppRef: "app-1", TypeRef: "type-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	_, err = svc.UpdateEnvironment(ctx, env.EnvUID, contracts.UpdateEnvironmentRequest{AddRegions: []string{"eu-west1"}})
+	require.Error(t, err)
+	updated, err := svc.UpdateEnvironment(ctx, env.EnvUID, contracts.UpdateEnvironmentRequest{AddRegions: []string{"us-east1"}})
+	require.NoError(t, err)
+	require.Len(t, updated.ProjectIDs, 2)
+	retired, err := svc.RetireEnvironment(ctx, env.EnvUID, contracts.RetireEnvironmentRequest{RetentionDecision: "destroy"})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateRetired, retired.State)
+	isRetired, err := repo.IsProjectIDRetired(ctx, updated.ProjectIDs["us-central1"])
+	require.NoError(t, err)
+	require.True(t, isRetired)
+	_, err = svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-a", AppRef: "app-2", TypeRef: "type-dev", Mode: contracts.EnvironmentModeAdopt,
+		ExistingProjectIDs: map[string]string{"us-central1": updated.ProjectIDs["us-central1"]},
+	})
+	require.Error(t, err)
+}
+
+func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
+	stub := &stubAuthorizer{}
+	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
+		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
+		IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironments+"?tenantRef=tenant-a", nil)
+	getReq.Header.Set("Authorization", "Bearer tok")
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	require.Equal(t, []authz.Action{authz.ActionRead}, stub.actions)
+	postReq1 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c1","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	postReq1.Header.Set("Authorization", "Bearer tok")
+	postReq1.Header.Set("Idempotency-Key", "k-env-1")
+	postRec1 := httptest.NewRecorder()
+	mux.ServeHTTP(postRec1, postReq1)
+	require.Equal(t, http.StatusOK, postRec1.Code)
+	require.Equal(t, authz.ActionWrite, stub.actions[1])
+	postReq2 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c2","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	postReq2.Header.Set("Authorization", "Bearer tok")
+	postReq2.Header.Set("Idempotency-Key", "k-env-1")
+	postRec2 := httptest.NewRecorder()
+	mux.ServeHTTP(postRec2, postReq2)
+	require.Equal(t, http.StatusUnprocessableEntity, postRec2.Code)
 }

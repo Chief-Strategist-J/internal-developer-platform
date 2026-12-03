@@ -1,14 +1,13 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: GCP PROJECT ONBOARDING HTTP ADAPTER (V.3 role 09, I-04..I-15, I-145..I-147)
+ALGORITHM & ARCHITECTURE BLUEPRINT: GCP PROJECT ONBOARDING HTTP ADAPTER (V.3 role 11, I-04..I-15, I-145..I-147)
 
  1. Role:
     - Production HTTP/REST client for GCP Resource Manager v3, Service Usage v1, and Cloud Billing v1
-      to create or attach tenant projects and enable APIs without manual configuration.
+      wrapped with ResilienceExecutor (bulkhead, circuit breaker, bounded retry with jitter).
  2. Invariants:
     - Fail-closed when unconfigured, erroring, or kill-switched (I-06, I-15).
     - Blocks HTTP redirects (I-146) and caps response body to 4 MiB (I-147).
-    - Emits OTel client spans and integration_* Prometheus telemetry (I-120).
-    - Zero inline comments below this header.
+    - Zero inline comments below this header; <= 30 lines per function.
 */
 package adapters
 
@@ -26,6 +25,7 @@ import (
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -43,6 +43,7 @@ type GCPHTTPProvisionerAdapter struct {
 	cloudBillingBaseURL    string
 	bearerToken            string
 	client                 *http.Client
+	executor               *resilience.ResilienceExecutor
 	disabled               atomic.Bool
 }
 
@@ -55,6 +56,7 @@ func NewGCPHTTPProvisionerAdapter(rmBase, suBase, cbBase, bearerToken string, ti
 		serviceUsageBaseURL:    strings.TrimRight(strings.TrimSpace(suBase), "/"),
 		cloudBillingBaseURL:    strings.TrimRight(strings.TrimSpace(cbBase), "/"),
 		bearerToken:            strings.TrimSpace(bearerToken),
+		executor:               resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig()),
 		client: &http.Client{
 			Timeout: timeout,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
@@ -68,97 +70,130 @@ func (a *GCPHTTPProvisionerAdapter) SetDisabled(disabled bool) {
 	a.disabled.Store(disabled)
 }
 
-func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, integrationID, op, method, fullURL string, reqBody any, dest any) error {
+type gcpHTTPCall struct {
+	integrationID string
+	op            string
+	method        string
+	fullURL       string
+	reqBody       any
+	dest          any
+}
+
+func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall) error {
 	start := time.Now()
-	err := observability.WithClientSpan(ctx, "environment_management."+op, func(spanCtx context.Context) error {
+	idempotent := call.method == http.MethodGet || call.method == http.MethodPut
+	err := observability.WithClientSpan(ctx, "environment_management."+call.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
-			return errors.NewDownstreamUnavailableError(integrationID + " disabled by runtime kill switch")
+			return errors.NewDownstreamUnavailableError(call.integrationID + " disabled by runtime kill switch")
 		}
-		if strings.HasPrefix(fullURL, "/") || fullURL == "" {
-			return errors.NewDownstreamUnavailableError(integrationID + " endpoint not configured: fail-closed")
+		if strings.HasPrefix(call.fullURL, "/") || call.fullURL == "" {
+			return errors.NewDownstreamUnavailableError(call.integrationID + " endpoint not configured: fail-closed")
 		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		var bodyReader io.Reader
-		if reqBody != nil {
-			raw, mErr := json.Marshal(reqBody)
-			if mErr != nil {
-				return errors.NewInternalError(mErr.Error())
-			}
-			bodyReader = bytes.NewReader(raw)
-		}
-		req, rErr := http.NewRequestWithContext(spanCtx, method, fullURL, bodyReader)
-		if rErr != nil {
-			return errors.NewInternalError(rErr.Error())
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if a.bearerToken != "" {
-			req.Header.Set("Authorization", "Bearer "+a.bearerToken)
-		}
-		resp, dErr := a.client.Do(req)
-		if dErr != nil {
-			return errors.NewDownstreamUnavailableError(dErr.Error())
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode == http.StatusTooManyRequests {
-			return errors.NewDownstreamRateLimitedError("GCP API rate limited (429)")
-		}
-		if resp.StatusCode == http.StatusNotFound {
-			return errors.NewNotFoundError("GCP resource not found")
-		}
-		if resp.StatusCode == http.StatusForbidden {
-			return errors.NewForbiddenError("GCP IAM permission denied")
-		}
-		if resp.StatusCode >= 400 {
-			return errors.NewDownstreamUnavailableError("GCP API HTTP error: " + resp.Status)
-		}
-		limited := io.LimitReader(resp.Body, maxGCPResponseBytes+1)
-		payload, readErr := io.ReadAll(limited)
-		if readErr != nil {
-			return errors.NewDownstreamUnavailableError(readErr.Error())
-		}
-		if len(payload) > maxGCPResponseBytes {
-			return errors.NewDownstreamUnavailableError("GCP API response exceeded 4 MiB cap (I-147)")
-		}
-		if dest != nil && len(payload) > 0 {
-			if err := json.Unmarshal(payload, dest); err != nil {
-				return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + err.Error())
-			}
-		}
-		return nil
-	}, attribute.String("integration.id", integrationID))
+		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
+			return executeBoundedHTTPJSON(execCtx, a.client, a.bearerToken, call)
+		})
+	}, attribute.String("integration.id", call.integrationID))
 	if err != nil {
-		observability.RecordIntegrationCall(integrationID, op, "error", "unavailable", time.Since(start))
+		observability.RecordIntegrationCall(call.integrationID, call.op, "error", "unavailable", time.Since(start))
 		return err
 	}
-	observability.RecordIntegrationCall(integrationID, op, "success", "", time.Since(start))
+	observability.RecordIntegrationCall(call.integrationID, call.op, "success", "", time.Since(start))
+	return nil
+}
+
+func executeBoundedHTTPJSON(ctx context.Context, client *http.Client, token string, call gcpHTTPCall) error {
+	req, err := buildJSONRequest(ctx, token, call)
+	if err != nil {
+		return err
+	}
+	resp, dErr := client.Do(req)
+	if dErr != nil {
+		return errors.NewDownstreamUnavailableError(dErr.Error())
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if statusErr := mapHTTPStatusError(resp.StatusCode, resp.Status); statusErr != nil {
+		return statusErr
+	}
+	return decodeBoundedResponse(resp.Body, call.dest)
+}
+
+func buildJSONRequest(ctx context.Context, token string, call gcpHTTPCall) (*http.Request, error) {
+	var bodyReader io.Reader
+	if call.reqBody != nil {
+		raw, mErr := json.Marshal(call.reqBody)
+		if mErr != nil {
+			return nil, errors.NewInternalError(mErr.Error())
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	req, rErr := http.NewRequestWithContext(ctx, call.method, call.fullURL, bodyReader)
+	if rErr != nil {
+		return nil, errors.NewInternalError(rErr.Error())
+	}
+	req.Header.Set("Content-Type", "application/json")
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return req, nil
+}
+
+func mapHTTPStatusError(code int, status string) error {
+	if code == http.StatusTooManyRequests {
+		return errors.NewDownstreamRateLimitedError("GCP API rate limited (429)")
+	}
+	if code == http.StatusNotFound {
+		return errors.NewNotFoundError("GCP resource not found")
+	}
+	if code == http.StatusForbidden {
+		return errors.NewForbiddenError("GCP IAM permission denied")
+	}
+	if code >= 400 {
+		return errors.NewDownstreamUnavailableError("GCP API HTTP error: " + status)
+	}
+	return nil
+}
+
+func decodeBoundedResponse(body io.Reader, dest any) error {
+	limited := io.LimitReader(body, maxGCPResponseBytes+1)
+	payload, readErr := io.ReadAll(limited)
+	if readErr != nil {
+		return errors.NewDownstreamUnavailableError(readErr.Error())
+	}
+	if len(payload) > maxGCPResponseBytes {
+		return errors.NewDownstreamUnavailableError("GCP API response exceeded 4 MiB cap (I-147)")
+	}
+	if dest != nil && len(payload) > 0 {
+		if err := json.Unmarshal(payload, dest); err != nil {
+			return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + err.Error())
+		}
+	}
 	return nil
 }
 
 func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID string, parentResource string) error {
-	body := map[string]string{
-		"projectId":   projectID,
-		"displayName": projectID,
-		"parent":      parentResource,
-	}
-	return a.doJSON(ctx, resourceManagerIntegrationID, "create_project", http.MethodPost, a.resourceManagerBaseURL+"/v3/projects", body, nil)
+	body := map[string]string{"projectId": projectID, "displayName": projectID, "parent": parentResource}
+	return a.doJSON(ctx, gcpHTTPCall{
+		integrationID: resourceManagerIntegrationID, op: "create_project", method: http.MethodPost,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: body,
+	})
 }
 
 func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, projectID string) error {
-	if err := a.doJSON(ctx, resourceManagerIntegrationID, "get_project", http.MethodGet, a.resourceManagerBaseURL+"/v3/projects/"+projectID, nil, nil); err != nil {
+	if err := a.doJSON(ctx, gcpHTTPCall{
+		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID,
+	}); err != nil {
 		return err
 	}
-	permReq := map[string]any{
-		"permissions": []string{
-			"resourcemanager.projects.get",
-			"serviceusage.services.enable",
-		},
-	}
+	permReq := map[string]any{"permissions": []string{"resourcemanager.projects.get", "serviceusage.services.enable"}}
 	var permResp struct {
 		Permissions []string `json:"permissions"`
 	}
-	if err := a.doJSON(ctx, resourceManagerIntegrationID, "test_iam_permissions", http.MethodPost, a.resourceManagerBaseURL+"/v3/projects/"+projectID+":testIamPermissions", permReq, &permResp); err != nil {
+	if err := a.doJSON(ctx, gcpHTTPCall{
+		integrationID: resourceManagerIntegrationID, op: "test_iam_permissions", method: http.MethodPost,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":testIamPermissions", reqBody: permReq, dest: &permResp,
+	}); err != nil {
 		return err
 	}
 	if len(permResp.Permissions) < 2 {
@@ -172,12 +207,15 @@ func (a *GCPHTTPProvisionerAdapter) LinkBillingAccount(ctx context.Context, proj
 		"billingAccountName": "billingAccounts/" + strings.TrimPrefix(billingAccountID, "billingAccounts/"),
 		"billingEnabled":     true,
 	}
-	return a.doJSON(ctx, cloudBillingIntegrationID, "link_billing", http.MethodPut, a.cloudBillingBaseURL+"/v1/projects/"+projectID+"/billingInfo", body, nil)
+	return a.doJSON(ctx, gcpHTTPCall{
+		integrationID: cloudBillingIntegrationID, op: "link_billing", method: http.MethodPut,
+		fullURL: a.cloudBillingBaseURL + "/v1/projects/" + projectID + "/billingInfo", reqBody: body,
+	})
 }
 
 func (a *GCPHTTPProvisionerAdapter) BatchEnableAPIs(ctx context.Context, projectID string, apis []string) error {
-	body := map[string]any{
-		"serviceIds": apis,
-	}
-	return a.doJSON(ctx, serviceUsageIntegrationID, "batch_enable_apis", http.MethodPost, a.serviceUsageBaseURL+"/v1/projects/"+projectID+"/services:batchEnable", body, nil)
+	return a.doJSON(ctx, gcpHTTPCall{
+		integrationID: serviceUsageIntegrationID, op: "batch_enable_apis", method: http.MethodPost,
+		fullURL: a.serviceUsageBaseURL + "/v1/projects/" + projectID + "/services:batchEnable", reqBody: map[string]any{"serviceIds": apis},
+	})
 }
