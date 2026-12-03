@@ -134,6 +134,17 @@ const (
 	EndpointProjectsInitialize = "/api/v1/projects:initialize"
 	EndpointProjects           = "/api/v1/projects"
 
+	EndpointEnvClasses         = "/v1/env-classes"
+	EndpointEnvTypes           = "/v1/env-types"
+	EndpointEnvironmentsPlan   = "/v1/environments:plan"
+	EndpointEnvironments       = "/v1/environments"
+	EndpointEnvironmentsPrefix = "/v1/environments/"
+	EndpointPreviews           = "/v1/previews"
+	EndpointPreviewsPrefix     = "/v1/previews/"
+	EndpointFlows              = "/v1/flows"
+	EndpointFlowsPrefix        = "/v1/flows/"
+	EndpointPromotionsPrefix   = "/v1/promotions/"
+
 	EndpointDeployments       = "/api/v1/deployments"
 	EndpointDeploymentsPrefix = "/api/v1/deployments/"
 
