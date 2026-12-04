@@ -199,3 +199,34 @@ func TestEnvironmentManagementArchitecture_ContextConsistency(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvironmentManagementArchitecture_BusinessLogicCoreInvariants(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, dir := range []string{"../internal/domain", "../internal/service"} {
+		err := filepath.Walk(dir, func(path string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+				return walkErr
+			}
+			file, parseErr := parser.ParseFile(fset, path, nil, 0)
+			if parseErr != nil {
+				return parseErr
+			}
+			for _, imp := range file.Imports {
+				val := strings.Trim(imp.Path.Value, `"`)
+				if val == "net/http" || val == "database/sql" {
+					t.Errorf("BL-03: %s must not import transport/storage package %q", path, val)
+				}
+			}
+			if dir == "../internal/service" {
+				raw, _ := os.ReadFile(path)
+				if strings.Contains(string(raw), "errors.New(") {
+					t.Errorf("BL-04: %s must return typed ApplicationError or domain sentinel errors", path)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+}
