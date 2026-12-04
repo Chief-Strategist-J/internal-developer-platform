@@ -264,6 +264,18 @@ func (m *MemoryRegistryAdapter) ListExpiringFlows(_ context.Context, warnBefore 
 	return out, nil
 }
 
+func (m *MemoryRegistryAdapter) ListActiveFlows(_ context.Context) ([]contracts.CrossEnvFlow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.CrossEnvFlow, 0)
+	for _, f := range m.flows {
+		if f.State == contracts.FlowStateActive || f.State == contracts.FlowStateExpiringWarned {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryRegistryAdapter) SavePromotion(_ context.Context, p contracts.Promotion) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -330,4 +342,32 @@ func (m *MemoryRegistryAdapter) ListOutbox(_ context.Context) ([]contracts.Outbo
 	out := make([]contracts.OutboxEvent, len(m.outbox))
 	copy(out, m.outbox)
 	return out, nil
+}
+
+func (m *MemoryRegistryAdapter) ListPendingOutbox(_ context.Context, limit int) ([]contracts.OutboxEvent, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.OutboxEvent, 0)
+	for _, ev := range m.outbox {
+		if ev.PublishedAt == nil {
+			out = append(out, ev)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryRegistryAdapter) MarkOutboxPublished(_ context.Context, id string, publishedAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.outbox {
+		if m.outbox[i].ID == id {
+			t := publishedAt
+			m.outbox[i].PublishedAt = &t
+			return nil
+		}
+	}
+	return ErrRegistryNotFound
 }

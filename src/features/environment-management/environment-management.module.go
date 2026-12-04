@@ -59,6 +59,7 @@ func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
 	regHandler := restv1.NewEnvironmentRegistryHandler(regSvc)
 	router := restv1.NewEnvironmentManagementRouter(handler, regHandler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	lc := lifecycle.NewPreviewReaperLifecycle(regSvc, time.Duration(settings.ReaperIntervalSeconds)*time.Second)
+	lc.SetDriftInterval(time.Duration(settings.DriftIntervalSeconds) * time.Second)
 	return &EnvironmentManagementModule{
 		svc:        svc,
 		regSvc:     regSvc,
@@ -116,15 +117,17 @@ func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
 	if deps.Config != nil {
 		em := deps.Config.EnvironmentManagement
 		return adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
-			STSBaseURL:           em.STSBaseURL,
-			IAMCredentialsURL:    em.IAMCredentialsBaseURL,
-			OrgPolicyBaseURL:     em.OrgPolicyBaseURL,
-			AccessContextBaseURL: em.AccessContextBaseURL,
-			PAMBaseURL:           em.PAMBaseURL,
-			GitHostBaseURL:       em.GitHostBaseURL,
-			CIRunnerBaseURL:      em.CIRunnerBaseURL,
-			BearerToken:          em.BearerToken,
-			Timeout:              time.Duration(em.ClientTimeoutSeconds) * time.Second,
+			STSBaseURL:             em.STSBaseURL,
+			IAMCredentialsURL:      em.IAMCredentialsBaseURL,
+			OrgPolicyBaseURL:       em.OrgPolicyBaseURL,
+			AccessContextBaseURL:   em.AccessContextBaseURL,
+			ResourceManagerBaseURL: em.ResourceManagerBaseURL,
+			CloudBillingBaseURL:    em.CloudBillingBaseURL,
+			PAMBaseURL:             em.PAMBaseURL,
+			GitHostBaseURL:         em.GitHostBaseURL,
+			CIRunnerBaseURL:        em.CIRunnerBaseURL,
+			BearerToken:            em.BearerToken,
+			Timeout:                time.Duration(em.ClientTimeoutSeconds) * time.Second,
 		})
 	}
 	return adapters.NewMemoryControlPlaneAdapter()
@@ -136,22 +139,23 @@ func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
 		return s
 	}
 	em := cfg.EnvironmentManagement
-	if em.JITMaxSeconds > 0 {
-		s.JITMaxSeconds = int64(em.JITMaxSeconds)
-	}
-	if em.PromoSoakSeconds > 0 {
-		s.PromoSoakSeconds = int64(em.PromoSoakSeconds)
-	}
-	if em.ReaperIntervalSeconds > 0 {
-		s.ReaperIntervalSeconds = int64(em.ReaperIntervalSeconds)
-	}
-	if em.FlowWarnSeconds > 0 {
-		s.FlowWarnSeconds = int64(em.FlowWarnSeconds)
-	}
+	overrideInt64(&s.JITMaxSeconds, em.JITMaxSeconds)
+	overrideInt64(&s.PromoSoakSeconds, em.PromoSoakSeconds)
+	overrideInt64(&s.ReaperIntervalSeconds, em.ReaperIntervalSeconds)
+	overrideInt64(&s.DriftIntervalSeconds, em.DriftIntervalSeconds)
+	overrideInt64(&s.FlowWarnSeconds, em.FlowWarnSeconds)
+	overrideInt64(&s.PerimeterSoakSeconds, em.PerimeterSoakSeconds)
+	overrideInt64(&s.EmergencyReviewSeconds, em.EmergencyReviewSeconds)
 	if em.TenantDefaultQuota > 0 {
 		s.TenantDefaultQuota = em.TenantDefaultQuota
 	}
 	return s
+}
+
+func overrideInt64(dst *int64, val int) {
+	if val > 0 {
+		*dst = int64(val)
+	}
 }
 
 func (m *EnvironmentManagementModule) Name() string                         { return "environment-management" }

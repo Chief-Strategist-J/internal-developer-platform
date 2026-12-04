@@ -403,3 +403,58 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 	mux.ServeHTTP(postRec2, postReq2)
 	require.Equal(t, http.StatusUnprocessableEntity, postRec2.Code)
 }
+
+func TestServiceOrchestration_PR_Drift_FlowExpiry_Outbox_And_Rollout(t *testing.T) {
+	ctx := context.Background()
+	regRepo := adapters.NewMemoryRegistryAdapter()
+	cp := adapters.NewMemoryControlPlaneAdapter()
+	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID: "cls-prod", Name: "prod", FolderID: "folders/p", AllowedRegions: []string{"us-central1"},
+		PerimeterID: "perm-prod", GuardrailBundleVersion: "v1", ApproverRoles: []string{"sec-lead"},
+	})
+	require.NoError(t, err)
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: "cls-prod"})
+	require.NoError(t, err)
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-prd", Name: "prod", ClassRef: "cls-prod", PromotionFrom: []string{"dev"}})
+	require.NoError(t, err)
+	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "t-orch", AppRef: "app-1", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, cp.CommittedPRs[devEnv.TerraformStack])
+	verifyOrchestratedPromotionAndDrift(t, ctx, svc, cp, regRepo, devEnv)
+}
+
+func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc *service.EnvironmentRegistryService, cp *adapters.MemoryControlPlaneAdapter, repo *adapters.MemoryRegistryAdapter, devEnv contracts.Environment) {
+	t.Helper()
+	prdEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "t-orch", AppRef: "app-1", TypeRef: "typ-prd", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	promo, err := svc.CreatePromotion(ctx, prdEnv.EnvUID, contracts.CreatePromotionRequest{
+		SourceEnv: devEnv.EnvUID, Digest: "sha256:abcdef1234", PlanHash: "ph-o1", Requester: "dev@ex.com",
+	})
+	require.NoError(t, err)
+	approved, err := svc.ApprovePromotion(ctx, promo.ID, contracts.ApprovePromotionRequest{Approver: "sec@ex.com", ApproverRole: "sec-lead", PlanHash: "ph-o1"})
+	require.NoError(t, err)
+	require.NotEmpty(t, approved.PRURL)
+	rolled, err := svc.ExecutePromotionRollout(ctx, promo.ID, false)
+	require.NoError(t, err)
+	require.Equal(t, contracts.PromotionStateCompleted, rolled.State)
+	cp.DriftResults[prdEnv.TerraformStack] = contracts.TerraformDriftResult{Stack: prdEnv.TerraformStack, ExitCode: 2, Findings: []string{"iam manual bind"}}
+	drift, err := svc.ScanEnvironmentDrift(ctx, prdEnv.EnvUID)
+	require.NoError(t, err)
+	require.True(t, drift.DriftDetected)
+	require.Equal(t, "PAGE_SECURITY_REVERT", drift.ActionRequired)
+	relayed, err := svc.RelayOutboxEvents(ctx, 50)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, relayed, 2)
+	require.NotEmpty(t, cp.PublishedEvents)
+	expiredFlow := contracts.CrossEnvFlow{ID: "fl-exp", SourceEnv: devEnv.EnvUID, TargetEnv: prdEnv.EnvUID, State: contracts.FlowStateActive, ExpiresAt: time.Now().UTC().Add(-time.Minute)}
+	require.NoError(t, repo.SaveFlow(ctx, expiredFlow))
+	expCnt, err := svc.ExpireElapsedFlows(ctx, time.Now().UTC())
+	require.NoError(t, err)
+	require.Equal(t, 1, expCnt)
+	require.True(t, cp.RevokedFlows["fl-exp"])
+}

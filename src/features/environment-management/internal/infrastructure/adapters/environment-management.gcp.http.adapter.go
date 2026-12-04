@@ -173,10 +173,75 @@ func decodeBoundedResponse(body io.Reader, dest any) error {
 
 func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID string, parentResource string) error {
 	body := map[string]string{"projectId": projectID, "displayName": projectID, "parent": parentResource}
-	return a.doJSON(ctx, gcpHTTPCall{
+	var op struct {
+		Name string `json:"name"`
+		Done bool   `json:"done"`
+	}
+	if err := a.doJSON(ctx, gcpHTTPCall{
 		integrationID: resourceManagerIntegrationID, op: "create_project", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: body,
-	})
+		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: body, dest: &op,
+	}); err != nil {
+		return err
+	}
+	if op.Name != "" && !op.Done {
+		return a.WaitOperation(ctx, op.Name)
+	}
+	return nil
+}
+
+func (a *GCPHTTPProvisionerAdapter) WaitOperation(ctx context.Context, operationName string) error {
+	clean := strings.TrimPrefix(strings.TrimPrefix(operationName, "/v3/"), "/")
+	for attempt := 0; attempt < 5; attempt++ {
+		var op struct {
+			Done  bool `json:"done"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := a.doJSON(ctx, gcpHTTPCall{
+			integrationID: resourceManagerIntegrationID, op: "poll_lro", method: http.MethodGet,
+			fullURL: a.resourceManagerBaseURL + "/v3/" + clean, dest: &op,
+		}); err != nil {
+			return err
+		}
+		if op.Error != nil && op.Error.Message != "" {
+			return errors.NewDownstreamUnavailableError("GCP LRO failed: " + op.Error.Message)
+		}
+		if op.Done {
+			return nil
+		}
+	}
+	return errors.NewDownstreamUnavailableError("GCP LRO deadline exceeded: " + operationName)
+}
+
+func (a *GCPHTTPProvisionerAdapter) SetIAMBindingETag(ctx context.Context, projectID, member, role string) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		var policy iamPolicyPayload
+		if err := a.doJSON(ctx, gcpHTTPCall{
+			integrationID: resourceManagerIntegrationID, op: "get_iam_policy", method: http.MethodPost,
+			fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":getIamPolicy",
+			reqBody: map[string]any{"options": map[string]int{"requestedPolicyVersion": 3}}, dest: &policy,
+		}); err != nil {
+			return err
+		}
+		policy.Version = 3
+		policy.Bindings = append(policy.Bindings, struct {
+			Role    string   `json:"role"`
+			Members []string `json:"members"`
+		}{Role: role, Members: []string{member}})
+		err := a.doJSON(ctx, gcpHTTPCall{
+			integrationID: resourceManagerIntegrationID, op: "set_iam_policy", method: http.MethodPost,
+			fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":setIamPolicy",
+			reqBody: map[string]any{"policy": policy},
+		})
+		if err == nil {
+			return nil
+		}
+		if !strings.Contains(err.Error(), "409") {
+			return err
+		}
+	}
+	return errors.NewConflictError("setIamPolicy etag conflict persisted across retries")
 }
 
 func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, projectID string) error {

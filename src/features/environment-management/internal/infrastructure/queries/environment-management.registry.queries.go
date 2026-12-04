@@ -140,6 +140,11 @@ const (
 			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE state = 'ACTIVE' AND expires_at <= $1`
 
+	QueryListActiveFlows = `
+		SELECT id, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
+		FROM environment_management.cross_env_flows WHERE state IN ('ACTIVE', 'EXPIRING_WARNED')`
+
 	QuerySavePromotion = `
 		INSERT INTO environment_management.promotions (
 			id, target_env, source_env, tenant_ref, app_ref, digest, plan_hash, requester, approver,
@@ -184,4 +189,11 @@ const (
 	QueryListOutbox = `
 		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
 		FROM environment_management.outbox ORDER BY occurred_at DESC LIMIT 100`
+
+	QueryListPendingOutbox = `
+		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
+		FROM environment_management.outbox WHERE published_at IS NULL ORDER BY occurred_at ASC LIMIT $1`
+
+	QueryMarkOutboxPublished = `
+		UPDATE environment_management.outbox SET published_at = $2 WHERE id = $1`
 )

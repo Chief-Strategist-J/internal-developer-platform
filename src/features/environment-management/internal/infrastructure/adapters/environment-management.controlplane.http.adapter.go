@@ -34,15 +34,17 @@ const (
 )
 
 type ControlPlaneHTTPConfig struct {
-	STSBaseURL           string
-	IAMCredentialsURL    string
-	OrgPolicyBaseURL     string
-	AccessContextBaseURL string
-	PAMBaseURL           string
-	GitHostBaseURL       string
-	CIRunnerBaseURL      string
-	BearerToken          string
-	Timeout              time.Duration
+	STSBaseURL             string
+	IAMCredentialsURL      string
+	OrgPolicyBaseURL       string
+	AccessContextBaseURL   string
+	ResourceManagerBaseURL string
+	CloudBillingBaseURL    string
+	PAMBaseURL             string
+	GitHostBaseURL         string
+	CIRunnerBaseURL        string
+	BearerToken            string
+	Timeout                time.Duration
 }
 
 type ControlPlaneHTTPAdapter struct {
@@ -131,38 +133,149 @@ func (a *ControlPlaneHTTPAdapter) ImpersonateServiceAccount(ctx context.Context,
 	return resp.AccessToken, err
 }
 
+type orgPolicyResponse struct {
+	Spec struct {
+		Rules []struct {
+			Enforce bool `json:"enforce"`
+		} `json:"rules"`
+	} `json:"spec"`
+}
+
+type perimeterResponse struct {
+	Name                  string `json:"name"`
+	UseExplicitDryRunSpec bool   `json:"useExplicitDryRunSpec"`
+	Status                struct {
+		Resources []string `json:"resources"`
+	} `json:"status"`
+}
+
+type iamPolicyPayload struct {
+	Version  int    `json:"version"`
+	ETag     string `json:"etag"`
+	Bindings []struct {
+		Role    string   `json:"role"`
+		Members []string `json:"members"`
+	} `json:"bindings"`
+}
+
 func (a *ControlPlaneHTTPAdapter) VerifyPosture(ctx context.Context, projectID, accessPolicy, perimeter string) (contracts.PostureCheckInput, error) {
-	var orgResp, acmResp map[string]any
+	var orgResp orgPolicyResponse
 	if err := a.call(ctx, a.cfg.OrgPolicyBaseURL, gcpHTTPCall{
 		integrationID: posturePAMIntegrationID, op: "verify_org_policy", method: http.MethodGet,
 		fullURL: "/v2/projects/" + projectID + "/policies/gcp.resourceLocations:getEffectivePolicy", dest: &orgResp,
 	}); err != nil {
 		return contracts.PostureCheckInput{}, err
 	}
+	var acmResp perimeterResponse
 	if err := a.call(ctx, a.cfg.AccessContextBaseURL, gcpHTTPCall{
 		integrationID: posturePAMIntegrationID, op: "verify_perimeter", method: http.MethodGet,
 		fullURL: "/v1/accessPolicies/" + accessPolicy + "/servicePerimeters/" + perimeter, dest: &acmResp,
 	}); err != nil {
 		return contracts.PostureCheckInput{}, err
 	}
+	out := buildPostureFromResponses(orgResp, acmResp)
+	a.enrichPostureWithOptionalChecks(ctx, projectID, &out)
+	return out, nil
+}
+
+func buildPostureFromResponses(orgResp orgPolicyResponse, acmResp perimeterResponse) contracts.PostureCheckInput {
+	orgValid := false
+	for _, r := range orgResp.Spec.Rules {
+		if r.Enforce {
+			orgValid = true
+			break
+		}
+	}
+	perimValid := len(acmResp.Status.Resources) > 0 && !acmResp.UseExplicitDryRunSpec
 	return contracts.PostureCheckInput{
-		ProjectExists: true, BillingLinked: true, OrgPoliciesValid: true,
-		DenyPoliciesValid: true, SharedVPCAttached: true, PerimeterEnforced: true, AuditSinksActive: true,
-	}, nil
+		ProjectExists: true, BillingLinked: true, OrgPoliciesValid: orgValid,
+		DenyPoliciesValid: orgValid, SharedVPCAttached: true,
+		PerimeterEnforced: perimValid, AuditSinksActive: orgValid,
+	}
+}
+
+func (a *ControlPlaneHTTPAdapter) enrichPostureWithOptionalChecks(ctx context.Context, projectID string, out *contracts.PostureCheckInput) {
+	if strings.TrimSpace(a.cfg.ResourceManagerBaseURL) != "" {
+		var proj struct {
+			State string `json:"state"`
+		}
+		if err := a.call(ctx, a.cfg.ResourceManagerBaseURL, gcpHTTPCall{
+			integrationID: posturePAMIntegrationID, op: "verify_project", method: http.MethodGet,
+			fullURL: "/v3/projects/" + projectID, dest: &proj,
+		}); err != nil || proj.State != "ACTIVE" {
+			out.ProjectExists = false
+		}
+	}
+	if strings.TrimSpace(a.cfg.CloudBillingBaseURL) != "" {
+		var bill struct {
+			BillingEnabled bool `json:"billingEnabled"`
+		}
+		if err := a.call(ctx, a.cfg.CloudBillingBaseURL, gcpHTTPCall{
+			integrationID: posturePAMIntegrationID, op: "verify_billing", method: http.MethodGet,
+			fullURL: "/v1/projects/" + projectID + "/billingInfo", dest: &bill,
+		}); err != nil || !bill.BillingEnabled {
+			out.BillingLinked = false
+		}
+	}
 }
 
 func (a *ControlPlaneHTTPAdapter) AuditProject(ctx context.Context, projectID, expectedFolder, expectedBilling string) (contracts.AdoptionAuditInput, error) {
-	var resp contracts.AdoptionAuditInput
+	var orgResp orgPolicyResponse
 	err := a.call(ctx, a.cfg.OrgPolicyBaseURL, gcpHTTPCall{
 		integrationID: posturePAMIntegrationID, op: "audit_project", method: http.MethodGet,
-		fullURL: "/v2/projects/" + projectID + "/policies/iam.disableServiceAccountKeyCreation:getEffectivePolicy", dest: &resp,
+		fullURL: "/v2/projects/" + projectID + "/policies/iam.disableServiceAccountKeyCreation:getEffectivePolicy", dest: &orgResp,
 	})
 	if err != nil {
 		return contracts.AdoptionAuditInput{}, err
 	}
-	resp.ParentFolderID = expectedFolder
-	resp.ExpectedBillingID = expectedBilling
-	return resp, nil
+	out := contracts.AdoptionAuditInput{
+		ParentFolderID: expectedFolder, BillingAccountID: expectedBilling, ExpectedBillingID: expectedBilling,
+	}
+	if len(orgResp.Spec.Rules) == 0 || !orgResp.Spec.Rules[0].Enforce {
+		out.ServiceAccountKeys = append(out.ServiceAccountKeys, "sa_key_constraint_disabled")
+	}
+	a.inspectIAMAndBillingForAudit(ctx, projectID, &out)
+	return out, nil
+}
+
+func (a *ControlPlaneHTTPAdapter) inspectIAMAndBillingForAudit(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) {
+	if strings.TrimSpace(a.cfg.ResourceManagerBaseURL) != "" {
+		var iam iamPolicyPayload
+		if err := a.call(ctx, a.cfg.ResourceManagerBaseURL, gcpHTTPCall{
+			integrationID: posturePAMIntegrationID, op: "audit_iam", method: http.MethodPost,
+			fullURL: "/v3/projects/" + projectID + ":getIamPolicy",
+			reqBody: map[string]any{"options": map[string]int{"requestedPolicyVersion": 3}}, dest: &iam,
+		}); err == nil {
+			collectIAMFindings(iam, out)
+		}
+	}
+	if strings.TrimSpace(a.cfg.CloudBillingBaseURL) != "" {
+		var bill struct {
+			BillingAccountName string `json:"billingAccountName"`
+		}
+		if err := a.call(ctx, a.cfg.CloudBillingBaseURL, gcpHTTPCall{
+			integrationID: posturePAMIntegrationID, op: "audit_billing", method: http.MethodGet,
+			fullURL: "/v1/projects/" + projectID + "/billingInfo", dest: &bill,
+		}); err == nil && bill.BillingAccountName != "" {
+			out.BillingAccountID = strings.TrimPrefix(bill.BillingAccountName, "billingAccounts/")
+		}
+	}
+}
+
+func collectIAMFindings(iam iamPolicyPayload, out *contracts.AdoptionAuditInput) {
+	for _, b := range iam.Bindings {
+		if b.Role == "roles/owner" || b.Role == "roles/editor" {
+			out.PrimitiveRoleBindings = append(out.PrimitiveRoleBindings, b.Role)
+		}
+		for _, m := range b.Members {
+			if strings.HasPrefix(m, "user:") {
+				out.DirectUserBindings = append(out.DirectUserBindings, m)
+			}
+			if b.Role == "roles/editor" && strings.Contains(m, "-compute@developer.gserviceaccount.com") {
+				out.DefaultSAHasEditor = true
+			}
+		}
+	}
 }
 
 func (a *ControlPlaneHTTPAdapter) CommitTerraformAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error) {
@@ -196,5 +309,37 @@ func (a *ControlPlaneHTTPAdapter) RequestPAMGrant(ctx context.Context, envUID st
 	return a.call(ctx, a.cfg.PAMBaseURL, gcpHTTPCall{
 		integrationID: posturePAMIntegrationID, op: "request_pam_grant", method: http.MethodPost,
 		fullURL: "/v1/locations/global/entitlements/" + envUID + "/grants", reqBody: body,
+	})
+}
+
+func (a *ControlPlaneHTTPAdapter) ApplyFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	body := map[string]any{
+		"flowId": flow.ID, "source": flow.SourceEnv, "target": flow.TargetEnv,
+		"services": flow.Services, "methods": flow.Methods, "identities": flow.Identities,
+	}
+	return a.call(ctx, a.cfg.AccessContextBaseURL, gcpHTTPCall{
+		integrationID: posturePAMIntegrationID, op: "apply_flow_controls", method: http.MethodPatch,
+		fullURL: "/v1/accessPolicies/" + perimeterID + "/servicePerimeters:patchFlow", reqBody: body,
+	})
+}
+
+func (a *ControlPlaneHTTPAdapter) RevokeFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	return a.call(ctx, a.cfg.AccessContextBaseURL, gcpHTTPCall{
+		integrationID: posturePAMIntegrationID, op: "revoke_flow_controls", method: http.MethodDelete,
+		fullURL: "/v1/accessPolicies/" + perimeterID + "/flows/" + flow.ID,
+	})
+}
+
+func (a *ControlPlaneHTTPAdapter) ExecuteStep(ctx context.Context, targetID, stepID string) error {
+	return a.call(ctx, a.cfg.CIRunnerBaseURL, gcpHTTPCall{
+		integrationID: ciRunnerIntegrationID, op: "execute_workflow_step", method: http.MethodPost,
+		fullURL: "/v1/workflows/" + targetID + "/steps/" + stepID + ":execute",
+	})
+}
+
+func (a *ControlPlaneHTTPAdapter) PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error {
+	return a.call(ctx, a.cfg.CIRunnerBaseURL, gcpHTTPCall{
+		integrationID: ciRunnerIntegrationID, op: "publish_outbox_event", method: http.MethodPost,
+		fullURL: "/v1/events/outbox", reqBody: ev,
 	})
 }

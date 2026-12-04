@@ -394,6 +394,22 @@ type TerraformDriftResult struct {
 	Findings         []string `json:"findings,omitempty"`
 }
 
+type TerraformPlanCheckRequest struct {
+	Resources []TerraformPlanResource `json:"resources"`
+}
+
+type RolloutTriggerRequest struct {
+	Failed bool `json:"failed,omitempty"`
+}
+
+type DriftScanSummary struct {
+	Scanned      int                    `json:"scanned"`
+	DriftCount   int                    `json:"drift_count"`
+	Results      []TerraformDriftResult `json:"results,omitempty"`
+	ExpiredFlows int                    `json:"expired_flows"`
+	RelayedCount int                    `json:"relayed_count"`
+}
+
 type RegistrySettings struct {
 	JITMaxSeconds          int64
 	PromoSoakSeconds       int64

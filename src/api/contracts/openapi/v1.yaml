@@ -2645,6 +2645,71 @@ paths:
       responses:
         '202':
           description: Environment retirement initiated
+  /v1/environments/{env_uid}:terraform:
+    post:
+      summary: Render declarative Terraform configuration and import blocks
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rendered Terraform configuration
+  /v1/environments/{env_uid}:plan-check:
+    post:
+      summary: Validate Terraform plan JSON resources against EM-16, EM-19, EC-E25 policies
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Plan policy checks passed
+  /v1/environments/{env_uid}:verify:
+    post:
+      summary: Verify cloud posture against baseline requirements
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Posture report returned
+  /v1/environments/{env_uid}:drift:
+    post:
+      summary: Trigger read-only Terraform drift scan for environment
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Drift scan classification result
+  /v1/environments/{env_uid}:render-config:
+    post:
+      summary: Resolve 5-layer runtime configuration with cross-env literal guard
+      tags: [environment-management]
+      parameters:
+        - name: env_uid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resolved configuration and secret store references
   /v1/environments/{env_uid}/promotions:
     post:
       summary: Request digest-only artifact promotion into target environment
@@ -2771,6 +2836,19 @@ paths:
       responses:
         '200':
           description: Promotion approved
+  /v1/promotions/{id}:rollout:
+    post:
+      summary: Execute or rollback promotion rollout
+      tags: [environment-management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Promotion rollout completed or rolled back
   /v1/promotions/{id}:
     get:
       summary: Get promotion status and gates

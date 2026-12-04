@@ -134,6 +134,11 @@ func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRep
 	gotPr, err := repo.GetPreviewByKey(ctx, env.TenantRef, "app-1", "pr-1")
 	require.NoError(t, err)
 	require.Equal(t, pr.ID, gotPr.ID)
+
+	pending, err := repo.ListPendingOutbox(ctx, 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, pending)
+	require.NoError(t, repo.MarkOutboxPublished(ctx, pending[0].ID, now))
 }
 
 func TestEnvironmentManagementPortConformance_MemoryAndPostgres(t *testing.T) {
@@ -174,4 +179,63 @@ func TestControlPlaneHTTPAdapter_FailureInjectionAndKillSwitch(t *testing.T) {
 	_, err = cpOK.CommitTerraformAndOpenPR(context.Background(), "env-1", "feat/env-1", "{}")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "kill switch")
+}
+
+func TestControlPlaneHTTPAdapter_PostureAndAuditParsing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "resourceLocations"):
+			_, _ = w.Write([]byte(`{"spec":{"rules":[{"enforce":false}]}}`))
+		case strings.Contains(r.URL.Path, "servicePerimeters"):
+			_, _ = w.Write([]byte(`{"useExplicitDryRunSpec":true,"status":{"resources":[]}}`))
+		case strings.Contains(r.URL.Path, "disableServiceAccountKeyCreation"):
+			_, _ = w.Write([]byte(`{"spec":{"rules":[{"enforce":true}]}}`))
+		case strings.Contains(r.URL.Path, ":getIamPolicy"):
+			_, _ = w.Write([]byte(`{"etag":"e1","bindings":[{"role":"roles/owner","members":["user:bob@ex.com"]}]}`))
+		case strings.Contains(r.URL.Path, "billingInfo"):
+			_, _ = w.Write([]byte(`{"billingAccountName":"billingAccounts/ba-1","billingEnabled":false}`))
+		default:
+			_, _ = w.Write([]byte(`{"state":"ACTIVE"}`))
+		}
+	}))
+	defer srv.Close()
+	cp := adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
+		OrgPolicyBaseURL: srv.URL, AccessContextBaseURL: srv.URL,
+		ResourceManagerBaseURL: srv.URL, CloudBillingBaseURL: srv.URL, Timeout: 2 * time.Second,
+	})
+	posture, err := cp.VerifyPosture(context.Background(), "p-1", "ap-1", "perm-1")
+	require.NoError(t, err)
+	require.False(t, posture.OrgPoliciesValid)
+	require.False(t, posture.PerimeterEnforced)
+	require.False(t, posture.BillingLinked)
+	audit, err := cp.AuditProject(context.Background(), "p-1", "folders/1", "ba-1")
+	require.NoError(t, err)
+	require.Contains(t, audit.DirectUserBindings, "user:bob@ex.com")
+	require.Contains(t, audit.PrimitiveRoleBindings, "roles/owner")
+}
+
+func TestGCPHTTPProvisioner_LROAndIAMETagRetry(t *testing.T) {
+	iamAttempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v3/projects":
+			_, _ = w.Write([]byte(`{"name":"operations/cp.1","done":false}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v3/operations/cp.1":
+			_, _ = w.Write([]byte(`{"name":"operations/cp.1","done":true}`))
+		case strings.HasSuffix(r.URL.Path, ":getIamPolicy"):
+			_, _ = w.Write([]byte(`{"version":3,"etag":"etag-1","bindings":[]}`))
+		case strings.HasSuffix(r.URL.Path, ":setIamPolicy"):
+			iamAttempts++
+			if iamAttempts == 1 {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			_, _ = w.Write([]byte(`{"version":3,"etag":"etag-2"}`))
+		}
+	}))
+	defer srv.Close()
+	gcp := adapters.NewGCPHTTPProvisionerAdapter(srv.URL, srv.URL, srv.URL, "tok", 2*time.Second)
+	require.NoError(t, gcp.CreateProject(context.Background(), "proj-1", "folders/1"))
+	require.NoError(t, gcp.SetIAMBindingETag(context.Background(), "proj-1", "group:devs@ex.com", "roles/viewer"))
+	require.Equal(t, 2, iamAttempts)
 }
