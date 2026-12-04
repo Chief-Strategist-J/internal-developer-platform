@@ -40,7 +40,20 @@ func (r *EnvironmentManagementRouter) wrapUnsafe(next http.HandlerFunc) http.Han
 	if r.idempMiddle == nil {
 		return next
 	}
-	return r.idempMiddle.Wrap(next)
+	wrapped := r.idempMiddle.Wrap(next)
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost || req.Method == http.MethodPatch {
+			key := req.Header.Get("Idempotency-Key")
+			if key == "" {
+				key = req.Header.Get(constants.HeaderXIdempotencyKey)
+			}
+			if key == "" {
+				writeProblem(w, req, http.StatusBadRequest, "IDEMPOTENCY_KEY_MISSING", "Idempotency-Key header is required")
+				return
+			}
+		}
+		wrapped(w, req)
+	}
 }
 
 func (r *EnvironmentManagementRouter) methodSplit(next http.HandlerFunc) http.HandlerFunc {
