@@ -1,0 +1,83 @@
+openapi_problems_version: "1.0.0"
+base_uri: "https://errors.platform.internal/problems"
+problems:
+  VALIDATION_FAILED:
+    status: 400
+    title: "Request validation failed"
+    retryable: false
+    log_level: WARN
+  IDEMPOTENCY_KEY_MISSING:
+    status: 400
+    title: "Idempotency-Key header is required"
+    retryable: false
+    log_level: WARN
+  UNAUTHENTICATED:
+    status: 401
+    title: "Authentication credential missing or invalid"
+    retryable: false
+    log_level: WARN
+  FORBIDDEN:
+    status: 403
+    title: "Operation not permitted for principal"
+    retryable: false
+    log_level: WARN
+  TENANT_MISMATCH:
+    status: 403
+    title: "Request tenant or actor conflicts with verified credential"
+    retryable: false
+    log_level: WARN
+  NOT_FOUND:
+    status: 404
+    title: "Requested resource was not found"
+    retryable: false
+    log_level: WARN
+  METHOD_NOT_ALLOWED:
+    status: 405
+    title: "HTTP method not allowed on route"
+    retryable: false
+    log_level: WARN
+  STATE_CONFLICT:
+    status: 409
+    title: "Resource state conflict"
+    retryable: false
+    log_level: WARN
+  PRECONDITION_FAILED:
+    status: 412
+    title: "The resource changed since you read it"
+    retryable: false
+    log_level: WARN
+  UNSUPPORTED_MEDIA_TYPE:
+    status: 415
+    title: "Unsupported Content-Type media type"
+    retryable: false
+    log_level: WARN
+  IDEMPOTENCY_KEY_REUSED:
+    status: 422
+    title: "Idempotency-Key reused with different request payload"
+    retryable: false
+    log_level: WARN
+  RULE_VIOLATED:
+    status: 422
+    title: "Business or policy rule violated"
+    retryable: false
+    log_level: WARN
+  PRECONDITION_REQUIRED:
+    status: 428
+    title: "If-Match header is required for versioned write"
+    retryable: false
+    log_level: WARN
+  RATE_LIMITED:
+    status: 429
+    title: "Request rate limit exceeded"
+    retryable: true
+    log_level: WARN
+  INTERNAL_ERROR:
+    status: 500
+    title: "Unexpected internal server error"
+    retryable: false
+    log_level: ERROR
+  DEPENDENCY_UNAVAILABLE:
+    status: 503
+    title: "Downstream dependency unavailable"
+    retryable: true
+    log_level: ERROR

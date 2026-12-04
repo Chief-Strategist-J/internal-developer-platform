@@ -2528,70 +2528,176 @@ paths:
           description: Tenant projects
   /v1/env-classes:
     get:
+      operationId: listEnvClasses
       summary: List environment classes from registry
       tags: [environment-management]
       responses:
         '200':
           description: Environment classes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
+      operationId: upsertEnvClass
       summary: Create or update an environment class in registry
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentClass'
       responses:
         '200':
           description: Environment class saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Validation or Idempotency-Key missing
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     patch:
+      operationId: patchEnvClass
       summary: Update an environment class in registry
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentClass'
       responses:
         '200':
           description: Environment class updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
   /v1/env-types:
     get:
+      operationId: listEnvTypes
       summary: List environment types from registry
       tags: [environment-management]
       responses:
         '200':
           description: Environment types
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
     post:
+      operationId: upsertEnvType
       summary: Create or update an environment type in registry
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentType'
       responses:
         '200':
           description: Environment type saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
     patch:
+      operationId: patchEnvType
       summary: Update an environment type in registry
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentType'
       responses:
         '200':
           description: Environment type updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
   /v1/environments:plan:
     post:
+      operationId: planEnvironment
       summary: Dry-run environment creation or adoption plan
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEnvironmentRequest'
       responses:
         '200':
           description: Computed environment plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
         '422':
           description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /v1/environments:
     get:
+      operationId: listEnvironments
       summary: List environments
       tags: [environment-management]
       responses:
         '200':
           description: Environments list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
     post:
+      operationId: createOrAdoptEnvironment
       summary: Create or adopt an environment
       tags: [environment-management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEnvironmentRequest'
       responses:
         '202':
           description: Environment lifecycle operation accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
         '409':
           description: Quota or conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '422':
           description: Validation or adoption audit blocked
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /v1/environments/{env_uid}:
     get:
+      operationId: getEnvironment
       summary: Get environment details
       tags: [environment-management]
       parameters:
@@ -2603,10 +2709,19 @@ paths:
       responses:
         '200':
           description: Environment record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
         '404':
           description: Environment not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     patch:
-      summary: Add regions or update environment
+      operationId: updateEnvironment
+      summary: Add regions or update environment (If-Match required)
       tags: [environment-management]
       parameters:
         - name: env_uid
@@ -2614,11 +2729,31 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEnvironmentRequest'
       responses:
         '200':
           description: Environment updated
-        '422':
-          description: Region or data-class validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '412':
+          description: Precondition failed (If-Match mismatch)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition required (If-Match missing)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /v1/environments/{env_uid}/audit:
     get:
       summary: Get adoption audit findings and posture verification result
@@ -5115,3 +5250,174 @@ components:
           additionalProperties: true
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    EnvironmentManagementEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - code
+        - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              pointer:
+                type: string
+              detail:
+                type: string
+              rule:
+                type: string
+    EnvironmentClass:
+      type: object
+      additionalProperties: false
+      required: [name, folder_id, allowed_regions, perimeter_id]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        folder_id:
+          type: string
+        allowed_regions:
+          type: array
+          items:
+            type: string
+        perimeter_id:
+          type: string
+        shared_vpc_host_by_region:
+          type: object
+          additionalProperties:
+            type: string
+        approver_roles:
+          type: array
+          items:
+            type: string
+        freeze_calendar_ref:
+          type: string
+        ttl_max_seconds:
+          type: integer
+        data_policy:
+          type: string
+        guardrail_bundle_version:
+          type: string
+        max_quota_per_tenant:
+          type: integer
+        version:
+          type: integer
+    EnvironmentType:
+      type: object
+      additionalProperties: false
+      required: [name, class_ref]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        class_ref:
+          type: string
+        promotion_from:
+          type: array
+          items:
+            type: string
+        gates:
+          type: array
+          items:
+            type: string
+        required_apis:
+          type: array
+          items:
+            type: string
+        allow_emergency:
+          type: boolean
+        version:
+          type: integer
+    CreateEnvironmentRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_ref, app_ref, type_ref, mode, regions]
+      properties:
+        tenant_ref:
+          type: string
+        app_ref:
+          type: string
+        type_ref:
+          type: string
+        mode:
+          type: string
+          enum: [create, adopt]
+        regions:
+          type: array
+          items:
+            type: string
+        requester:
+          type: string
+        requester_roles:
+          type: array
+          items:
+            type: string
+        data_classes:
+          type: array
+          items:
+            type: string
+        existing_project_ids:
+          type: object
+          additionalProperties:
+            type: string
+    UpdateEnvironmentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        add_regions:
+          type: array
+          items:
+            type: string
+        data_classes:
+          type: array
+          items:
+            type: string
