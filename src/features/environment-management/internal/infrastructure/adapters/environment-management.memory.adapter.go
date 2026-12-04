@@ -113,19 +113,25 @@ func (a *MemoryProjectProvisionerAdapter) BatchEnableAPIs(ctx context.Context, p
 }
 
 type MemoryControlPlaneAdapter struct {
-	mu            sync.RWMutex
-	CommittedPRs  map[string]string
-	PAMGrants     map[string]int64
-	DriftResults  map[string]contracts.TerraformDriftResult
+	mu              sync.RWMutex
+	CommittedPRs    map[string]string
+	PAMGrants       map[string]int64
+	AppliedFlows    map[string][]string
+	RevokedFlows    map[string]bool
+	ExecutedSteps   []string
+	PublishedEvents []contracts.OutboxEvent
+	DriftResults    map[string]contracts.TerraformDriftResult
 	PostureOverride *contracts.PostureCheckInput
 	AuditOverride   *contracts.AdoptionAuditInput
-	Disabled      bool
+	Disabled        bool
 }
 
 func NewMemoryControlPlaneAdapter() *MemoryControlPlaneAdapter {
 	return &MemoryControlPlaneAdapter{
 		CommittedPRs: make(map[string]string),
 		PAMGrants:    make(map[string]int64),
+		AppliedFlows: make(map[string][]string),
+		RevokedFlows: make(map[string]bool),
 		DriftResults: make(map[string]contracts.TerraformDriftResult),
 	}
 }
@@ -212,5 +218,47 @@ func (m *MemoryControlPlaneAdapter) RequestPAMGrant(_ context.Context, envUID st
 		return errors.NewDownstreamUnavailableError("pam disabled")
 	}
 	m.PAMGrants[envUID+":"+req.Requester] = req.DurationSeconds
+	return nil
+}
+
+func (m *MemoryControlPlaneAdapter) ApplyFlowControls(_ context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return errors.NewDownstreamUnavailableError("flow control plane disabled")
+	}
+	m.AppliedFlows[flow.ID] = []string{perimeterID, string(flow.Kind)}
+	delete(m.RevokedFlows, flow.ID)
+	return nil
+}
+
+func (m *MemoryControlPlaneAdapter) RevokeFlowControls(_ context.Context, flow contracts.CrossEnvFlow, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return errors.NewDownstreamUnavailableError("flow control plane disabled")
+	}
+	delete(m.AppliedFlows, flow.ID)
+	m.RevokedFlows[flow.ID] = true
+	return nil
+}
+
+func (m *MemoryControlPlaneAdapter) ExecuteStep(_ context.Context, targetID, stepID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return errors.NewDownstreamUnavailableError("step executor disabled")
+	}
+	m.ExecutedSteps = append(m.ExecutedSteps, targetID+":"+stepID)
+	return nil
+}
+
+func (m *MemoryControlPlaneAdapter) PublishAlertEvent(_ context.Context, ev contracts.OutboxEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return errors.NewDownstreamUnavailableError("outbox publisher disabled")
+	}
+	m.PublishedEvents = append(m.PublishedEvents, ev)
 	return nil
 }

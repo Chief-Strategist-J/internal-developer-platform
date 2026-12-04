@@ -146,6 +146,8 @@ const (
 	EndpointPromotionsPrefix   = "/v1/promotions/"
 	EndpointTerraformSuffix    = ":terraform"
 	EndpointDriftSuffix        = ":drift"
+	EndpointPlanCheckSuffix    = ":plan-check"
+	EndpointRolloutSuffix      = ":rollout"
 	EndpointPostureSuffix      = ":verify"
 	EndpointConfigRenderSuffix = ":render-config"
 

@@ -304,24 +304,19 @@ func (p *PostgresRegistryAdapter) GetFlow(ctx context.Context, id string) (contr
 }
 
 func (p *PostgresRegistryAdapter) ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListFlowsByEnv, envUID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []contracts.CrossEnvFlow
-	for rows.Next() {
-		f, err := scanFlow(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return p.queryFlows(ctx, queries.QueryListFlowsByEnv, envUID)
 }
 
 func (p *PostgresRegistryAdapter) ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListExpiringFlows, warnBefore)
+	return p.queryFlows(ctx, queries.QueryListExpiringFlows, warnBefore)
+}
+
+func (p *PostgresRegistryAdapter) ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error) {
+	return p.queryFlows(ctx, queries.QueryListActiveFlows)
+}
+
+func (p *PostgresRegistryAdapter) queryFlows(ctx context.Context, query string, args ...any) ([]contracts.CrossEnvFlow, error) {
+	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +441,23 @@ func (p *PostgresRegistryAdapter) AppendOutbox(ctx context.Context, ev contracts
 }
 
 func (p *PostgresRegistryAdapter) ListOutbox(ctx context.Context) ([]contracts.OutboxEvent, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListOutbox)
+	return p.queryOutbox(ctx, queries.QueryListOutbox)
+}
+
+func (p *PostgresRegistryAdapter) ListPendingOutbox(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	return p.queryOutbox(ctx, queries.QueryListPendingOutbox, limit)
+}
+
+func (p *PostgresRegistryAdapter) MarkOutboxPublished(ctx context.Context, id string, publishedAt time.Time) error {
+	_, err := p.db.ExecContext(ctx, queries.QueryMarkOutboxPublished, id, publishedAt)
+	return mapPGError(err)
+}
+
+func (p *PostgresRegistryAdapter) queryOutbox(ctx context.Context, query string, args ...any) ([]contracts.OutboxEvent, error) {
+	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
