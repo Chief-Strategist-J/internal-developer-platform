@@ -41,25 +41,6 @@ type apiSuccessEnvelope struct {
 	Meta       apiMeta `json:"meta"`
 }
 
-type problemFieldError struct {
-	Pointer string `json:"pointer,omitempty"`
-	Detail  string `json:"detail"`
-	Rule    string `json:"rule,omitempty"`
-}
-
-type problemDetails struct {
-	Type      string              `json:"type"`
-	Title     string              `json:"title"`
-	Status    int                 `json:"status"`
-	Detail    string              `json:"detail"`
-	Instance  string              `json:"instance,omitempty"`
-	Code      string              `json:"code"`
-	Retryable bool                `json:"retryable"`
-	TraceID   string              `json:"traceId"`
-	RequestID string              `json:"requestId,omitempty"`
-	Errors    []problemFieldError `json:"errors,omitempty"`
-}
-
 type EnvironmentManagementHandler struct {
 	svc *service.EnvironmentManagementService
 }
@@ -134,18 +115,14 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, code, deta
 	if r != nil {
 		instance = r.URL.Path
 	}
+	appErr := &errors.ApplicationError{
+		StatusCode:    status,
+		CanonicalCode: code,
+		Message:       detail,
+		Retryable:     status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable,
+	}
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(problemDetails{
-		Type:      "https://errors.platform.internal/problems/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
-		Title:     http.StatusText(status),
-		Status:    status,
-		Detail:    detail,
-		Instance:  instance,
-		Code:      code,
-		Retryable: status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable,
-		TraceID:   traceID,
-		RequestID: reqID,
-	})
+	_ = json.NewEncoder(w).Encode(appErr.ToProblemDetails(instance, traceID, reqID))
 }
 
 func mapStatusAndCode(err error, fallback int) (int, string) {

@@ -1,16 +1,99 @@
 package errors
 
-import stdErrors "errors"
+import (
+	stdErrors "errors"
+	"net/http"
+	"strings"
+)
+
+type ProblemFieldError struct {
+	Pointer string `json:"pointer,omitempty"`
+	Detail  string `json:"detail"`
+	Rule    string `json:"rule,omitempty"`
+}
+
+type ProblemDetails struct {
+	Type      string              `json:"type"`
+	Title     string              `json:"title"`
+	Status    int                 `json:"status"`
+	Detail    string              `json:"detail"`
+	Instance  string              `json:"instance,omitempty"`
+	Code      string              `json:"code"`
+	Retryable bool                `json:"retryable"`
+	TraceID   string              `json:"traceId"`
+	RequestID string              `json:"requestId,omitempty"`
+	Errors    []ProblemFieldError `json:"errors,omitempty"`
+}
 
 type ApplicationError struct {
 	StatusCode    int
 	CanonicalCode string
 	Message       string
 	Retryable     bool
+	RuleID        string
 }
 
 func (e *ApplicationError) Error() string {
 	return e.Message
+}
+
+func (e *ApplicationError) ToProblemDetails(instance, traceID, requestID string) ProblemDetails {
+	code := e.CanonicalCode
+	if code == "" {
+		code = "INTERNAL_ERROR"
+	}
+	var fieldErrs []ProblemFieldError
+	if e.RuleID != "" {
+		fieldErrs = []ProblemFieldError{{Detail: e.Message, Rule: e.RuleID}}
+	}
+	return ProblemDetails{
+		Type:      "https://errors.platform.internal/problems/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
+		Title:     http.StatusText(e.StatusCode),
+		Status:    e.StatusCode,
+		Detail:    e.Message,
+		Instance:  instance,
+		Code:      code,
+		Retryable: e.Retryable,
+		TraceID:   traceID,
+		RequestID: requestID,
+		Errors:    fieldErrs,
+	}
+}
+
+func AsApplicationError(err error) (*ApplicationError, bool) {
+	var appErr *ApplicationError
+	if stdErrors.As(err, &appErr) {
+		return appErr, true
+	}
+	return nil, false
+}
+
+func NewRuleViolationError(ruleID, message string) *ApplicationError {
+	return &ApplicationError{
+		StatusCode:    422,
+		CanonicalCode: "RULE_VIOLATED",
+		Message:       message,
+		Retryable:     false,
+		RuleID:        ruleID,
+	}
+}
+
+func NewPreconditionRequiredError(message string) *ApplicationError {
+	return &ApplicationError{
+		StatusCode:    428,
+		CanonicalCode: "PRECONDITION_REQUIRED",
+		Message:       message,
+		Retryable:     false,
+	}
+}
+
+func NewPreconditionFailedError(message string) *ApplicationError {
+	return &ApplicationError{
+		StatusCode:    412,
+		CanonicalCode: "PRECONDITION_FAILED",
+		Message:       message,
+		Retryable:     false,
+	}
 }
 
 func NewValidationError(message string) *ApplicationError {
