@@ -23,17 +23,25 @@ import (
 )
 
 type PreviewReaperLifecycle struct {
-	svc      *service.EnvironmentRegistryService
-	interval time.Duration
-	cancel   context.CancelFunc
-	ready    atomic.Bool
+	svc           *service.EnvironmentRegistryService
+	interval      time.Duration
+	driftInterval time.Duration
+	lastDriftAt   time.Time
+	cancel        context.CancelFunc
+	ready         atomic.Bool
 }
 
 func NewPreviewReaperLifecycle(svc *service.EnvironmentRegistryService, interval time.Duration) *PreviewReaperLifecycle {
 	if interval <= 0 {
 		interval = 60 * time.Second
 	}
-	return &PreviewReaperLifecycle{svc: svc, interval: interval}
+	return &PreviewReaperLifecycle{svc: svc, interval: interval, driftInterval: 5 * time.Minute}
+}
+
+func (l *PreviewReaperLifecycle) SetDriftInterval(d time.Duration) {
+	if d > 0 {
+		l.driftInterval = d
+	}
 }
 
 func (l *PreviewReaperLifecycle) Name() string {
@@ -63,12 +71,22 @@ func (l *PreviewReaperLifecycle) runLoop(loopCtx context.Context) {
 
 func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
 	if err := instrument.Span(ctx, "environment-management.lifecycle.reaper.tick", func(iterCtx context.Context) error {
-		_, rErr := l.svc.ReapExpiredPreviews(iterCtx, time.Now().UTC())
-		if rErr != nil {
-			return rErr
+		now := time.Now().UTC()
+		if _, err := l.svc.ReapExpiredPreviews(iterCtx, now); err != nil {
+			return err
 		}
-		_, fErr := l.svc.DetectExpiringFlows(iterCtx)
-		return fErr
+		if _, err := l.svc.DetectExpiringFlows(iterCtx); err != nil {
+			return err
+		}
+		if _, err := l.svc.ExpireElapsedFlows(iterCtx, now); err != nil {
+			return err
+		}
+		if now.Sub(l.lastDriftAt) >= l.driftInterval {
+			_, _ = l.svc.ScanAllEnvironmentsDrift(iterCtx)
+			l.lastDriftAt = now
+		}
+		_, err := l.svc.RelayOutboxEvents(iterCtx, 50)
+		return err
 	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "lifecycle")); err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "preview reaper iteration error", observability.String("error", err.Error()))
 	}

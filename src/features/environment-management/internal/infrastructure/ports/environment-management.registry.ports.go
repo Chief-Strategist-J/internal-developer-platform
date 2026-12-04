@@ -52,6 +52,7 @@ type EnvironmentRegistryRepositoryPort interface {
 	GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error)
 	ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error)
 	ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error)
+	ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error)
 
 	SavePromotion(ctx context.Context, p contracts.Promotion) error
 	GetPromotion(ctx context.Context, id string) (contracts.Promotion, error)
@@ -64,6 +65,8 @@ type EnvironmentRegistryRepositoryPort interface {
 
 	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
 	ListOutbox(ctx context.Context) ([]contracts.OutboxEvent, error)
+	ListPendingOutbox(ctx context.Context, limit int) ([]contracts.OutboxEvent, error)
+	MarkOutboxPublished(ctx context.Context, id string, publishedAt time.Time) error
 }
 
 type ControlPlanePort interface {
@@ -73,5 +76,9 @@ type ControlPlanePort interface {
 	AuditProject(ctx context.Context, projectID, expectedFolder, expectedBilling string) (contracts.AdoptionAuditInput, error)
 	CommitTerraformAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error)
 	TriggerTerraformDrift(ctx context.Context, stackName string) (contracts.TerraformDriftResult, error)
+	ApplyFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
+	RevokeFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
+	ExecuteStep(ctx context.Context, targetID, stepID string) error
+	PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error
 	RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error
 }

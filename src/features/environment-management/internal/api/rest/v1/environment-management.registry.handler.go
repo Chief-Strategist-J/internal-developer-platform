@@ -184,28 +184,55 @@ func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r 
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if strings.HasSuffix(path, ":retire") {
-		h.handleRetireEnv(w, r, strings.TrimSuffix(path, ":retire"))
-		return true
+	actions := []struct {
+		suffix string
+		fn     func(http.ResponseWriter, *http.Request, string)
+	}{
+		{":retire", h.handleRetireEnv},
+		{constants.EndpointTerraformSuffix, h.handleRenderTerraform},
+		{constants.EndpointPostureSuffix, h.handleVerifyPosture},
+		{constants.EndpointConfigRenderSuffix, h.handleRenderConfig},
+		{constants.EndpointDriftSuffix, h.handleScanDrift},
+		{constants.EndpointPlanCheckSuffix, h.handlePlanCheck},
 	}
-	if strings.HasSuffix(path, constants.EndpointTerraformSuffix) {
-		cfg, err := h.svc.RenderEnvironmentTerraform(r.Context(), strings.TrimSuffix(path, constants.EndpointTerraformSuffix))
-		if err != nil {
-			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+	for _, a := range actions {
+		if strings.HasSuffix(path, a.suffix) {
+			a.fn(w, r, strings.TrimSuffix(path, a.suffix))
 			return true
 		}
-		writeJSON(w, http.StatusOK, cfg)
-		return true
-	}
-	if strings.HasSuffix(path, constants.EndpointPostureSuffix) {
-		h.handleVerifyPosture(w, r, strings.TrimSuffix(path, constants.EndpointPostureSuffix))
-		return true
-	}
-	if strings.HasSuffix(path, constants.EndpointConfigRenderSuffix) {
-		h.handleRenderConfig(w, r, strings.TrimSuffix(path, constants.EndpointConfigRenderSuffix))
-		return true
 	}
 	return false
+}
+
+func (h *EnvironmentRegistryHandler) handleRenderTerraform(w http.ResponseWriter, r *http.Request, envUID string) {
+	cfg, err := h.svc.RenderEnvironmentTerraform(r.Context(), envUID)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (h *EnvironmentRegistryHandler) handleScanDrift(w http.ResponseWriter, r *http.Request, envUID string) {
+	res, err := h.svc.ScanEnvironmentDrift(r.Context(), envUID)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *EnvironmentRegistryHandler) handlePlanCheck(w http.ResponseWriter, r *http.Request, envUID string) {
+	var req contracts.TerraformPlanCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
+		return
+	}
+	if err := h.svc.CheckEnvironmentPlanPolicy(r.Context(), envUID, req); err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "passed"})
 }
 
 func (h *EnvironmentRegistryHandler) handleRetireEnv(w http.ResponseWriter, r *http.Request, envUID string) {
@@ -460,17 +487,11 @@ func (h *EnvironmentRegistryHandler) handleApproveFlow(w http.ResponseWriter, r 
 func (h *EnvironmentRegistryHandler) HandlePromotionByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointPromotionsPrefix)
 	if strings.HasSuffix(path, ":approve") && r.Method == http.MethodPost {
-		var req contracts.ApprovePromotionRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeRegistryErr(w, err, http.StatusBadRequest)
-			return
-		}
-		promo, err := h.svc.ApprovePromotion(r.Context(), strings.TrimSuffix(path, ":approve"), req)
-		if err != nil {
-			writeRegistryErr(w, err, http.StatusUnprocessableEntity)
-			return
-		}
-		writeJSON(w, http.StatusOK, promo)
+		h.handleApprovePromotion(w, r, strings.TrimSuffix(path, ":approve"))
+		return
+	}
+	if strings.HasSuffix(path, constants.EndpointRolloutSuffix) && r.Method == http.MethodPost {
+		h.handlePromotionRollout(w, r, strings.TrimSuffix(path, constants.EndpointRolloutSuffix))
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -483,4 +504,34 @@ func (h *EnvironmentRegistryHandler) HandlePromotionByID(w http.ResponseWriter, 
 		return
 	}
 	w.WriteHeader(http.StatusMethodNotAllowed)
+}
+
+func (h *EnvironmentRegistryHandler) handleApprovePromotion(w http.ResponseWriter, r *http.Request, id string) {
+	var req contracts.ApprovePromotionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRegistryErr(w, err, http.StatusBadRequest)
+		return
+	}
+	promo, err := h.svc.ApprovePromotion(r.Context(), id, req)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusOK, promo)
+}
+
+func (h *EnvironmentRegistryHandler) handlePromotionRollout(w http.ResponseWriter, r *http.Request, id string) {
+	var req contracts.RolloutTriggerRequest
+	if r.Body != nil && r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeRegistryErr(w, err, http.StatusBadRequest)
+			return
+		}
+	}
+	promo, err := h.svc.ExecutePromotionRollout(r.Context(), id, req.Failed)
+	if err != nil {
+		writeRegistryErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusOK, promo)
 }
