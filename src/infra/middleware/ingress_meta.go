@@ -2,8 +2,9 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP INGRESS METADATA EXTRACTOR
 
  1. Role (Layer 1, G-05):
-    - Extracts W3C traceparent, correlation, causation, tenant, and idempotency headers from *http.Request.
-    - Maps HTTP transport headers into pure shared utils.IngressMetadata without polluting Layer 0 shared/.
+    - Extracts W3C traceparent, traceId, request/correlation/causation IDs, principal headers,
+      ETag If-Match, and Idempotency-Key into pure utils.IngressMetadata.
+    - Starts a deterministic traceId fallback when traceparent is absent or malformed (AP-20, AP-30).
  2. Invariants:
     - Zero comments below this header.
 */
@@ -22,49 +23,75 @@ import (
 	"internal-developer-platform/src/shared/utils"
 )
 
-func fallbackRequestID() string {
-	b := make([]byte, 8)
+func fallbackHex(numBytes int) string {
+	b := make([]byte, numBytes)
 	_, _ = rand.Read(b)
-	return "req_" + hex.EncodeToString(b)
+	return hex.EncodeToString(b)
+}
+
+func fallbackRequestID() string {
+	return "req_" + fallbackHex(8)
+}
+
+func isValidTraceHex(s string) bool {
+	if len(s) != 32 || s == "00000000000000000000000000000000" {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func extractTraceID(r *http.Request) string {
+	if r != nil {
+		sc := trace.SpanFromContext(r.Context()).SpanContext()
+		if sc.IsValid() {
+			return sc.TraceID().String()
+		}
+		tp := strings.TrimSpace(r.Header.Get(constants.HeaderTraceparent))
+		parts := strings.Split(tp, "-")
+		if len(parts) == 4 && isValidTraceHex(parts[1]) {
+			return strings.ToLower(parts[1])
+		}
+	}
+	return fallbackHex(16)
+}
+
+func extractHeaderValue(r *http.Request, names ...string) string {
 	if r == nil {
 		return ""
 	}
-	sc := trace.SpanFromContext(r.Context()).SpanContext()
-	if sc.IsValid() {
-		return sc.TraceID().String()
-	}
-	tp := strings.TrimSpace(r.Header.Get(constants.HeaderTraceparent))
-	parts := strings.Split(tp, "-")
-	if len(parts) >= 2 && len(parts[1]) == 32 {
-		return parts[1]
+	for _, name := range names {
+		if v := strings.TrimSpace(r.Header.Get(name)); v != "" {
+			return v
+		}
 	}
 	return ""
 }
 
 func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
-	idemp := r.Header.Get("Idempotency-Key")
-	if idemp == "" {
-		idemp = r.Header.Get(constants.HeaderXIdempotencyKey)
-	}
-	reqID := strings.TrimSpace(r.Header.Get(constants.HeaderXRequestID))
+	idemp := extractHeaderValue(r, "Idempotency-Key", constants.HeaderXIdempotencyKey)
+	reqID := extractHeaderValue(r, constants.HeaderXRequestID)
 	if reqID == "" {
 		reqID = fallbackRequestID()
 	}
+	corrID := extractHeaderValue(r, constants.HeaderXCorrelationID)
+	if corrID == "" {
+		corrID = reqID
+	}
 	return utils.IngressMetadata{
 		TraceID:        extractTraceID(r),
-		Traceparent:    r.Header.Get(constants.HeaderTraceparent),
+		Traceparent:    extractHeaderValue(r, constants.HeaderTraceparent),
 		RequestID:      reqID,
-		CorrelationID:  r.Header.Get(constants.HeaderXCorrelationID),
-		CausationID:    r.Header.Get(constants.HeaderXCausationID),
-		TenantID:       r.Header.Get(constants.HeaderXTenantID),
-		ClientID:       r.Header.Get(constants.HeaderXClientID),
-		UserID:         r.Header.Get(constants.HeaderXUserID),
+		CorrelationID:  corrID,
+		CausationID:    extractHeaderValue(r, constants.HeaderXCausationID),
+		TenantID:       extractHeaderValue(r, constants.HeaderXTenantID),
+		ClientID:       extractHeaderValue(r, constants.HeaderXClientID),
+		UserID:         extractHeaderValue(r, constants.HeaderXUserID),
+		AuditActorID:   extractHeaderValue(r, constants.HeaderXAuditActorID),
 		IdempotencyKey: idemp,
-		APIVersion:     r.Header.Get(constants.HeaderXAPIVersion),
-		IfMatch:        r.Header.Get(constants.HeaderIfMatch),
+		APIVersion:     extractHeaderValue(r, constants.HeaderXAPIVersion),
+		IfMatch:        extractHeaderValue(r, constants.HeaderIfMatch),
+		Page:           pageMetaFromContext(r.Context()),
 		StartTime:      time.Now(),
 	}
 }

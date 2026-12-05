@@ -15,6 +15,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 )
 
@@ -214,7 +215,7 @@ func wireCommand(app *composedApp, cfg *config.AppConfig, spec ServiceSpec) (*ht
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
 
-	telemetryWrappedMux := observability.IngressTelemetryMiddleware(publicMux)
+	telemetryWrappedMux := middleware.ContractChain(cfg.API, observability.IngressTelemetryMiddleware(publicMux))
 
 	publicServer := &http.Server{
 		Addr:         cfg.PublicBindAddress(),
