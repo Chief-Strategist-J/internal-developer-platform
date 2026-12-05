@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261203183000",
+  "last_migration": "20261205150000",
   "checksums": {
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
@@ -22,6 +22,8 @@
     "environment-management/20261203170000_create_environment_registry_schema.up.sql": "366b22023d847404b5d790b359fcb09be7d2c8d40827df78786338ea7acad460",
     "environment-management/20261203183000_add_environment_outbox_ledger_and_rls.down.sql": "d109fab7dca75655e726ea3061275205b60ef0e7ee174f921bf528ad3e1a435a",
     "environment-management/20261203183000_add_environment_outbox_ledger_and_rls.up.sql": "fd74733cd511f653b6d25cf6a5924d3c6ad343f7c7691f8c4996d306566599c5",
+    "environment-management/20261205150000_create_platform_idempotency_record.down.sql": "82d8bfc347a21eb0f368c90190781af1da31471706aa9cfa9cce31b5d7b41849",
+    "environment-management/20261205150000_create_platform_idempotency_record.up.sql": "67313fb574ae37a44d1d44ac7c6eaad4a980133a10529e46ce695c84f1e16193",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.down.sql": "06615b70f9472d20726463ce1f07ffa93f1a1f472510e8d8a9b6508e0396e39d",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.up.sql": "3bcd8b245ed6064da3617956fa6676e6570324080d0696fbc0f188f1cab02eaf",
     "gitops-reconciliation/20261118000018_create-gitops-secret-mechanisms.down.sql": "a0027d5fb5a315db94ba1cb164776a2e08cc001122ea46cf7f3da44cf5779871",
