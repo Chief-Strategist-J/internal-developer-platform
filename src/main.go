@@ -104,26 +104,29 @@ func describeService() chassis.ServiceSpec {
 			}
 
 			resConfig := resilience.DefaultResilienceConfig()
+			idempotencyMW := middleware.NewIdempotencyMiddlewareWithStores(deps.DB, deps.Config.Redis.Address, deps.Config.API)
 			rbacMod := rbac.BuildModule(rbac.ModuleDeps{
-				DB:     deps.DB,
-				Config: deps.Config,
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 			bindings := app.CapabilityBindings{
 				Authorizer: rbacMod.Authorizer(),
 			}
 			rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer)
-			idempotencyMW := middleware.NewIdempotencyMiddlewareWithAddr(deps.Config.Redis.Address)
 
 			regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
 
 			regimeMod := platformregime.BuildModule(platformregime.ModuleDeps{
-				DB:             deps.DB,
-				Baseline:       &regimeBaseline,
-				RBACMiddleware: rbacMW,
+				DB:                    deps.DB,
+				Baseline:              &regimeBaseline,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 			policyMod := policyascode.BuildModule(policyascode.ModuleDeps{
-				DB:             deps.DB,
-				RBACMiddleware: rbacMW,
+				DB:                    deps.DB,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 
 			gitopsBridge := bridges.NewGitopsRBACBridge(rbacMod.BridgeProvider())
@@ -152,32 +155,36 @@ func describeService() chassis.ServiceSpec {
 			workloadIdentityBridge := bridges.NewWorkloadIdentityBridge(identityMod.BridgeProvider())
 
 			gitopsMod := gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
-				DB:             deps.DB,
-				Config:         deps.Config,
-				ResilienceCfg:  resConfig,
-				RBACMiddleware: rbacMW,
-				TaskLeasePort:  gitopsBridge,
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				ResilienceCfg:         resConfig,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+				TaskLeasePort:         gitopsBridge,
 			})
 			workloadMod := kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
-				DB:             deps.DB,
-				Config:         deps.Config,
-				ResilienceCfg:  resConfig,
-				RBACMiddleware: rbacMW,
-				AsyncDriftPort: workloadRBACBridge,
-				RegimeGuard:    workloadRegimeBridge,
-				PolicyGuard:    workloadPolicyBridge,
-				ImageSecGuard:  workloadImageSecBridge,
-				IdentityGuard:  workloadIdentityBridge,
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				ResilienceCfg:         resConfig,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
+				AsyncDriftPort:        workloadRBACBridge,
+				RegimeGuard:           workloadRegimeBridge,
+				PolicyGuard:           workloadPolicyBridge,
+				ImageSecGuard:         workloadImageSecBridge,
+				IdentityGuard:         workloadIdentityBridge,
 			})
 			catalogMod := servicecatalog.BuildModule(servicecatalog.ModuleDeps{
-				DB:             deps.DB,
-				RBACMiddleware: rbacMW,
+				DB:                    deps.DB,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 			healthMod := healthchecks.BuildModule()
 			drMod := disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{
-				DB:             deps.DB,
-				Config:         deps.Config,
-				RBACMiddleware: rbacMW,
+				DB:                    deps.DB,
+				Config:                deps.Config,
+				RBACMiddleware:        rbacMW,
+				IdempotencyMiddleware: idempotencyMW,
 			})
 
 			selfServiceMod := selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{

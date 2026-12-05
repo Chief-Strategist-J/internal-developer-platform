@@ -22,8 +22,9 @@ import (
 )
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	RBACMiddleware *middleware.RBACMiddleware
+	DB                    *sql.DB
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type policyBridgeAdapter struct {
@@ -52,7 +53,7 @@ func BuildModule(deps ModuleDeps) *PolicyAsCodeModule {
 	repo := adapters.NewPostgresPolicyRepositoryAdapter(deps.DB)
 	svc := service.NewPolicyAsCodeService(repo)
 	handler := restv1.NewPolicyAsCodeHandler(svc)
-	router := restv1.NewPolicyAsCodeRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewPolicyAsCodeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &PolicyAsCodeModule{
 		svc:     svc,
 		bridge:  &policyBridgeAdapter{svc: svc},

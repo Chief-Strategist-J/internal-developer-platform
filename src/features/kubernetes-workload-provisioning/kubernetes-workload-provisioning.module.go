@@ -36,15 +36,16 @@ type IdentityGuard interface {
 }
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	Config         *config.AppConfig
-	ResilienceCfg  resilience.ResilienceConfig
-	RBACMiddleware *middleware.RBACMiddleware
-	AsyncDriftPort AsyncDriftBridge
-	RegimeGuard    RegimeGuardBridge
-	PolicyGuard    PolicyExceptionBridge
-	ImageSecGuard  ImageSecurityGuard
-	IdentityGuard  IdentityGuard
+	DB                    *sql.DB
+	Config                *config.AppConfig
+	ResilienceCfg         resilience.ResilienceConfig
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	AsyncDriftPort        AsyncDriftBridge
+	RegimeGuard           RegimeGuardBridge
+	PolicyGuard           PolicyExceptionBridge
+	ImageSecGuard         ImageSecurityGuard
+	IdentityGuard         IdentityGuard
 }
 
 type asyncDriftPortAdapter struct {
@@ -136,7 +137,7 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 		svc.WithIdentityGuard(deps.IdentityGuard)
 	}
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
-	router := restv1.NewKubernetesWorkloadRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &WorkloadModule{
 		svc:     svc,
 		handler: handler,

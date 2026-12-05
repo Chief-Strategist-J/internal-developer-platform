@@ -42,7 +42,7 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 			r.handler.HandleCreatePlan(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	})
 
 	rolloutsHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -52,13 +52,13 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodGet:
 			r.handler.HandleGetRollout(w, req)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 
 	if r.idempMiddle != nil {
-		plansHandler = r.idempMiddle.Wrap(plansHandler)
-		rolloutsHandler = r.idempMiddle.Wrap(rolloutsHandler)
+		plansHandler = r.idempMiddle.WrapRequired("/api/v1/deployment-strategies/plans", plansHandler)
+		rolloutsHandler = r.idempMiddle.WrapRequired("/api/v1/deployment-strategies/rollouts", rolloutsHandler)
 	}
 
 	if r.rbacMiddle != nil {

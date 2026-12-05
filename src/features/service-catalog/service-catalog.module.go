@@ -22,8 +22,9 @@ import (
 )
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	RBACMiddleware *middleware.RBACMiddleware
+	DB                    *sql.DB
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type ServiceCatalogModule struct {
@@ -36,7 +37,7 @@ func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 	repo := adapters.NewPostgresServiceCatalogAdapter(deps.DB)
 	svc := service.NewServiceCatalogService(repo)
 	handler := restv1.NewServiceCatalogHandler(svc)
-	router := restv1.NewServiceCatalogRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewServiceCatalogRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &ServiceCatalogModule{
 		svc:     svc,
 		handler: handler,

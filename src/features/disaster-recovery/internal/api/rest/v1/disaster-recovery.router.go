@@ -28,30 +28,43 @@ import (
 )
 
 type DisasterRecoveryRouter struct {
-	handler    *DisasterRecoveryHandler
-	rbacMiddle *middleware.RBACMiddleware
+	handler     *DisasterRecoveryHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewDisasterRecoveryRouter(h *DisasterRecoveryHandler, m *middleware.RBACMiddleware) *DisasterRecoveryRouter {
+	return NewDisasterRecoveryRouterWithIdempotency(h, m, nil)
+}
+
+func NewDisasterRecoveryRouterWithIdempotency(h *DisasterRecoveryHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *DisasterRecoveryRouter {
 	return &DisasterRecoveryRouter{
-		handler:    h,
-		rbacMiddle: m,
+		handler:     h,
+		rbacMiddle:  m,
+		idempMiddle: idemp,
 	}
 }
 
+func (r *DisasterRecoveryRouter) wrapIdem(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
+	if r.idempMiddle == nil {
+		return next
+	}
+	return r.idempMiddle.WrapRequired(routeTpl, next)
+}
+
 func (r *DisasterRecoveryRouter) RegisterRoutes(mux *http.ServeMux) {
-	plansHandler := http.HandlerFunc(r.handler.HandlePlans)
-	singlePlanHandler := http.HandlerFunc(r.handler.HandleSinglePlan)
-	declareIncidentHandler := http.HandlerFunc(r.handler.HandleDeclareIncident)
-	approveIncidentHandler := http.HandlerFunc(r.handler.HandleApproveIncident)
-	failoverHandler := http.HandlerFunc(r.handler.HandleFailovers)
-	singleFailoverHandler := http.HandlerFunc(r.handler.HandleSingleFailover)
-	failbackHandler := http.HandlerFunc(r.handler.HandleFailback)
-	datasetsHandler := http.HandlerFunc(r.handler.HandleDatasets)
-	drillsHandler := http.HandlerFunc(r.handler.HandleDrills)
+	plansHandler := r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)
+	singlePlanHandler := r.wrapIdem(constants.EndpointDRPlansPrefix, r.handler.HandleSinglePlan)
+	declareIncidentHandler := r.wrapIdem(constants.EndpointDRIncidentsDeclare, r.handler.HandleDeclareIncident)
+	approveIncidentHandler := r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, r.handler.HandleApproveIncident)
+	failoverHandler := r.wrapIdem(constants.EndpointDRFailovers, r.handler.HandleFailovers)
+	singleFailoverHandler := r.wrapIdem(constants.EndpointDRFailoversPrefix, r.handler.HandleSingleFailover)
+	failbackHandler := r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)
+	datasetsHandler := r.wrapIdem(constants.EndpointDRDatasetsPrefix, r.handler.HandleDatasets)
+	drillsHandler := r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)
 	evidenceHandler := http.HandlerFunc(r.handler.HandleEvidence)
-	restoresHandler := http.HandlerFunc(r.handler.HandleRestores)
-	breakglassHandler := http.HandlerFunc(r.handler.HandleBreakglass)
+	restoresHandler := r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)
+	breakglassHandler := r.wrapIdem(constants.EndpointDRBreakglassActivate, r.handler.HandleBreakglass)
 
 	if r.rbacMiddle != nil {
 		mux.HandleFunc(constants.EndpointDRPlans, r.rbacMiddle.RequirePermission(

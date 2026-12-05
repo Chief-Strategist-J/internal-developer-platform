@@ -24,15 +24,28 @@ import (
 )
 
 type KubernetesWorkloadRouter struct {
-	handler    *KubernetesWorkloadHandler
-	rbacMiddle *middleware.RBACMiddleware
+	handler     *KubernetesWorkloadHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewKubernetesWorkloadRouter(h *KubernetesWorkloadHandler, m *middleware.RBACMiddleware) *KubernetesWorkloadRouter {
+	return NewKubernetesWorkloadRouterWithIdempotency(h, m, nil)
+}
+
+func NewKubernetesWorkloadRouterWithIdempotency(h *KubernetesWorkloadHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *KubernetesWorkloadRouter {
 	return &KubernetesWorkloadRouter{
-		handler:    h,
-		rbacMiddle: m,
+		handler:     h,
+		rbacMiddle:  m,
+		idempMiddle: idemp,
 	}
+}
+
+func (r *KubernetesWorkloadRouter) wrapIdem(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
+	if r.idempMiddle == nil {
+		return next
+	}
+	return r.idempMiddle.WrapRequired(routeTpl, next)
 }
 
 func (r *KubernetesWorkloadRouter) RegisterRoutes(mux *http.ServeMux) {
@@ -45,7 +58,7 @@ func (r *KubernetesWorkloadRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodGet:
 			r.handler.ListTimelineEvents(w, req)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 
@@ -54,22 +67,22 @@ func (r *KubernetesWorkloadRouter) RegisterRoutes(mux *http.ServeMux) {
 		mux.HandleFunc(constants.EndpointTimelinePrefix, r.rbacMiddle.RequirePermission(
 			authz.ResourceInfrastructure,
 			authz.ActionRead,
-			timelineHandler,
+			r.wrapIdem(constants.EndpointTimelinePrefix, timelineHandler),
 		))
 		return
 	}
 	r.registerUnsecuredRoutes(mux, workloadHandler, singleWorkloadHandler)
-	mux.HandleFunc(constants.EndpointTimelinePrefix, timelineHandler)
+	mux.HandleFunc(constants.EndpointTimelinePrefix, r.wrapIdem(constants.EndpointTimelinePrefix, timelineHandler))
 }
 
 func (r *KubernetesWorkloadRouter) buildWorkloadHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
+	return r.wrapIdem(constants.EndpointWorkloads, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			r.handler.ProvisionWorkload(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+	})
 }
 
 func (r *KubernetesWorkloadRouter) buildSingleWorkloadHandler() http.HandlerFunc {
@@ -78,7 +91,7 @@ func (r *KubernetesWorkloadRouter) buildSingleWorkloadHandler() http.HandlerFunc
 			r.handler.GetWorkload(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
 	}
 }
 
