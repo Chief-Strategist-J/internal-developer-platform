@@ -42,7 +42,7 @@ func (r *DeploymentOrchestratorRouter) wrapUnsafe(next http.HandlerFunc) http.Ha
 	if r.idempMiddle == nil {
 		return next
 	}
-	return r.idempMiddle.Wrap(next)
+	return r.idempMiddle.WrapRequired(constants.EndpointDeployments, next)
 }
 
 func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
@@ -59,11 +59,11 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 			list(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	})
 	mux.HandleFunc(constants.EndpointDeploymentsPrefix, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
 			return
 		}
 		getByID(w, req)

@@ -97,7 +97,7 @@ func emitVerdictResponse(w http.ResponseWriter, r *http.Request, verdict contrac
 	if err != nil {
 		if verdict.ScanStatus == contracts.ScanStatusBlocked {
 			setSpanHeader(w, r)
-			middleware.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", err.Error())
+			middleware.WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", err.Error())
 			return
 		}
 		writeDomainError(w, r, err)

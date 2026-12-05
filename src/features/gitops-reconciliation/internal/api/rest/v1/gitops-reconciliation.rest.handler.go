@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +50,7 @@ func resolveErrorStatus(err error) (int, string) {
 		return http.StatusBadRequest, "VALIDATION_FAILED"
 	}
 	if strings.Contains(msg, "signature") || strings.Contains(msg, "unauthorized") {
-		return http.StatusUnauthorized, "UNAUTHORIZED"
+		return http.StatusUnauthorized, "UNAUTHENTICATED"
 	}
 	if strings.Contains(msg, "prohibited") || strings.Contains(msg, "forbidden") {
 		return http.StatusForbidden, "FORBIDDEN"
@@ -60,7 +59,7 @@ func resolveErrorStatus(err error) (int, string) {
 		return http.StatusNotFound, "NOT_FOUND"
 	}
 	if strings.Contains(msg, "conflict") || strings.Contains(msg, "transition") {
-		return http.StatusConflict, "CONFLICT"
+		return http.StatusConflict, "STATE_CONFLICT"
 	}
 	return http.StatusInternalServerError, "INTERNAL_ERROR"
 }
@@ -226,23 +225,20 @@ func (h *GitOpsReconciliationHandler) ListReconciliations(w http.ResponseWriter,
 	defer endSpan()
 
 	q := r.URL.Query()
-	limitStr := q.Get("limit")
-	offsetStr := q.Get("offset")
-	limit := 50
-	offset := 0
-	if v, err := strconv.Atoi(limitStr); err == nil && v > 0 {
-		limit = v
-	}
-	if v, err := strconv.Atoi(offsetStr); err == nil && v >= 0 {
-		offset = v
+	filterHash := middleware.BuildFilterHash("serviceId="+q.Get("serviceId"), "syncPhase="+q.Get("syncPhase"))
+	pageReqMeta, pErr := middleware.ParsePageRequest(r, filterHash)
+	if pErr != nil {
+		status, code := resolveErrorStatus(pErr)
+		h.writeError(ctx, w, r, status, code, pErr.Error(), start, meta.RequestID, meta.CorrelationID)
+		return
 	}
 
 	filter := contracts.FilterCriteria{
 		TenantID:  meta.TenantID,
 		ServiceID: q.Get("serviceId"),
 		SyncPhase: contracts.SyncPhase(q.Get("syncPhase")),
-		Limit:     limit,
-		Offset:    offset,
+		Limit:     200,
+		Offset:    0,
 	}
 
 	records, err := h.service.ListReconciliations(ctx, filter)
@@ -252,7 +248,9 @@ func (h *GitOpsReconciliationHandler) ListReconciliations(w http.ResponseWriter,
 		return
 	}
 
-	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, records)
+	_ = pageReqMeta
+	paged, pageReq, _ := middleware.PaginateSlice(r.WithContext(ctx), records, func(rec contracts.ReconciliationRecord) string { return rec.ID }, filterHash)
+	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *GitOpsReconciliationHandler) GetReconciliation(w http.ResponseWriter, r *http.Request) {

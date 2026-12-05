@@ -15,13 +15,9 @@ package restv1
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -31,7 +27,6 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/types"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -43,72 +38,31 @@ func NewIdentityHandler(svc *service.IdentityService) *IdentityHandler {
 	return &IdentityHandler{svc: svc}
 }
 
-func newCorrelationFallback(prefix string) string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return prefix + "_" + hex.EncodeToString(b)
-}
-
 func extractIngressMeta(r *http.Request) utils.IngressMetadata {
-	reqID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
-	if reqID == "" {
-		reqID = newCorrelationFallback("req")
+	meta := middleware.ExtractIngressMetadata(r)
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil && sub.TenantID != "" {
+		meta.TenantID = sub.TenantID
+		return meta
 	}
-	corrID := strings.TrimSpace(r.Header.Get("X-Correlation-Id"))
-	if corrID == "" {
-		corrID = reqID
-	}
-	tenantID := strings.TrimSpace(r.Header.Get("X-Tenant-Id"))
+	tenantID := meta.TenantID
 	if tenantID == "" {
 		tenantID = strings.TrimSpace(r.URL.Query().Get("tenantId"))
 	}
 	if tenantID == "" {
 		tenantID = "default"
 	}
-	return utils.IngressMetadata{
-		TraceID:        instrument.TraceID(r.Context()),
-		Traceparent:    strings.TrimSpace(r.Header.Get("traceparent")),
-		RequestID:      reqID,
-		CorrelationID:  corrID,
-		CausationID:    strings.TrimSpace(r.Header.Get("X-Causation-Id")),
-		TenantID:       tenantID,
-		ClientID:       strings.TrimSpace(r.Header.Get("X-Client-Id")),
-		UserID:         strings.TrimSpace(r.Header.Get("X-User-Id")),
-		IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
-		APIVersion:     "v1",
-		IfMatch:        strings.TrimSpace(r.Header.Get("If-Match")),
-		StartTime:      time.Now().UTC(),
-	}
+	meta.TenantID = tenantID
+	return meta
 }
 
-func setResponseHeaders(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, etagVersion int64) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Request-Id", meta.RequestID)
-	w.Header().Set("X-Correlation-Id", meta.CorrelationID)
-	w.Header().Set("X-Trace-Id", instrument.TraceID(r.Context()))
+func writeEnvelopeSuccess(w http.ResponseWriter, r *http.Request, _ utils.IngressMetadata, status int, data any, etagVersion int64) {
 	w.Header().Set("X-Span-Id", instrument.SpanID(r.Context()))
-	if etagVersion > 0 {
-		w.Header().Set("ETag", `"`+strconv.FormatInt(etagVersion, 10)+`"`)
-	}
-}
-
-func writeEnvelopeSuccess(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, status int, data any, etagVersion int64) {
-	setResponseHeaders(w, r, meta, etagVersion)
-	if (status == http.StatusCreated || status == http.StatusAccepted) && r != nil {
-		w.Header().Set("Location", r.URL.Path)
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    true,
-		StatusCode: status,
-		Data:       data,
-		Meta:       utils.BuildResponseMeta(meta),
-	})
+	middleware.WriteVersionedSuccessEnvelope(w, r, status, data, etagVersion)
 }
 
 func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, statusOverride int, err error) error {
 	status := http.StatusBadRequest
-	code := "BAD_REQUEST"
+	code := "VALIDATION_FAILED"
 	msg := err.Error()
 
 	if appErr, ok := err.(*errors.ApplicationError); ok {
@@ -122,10 +76,10 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 			code = "NOT_FOUND"
 		case errors.IsConflictError(err):
 			status = http.StatusConflict
-			code = "CONFLICT"
+			code = "STATE_CONFLICT"
 		case errors.IsUnauthorizedError(err):
 			status = http.StatusUnauthorized
-			code = "UNAUTHORIZED"
+			code = "UNAUTHENTICATED"
 		case errors.IsForbiddenError(err):
 			status = http.StatusForbidden
 			code = "FORBIDDEN"
@@ -135,6 +89,8 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 		status = statusOverride
 		if statusOverride == http.StatusPreconditionFailed {
 			code = "PRECONDITION_FAILED"
+		} else if statusOverride == http.StatusMethodNotAllowed {
+			code = "METHOD_NOT_ALLOWED"
 		}
 	}
 
@@ -579,7 +535,8 @@ func (h *IdentityHandler) HandleGroupMappingByID(w http.ResponseWriter, r *http.
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "id": id}, 0)
 			return nil
 		}
-		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
+		middleware.WriteMethodNotAllowed(w, r, http.MethodDelete)
+		return nil
 	})
 }
 
@@ -673,7 +630,7 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 		if r.Method == http.MethodPatch {
 			ifVer, hasIfMatch := parseIfMatchVersion(meta.IfMatch)
 			if !hasIfMatch {
-				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionFailed, errors.NewConflictError("If-Match header with numeric ETag version required for PATCH"))
+				return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusPreconditionRequired, errors.NewPreconditionRequiredError("If-Match header with numeric ETag version required for PATCH"))
 			}
 			var req userPatchRequest
 			if err := decodeClosedJSON(r, &req); err != nil {
@@ -700,7 +657,8 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"id": id, "status": "SUSPENDED"}, ifVer+1)
 			return nil
 		}
-		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
+		middleware.WriteMethodNotAllowed(w, r, http.MethodDelete, http.MethodGet, http.MethodPatch)
+		return nil
 	})
 }
 
@@ -767,7 +725,8 @@ func (h *IdentityHandler) HandleSessionByID(w http.ResponseWriter, r *http.Reque
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "sessionId": sid}, 0)
 			return nil
 		}
-		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
+		middleware.WriteMethodNotAllowed(w, r, http.MethodDelete, http.MethodGet)
+		return nil
 	})
 }
 
@@ -839,7 +798,8 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 			writeEnvelopeSuccess(w, r.WithContext(ctx), meta, http.StatusOK, map[string]any{"revoked": true, "id": id}, 0)
 			return nil
 		}
-		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusMethodNotAllowed, errors.NewValidationError("method not allowed"))
+		middleware.WriteMethodNotAllowed(w, r, http.MethodDelete, http.MethodGet, http.MethodPost)
+		return nil
 	})
 }
 

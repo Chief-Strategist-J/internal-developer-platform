@@ -9,14 +9,20 @@ import (
 )
 
 type ServiceCatalogRouter struct {
-	handler    *ServiceCatalogHandler
-	rbacMiddle *middleware.RBACMiddleware
+	handler     *ServiceCatalogHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewServiceCatalogRouter(h *ServiceCatalogHandler, m *middleware.RBACMiddleware) *ServiceCatalogRouter {
+	return NewServiceCatalogRouterWithIdempotency(h, m, nil)
+}
+
+func NewServiceCatalogRouterWithIdempotency(h *ServiceCatalogHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *ServiceCatalogRouter {
 	return &ServiceCatalogRouter{
-		handler:    h,
-		rbacMiddle: m,
+		handler:     h,
+		rbacMiddle:  m,
+		idempMiddle: idemp,
 	}
 }
 
@@ -26,9 +32,12 @@ func (r *ServiceCatalogRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodPost:
 			r.handler.RegisterService(w, req)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 		}
 	})
+	if r.idempMiddle != nil {
+		servicesHandler = r.idempMiddle.WrapRequired(constants.EndpointServices, servicesHandler)
+	}
 
 	if r.rbacMiddle != nil {
 		mux.HandleFunc(constants.EndpointServices, r.rbacMiddle.RequirePermission(

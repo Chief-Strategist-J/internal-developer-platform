@@ -120,7 +120,13 @@ func (h *PolicyAsCodeHandler) ListActivePolicies(w http.ResponseWriter, r *http.
 			return err
 		}
 
-		h.writeSuccessResponse(w, r, http.StatusOK, records, meta)
+		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), records, func(p contracts.PolicyRecord) string { return p.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
+		if pErr != nil {
+			h.handleError(w, r, meta, pErr)
+			return pErr
+		}
+
+		h.writeSuccessResponse(w, pageReq, http.StatusOK, paged, meta)
 		return nil
 	})
 }
@@ -254,7 +260,13 @@ func (h *PolicyAsCodeHandler) ListViolations(w http.ResponseWriter, r *http.Requ
 			return err
 		}
 
-		h.writeSuccessResponse(w, r, http.StatusOK, violations, meta)
+		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), violations, func(v contracts.PolicyViolationRecord) string { return v.ID }, middleware.BuildFilterHash("policyId="+policyID, "tenantId="+tenantID))
+		if pErr != nil {
+			h.handleError(w, r, meta, pErr)
+			return pErr
+		}
+
+		h.writeSuccessResponse(w, pageReq, http.StatusOK, paged, meta)
 		return nil
 	})
 }

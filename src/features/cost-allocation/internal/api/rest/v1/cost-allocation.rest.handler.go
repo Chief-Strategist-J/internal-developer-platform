@@ -78,7 +78,7 @@ func (h *CostAllocationHandler) HandleRunSubresource(w http.ResponseWriter, r *h
 			allocation, err := h.svc.PublishStatement(ctx, runID)
 			return finish(ctx, w, r, allocation, err)
 		}
-		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
 }

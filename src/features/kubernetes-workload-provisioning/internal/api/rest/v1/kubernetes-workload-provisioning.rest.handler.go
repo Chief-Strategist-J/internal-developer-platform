@@ -141,12 +141,18 @@ func (h *KubernetesWorkloadHandler) ListTimelineEvents(w http.ResponseWriter, r 
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.list_timeline", func(ctx context.Context) error {
 		workloadID := r.URL.Query().Get("workloadId")
-		events, err := h.service.ListIncidentTimelineEvents(ctx, meta.TenantID, workloadID, 50, 0)
+		filterHash := middleware.BuildFilterHash("workloadId=" + workloadID)
+		if _, pErr := middleware.ParsePageRequest(r, filterHash); pErr != nil {
+			middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+			return pErr
+		}
+		events, err := h.service.ListIncidentTimelineEvents(ctx, meta.TenantID, workloadID, 200, 0)
 		if err != nil {
 			middleware.WriteDomainError(w, r, appErrors.NewValidationError(err.Error()), http.StatusBadRequest)
 			return err
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, events)
+		paged, pageReq, _ := middleware.PaginateSlice(r.WithContext(ctx), events, func(ev contracts.IncidentTimelineEvent) string { return ev.ID }, filterHash)
+		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }
