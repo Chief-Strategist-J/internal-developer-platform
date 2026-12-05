@@ -1,0 +1,828 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: cost-allocation API'
+  version: 1.0.0
+paths:
+  /api/v1/cost-allocation/runs:
+    post:
+      summary: Run a cost allocation from a stored-input snapshot (idempotent by run
+        id)
+      operationId: createCostAllocationRun
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-correlation-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-client-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-idempotency-key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CostAllocationRunRequest'
+      responses:
+        '201':
+          description: Allocation computed and stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostAllocationResultResponseWrapper'
+        '400':
+          description: Malformed body or unknown fields
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing, invalid or revoked token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks infrastructure permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 'Conflict: run id reused with different inputs, or statement
+            not publishable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Input failed validation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Run a cost allocation from a stored-input snapshot (idempotent
+        by run id)
+  /api/v1/cost-allocation/runs/{id}:
+    get:
+      summary: Read an allocation run with its inputs and result
+      operationId: getCostAllocationRun
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-correlation-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-client-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostAllocationRunResponseWrapper'
+        '400':
+          description: Malformed body or unknown fields
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing, invalid or revoked token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks infrastructure permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 'Conflict: run id reused with different inputs, or statement
+            not publishable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Input failed validation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Read an allocation run with its inputs and result
+  /api/v1/cost-allocation/runs/{id}:replay:
+    post:
+      summary: Recompute a run from its stored inputs and compare result hashes (CA-02)
+      operationId: replayCostAllocationRun
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-correlation-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-client-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-idempotency-key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Replay report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostAllocationReplayResponseWrapper'
+        '400':
+          description: Malformed body or unknown fields
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing, invalid or revoked token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks infrastructure permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 'Conflict: run id reused with different inputs, or statement
+            not publishable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Input failed validation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Recompute a run from its stored inputs and compare result hashes
+        (CA-02)
+  /api/v1/cost-allocation/runs/{id}:publish:
+    post:
+      summary: Publish a reconciled statement; published statements never change (CA-01,
+        CA-08, CA-11)
+      operationId: publishCostAllocationStatement
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-correlation-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-client-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-idempotency-key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Published statement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostAllocationResultResponseWrapper'
+        '400':
+          description: Malformed body or unknown fields
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing, invalid or revoked token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks infrastructure permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 'Conflict: run id reused with different inputs, or statement
+            not publishable'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Input failed validation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Publish a reconciled statement; published statements never change
+        (CA-01, CA-08, CA-11)
+components:
+  schemas:
+    CostAllocationBillingLine:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - usageMonth
+      - invoiceMonth
+      - costType
+      - costMinor
+      - creditsMinor
+      - currency
+      properties:
+        id:
+          type: string
+        usageMonth:
+          type: string
+        invoiceMonth:
+          type: string
+        projectId:
+          type: string
+        costType:
+          type: string
+          enum:
+          - NODE_COMPUTE
+          - NODE_DISK
+          - DEDICATED
+          - NETWORK
+          - LOGGING
+          - SYSTEM_OVERHEAD
+          - IDLE
+          - OTHER
+        namespace:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        costMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        creditsMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        currency:
+          type: string
+    CostAllocationCatalogValues:
+      type: object
+      additionalProperties: false
+      properties:
+        owners:
+          type: array
+          items:
+            type: string
+        costCenters:
+          type: array
+          items:
+            type: string
+    CostAllocationInvoiceTotal:
+      type: object
+      additionalProperties: false
+      required:
+      - invoiceMonth
+      - netMinor
+      - currency
+      properties:
+        invoiceMonth:
+          type: string
+        netMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        currency:
+          type: string
+    CostAllocationNamespaceRequests:
+      type: object
+      additionalProperties: false
+      required:
+      - namespace
+      - tenantId
+      - weight
+      properties:
+        namespace:
+          type: string
+        tenantId:
+          type: string
+        serviceId:
+          type: string
+        costCenter:
+          type: string
+        weight:
+          type: string
+          pattern: ^-?[0-9]+$
+    CostAllocationProjectOwner:
+      type: object
+      additionalProperties: false
+      required:
+      - projectId
+      - tenantId
+      - costCenter
+      properties:
+        projectId:
+          type: string
+        tenantId:
+          type: string
+        costCenter:
+          type: string
+    CostAllocationReplayReport:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - reproduced
+      - storedHash
+      - replayHash
+      properties:
+        runId:
+          type: string
+        reproduced:
+          type: boolean
+        storedHash:
+          type: string
+        replayHash:
+          type: string
+    CostAllocationReplayResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CostAllocationReplayReport'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    CostAllocationResult:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - state
+      - lines
+      - allocatedMinor
+      - invoiceMinor
+      - differenceMinor
+      - violations
+      - inputsHash
+      - resultHash
+      properties:
+        runId:
+          type: string
+        invoiceMonth:
+          type: string
+        ruleVersion:
+          type: string
+        state:
+          type: string
+          enum:
+          - DRAFT
+          - RECONCILED
+          - PROVISIONAL
+          - BLOCKED
+          - PUBLISHED
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationStatementLine'
+        allocatedMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        invoiceMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        differenceMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        currency:
+          type: string
+        violations:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationViolation'
+        inputsHash:
+          type: string
+        resultHash:
+          type: string
+    CostAllocationResultResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CostAllocationResult'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    CostAllocationRuleSet:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - effectiveFrom
+      - basis
+      - idleSpread
+      properties:
+        version:
+          type: string
+        effectiveFrom:
+          type: string
+        basis:
+          type: string
+          enum:
+          - REQUESTS
+        idleSpread:
+          type: string
+          enum:
+          - BY_REQUEST_SHARE
+          - PLATFORM
+    CostAllocationRun:
+      type: object
+      additionalProperties: false
+      required:
+      - input
+      - result
+      properties:
+        input:
+          $ref: '#/components/schemas/CostAllocationRunRequest'
+        result:
+          $ref: '#/components/schemas/CostAllocationResult'
+    CostAllocationRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - invoiceMonth
+      - source
+      - lines
+      - ruleSets
+      - invoice
+      - platformCostCenter
+      properties:
+        runId:
+          type: string
+        invoiceMonth:
+          type: string
+        source:
+          type: string
+          enum:
+          - EXPORT
+          - ESTIMATE
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationBillingLine'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationNamespaceRequests'
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationProjectOwner'
+        ruleSets:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostAllocationRuleSet'
+        invoice:
+          $ref: '#/components/schemas/CostAllocationInvoiceTotal'
+        catalog:
+          $ref: '#/components/schemas/CostAllocationCatalogValues'
+        platformCostCenter:
+          type: string
+        exportGapDays:
+          type: array
+          items:
+            type: string
+    CostAllocationRunResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CostAllocationRun'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    CostAllocationStatementLine:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - costCenter
+      - invoiceMonth
+      - netMinor
+      - currency
+      properties:
+        kind:
+          type: string
+          enum:
+          - TENANT
+          - PLATFORM
+          - IDLE
+          - UNLABELLED
+        tenantId:
+          type: string
+        serviceId:
+          type: string
+        costCenter:
+          type: string
+        invoiceMonth:
+          type: string
+        usageMonth:
+          type: string
+        costType:
+          type: string
+        netMinor:
+          type: string
+          pattern: ^-?[0-9]+$
+        currency:
+          type: string
+        sourceLineIds:
+          type: array
+          items:
+            type: string
+    CostAllocationViolation:
+      type: object
+      additionalProperties: false
+      required:
+      - invariant
+      - code
+      - severity
+      - message
+      properties:
+        invariant:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum:
+          - BLOCK_PUBLICATION
+          - PAGE
+          - TICKET
+        message:
+          type: string
+          x-untrusted-content: true
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
