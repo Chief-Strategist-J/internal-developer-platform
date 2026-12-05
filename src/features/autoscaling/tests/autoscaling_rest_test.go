@@ -19,6 +19,7 @@ import (
 
 	restv1 "internal-developer-platform/src/features/autoscaling/internal/api/rest/v1"
 	"internal-developer-platform/src/features/autoscaling/internal/service"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -90,9 +91,9 @@ func TestRest_RejectsUnknownFields(t *testing.T) {
 
 func TestRest_ValidationFailureMapsTo422(t *testing.T) {
 	rec := post(t, []byte(`{}`), "tenant-a")
-	var env types.ApiResponse
-	if rec.Code != http.StatusUnprocessableEntity || json.Unmarshal(rec.Body.Bytes(), &env) != nil || env.Error == nil {
-		t.Fatalf("expected 422 with error object, got %d: %s", rec.Code, rec.Body.String())
+	var prob sharedErrors.ProblemDetails
+	if rec.Code != http.StatusUnprocessableEntity || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code == "" {
+		t.Fatalf("expected 422 with ProblemDetails, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

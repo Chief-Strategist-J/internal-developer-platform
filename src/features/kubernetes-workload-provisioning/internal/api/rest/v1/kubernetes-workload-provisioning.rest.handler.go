@@ -22,33 +22,18 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/types"
+	"internal-developer-platform/src/shared/utils"
 )
-
-type IngressMetadata struct {
-	Traceparent    string
-	RequestID      string
-	CorrelationID  string
-	CausationID    string
-	TenantID       string
-	ClientID       string
-	UserID         string
-	IdempotencyKey string
-	APIVersion     string
-	IfMatch        string
-	StartTime      time.Time
-}
 
 type KubernetesWorkloadHandler struct {
 	service *service.WorkloadProvisioningService
@@ -60,88 +45,59 @@ func NewKubernetesWorkloadHandler(s *service.WorkloadProvisioningService) *Kuber
 
 func (h *KubernetesWorkloadHandler) ProvisionWorkload(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.provision", func(ctx context.Context) error {
-		meta := extractIngressMetadata(r)
-		cmd, err := decodeProvisionPayload(r, meta)
+		meta := middleware.ExtractIngressMetadata(r)
+		cmd, status, code, err := decodeProvisionPayload(r, meta)
 		if err != nil {
-			detail := types.ResponseErrorDetail{
-				Field: "body",
-				Issue: err.Error(),
-				Rule:  "closed_schema_json",
+			if status > 0 {
+				middleware.WriteProblem(w, r, status, code, err.Error())
+				return err
 			}
-			h.writeErrorResponse(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload", meta, detail)
+			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 			return err
 		}
 		result, err := h.service.ProvisionWorkload(ctx, cmd)
 		if err != nil {
-			h.handleServiceError(w, err, meta)
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		h.writeSuccessResponse(w, http.StatusCreated, result, meta)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, result)
 		return nil
 	})
 }
 
 func (h *KubernetesWorkloadHandler) GetWorkload(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.get", func(ctx context.Context) error {
-		meta := extractIngressMetadata(r)
+		meta := middleware.ExtractIngressMetadata(r)
 		id, err := extractWorkloadID(r.URL.Path)
 		if err != nil {
-			detail := types.ResponseErrorDetail{
-				Field: "id",
-				Issue: err.Error(),
-				Rule:  "path_workload_id",
-			}
-			h.writeErrorResponse(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta, detail)
+			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
 		result, err := h.service.GetWorkload(ctx, meta.TenantID, id)
 		if err != nil {
-			h.handleServiceError(w, err, meta)
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		h.writeSuccessResponse(w, http.StatusOK, result, meta)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, result)
 		return nil
 	})
 }
 
-func (h *KubernetesWorkloadHandler) handleServiceError(w http.ResponseWriter, err error, meta IngressMetadata) {
-	if appErr, ok := err.(*appErrors.ApplicationError); ok {
-		h.writeErrorResponse(w, appErr.StatusCode, appErr.CanonicalCode, appErr.Message, meta)
-		return
-	}
-	h.writeErrorResponse(w, http.StatusInternalServerError, constants.ErrCodeInternalError, "internal error", meta)
-}
-
-func extractIngressMetadata(r *http.Request) IngressMetadata {
-	return IngressMetadata{
-		Traceparent:    r.Header.Get(constants.HeaderTraceparent),
-		RequestID:      r.Header.Get(constants.HeaderXRequestID),
-		CorrelationID:  r.Header.Get(constants.HeaderXCorrelationID),
-		CausationID:    r.Header.Get(constants.HeaderXCausationID),
-		TenantID:       r.Header.Get(constants.HeaderXTenantID),
-		ClientID:       r.Header.Get(constants.HeaderXClientID),
-		UserID:         r.Header.Get(constants.HeaderXUserID),
-		IdempotencyKey: r.Header.Get(constants.HeaderXIdempotencyKey),
-		APIVersion:     r.Header.Get(constants.HeaderXAPIVersion),
-		IfMatch:        r.Header.Get(constants.HeaderIfMatch),
-		StartTime:      time.Now(),
-	}
-}
-
-func decodeProvisionPayload(r *http.Request, meta IngressMetadata) (contracts.WorkloadProvisionCommand, error) {
+func decodeProvisionPayload(r *http.Request, meta utils.IngressMetadata) (contracts.WorkloadProvisionCommand, int, string, error) {
 	var cmd contracts.WorkloadProvisionCommand
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cmd); err != nil {
-		return cmd, err
+	if status, code, err := middleware.DecodeStrictJSON(r, &cmd); err != nil {
+		return cmd, status, code, err
 	}
 	if cmd.TenantID == "" && meta.TenantID != "" {
 		cmd.TenantID = meta.TenantID
 	}
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		return cmd, 0, "", err
+	}
 	if cmd.IdempotencyKey == "" && meta.IdempotencyKey != "" {
 		cmd.IdempotencyKey = meta.IdempotencyKey
 	}
-	return cmd, nil
+	return cmd, 0, "", nil
 }
 
 func extractWorkloadID(urlPath string) (string, error) {
@@ -157,104 +113,40 @@ func extractWorkloadID(urlPath string) (string, error) {
 	return id, nil
 }
 
-func (h *KubernetesWorkloadHandler) writeSuccessResponse(w http.ResponseWriter, status int, data any, meta IngressMetadata) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	}
-	w.WriteHeader(status)
-	resp := types.ApiResponse{
-		Success:    true,
-		StatusCode: status,
-		Data:       data,
-		Meta:       buildMeta(meta),
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (h *KubernetesWorkloadHandler) writeErrorResponse(w http.ResponseWriter, status int, code, msg string, meta IngressMetadata, details ...types.ResponseErrorDetail) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	}
-	w.WriteHeader(status)
-	errObj := &types.ResponseError{Code: code, Message: msg}
-	if len(details) > 0 {
-		errObj.Details = details
-	}
-	resp := types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Error:      errObj,
-		Meta:       buildMeta(meta),
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
 func (h *KubernetesWorkloadHandler) RecordTimelineEvent(w http.ResponseWriter, r *http.Request) {
-	meta := extractIngressMetadata(r)
+	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.record_timeline", func(ctx context.Context) error {
-		w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 		var ev contracts.IncidentTimelineEvent
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&ev); err != nil {
-			h.writeErrorResponse(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload", meta)
+		if status, code, err := middleware.DecodeStrictJSON(r, &ev); err != nil {
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
 		if ev.TenantID == "" {
 			ev.TenantID = meta.TenantID
 		}
-		if err := h.service.RecordIncidentTimelineEvent(ctx, ev); err != nil {
-			h.writeErrorResponse(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+		if err := middleware.VerifyPrincipalMatch(r, ev.TenantID); err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 			return err
 		}
-		w.WriteHeader(http.StatusCreated)
-		return json.NewEncoder(w).Encode(types.ApiResponse{
-			Success:    true,
-			StatusCode: http.StatusCreated,
-			Data:       ev,
-			Meta:       buildMeta(meta),
-		})
+		if err := h.service.RecordIncidentTimelineEvent(ctx, ev); err != nil {
+			middleware.WriteDomainError(w, r, appErrors.NewValidationError(err.Error()), http.StatusBadRequest)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, ev)
+		return nil
 	})
 }
 
 func (h *KubernetesWorkloadHandler) ListTimelineEvents(w http.ResponseWriter, r *http.Request) {
-	meta := extractIngressMetadata(r)
+	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.list_timeline", func(ctx context.Context) error {
-		w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 		workloadID := r.URL.Query().Get("workloadId")
 		events, err := h.service.ListIncidentTimelineEvents(ctx, meta.TenantID, workloadID, 50, 0)
 		if err != nil {
-			h.writeErrorResponse(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			middleware.WriteDomainError(w, r, appErrors.NewValidationError(err.Error()), http.StatusBadRequest)
 			return err
 		}
-		w.WriteHeader(http.StatusOK)
-		return json.NewEncoder(w).Encode(types.ApiResponse{
-			Success:    true,
-			StatusCode: http.StatusOK,
-			Data:       events,
-			Meta:       buildMeta(meta),
-		})
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, events)
+		return nil
 	})
-}
-
-func buildMeta(meta IngressMetadata) types.ResponseMeta {
-	apiVer := meta.APIVersion
-	if apiVer == "" {
-		apiVer = "v1"
-	}
-	return types.ResponseMeta{
-		RequestID:       meta.RequestID,
-		CorrelationID:   meta.CorrelationID,
-		Timestamp:       time.Now().UTC().Format(time.RFC3339),
-		ExecutionTimeMs: time.Since(meta.StartTime).Milliseconds(),
-		APIVersion:      apiVer,
-	}
 }

@@ -47,13 +47,13 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 			)
 			if m.authorizer == nil {
 				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
-				http.Error(w, `{"error":"authorization capability unavailable"}`, http.StatusServiceUnavailable)
+				WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", "authorization capability unavailable")
 				return nil
 			}
 			authHeader := r.Header.Get(constants.HeaderAuthorization)
 			if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
 				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "missing_token"))
-				http.Error(w, constants.ErrMissingAuthHeaderJSON, http.StatusUnauthorized)
+				WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or invalid authorization header")
 				return nil
 			}
 
@@ -63,12 +63,12 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 
 			subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, rawToken, evalReq)
 			if err != nil {
-				status := http.StatusForbidden
+				status, code := http.StatusForbidden, "FORBIDDEN"
 				if sharedErrors.IsUnauthorizedError(err) {
-					status = http.StatusUnauthorized
+					status, code = http.StatusUnauthorized, "UNAUTHENTICATED"
 				}
 				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", status))
-				http.Error(w, `{"error":"`+err.Error()+`"}`, status)
+				WriteProblem(w, r, status, code, err.Error())
 				return err
 			}
 
@@ -78,7 +78,7 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 				targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
 				if err := m.authorizer.VerifyImpersonation(ctx, callerMTLS, hasGrant, targetProtected); err != nil {
 					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "impersonation_denied"))
-					http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
+					WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
 					return err
 				}
 			}
@@ -86,7 +86,7 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 			if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
 				if err := m.authorizer.VerifyDelegationScope(ctx, true, subject.TenantID, delegationTenant); err != nil {
 					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "delegation_denied"))
-					http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusForbidden)
+					WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
 					return err
 				}
 			}

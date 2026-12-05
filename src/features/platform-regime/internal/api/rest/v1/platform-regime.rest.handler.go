@@ -12,15 +12,12 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/utils"
 )
@@ -36,19 +33,23 @@ func NewPlatformRegimeHandler(s *service.PlatformRegimeService) *PlatformRegimeH
 func (h *PlatformRegimeHandler) RegisterRegimePolicy(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "platform_regime.handler.register_policy", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		cmd, err := decodeRegimePayload(r, meta)
+		cmd, status, code, err := decodeRegimePayload(r, meta)
 		if err != nil {
-			h.handleError(w, meta, err)
+			if status > 0 {
+				middleware.WriteProblem(w, r, status, code, err.Error())
+				return err
+			}
+			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 			return err
 		}
 
 		record, err := h.service.RegisterRegimePolicy(ctx, cmd)
 		if err != nil {
-			h.handleError(w, meta, err)
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
 
-		h.writeSuccessResponse(w, http.StatusCreated, record, meta)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, record)
 		return nil
 	})
 }
@@ -62,82 +63,37 @@ func (h *PlatformRegimeHandler) GetActiveRegimePolicy(w http.ResponseWriter, r *
 		}
 		if tenantID == "" {
 			err := appErrors.NewValidationError("tenantId query parameter or header is required")
-			h.handleError(w, meta, err)
+			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 			return err
 		}
 
 		record, err := h.service.GetActiveRegimePolicy(ctx, tenantID)
 		if err != nil {
-			h.handleError(w, meta, err)
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
 
-		h.writeSuccessResponse(w, http.StatusOK, record, meta)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, record)
 		return nil
 	})
 }
 
-func (h *PlatformRegimeHandler) handleError(w http.ResponseWriter, meta utils.IngressMetadata, err error) {
-	var appErr *appErrors.ApplicationError
-	if errors.As(err, &appErr) {
-		h.writeErrorResponse(w, appErr.StatusCode, appErr.CanonicalCode, appErr.Message, meta)
-		return
-	}
-	h.writeErrorResponse(w, http.StatusInternalServerError, constants.ErrCodeInternalError, "internal server error", meta)
-}
-
-func (h *PlatformRegimeHandler) writeSuccessResponse(w http.ResponseWriter, status int, data any, meta utils.IngressMetadata) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"success":    true,
-		"statusCode": status,
-		"data":       data,
-		"meta":       utils.BuildResponseMeta(meta),
-	})
-}
-
-func (h *PlatformRegimeHandler) writeErrorResponse(w http.ResponseWriter, status int, code, msg string, meta utils.IngressMetadata) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"success":    false,
-		"statusCode": status,
-		"error": map[string]any{
-			"code":    code,
-			"message": msg,
-		},
-		"meta": utils.BuildResponseMeta(meta),
-	})
-}
-
-func decodeRegimePayload(r *http.Request, meta utils.IngressMetadata) (contracts.CreateRegimePolicyCommand, error) {
+func decodeRegimePayload(r *http.Request, meta utils.IngressMetadata) (contracts.CreateRegimePolicyCommand, int, string, error) {
 	var cmd contracts.CreateRegimePolicyCommand
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cmd); err != nil {
-		return cmd, appErrors.NewValidationError("invalid request payload: " + err.Error())
+	if status, code, err := middleware.DecodeStrictJSON(r, &cmd); err != nil {
+		return cmd, status, code, err
 	}
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
+	}
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		return cmd, 0, "", err
 	}
 	if cmd.CorrelationID == "" {
 		cmd.CorrelationID = meta.CorrelationID
 	}
 	if err := contracts.ValidateCreateRegimePolicyCommand(cmd); err != nil {
-		return cmd, err
+		return cmd, 0, "", err
 	}
-	return cmd, nil
+	return cmd, 0, "", nil
 }
