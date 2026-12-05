@@ -1,0 +1,478 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: self-service-provisioning API'
+  version: 1.0.0
+paths:
+  /api/v1/clusters:
+    post:
+      summary: Provision a new cluster
+      description: Provisions a self-service Kubernetes cluster idempotently for the
+        authenticated tenant.
+      operationId: provisionCluster
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '201':
+          description: Cluster provisioning initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    get:
+      summary: Evaluate cluster catalog availability
+      description: Returns cluster posture or provisioning status.
+      operationId: getClusters
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Cluster list returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{id}:
+    get:
+      summary: Get provisioned cluster by ID
+      description: Returns the status and configuration of a provisioned cluster.
+      operationId: getClusterById
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Cluster found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/posture:
+    post:
+      summary: Evaluate cluster security posture
+      description: Evaluates compliance posture for a requested cluster profile.
+      operationId: evaluateClusterPosture
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '200':
+          description: Posture evaluated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/cloud-resources:
+    post:
+      summary: Provision cloud backing resource
+      description: Provisions an external cloud backing resource idempotently.
+      operationId: provisionCloudResource
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '201':
+          description: Cloud resource created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/cloud-resources/{id}:
+    get:
+      summary: Get cloud resource status
+      description: Returns current provisioning state for a cloud backing resource.
+      operationId: getCloudResourceById
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Cloud resource found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      summary: Delete cloud backing resource
+      description: Deprovisions a cloud backing resource idempotently.
+      operationId: deleteCloudResourceById
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Cloud resource deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/cloud-resources/reconcile:
+    post:
+      summary: Reconcile cloud resources
+      description: Triggers cloud resource drift reconciliation.
+      operationId: reconcileCloudResources
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '202':
+          description: Reconciliation triggered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  schemas:
+    GenericEnvelope:
+      type: object
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string

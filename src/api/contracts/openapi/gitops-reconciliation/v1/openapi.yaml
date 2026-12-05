@@ -1,0 +1,615 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: gitops-reconciliation API'
+  version: 1.0.0
+paths:
+  /api/v1/reconciliations:
+    get:
+      summary: List GitOps reconciliations for tenant
+      operationId: listGitOpsReconciliations
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: serviceId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: syncPhase
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Reconciliation list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List GitOps reconciliations for tenant
+    post:
+      summary: Trigger GitOps reconciliation
+      operationId: triggerGitOpsReconciliation
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-idempotency-key
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncCommand'
+      responses:
+        '202':
+          description: Reconciliation initiated or idempotently resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResultResponse'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or transition error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Trigger GitOps reconciliation
+  /api/v1/reconciliations/{id}:
+    get:
+      summary: Get reconciliation status by ID
+      operationId: getGitOpsReconciliation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Reconciliation details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRecordResponse'
+        '404':
+          description: Record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get reconciliation status by ID
+  /api/v1/reconciliations/{id}/diff:
+    get:
+      summary: Inspect classified drift and ignored fields for a reconciliation
+      operationId: getGitOpsReconciliationDiff
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Detailed classified drift report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailedDriftReportResponse'
+        '404':
+          description: Record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Inspect classified drift and ignored fields for a reconciliation
+  /api/v1/webhooks/gitops:
+    post:
+      summary: Ingest GitOps webhook trigger from Git provider
+      operationId: ingestGitOpsWebhook
+      parameters:
+      - name: X-Hub-Signature-256
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitOpsWebhookPayload'
+      responses:
+        '200':
+          description: Webhook ingested and applications refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitOpsWebhookResultResponse'
+        '401':
+          description: Invalid HMAC signature
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Ingest GitOps webhook trigger from Git provider
+  /api/v1/gitops/secrets/validate:
+    post:
+      summary: Validate secret manifest against D-SEC GitOps path policy (P0-03)
+      operationId: validateGitOpsSecretManifest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - mechanism
+              properties:
+                mechanism:
+                  type: string
+                  enum:
+                  - SEALED_SECRETS
+                  - EXTERNAL_SECRETS_OPERATOR
+                  - SECRETS_STORE_CSI_DRIVER
+                hasPlaintextData:
+                  type: boolean
+                pluginInjectsValues:
+                  type: boolean
+      responses:
+        '200':
+          description: Secret manifest allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '403':
+          description: Secret manifest blocked by P0-03
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Validate secret manifest against D-SEC GitOps path policy (P0-03)
+  /api/v1/gitops/fleet/rollout:
+    post:
+      summary: Execute Phase 3 multi-cluster fleet ring rollout
+      operationId: executeGitOpsFleetRollout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - appName
+              - targetRevision
+              - targets
+              properties:
+                tenantId:
+                  type: string
+                appName:
+                  type: string
+                targetRevision:
+                  type: string
+                targets:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      clusterName:
+                        type: string
+                      ring:
+                        type: string
+                        enum:
+                        - CANARY
+                        - STAGING
+                        - PROD_WAVE_1
+                        - PROD_WAVE_2
+                      namespace:
+                        type: string
+                      projectName:
+                        type: string
+      responses:
+        '200':
+          description: Fleet ring rollout completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '409':
+          description: Fleet ring rollout halted on degraded cluster
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Execute Phase 3 multi-cluster fleet ring rollout
+  /api/v1/gitops/secrets/config:
+    get:
+      summary: Get configured destination-cluster secret mechanism (D-SEC)
+      operationId: getGitOpsSecretConfig
+      responses:
+        '200':
+          description: Configured secret mechanism
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '404':
+          description: Configuration not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get configured destination-cluster secret mechanism (D-SEC)
+    put:
+      summary: Configure destination-cluster secret mechanism (D-SEC)
+      operationId: configureGitOpsSecretConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - mechanism
+              properties:
+                tenantId:
+                  type: string
+                mechanism:
+                  type: string
+                  enum:
+                  - SEALED_SECRETS
+                  - EXTERNAL_SECRETS_OPERATOR
+                  - SECRETS_STORE_CSI_DRIVER
+                vaultEndpoint:
+                  type: string
+                clusterScope:
+                  type: string
+                secretStoreRef:
+                  type: string
+                csiDriverName:
+                  type: string
+                encryptionKeyRef:
+                  type: string
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Secret mechanism configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Configure destination-cluster secret mechanism (D-SEC)
+components:
+  schemas:
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ReconciliationRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - serviceId
+      - appName
+      - targetRevision
+      - currentRevision
+      - syncPhase
+      - healthStatus
+      - idempotencyKey
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        serviceId:
+          type: string
+        appName:
+          type: string
+        targetRevision:
+          type: string
+        currentRevision:
+          type: string
+        syncPhase:
+          type: string
+          enum:
+          - PENDING
+          - SYNCING
+          - SYNCED
+          - FAILED
+          - DRIFT_DETECTED
+        healthStatus:
+          type: string
+          enum:
+          - HEALTHY
+          - PROGRESSING
+          - DEGRADED
+          - MISSING
+          - UNKNOWN
+        idempotencyKey:
+          type: string
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ReconciliationRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/ReconciliationRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    SyncCommand:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - serviceId
+      - appName
+      - targetRevision
+      - idempotencyKey
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        serviceId:
+          type: string
+        appName:
+          type: string
+        targetRevision:
+          type: string
+        prune:
+          type: boolean
+        dryRun:
+          type: boolean
+        idempotencyKey:
+          type: string
+    SyncResult:
+      type: object
+      additionalProperties: false
+      required:
+      - reconciliation
+      - appliedHooks
+      - message
+      properties:
+        reconciliation:
+          $ref: '#/components/schemas/ReconciliationRecord'
+        appliedHooks:
+          type: integer
+        message:
+          type: string
+          x-untrusted-content: true
+    SyncResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/SyncResult'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'

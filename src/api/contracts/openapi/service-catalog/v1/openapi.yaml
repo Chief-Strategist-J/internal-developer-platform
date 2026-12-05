@@ -1,0 +1,219 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: service-catalog API'
+  version: 1.0.0
+paths:
+  /api/v1/services:
+    post:
+      summary: Register a service in the catalog
+      operationId: registerService
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterServiceInput'
+      responses:
+        '201':
+          description: Service successfully registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDescriptorResponse'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register a service in the catalog
+components:
+  schemas:
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    RegisterServiceInput:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - name
+      - owner
+      - lifecycle
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        name:
+          type: string
+        owner:
+          type: string
+        lifecycle:
+          type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    ServiceDescriptor:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - name
+      - owner
+      - lifecycle
+      - status
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        name:
+          type: string
+        owner:
+          type: string
+        lifecycle:
+          type: string
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - ACTIVE
+          - DEPRECATED
+          - RETIRED
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ServiceDescriptorResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/ServiceDescriptor'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'

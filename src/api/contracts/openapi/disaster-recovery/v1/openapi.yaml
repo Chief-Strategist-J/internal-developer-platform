@@ -1,0 +1,1137 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: disaster-recovery API'
+  version: 1.0.0
+paths:
+  /api/v1/dr/plans:
+    post:
+      summary: Create Disaster Recovery Plan
+      operationId: createDRPlan
+      parameters:
+      - name: traceparent
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planName
+              - incidentTier
+              - primaryRegion
+              - drRegion
+              - topology
+              - targetRtoSeconds
+              - targetRpoSeconds
+              - dataStoreType
+              - secretSyncSource
+              - primaryClusterId
+              - drClusterId
+              - idempotencyKey
+              properties:
+                tenantId:
+                  type: string
+                planName:
+                  type: string
+                incidentTier:
+                  type: string
+                  enum:
+                  - TIER_0
+                  - TIER_1
+                  - TIER_2
+                  - TIER_3
+                primaryRegion:
+                  type: string
+                drRegion:
+                  type: string
+                topology:
+                  type: string
+                  enum:
+                  - ACTIVE_ACTIVE
+                  - WARM_STANDBY
+                  - PILOT_LIGHT
+                  - RESTORE_TO_NEW
+                targetRtoSeconds:
+                  type: integer
+                targetRpoSeconds:
+                  type: integer
+                dataStoreType:
+                  type: string
+                  enum:
+                  - CLOUD_SQL
+                  - ALLOYDB
+                  - SPANNER
+                  - SELF_MANAGED
+                secretSyncSource:
+                  type: string
+                  enum:
+                  - GOOGLE_SECRET_MANAGER
+                  - VAULT_REPLICATED
+                primaryClusterId:
+                  type: string
+                drClusterId:
+                  type: string
+                idempotencyKey:
+                  type: string
+      responses:
+        '201':
+          description: DR Plan Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DRPlanResponseWrapper'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Create Disaster Recovery Plan
+    get:
+      summary: List Disaster Recovery Plans
+      operationId: listDRPlans
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List of DR Plans
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List Disaster Recovery Plans
+  /api/v1/dr/plans/{plan}:
+    get:
+      summary: Get Disaster Recovery Plan by ID or Name
+      operationId: getDRPlan
+      parameters:
+      - name: plan
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: DR Plan Details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DRPlanResponseWrapper'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Disaster Recovery Plan by ID or Name
+  /api/v1/dr/plans/{plan}:checkReadiness:
+    post:
+      summary: Check DR Plan Readiness Probes
+      operationId: checkDRPlanReadiness
+      parameters:
+      - name: plan
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Readiness Probe Results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Check DR Plan Readiness Probes
+  /api/v1/dr/plans/{plan}/rpo:
+    get:
+      summary: Get Live RPO Replication Lag
+      operationId: getDRPlanRPO
+      parameters:
+      - name: plan
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Live RPO Metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Live RPO Replication Lag
+  /api/v1/dr/incidents:declare:
+    post:
+      summary: Declare Disaster Recovery Incident
+      operationId: declareDRIncident
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - scope
+              - declarer
+              properties:
+                tenantId:
+                  type: string
+                planId:
+                  type: string
+                scope:
+                  type: string
+                  enum:
+                  - ZONE
+                  - REGION
+                  - PROVIDER_GLOBAL
+                  - DATA_CORRUPTION
+                  - SECURITY_COMPROMISE
+                declarer:
+                  type: string
+                evidenceLinks:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '202':
+          description: Incident Declared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Declare Disaster Recovery Incident
+  /api/v1/dr/incidents/{incident}:approve:
+    post:
+      summary: Approve Disaster Recovery Incident (Two-Person Quorum)
+      operationId: approveDRIncident
+      parameters:
+      - name: incident
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - approver
+              properties:
+                tenantId:
+                  type: string
+                incidentId:
+                  type: string
+                approver:
+                  type: string
+      responses:
+        '200':
+          description: Incident Approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve Disaster Recovery Incident (Two-Person Quorum)
+  /api/v1/dr/failovers:
+    post:
+      summary: Initiate Stateful Disaster Recovery Failover
+      operationId: initiateDRFailover
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - incidentId
+              - mode
+              - initiator
+              properties:
+                tenantId:
+                  type: string
+                planId:
+                  type: string
+                incidentId:
+                  type: string
+                mode:
+                  type: string
+                  enum:
+                  - SWITCHOVER
+                  - REPLICA_FAILOVER
+                initiator:
+                  type: string
+      responses:
+        '202':
+          description: Failover Initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Initiate Stateful Disaster Recovery Failover
+  /api/v1/dr/failovers/{op}:
+    get:
+      summary: Get Failover Operation Status
+      operationId: getDRFailover
+      parameters:
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Failover Operation Status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Failover Operation Status
+  /api/v1/dr/failovers/{op}:approve:
+    post:
+      summary: Approve and Execute Failover Operation
+      operationId: approveDRFailover
+      parameters:
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - approver
+              properties:
+                tenantId:
+                  type: string
+                operationId:
+                  type: string
+                approver:
+                  type: string
+      responses:
+        '200':
+          description: Failover Executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve and Execute Failover Operation
+  /api/v1/dr/failbacks:
+    post:
+      summary: Execute Disaster Recovery Failback
+      operationId: executeDRFailback
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - initiator
+              - approver
+              - divergence
+              - reverseLag
+              properties:
+                tenantId:
+                  type: string
+                planId:
+                  type: string
+                initiator:
+                  type: string
+                approver:
+                  type: string
+                divergence:
+                  type: integer
+                reverseLag:
+                  type: integer
+      responses:
+        '200':
+          description: Failback Executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Execute Disaster Recovery Failback
+  /api/v1/dr/datasets/{dataset}:fence:
+    post:
+      summary: Fence Dataset Write Path
+      operationId: fenceDataset
+      parameters:
+      - name: dataset
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - authority
+              properties:
+                tenantId:
+                  type: string
+                datasetId:
+                  type: string
+                authority:
+                  type: string
+                actor:
+                  type: string
+      responses:
+        '200':
+          description: Dataset Fenced and Epoch Incremented
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Fence Dataset Write Path
+  /api/v1/dr/datasets/{dataset}/epoch:
+    get:
+      summary: Get Dataset Fencing Epoch
+      operationId: getDatasetEpoch
+      parameters:
+      - name: dataset
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Current Fencing Epoch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Dataset Fencing Epoch
+  /api/v1/dr/drills:
+    post:
+      summary: Execute Disaster Recovery Drill
+      operationId: executeDRDrill
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - scope
+              - initiator
+              properties:
+                tenantId:
+                  type: string
+                planId:
+                  type: string
+                scope:
+                  type: string
+                initiator:
+                  type: string
+                syntheticOnly:
+                  type: boolean
+      responses:
+        '200':
+          description: Drill Executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Execute Disaster Recovery Drill
+  /api/v1/dr/drills/{run}:
+    get:
+      summary: Get Drill Run Results
+      operationId: getDRDrill
+      parameters:
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Drill Run Report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Drill Run Results
+  /api/v1/dr/evidence/{run}:
+    get:
+      summary: Get Immutable Drill Evidence Bundle
+      operationId: getDREvidence
+      parameters:
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Immutable Evidence Bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Immutable Drill Evidence Bundle
+  /api/v1/dr/restores:
+    post:
+      summary: Initiate Backup Restore
+      operationId: initiateDRRestore
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - backupId
+              - targetCluster
+              - namespace
+              - conflictPolicy
+              - initiator
+              properties:
+                tenantId:
+                  type: string
+                planId:
+                  type: string
+                backupId:
+                  type: string
+                targetCluster:
+                  type: string
+                namespace:
+                  type: string
+                conflictPolicy:
+                  type: string
+                initiator:
+                  type: string
+      responses:
+        '202':
+          description: Restore Initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Initiate Backup Restore
+  /api/v1/dr/restores/{op}:
+    get:
+      summary: Get Restore Operation Status
+      operationId: getDRRestore
+      parameters:
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Restore Operation Report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get Restore Operation Status
+  /api/v1/dr/breakglass:activate:
+    post:
+      summary: Activate Emergency Break-Glass Role (Two-Person Quorum)
+      operationId: activateDRBreakglass
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - requester
+              - approver
+              - durationMins
+              - justification
+              properties:
+                tenantId:
+                  type: string
+                requester:
+                  type: string
+                approver:
+                  type: string
+                durationMins:
+                  type: integer
+                justification:
+                  type: string
+      responses:
+        '200':
+          description: Break-Glass Role Activated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Activate Emergency Break-Glass Role (Two-Person Quorum)
+  /api/v1/dr/failbacks/{op}:
+    get:
+      summary: Get DR failback operation status
+      description: Retrieves status for a disaster recovery failback operation.
+      operationId: getDRFailbackOperation
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Failback returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/dr/failovers/{op}:abort:
+    post:
+      summary: Abort DR failover operation
+      description: Aborts an in-flight disaster recovery failover operation.
+      operationId: abortDRFailoverOperation
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Failover aborted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  schemas:
+    DRPlanRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - publicId
+      - tenantId
+      - planName
+      - incidentTier
+      - primaryRegion
+      - drRegion
+      - topology
+      - targetRtoSeconds
+      - targetRpoSeconds
+      - status
+      - dataStoreType
+      - secretSyncSource
+      - primaryClusterId
+      - drClusterId
+      - idempotencyKey
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        publicId:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        source:
+          type: string
+        externalId:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+        planName:
+          type: string
+        incidentTier:
+          type: string
+          enum:
+          - TIER_0
+          - TIER_1
+          - TIER_2
+          - TIER_3
+        primaryRegion:
+          type: string
+        drRegion:
+          type: string
+        topology:
+          type: string
+          enum:
+          - ACTIVE_ACTIVE
+          - WARM_STANDBY
+          - PILOT_LIGHT
+          - RESTORE_TO_NEW
+        targetRtoSeconds:
+          type: integer
+        targetRpoSeconds:
+          type: integer
+        status:
+          type: string
+        dataStoreType:
+          type: string
+          enum:
+          - CLOUD_SQL
+          - ALLOYDB
+          - SPANNER
+          - SELF_MANAGED
+        secretSyncSource:
+          type: string
+          enum:
+          - GOOGLE_SECRET_MANAGER
+          - VAULT_REPLICATED
+        primaryClusterId:
+          type: string
+        drClusterId:
+          type: string
+        lastDrillAt:
+          type: string
+          format: date-time
+        lastDrillResult:
+          type: string
+        idempotencyKey:
+          type: string
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DRPlanResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/DRPlanRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    GenericEnvelope:
+      type: object
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string

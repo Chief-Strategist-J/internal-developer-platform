@@ -1,0 +1,709 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: identity-integration API'
+  version: 1.0.0
+paths:
+  /api/v1/identity/oidc/authorize:
+    get:
+      summary: Start OIDC authorization code flow with PKCE
+      tags:
+      - identity-integration
+      responses:
+        '302':
+          description: Redirect to IdP authorization endpoint
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Start OIDC authorization code flow with PKCE
+      operationId: getApiV1IdentityOidcAuthorize
+  /api/v1/identity/oidc/callback:
+    get:
+      summary: Exchange OIDC code and mint server-side session
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Session established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Exchange OIDC code and mint server-side session
+      operationId: getApiV1IdentityOidcCallback
+    post:
+      summary: Exchange OIDC code or ID token and mint server-side session
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Session established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Exchange OIDC code or ID token and mint server-side session
+      operationId: postApiV1IdentityOidcCallback
+  /api/v1/identity/sessions:refresh:
+    post:
+      summary: Refresh access token within session limits
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Session refreshed
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Refresh access token within session limits
+      operationId: postApiV1IdentitySessionsRefresh
+  /api/v1/identity/sessions:logout:
+    post:
+      summary: Logout and revoke active session
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Logged out
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Logout and revoke active session
+      operationId: postApiV1IdentitySessionsLogout
+  /api/v1/identity/oidc/backchannel-logout:
+    post:
+      summary: Ingest OIDC Back-Channel Logout token
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Logout processed
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Ingest OIDC Back-Channel Logout token
+      operationId: postApiV1IdentityOidcBackchannelLogout
+  /api/v1/identity/ssf/events:
+    post:
+      summary: Ingest Shared Signals / CAEP security event
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Signal processed
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Ingest Shared Signals / CAEP security event
+      operationId: postApiV1IdentitySsfEvents
+  /api/v1/identity/scim/v2/Users:
+    post:
+      summary: Provision or list SCIM users
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: User created
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Provision or list SCIM users
+      operationId: postApiV1IdentityScimV2Users
+  /api/v1/identity/scim/v2/Groups:
+    post:
+      summary: Provision or update SCIM groups
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Group synced
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Provision or update SCIM groups
+      operationId: postApiV1IdentityScimV2Groups
+  /api/v1/identity/reconcile:trigger:
+    post:
+      summary: Trigger full directory reconciliation
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Reconciliation completed
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Trigger full directory reconciliation
+      operationId: postApiV1IdentityReconcileTrigger
+  /api/v1/identity/group-mappings:
+    post:
+      summary: Register security-reviewed IdP group to platform role mapping
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: Mapping created
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register security-reviewed IdP group to platform role mapping
+      operationId: postApiV1IdentityGroupMappings
+  /api/v1/identity/group-mappings:approve:
+    post:
+      summary: Approve pending group-to-role mapping
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Mapping approved
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve pending group-to-role mapping
+      operationId: postApiV1IdentityGroupMappingsApprove
+  /api/v1/identity/group-mappings/{id}:
+    delete:
+      summary: Revoke group-to-role mapping
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Mapping revoked
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke group-to-role mapping
+      operationId: deleteApiV1IdentityGroupMappingsId
+  /api/v1/identity/providers:
+    get:
+      summary: List public SSO identity providers
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Providers list
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List public SSO identity providers
+      operationId: getApiV1IdentityProviders
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      summary: Register SSO identity provider issuer
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: Provider registered
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register SSO identity provider issuer
+      operationId: postApiV1IdentityProviders
+  /api/v1/identity/issuers:
+    get:
+      summary: List configured OIDC issuers
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Issuers list
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List configured OIDC issuers
+      operationId: getApiV1IdentityIssuers
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      summary: Register OIDC issuer
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: Issuer registered
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register OIDC issuer
+      operationId: postApiV1IdentityIssuers
+  /api/v1/identity/users/{id}:
+    get:
+      summary: Get identity user by ID
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Identity user
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get identity user by ID
+      operationId: getApiV1IdentityUsersId
+    patch:
+      summary: Update identity user status with If-Match optimistic lock
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Identity user updated
+        '412':
+          description: ETag precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Update identity user status with If-Match optimistic lock
+      operationId: patchApiV1IdentityUsersId
+  /api/v1/identity/sessions:
+    get:
+      summary: List active sessions for user
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Sessions list
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List active sessions for user
+      operationId: getApiV1IdentitySessions
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/identity/sessions/{sid}:
+    get:
+      summary: Inspect identity session
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Session record
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Inspect identity session
+      operationId: getApiV1IdentitySessionsSid
+    delete:
+      summary: Revoke specific identity session
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Session revoked
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke specific identity session
+      operationId: deleteApiV1IdentitySessionsSid
+  /api/v1/identity/scim/v2/Users/{id}:
+    get:
+      summary: SCIM 2.0 get provisioned user
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: SCIM user
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: SCIM 2.0 get provisioned user
+      operationId: getApiV1IdentityScimV2UsersId
+  /api/v1/identity/scim/v2/Groups/{id}:
+    patch:
+      summary: SCIM 2.0 sync group membership
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: SCIM group synced
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: SCIM 2.0 sync group membership
+      operationId: patchApiV1IdentityScimV2GroupsId
+  /api/v1/identity/ci-trust:
+    post:
+      summary: Register CI repository federation trust
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: CI trust registered
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register CI repository federation trust
+      operationId: postApiV1IdentityCiTrust
+  /api/v1/identity/ci-trust/{id}:
+    get:
+      summary: Get CI federation trust policy
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: CI trust policy
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get CI federation trust policy
+      operationId: getApiV1IdentityCiTrustId
+    delete:
+      summary: Revoke CI federation trust policy
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: CI trust revoked
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke CI federation trust policy
+      operationId: deleteApiV1IdentityCiTrustId
+  /api/v1/identity/tokens:exchange:
+    post:
+      summary: RFC 8693 workload and AI agent token exchange
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Scoped token issued
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: RFC 8693 workload and AI agent token exchange
+      operationId: postApiV1IdentityTokensExchange
+  /api/v1/identity/break-glass:activate:
+    post:
+      summary: Two-person hardware-key break-glass activation
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Break-glass activated
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Two-person hardware-key break-glass activation
+      operationId: postApiV1IdentityBreakGlassActivate
+  /api/v1/identity/users:approve:
+    post:
+      summary: Approve pending non-SCIM user
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: User approved
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve pending non-SCIM user
+      operationId: postApiV1IdentityUsersApprove
+  /api/v1/identity/mfa:step-up:
+    post:
+      summary: Record phishing-resistant MFA step-up challenge
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Step-up verified
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Record phishing-resistant MFA step-up challenge
+      operationId: postApiV1IdentityMfaStepUp
+  /api/v1/identity/workload-identities:
+    post:
+      summary: Register per-app per-env WIF workload identity binding
+      tags:
+      - identity-integration
+      responses:
+        '201':
+          description: Workload identity created
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register per-app per-env WIF workload identity binding
+      operationId: postApiV1IdentityWorkloadIdentities
+  /api/v1/identity/audit-logs:
+    get:
+      summary: Read-only identity audit log stream
+      tags:
+      - identity-integration
+      responses:
+        '200':
+          description: Audit logs
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Read-only identity audit log stream
+      operationId: getApiV1IdentityAuditLogs
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+components:
+  schemas:
+    IdentityEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string

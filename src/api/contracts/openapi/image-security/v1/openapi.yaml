@@ -1,0 +1,370 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: image-security API'
+  version: 1.0.0
+paths:
+  /api/v1/image-security/scans:assess:
+    post:
+      summary: Assess container image admission against provenance, CVE priority,
+        SBOM, and pod-slot policies
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Image blocked by policy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Scanner unavailable (fail-closed)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Assess container image admission against provenance, CVE priority,
+        SBOM, and pod-slot policies
+      operationId: postApiV1ImageSecurityScansAssess
+  /api/v1/image-security/waivers:
+    post:
+      summary: Register a time-bounded security exception waiver
+      tags:
+      - image-security
+      responses:
+        '201':
+          description: Waiver created
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Register a time-bounded security exception waiver
+      operationId: postApiV1ImageSecurityWaivers
+  /api/v1/image-security/inventory:
+    get:
+      summary: List runtime digest inventory for a tenant
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Runtime digest inventory
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List runtime digest inventory for a tenant
+      operationId: getApiV1ImageSecurityInventory
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      summary: Record runtime digest inventory entry
+      tags:
+      - image-security
+      responses:
+        '201':
+          description: Inventory entry recorded
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Record runtime digest inventory entry
+      operationId: postApiV1ImageSecurityInventory
+  /api/v1/image-security/inventory:by-digest:
+    get:
+      summary: Find all running workloads using a vulnerable digest (RB-I1 disclosure-to-inventory)
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Matching running workloads
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Find all running workloads using a vulnerable digest (RB-I1 disclosure-to-inventory)
+      operationId: getApiV1ImageSecurityInventoryByDigest
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/image-security/scans:self-hosted:
+    post:
+      summary: Assess container image admission using self-hosted Trivy scanner
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Image blocked by policy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Scanner unavailable (fail-closed)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Assess container image admission using self-hosted Trivy scanner
+      operationId: postApiV1ImageSecurityScansSelfHosted
+  /api/v1/image-security/scans:cloud-gcp:
+    post:
+      summary: Assess container image admission using GCP Artifact Analysis
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Image admitted
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Image blocked by policy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Scanner unavailable (fail-closed)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Assess container image admission using GCP Artifact Analysis
+      operationId: postApiV1ImageSecurityScansCloudGcp
+  /api/v1/image-security/backends:
+    get:
+      summary: List configured image security scanner backends
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Configured scanner backends
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List configured image security scanner backends
+      operationId: getApiV1ImageSecurityBackends
+  /api/v1/image-security/vex:
+    get:
+      summary: List VEX statements for a tenant
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: VEX statements
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List VEX statements for a tenant
+      operationId: getApiV1ImageSecurityVex
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      summary: Record a VEX (Vulnerability Exploitability eXchange) statement
+      tags:
+      - image-security
+      responses:
+        '201':
+          description: VEX statement recorded
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Record a VEX (Vulnerability Exploitability eXchange) statement
+      operationId: postApiV1ImageSecurityVex
+  /api/v1/image-security/quarantine:
+    post:
+      summary: Quarantine a vulnerable container image digest
+      tags:
+      - image-security
+      responses:
+        '200':
+          description: Image quarantined
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Quarantine a vulnerable container image digest
+      operationId: postApiV1ImageSecurityQuarantine
+  /api/v1/image-security/rescans:trigger:
+    post:
+      summary: Trigger an asynchronous image rescan
+      tags:
+      - image-security
+      responses:
+        '202':
+          description: Rescan triggered
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Trigger an asynchronous image rescan
+      operationId: postApiV1ImageSecurityRescansTrigger
+components:
+  schemas:
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
