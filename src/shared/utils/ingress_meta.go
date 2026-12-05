@@ -13,6 +13,7 @@ import (
 )
 
 type IngressMetadata struct {
+	TraceID        string
 	Traceparent    string
 	RequestID      string
 	CorrelationID  string
@@ -32,6 +33,7 @@ func BuildResponseMeta(meta IngressMetadata) types.ResponseMeta {
 		apiVer = "v1"
 	}
 	return types.ResponseMeta{
+		TraceID:         meta.TraceID,
 		RequestID:       meta.RequestID,
 		CorrelationID:   meta.CorrelationID,
 		CausationID:     meta.CausationID,

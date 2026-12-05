@@ -20,6 +20,7 @@ import (
 	restv1 "internal-developer-platform/src/features/cost-allocation/internal/api/rest/v1"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/cost-allocation/internal/service"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -97,8 +98,9 @@ func TestRest_ErrorMapping(t *testing.T) {
 	bad := compliantInput()
 	bad.Lines[0].Currency = "EUR"
 	body, _ := json.Marshal(bad)
-	if rec, env := call(mux, http.MethodPost, "/api/v1/cost-allocation/runs", body); rec.Code != http.StatusBadRequest || env.Error == nil {
-		t.Fatalf("mixed currency must be rejected, got %d", rec.Code)
+	var prob sharedErrors.ProblemDetails
+	if rec, _ := call(mux, http.MethodPost, "/api/v1/cost-allocation/runs", body); rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code == "" {
+		t.Fatalf("mixed currency must be rejected with ProblemDetails, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

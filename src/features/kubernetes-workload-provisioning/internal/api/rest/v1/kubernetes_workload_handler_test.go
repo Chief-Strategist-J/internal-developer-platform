@@ -15,6 +15,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/shared/constants"
+	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -87,16 +88,16 @@ func TestProvisionWorkloadHttpMalformedPayload(t *testing.T) {
 		t.Fatalf("expected HTTP 400 Bad Request, got %d", rec.Code)
 	}
 
-	var resp types.ApiResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf("failed to decode error envelope: %v", err)
+	var prob appErrors.ProblemDetails
+	if err := json.NewDecoder(rec.Body).Decode(&prob); err != nil {
+		t.Fatalf("failed to decode ProblemDetails: %v", err)
 	}
 
-	if resp.Success {
-		t.Errorf("expected success: false in error response")
+	if prob.Status != http.StatusBadRequest {
+		t.Errorf("expected status 400 in ProblemDetails, got %d", prob.Status)
 	}
-	if resp.Error == nil || resp.Error.Code != constants.ErrCodeValidationFailed {
-		t.Errorf("expected validation failed error code")
+	if prob.Code != constants.ErrCodeValidationFailed {
+		t.Errorf("expected validation failed error code, got %s", prob.Code)
 	}
 }
 
