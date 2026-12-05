@@ -12,6 +12,8 @@ import (
 	"internal-developer-platform/src/shared/types"
 )
 
+const TimestampFormatMillisUTC = "2006-01-02T15:04:05.000Z"
+
 type IngressMetadata struct {
 	TraceID        string
 	Traceparent    string
@@ -21,10 +23,13 @@ type IngressMetadata struct {
 	TenantID       string
 	ClientID       string
 	UserID         string
+	AuditActorID   string
 	IdempotencyKey string
 	APIVersion     string
 	IfMatch        string
 	StartTime      time.Time
+	Page           *types.PageMeta
+	Next           []string
 }
 
 func BuildResponseMeta(meta IngressMetadata) types.ResponseMeta {
@@ -32,13 +37,19 @@ func BuildResponseMeta(meta IngressMetadata) types.ResponseMeta {
 	if apiVer == "" {
 		apiVer = "v1"
 	}
+	corr := meta.CorrelationID
+	if corr == "" {
+		corr = meta.RequestID
+	}
 	return types.ResponseMeta{
 		TraceID:         meta.TraceID,
 		RequestID:       meta.RequestID,
-		CorrelationID:   meta.CorrelationID,
+		CorrelationID:   corr,
 		CausationID:     meta.CausationID,
-		Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
+		Timestamp:       time.Now().UTC().Format(TimestampFormatMillisUTC),
 		ExecutionTimeMs: time.Since(meta.StartTime).Milliseconds(),
 		APIVersion:      apiVer,
+		Page:            meta.Page,
+		Next:            meta.Next,
 	}
 }

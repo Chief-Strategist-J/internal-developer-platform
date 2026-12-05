@@ -99,3 +99,45 @@ environment_management:
 
 endpoints:
   base_path: "/api/v1"
+
+api:
+  problem_base_uri: "https://errors.platform.internal/problems"
+  idempotency:
+    retention_seconds: 86400
+    lease_seconds: 30
+    retry_after_seconds: 1
+    key_max_length: 128
+  request_id:
+    format: "^[A-Za-z0-9_.:-]{1,128}$"
+  timestamp:
+    precision: "millisecond"
+  limits:
+    max_body_bytes: 1048576
+    max_header_bytes: 65536
+    max_json_depth: 32
+    max_array_items: 1000
+  ratelimit:
+    pre_auth_rps: 200
+    pre_auth_burst: 400
+    principal_rps: 100
+    principal_burst: 200
+    agent_rps: 60
+    agent_burst: 120
+    retry_after_seconds: 1
+  page:
+    default_limit: 50
+    max_limit: 200
+  batch:
+    max_items: 100
+  cors:
+    allowed_origins:
+      - "https://idp.internal"
+  errors:
+    max_items: 50
+  tx:
+    retry_budget: 3
+  plan:
+    ttl_seconds: 900
+  deprecation:
+    min_support_window_days: 90
+    zero_usage_period_days: 14

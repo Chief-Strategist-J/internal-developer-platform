@@ -17,14 +17,21 @@ type RequestContext struct {
 	UserID         string       `json:"userId"`
 }
 
+type PageMeta struct {
+	NextCursor string `json:"nextCursor,omitempty"`
+	HasMore    bool   `json:"hasMore"`
+}
+
 type ResponseMeta struct {
-	TraceID         string `json:"traceId"`
-	RequestID       string `json:"requestId"`
-	CorrelationID   string `json:"correlationId"`
-	CausationID     string `json:"causationId"`
-	Timestamp       string `json:"timestamp"`
-	ExecutionTimeMs int64  `json:"executionTimeMs"`
-	APIVersion      string `json:"apiVersion"`
+	TraceID         string    `json:"traceId"`
+	RequestID       string    `json:"requestId"`
+	CorrelationID   string    `json:"correlationId"`
+	CausationID     string    `json:"causationId,omitempty"`
+	Timestamp       string    `json:"timestamp"`
+	ExecutionTimeMs int64     `json:"executionTimeMs"`
+	APIVersion      string    `json:"apiVersion"`
+	Page            *PageMeta `json:"page,omitempty"`
+	Next            []string  `json:"next,omitempty"`
 }
 
 type ResponseErrorDetail struct {

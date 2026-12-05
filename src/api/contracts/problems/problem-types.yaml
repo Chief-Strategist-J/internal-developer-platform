@@ -6,78 +6,160 @@ problems:
     title: "Request validation failed"
     retryable: false
     log_level: WARN
+    client_action: "Fix every listed field and resend"
   IDEMPOTENCY_KEY_MISSING:
     status: 400
     title: "Idempotency-Key header is required"
     retryable: false
     log_level: WARN
+    client_action: "Add Idempotency-Key and resend"
+  CURSOR_INVALID:
+    status: 400
+    title: "Pagination cursor is invalid"
+    retryable: false
+    log_level: WARN
+    client_action: "Restart the listing without a cursor"
+  API_VERSION_MISMATCH:
+    status: 400
+    title: "Header X-Api-Version does not match route version"
+    retryable: false
+    log_level: WARN
+    client_action: "Remove X-Api-Version or match the path"
   UNAUTHENTICATED:
     status: 401
     title: "Authentication credential missing or invalid"
     retryable: false
     log_level: WARN
+    client_action: "Obtain a valid credential"
   FORBIDDEN:
     status: 403
     title: "Operation not permitted for principal"
     retryable: false
     log_level: WARN
+    client_action: "Stop; request access"
   TENANT_MISMATCH:
     status: 403
     title: "Request tenant or actor conflicts with verified credential"
     retryable: false
     log_level: WARN
+    client_action: "Stop; the request names another tenant"
   NOT_FOUND:
     status: 404
     title: "Requested resource was not found"
     retryable: false
     log_level: WARN
+    client_action: "Check the identifier"
   METHOD_NOT_ALLOWED:
     status: 405
     title: "HTTP method not allowed on route"
     retryable: false
     log_level: WARN
+    client_action: "Use a method listed in Allow"
+  NOT_ACCEPTABLE:
+    status: 406
+    title: "Requested response media type not acceptable"
+    retryable: false
+    log_level: WARN
+    client_action: "Accept application/json"
+  IDEMPOTENCY_IN_PROGRESS:
+    status: 409
+    title: "Idempotent request is already in progress"
+    retryable: true
+    log_level: WARN
+    client_action: "Wait, then resend unchanged"
   STATE_CONFLICT:
     status: 409
     title: "Resource state conflict"
     retryable: false
     log_level: WARN
+    client_action: "Re-read the resource; transition not allowed from its state"
+  DUPLICATE_RESOURCE:
+    status: 409
+    title: "Resource with natural key already exists"
+    retryable: false
+    log_level: WARN
+    client_action: "Use the existing resource referenced by public_id"
+  GONE:
+    status: 410
+    title: "Resource or API version is permanently gone"
+    retryable: false
+    log_level: WARN
+    client_action: "Move to the replacement version or resource"
   PRECONDITION_FAILED:
     status: 412
     title: "The resource changed since you read it"
     retryable: false
     log_level: WARN
+    client_action: "Re-read, re-apply the change, resend with the new ETag"
+  PAYLOAD_TOO_LARGE:
+    status: 413
+    title: "Request body exceeds declared size limit"
+    retryable: false
+    log_level: WARN
+    client_action: "Reduce the body or use the batch route"
   UNSUPPORTED_MEDIA_TYPE:
     status: 415
     title: "Unsupported Content-Type media type"
     retryable: false
     log_level: WARN
+    client_action: "Use the declared content type"
   IDEMPOTENCY_KEY_REUSED:
     status: 422
     title: "Idempotency-Key reused with different request payload"
     retryable: false
     log_level: WARN
+    client_action: "Use a new key for a different request"
   RULE_VIOLATED:
     status: 422
     title: "Business or policy rule violated"
     retryable: false
     log_level: WARN
+    client_action: "Change the input; errors[].rule names the rule"
+  PLAN_LIMIT_REACHED:
+    status: 422
+    title: "Plan or tenant quota limit reached"
+    retryable: false
+    log_level: WARN
+    client_action: "Raise the limit or free capacity"
   PRECONDITION_REQUIRED:
     status: 428
     title: "If-Match header is required for versioned write"
     retryable: false
     log_level: WARN
+    client_action: "Read the resource and send If-Match"
   RATE_LIMITED:
     status: 429
     title: "Request rate limit exceeded"
     retryable: true
     log_level: WARN
+    client_action: "Slow down; respect Retry-After"
+  HEADERS_TOO_LARGE:
+    status: 431
+    title: "Request header fields exceed declared size limit"
+    retryable: false
+    log_level: WARN
+    client_action: "Reduce header size"
   INTERNAL_ERROR:
     status: 500
     title: "Unexpected internal server error"
     retryable: false
     log_level: ERROR
+    client_action: "Report the traceId"
   DEPENDENCY_UNAVAILABLE:
     status: 503
     title: "Downstream dependency unavailable"
     retryable: true
     log_level: ERROR
+    client_action: "Wait, then resend unchanged"
+  OVERLOADED:
+    status: 503
+    title: "Service temporarily overloaded"
+    retryable: true
+    log_level: WARN
+    client_action: "Back off and resend unchanged"
+  DEADLINE_EXCEEDED:
+    status: 504
+    title: "Request deadline exceeded before any effect started"
+    retryable: true
+    log_level: ERROR
+    client_action: "Resend unchanged; nothing was done"
