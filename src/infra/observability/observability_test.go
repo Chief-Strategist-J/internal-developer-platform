@@ -54,16 +54,16 @@ func TestTelemetryMiddlewareTraceContextPropagation(t *testing.T) {
 	}()
 
 	handler := IngressTelemetryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tenant := ExtractTenantID(r.Context())
-		if tenant != "tenant-acme" {
-			t.Errorf("expected tenant context 'tenant-acme', got '%s'", tenant)
+		if ExtractTenantID(r.Context()) != "tenant-acme" {
+			t.Errorf("expected verified tenant context preserved, got '%s'", ExtractTenantID(r.Context()))
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/workloads", nil)
-	req.Header.Set("X-Tenant-Id", "tenant-acme")
+	req = req.WithContext(WithTenantID(req.Context(), "tenant-acme"))
+	req.Header.Set("X-Tenant-Id", "spoofed-header-ignored")
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)

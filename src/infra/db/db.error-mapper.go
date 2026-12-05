@@ -1,0 +1,63 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES SQLSTATE & CONSTRAINT MAPPER (AP-37a, DC-105)
+
+ 1. Role:
+    - Maps PostgreSQL driver errors (by constraint name first, then SQLSTATE class) into typed PortError
+      values and catalog ApplicationError instances without leaking SQL or database internals.
+ 2. Invariants:
+    - Zero inline comments inside function bodies (C-01).
+*/
+package db
+
+import (
+	stdErrors "errors"
+	"strings"
+
+	"github.com/lib/pq"
+
+	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+func MapPostgresError(err error, naturalConstraints map[string]string, ruleByConstraint map[string]string) error {
+	if err == nil {
+		return nil
+	}
+	var pqErr *pq.Error
+	if !stdErrors.As(err, &pqErr) {
+		return err
+	}
+	switch pqErr.Code {
+	case "23505":
+		if _, isNat := naturalConstraints[pqErr.Constraint]; isNat || strings.Contains(pqErr.Constraint, "natural") {
+			return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "resource with natural key already exists", Cause: err}
+		}
+		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "identifier uniqueness violation", Cause: err}
+	case "23503":
+		if ruleID, ok := ruleByConstraint[pqErr.Constraint]; ok {
+			return sharedErrors.NewRuleViolationError(ruleID, "referenced resource does not exist")
+		}
+		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "foreign key reference invalid", Cause: err}
+	case "23514", "23P01":
+		ruleID := pqErr.Constraint
+		if mapped, ok := ruleByConstraint[pqErr.Constraint]; ok {
+			ruleID = mapped
+		}
+		return sharedErrors.NewRuleViolationError(ruleID, "constraint rule violated")
+	case "23502":
+		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "required column null violation", Cause: err}
+	case "40001", "40P01", "53300":
+		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "storage temporarily overloaded", Retryable: true, Cause: err}
+	case "25006":
+		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "storage in read-only failover mode", Retryable: true, Cause: err}
+	case "57014":
+		return sharedErrors.NewDeadlineExceededError("storage statement deadline exceeded")
+	case "42501":
+		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "storage security policy refusal", Cause: err}
+	default:
+		if strings.HasPrefix(string(pqErr.Code), "08") || strings.HasPrefix(string(pqErr.Code), "53") {
+			return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "storage dependency unavailable", Retryable: true, Cause: err}
+		}
+		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "storage execution error", Cause: err}
+	}
+}
