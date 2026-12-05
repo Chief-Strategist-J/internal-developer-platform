@@ -33,15 +33,9 @@ func IngressTelemetryMiddleware(next http.Handler) http.Handler {
 		propagator := otel.GetTextMapPropagator()
 		ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
-		tenantID := r.Header.Get("X-Tenant-Id")
-		if tenantID != "" {
-			ctx = WithTenantID(ctx, tenantID)
-		}
-
 		ctx, span := GetTracer().StartServerSpan(ctx, r.Method+" "+r.URL.Path,
 			attribute.String("http.method", r.Method),
 			attribute.String("http.target", r.URL.Path),
-			attribute.String("tenant_id", tenantID),
 		)
 		defer span.End()
 
@@ -72,7 +66,6 @@ func IngressTelemetryMiddleware(next http.Handler) http.Handler {
 			span.SetStatus(codes.Error, http.StatusText(wrappedWriter.statusCode))
 			logger.Error(ctx, "HTTP 5xx Server Error", logFields...)
 		} else if wrappedWriter.statusCode >= 400 {
-			span.SetStatus(codes.Error, http.StatusText(wrappedWriter.statusCode))
 			logger.Warn(ctx, "HTTP 4xx Client Request Failure", logFields...)
 		} else {
 			logger.Info(ctx, "HTTP Ingress Request Handled", logFields...)

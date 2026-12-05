@@ -1,0 +1,234 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP CONTRACT CHAIN MIDDLEWARE (AP-20, AP-35, AP-85..AP-87)
+
+ 1. Role (Layer 1, G-05):
+    - Enforces outer-edge transport guardrails in strict III-A.3 precedence order:
+      Recover -> Deadline (504) -> Header/Body limits (431/413) -> CORS (AP-87) ->
+      Pre-auth client rate limit (429) -> Accept/Format/API-Version checks (406/400).
+    - Also enforces PostAuthRateLimit for principal/agent rate limiting after RBAC auth.
+ 2. Invariants:
+    - Zero src/app/ or src/features/ imports; <= 30 lines per function; zero inline comments.
+*/
+package middleware
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"regexp"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/constants"
+	sharedErrors "internal-developer-platform/src/shared/errors"
+)
+
+type tokenBucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]*tokenBucket
+	rps     float64
+	burst   float64
+}
+
+var (
+	postAuthMu           sync.Mutex
+	postAuthUserLimiter  = newRateLimiter(100, 200)
+	postAuthAgentLimiter = newRateLimiter(60, 120)
+)
+
+func configurePostAuthLimiters(cfg config.APIRateLimitConfig) {
+	postAuthMu.Lock()
+	defer postAuthMu.Unlock()
+	postAuthUserLimiter = newRateLimiter(cfg.PrincipalRPS, cfg.PrincipalBurst)
+	postAuthAgentLimiter = newRateLimiter(cfg.AgentRPS, cfg.AgentBurst)
+}
+
+func AllowPrincipalRequest(subjectID, tenantID, subjectType string) bool {
+	postAuthMu.Lock()
+	limiter := postAuthUserLimiter
+	if strings.EqualFold(subjectType, "agent") {
+		limiter = postAuthAgentLimiter
+	}
+	postAuthMu.Unlock()
+	return limiter.allow(tenantID + "|" + subjectID)
+}
+
+func newRateLimiter(rps, burst int) *rateLimiter {
+	return &rateLimiter{
+		buckets: make(map[string]*tokenBucket),
+		rps:     float64(rps),
+		burst:   float64(burst),
+	}
+}
+
+func (rl *rateLimiter) allow(key string) bool {
+	if rl == nil || rl.rps <= 0 || rl.burst <= 0 {
+		return true
+	}
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	b, ok := rl.buckets[key]
+	if !ok {
+		rl.buckets[key] = &tokenBucket{tokens: rl.burst - 1, lastRefill: now}
+		return true
+	}
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	b.tokens += elapsed * rl.rps
+	if b.tokens > rl.burst {
+		b.tokens = rl.burst
+	}
+	b.lastRefill = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens -= 1
+	return true
+}
+
+func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
+	ConfigureAPIContract(cfg)
+	configurePostAuthLimiters(cfg.RateLimit)
+	reqPattern := compileRequestIDPattern(cfg.RequestID.Format)
+	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
+	return recoverMiddleware(corsMiddleware(cfg.CORS, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Err() == context.DeadlineExceeded {
+			WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("request deadline exceeded before processing"))
+			return
+		}
+		if exceedsHeaderBytes(r.Header, cfg.Limits.MaxHeaderBytes) {
+			WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
+			return
+		}
+		if !preAuthLimiter.allow(clientKeyFromRequest(r)) {
+			WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, cfg.Limits.MaxBodyBytes)
+		if !acceptsJSON(r.Header.Get(constants.HeaderAccept)) {
+			WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "only application/json is supported")
+			return
+		}
+		if !validDiagnosticHeaders(r, reqPattern) {
+			WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request correlation header format")
+			return
+		}
+		if !matchesPathAPIVersion(r) {
+			WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("x-api-version header conflicts with path version"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})))
+}
+
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				observability.GetLogger().Error(r.Context(), "panic recovered in HTTP handler",
+					observability.String("panic", fmt.Sprint(rec)),
+					observability.String("stack", string(debug.Stack())),
+				)
+				if span := observability.CurrentSpan(r.Context()); span != nil && span.IsRecording() {
+					observability.RecordError(span, fmt.Errorf("panic recovered: %v", rec))
+				}
+				WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, "internal server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func corsMiddleware(corsCfg config.APICORSConfig, next http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(corsCfg.AllowedOrigins))
+	for _, origin := range corsCfg.AllowedOrigins {
+		if trimmed := strings.TrimSpace(origin); trimmed != "" && trimmed != "*" {
+			allowed[trimmed] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin != "" && allowed[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, X-Request-Id, X-Correlation-Id")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func compileRequestIDPattern(raw string) *regexp.Regexp {
+	if raw == "" {
+		raw = "^[A-Za-z0-9_.:-]{1,128}$"
+	}
+	re, err := regexp.Compile(raw)
+	if err != nil {
+		return regexp.MustCompile("^[A-Za-z0-9_.:-]{1,128}$")
+	}
+	return re
+}
+
+func exceedsHeaderBytes(hdr http.Header, maxBytes int) bool {
+	if maxBytes <= 0 {
+		return false
+	}
+	total := 0
+	for k, vals := range hdr {
+		for _, v := range vals {
+			total += len(k) + len(v) + 4
+		}
+	}
+	return total > maxBytes
+}
+
+func clientKeyFromRequest(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func acceptsJSON(accept string) bool {
+	trimmed := strings.TrimSpace(accept)
+	if trimmed == "" || strings.Contains(trimmed, "*/*") || strings.Contains(trimmed, "application/json") || strings.Contains(trimmed, "application/*") {
+		return true
+	}
+	return false
+}
+
+func validDiagnosticHeaders(r *http.Request, pattern *regexp.Regexp) bool {
+	for _, h := range []string{constants.HeaderXRequestID, constants.HeaderXCorrelationID, constants.HeaderXCausationID} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" && !pattern.MatchString(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesPathAPIVersion(r *http.Request) bool {
+	hdrVer := strings.TrimSpace(r.Header.Get(constants.HeaderXAPIVersion))
+	if hdrVer == "" {
+		return true
+	}
+	if strings.HasPrefix(r.URL.Path, "/v1/") || strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		return strings.EqualFold(hdrVer, "v1")
+	}
+	return true
+}

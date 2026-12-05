@@ -95,8 +95,19 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 				attribute.String("tenant.id", subject.TenantID),
 				attribute.String("principal.id", subject.ID),
 			)
-			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "allowed"))
 			authSubject = subject
+			ctxWithSub := context.WithValue(ctx, SubjectContextKey, subject)
+			if matchErr := VerifyPrincipalMatch(r.WithContext(ctxWithSub), ""); matchErr != nil {
+				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "tenant_mismatch"))
+				WriteApplicationProblem(w, r, matchErr.(*sharedErrors.ApplicationError))
+				return matchErr
+			}
+			if !AllowPrincipalRequest(subject.ID, subject.TenantID, subject.ClientType) {
+				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "rate_limited"))
+				WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "principal rate limit exceeded")
+				return nil
+			}
+			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "allowed"))
 			allowed = true
 			return nil
 		})
