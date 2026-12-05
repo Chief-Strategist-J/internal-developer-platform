@@ -27,9 +27,10 @@ import (
 )
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	Config         *config.AppConfig
-	RBACMiddleware *middleware.RBACMiddleware
+	DB                    *sql.DB
+	Config                *config.AppConfig
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type DisasterRecoveryModule struct {
@@ -75,7 +76,7 @@ func BuildModule(deps ModuleDeps) *DisasterRecoveryModule {
 	cloud := adapters.NewCloudProviderDRAdapter()
 	svc := service.NewDisasterRecoveryService(store, cloud, cloud, cloud, cloud, cloud)
 	handler := restv1.NewDisasterRecoveryHandler(svc)
-	router := restv1.NewDisasterRecoveryRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewDisasterRecoveryRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	bridge := &drBridgeProviderImpl{svc: svc}
 	var cliBaseURL, cliTenantID, cliToken string
 	if deps.Config != nil {

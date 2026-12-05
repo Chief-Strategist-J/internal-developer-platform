@@ -37,13 +37,13 @@ func NewAutoscalingRouter(
 func (r *AutoscalingRouter) RegisterRoutes(mux *http.ServeMux) {
 	evaluate := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 			return
 		}
 		r.handler.HandleEvaluatePlan(w, req)
 	})
 	if r.idempMiddle != nil {
-		evaluate = r.idempMiddle.Wrap(evaluate)
+		evaluate = r.idempMiddle.WrapRequired(constants.EndpointAutoscalingEvaluatePlan, evaluate)
 	}
 	if r.rbacMiddle != nil {
 		evaluate = r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionScale, evaluate)

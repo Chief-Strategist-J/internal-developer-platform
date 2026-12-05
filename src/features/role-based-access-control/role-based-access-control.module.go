@@ -29,8 +29,9 @@ import (
 )
 
 type ModuleDeps struct {
-	DB     *sql.DB
-	Config *config.AppConfig
+	DB                    *sql.DB
+	Config                *config.AppConfig
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type rbacBridgeAdapter struct {
@@ -141,7 +142,7 @@ func BuildModule(deps ModuleDeps) *RBACModule {
 	authorizer := service.NewRBACAuthorizerProvider(svc)
 	mw := middleware.NewRBACMiddleware(authorizer)
 	handler := restv1.NewRBACHandler(svc)
-	router := restv1.NewRBACRouter(handler, mw)
+	router := restv1.NewRBACRouterWithIdempotency(handler, mw, deps.IdempotencyMiddleware)
 	lifecycles := []kernel.Lifecycle{
 		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.InvalidateLocalCache),
 		rbacLifecycle.NewPruneSchedulerLifecycle(svc, revocationRepo, 24*time.Hour),

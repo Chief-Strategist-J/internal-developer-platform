@@ -23,9 +23,10 @@ import (
 )
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	Baseline       *BaselinePolicyConfig
-	RBACMiddleware *middleware.RBACMiddleware
+	DB                    *sql.DB
+	Baseline              *BaselinePolicyConfig
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type regimeBridgeAdapter struct {
@@ -83,7 +84,7 @@ func BuildModule(deps ModuleDeps) *PlatformRegimeModule {
 	repo := adapters.NewPostgresPlatformRegimeRepositoryAdapter(deps.DB)
 	svc := service.NewPlatformRegimeService(repo, baseline)
 	handler := restv1.NewPlatformRegimeHandler(svc)
-	router := restv1.NewPlatformRegimeRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewPlatformRegimeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &PlatformRegimeModule{
 		svc:     svc,
 		bridge:  &regimeBridgeAdapter{svc: svc},

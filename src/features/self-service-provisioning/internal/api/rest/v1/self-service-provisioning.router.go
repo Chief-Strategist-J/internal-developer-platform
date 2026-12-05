@@ -36,7 +36,7 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			r.handler.ProvisionResource(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	})
 
 	postureHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -44,7 +44,7 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			r.handler.ValidatePosture(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
 	})
 
 	reconcileHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -52,17 +52,17 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			r.handler.ReconcileLedger(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	})
 
 	if r.idempMiddle != nil {
-		crHandler = r.idempMiddle.Wrap(crHandler)
-		reconcileHandler = r.idempMiddle.Wrap(reconcileHandler)
+		crHandler = r.idempMiddle.WrapRequired(constants.EndpointCloudResources, crHandler)
+		reconcileHandler = r.idempMiddle.WrapRequired(constants.EndpointCloudResourcesReconcile, reconcileHandler)
 	}
 
 	writeClusterHandler := http.HandlerFunc(r.handler.ProvisionCluster)
 	if r.idempMiddle != nil {
-		writeClusterHandler = r.idempMiddle.Wrap(writeClusterHandler)
+		writeClusterHandler = r.idempMiddle.WrapRequired(constants.EndpointClusters, writeClusterHandler)
 	}
 	readClusterHandler := http.HandlerFunc(r.handler.GetCluster)
 
@@ -76,7 +76,7 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			case http.MethodPost:
 				writeGuarded(w, req)
 			default:
-				w.WriteHeader(http.StatusMethodNotAllowed)
+				middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 			}
 		})
 		mux.HandleFunc(constants.EndpointClustersPosture, r.rbacMiddle.RequirePermission(
@@ -104,7 +104,7 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodPost:
 			writeClusterHandler(w, req)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 	mux.HandleFunc(constants.EndpointClustersPosture, postureHandler)

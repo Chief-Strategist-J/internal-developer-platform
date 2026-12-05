@@ -18,19 +18,28 @@ import (
 )
 
 type PlatformRegimeRouter struct {
-	handler    *PlatformRegimeHandler
-	rbacMiddle *middleware.RBACMiddleware
+	handler     *PlatformRegimeHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewPlatformRegimeRouter(h *PlatformRegimeHandler, m *middleware.RBACMiddleware) *PlatformRegimeRouter {
+	return NewPlatformRegimeRouterWithIdempotency(h, m, nil)
+}
+
+func NewPlatformRegimeRouterWithIdempotency(h *PlatformRegimeHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *PlatformRegimeRouter {
 	return &PlatformRegimeRouter{
-		handler:    h,
-		rbacMiddle: m,
+		handler:     h,
+		rbacMiddle:  m,
+		idempMiddle: idemp,
 	}
 }
 
 func (r *PlatformRegimeRouter) RegisterRoutes(mux *http.ServeMux) {
 	regimeHandler := r.buildRegimeHandler()
+	if r.idempMiddle != nil {
+		regimeHandler = r.idempMiddle.WrapRequired(constants.EndpointRegimes, regimeHandler)
+	}
 	activeHandler := r.buildActiveRegimeHandler()
 
 	if r.rbacMiddle != nil {
@@ -57,7 +66,7 @@ func (r *PlatformRegimeRouter) buildRegimeHandler() http.HandlerFunc {
 			r.handler.RegisterRegimePolicy(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	}
 }
 
@@ -67,6 +76,6 @@ func (r *PlatformRegimeRouter) buildActiveRegimeHandler() http.HandlerFunc {
 			r.handler.GetActiveRegimePolicy(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
 	}
 }

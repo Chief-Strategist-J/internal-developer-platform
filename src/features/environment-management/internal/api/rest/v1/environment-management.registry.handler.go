@@ -52,12 +52,7 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		classes, err := h.svc.ListEnvClasses(r.Context())
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusInternalServerError)
-			return
-		}
-		writeEnvelope(w, r, http.StatusOK, classes)
+		h.handleListEnvClasses(w, r)
 	case http.MethodPost, http.MethodPatch:
 		var req contracts.EnvironmentClass
 		if st, code, err := decodeStrictJSON(r, &req); err != nil {
@@ -71,19 +66,28 @@ func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *
 		}
 		writeVersionedEnvelope(w, r, http.StatusOK, res, res.Version)
 	default:
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost, http.MethodPatch)
 	}
+}
+
+func (h *EnvironmentRegistryHandler) handleListEnvClasses(w http.ResponseWriter, r *http.Request) {
+	classes, err := h.svc.ListEnvClasses(r.Context())
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(r, classes, func(c contracts.EnvironmentClass) string { return c.ID }, middleware.BuildFilterHash("env-classes"))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvTypes(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		types, err := h.svc.ListEnvTypes(r.Context())
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusInternalServerError)
-			return
-		}
-		writeEnvelope(w, r, http.StatusOK, types)
+		h.handleListEnvTypes(w, r)
 	case http.MethodPost, http.MethodPatch:
 		var req contracts.EnvironmentType
 		if st, code, err := decodeStrictJSON(r, &req); err != nil {
@@ -97,13 +101,27 @@ func (h *EnvironmentRegistryHandler) HandleEnvTypes(w http.ResponseWriter, r *ht
 		}
 		writeVersionedEnvelope(w, r, http.StatusOK, res, res.Version)
 	default:
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost, http.MethodPatch)
 	}
+}
+
+func (h *EnvironmentRegistryHandler) handleListEnvTypes(w http.ResponseWriter, r *http.Request) {
+	types, err := h.svc.ListEnvTypes(r.Context())
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(r, types, func(t contracts.EnvironmentType) string { return t.ID }, middleware.BuildFilterHash("env-types"))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *EnvironmentRegistryHandler) HandlePlanEnvironment(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 		return
 	}
 	var req contracts.CreateEnvironmentRequest
@@ -126,22 +144,31 @@ func (h *EnvironmentRegistryHandler) HandlePlanEnvironment(w http.ResponseWriter
 func (h *EnvironmentRegistryHandler) HandleEnvironments(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		tenant := r.URL.Query().Get("tenant")
-		if err := verifyPrincipalMatch(r, tenant); err != nil {
-			writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
-			return
-		}
-		envs, err := h.svc.ListEnvironments(r.Context(), tenant)
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusInternalServerError)
-			return
-		}
-		writeEnvelope(w, r, http.StatusOK, envs)
+		h.handleListEnvironments(w, r)
 	case http.MethodPost:
 		h.handleCreateEnvironment(w, r)
 	default:
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 	}
+}
+
+func (h *EnvironmentRegistryHandler) handleListEnvironments(w http.ResponseWriter, r *http.Request) {
+	tenant := r.URL.Query().Get("tenant")
+	if err := verifyPrincipalMatch(r, tenant); err != nil {
+		writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
+		return
+	}
+	envs, err := h.svc.ListEnvironments(r.Context(), tenant)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(r, envs, func(e contracts.Environment) string { return e.EnvUID }, middleware.BuildFilterHash("tenant="+tenant))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *EnvironmentRegistryHandler) handleCreateEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +197,7 @@ func (h *EnvironmentRegistryHandler) HandleEnvironmentByID(w http.ResponseWriter
 		r = r.WithContext(ctx)
 		path := strings.TrimPrefix(r.URL.Path, constants.EndpointEnvironmentsPrefix)
 		if path == "" {
-			w.WriteHeader(http.StatusNotFound)
+			writeProblem(w, r, http.StatusNotFound, "NOT_FOUND", "environment route not found")
 			return nil
 		}
 		if h.dispatchEnvAction(w, r, path) {
@@ -355,7 +382,12 @@ func (h *EnvironmentRegistryHandler) handleListAccess(w http.ResponseWriter, r *
 		writeRegistryErr(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	writeEnvelope(w, r, http.StatusOK, grants)
+	paged, pageReq, pErr := middleware.PaginateSlice(r, grants, func(g contracts.AccessRequest) string { return g.ID }, middleware.BuildFilterHash("env_uid="+envUID))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *EnvironmentRegistryHandler) handleEnvResourceMethod(w http.ResponseWriter, r *http.Request, envUID string) {
@@ -370,7 +402,7 @@ func (h *EnvironmentRegistryHandler) handleEnvResourceMethod(w http.ResponseWrit
 	case http.MethodPatch:
 		h.handlePatchEnv(w, r, envUID)
 	default:
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPatch)
 	}
 }
 
@@ -404,7 +436,7 @@ func (h *EnvironmentRegistryHandler) handlePatchEnv(w http.ResponseWriter, r *ht
 
 func (h *EnvironmentRegistryHandler) HandlePreviews(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 		return
 	}
 	var req contracts.CreatePreviewRequest
@@ -449,18 +481,13 @@ func (h *EnvironmentRegistryHandler) HandlePreviewByID(w http.ResponseWriter, r 
 		writeEnvelope(w, r, http.StatusAccepted, preview)
 		return
 	}
-	writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	middleware.WriteMethodNotAllowed(w, r, http.MethodPost, http.MethodDelete)
 }
 
 func (h *EnvironmentRegistryHandler) HandleFlows(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		flows, err := h.svc.ListFlows(r.Context(), r.URL.Query().Get("env"))
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusInternalServerError)
-			return
-		}
-		writeEnvelope(w, r, http.StatusOK, flows)
+		h.handleListFlows(w, r)
 	case http.MethodPost:
 		var req contracts.CreateFlowRequest
 		if st, code, err := decodeStrictJSON(r, &req); err != nil {
@@ -474,14 +501,29 @@ func (h *EnvironmentRegistryHandler) HandleFlows(w http.ResponseWriter, r *http.
 		}
 		writeEnvelope(w, r, http.StatusAccepted, flow)
 	default:
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 	}
+}
+
+func (h *EnvironmentRegistryHandler) handleListFlows(w http.ResponseWriter, r *http.Request) {
+	env := r.URL.Query().Get("env")
+	flows, err := h.svc.ListFlows(r.Context(), env)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(r, flows, func(f contracts.CrossEnvFlow) string { return f.ID }, middleware.BuildFilterHash("env="+env))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
 func (h *EnvironmentRegistryHandler) HandleFlowByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointFlowsPrefix)
 	if r.Method != http.MethodPost {
-		writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 		return
 	}
 	if strings.HasSuffix(path, ":approve") {
@@ -533,7 +575,7 @@ func (h *EnvironmentRegistryHandler) HandlePromotionByID(w http.ResponseWriter, 
 		writeEnvelope(w, r, http.StatusOK, promo)
 		return
 	}
-	writeProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 }
 
 func (h *EnvironmentRegistryHandler) handleApprovePromotion(w http.ResponseWriter, r *http.Request, id string) {

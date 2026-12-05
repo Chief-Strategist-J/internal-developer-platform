@@ -21,23 +21,39 @@ import (
 )
 
 type PolicyAsCodeRouter struct {
-	handler    *PolicyAsCodeHandler
-	rbacMiddle *middleware.RBACMiddleware
+	handler     *PolicyAsCodeHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewPolicyAsCodeRouter(h *PolicyAsCodeHandler, m *middleware.RBACMiddleware) *PolicyAsCodeRouter {
+	return NewPolicyAsCodeRouterWithIdempotency(h, m, nil)
+}
+
+func NewPolicyAsCodeRouterWithIdempotency(h *PolicyAsCodeHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *PolicyAsCodeRouter {
 	return &PolicyAsCodeRouter{
-		handler:    h,
-		rbacMiddle: m,
+		handler:     h,
+		rbacMiddle:  m,
+		idempMiddle: idemp,
 	}
 }
 
+func (r *PolicyAsCodeRouter) wrapIdem(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
+	if r.idempMiddle == nil {
+		return next
+	}
+	return r.idempMiddle.WrapRequired(routeTpl, next)
+}
+
 func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
-	collectionHandler := r.buildCollectionHandler()
-	subresourceHandler := r.buildSubresourceHandler()
+	collectionHandler := r.wrapIdem(constants.EndpointPolicies, r.buildCollectionHandler())
+	subresourceHandler := r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourceHandler())
 	admissionHandler := r.buildAdmissionHandler()
-	auditScanHandler := r.buildAuditScanHandler()
-	reconcileHandler := r.buildReconcileExceptionsHandler()
+	if r.idempMiddle != nil {
+		admissionHandler = r.idempMiddle.Wrap(admissionHandler)
+	}
+	auditScanHandler := r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler())
+	reconcileHandler := r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler())
 
 	if r.rbacMiddle != nil {
 		mux.HandleFunc(constants.EndpointPoliciesEvaluate, r.rbacMiddle.RequirePermission(
@@ -83,7 +99,7 @@ func (r *PolicyAsCodeRouter) buildCollectionHandler() http.HandlerFunc {
 		case http.MethodGet:
 			r.handler.ListActivePolicies(w, req)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	}
 }
@@ -115,7 +131,7 @@ func (r *PolicyAsCodeRouter) buildSubresourceHandler() http.HandlerFunc {
 			r.handler.GetPolicy(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	}
 }
 
@@ -125,7 +141,7 @@ func (r *PolicyAsCodeRouter) buildAdmissionHandler() http.HandlerFunc {
 			r.handler.EvaluateAdmission(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	}
 }
 
@@ -135,7 +151,7 @@ func (r *PolicyAsCodeRouter) buildAuditScanHandler() http.HandlerFunc {
 			r.handler.ExecuteAuditScan(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	}
 }
 
@@ -145,6 +161,6 @@ func (r *PolicyAsCodeRouter) buildReconcileExceptionsHandler() http.HandlerFunc 
 			r.handler.ReconcileExceptions(w, req)
 			return
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	}
 }

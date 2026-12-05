@@ -81,7 +81,7 @@ func (h *DeploymentStrategiesHandler) HandleStartRollout(w http.ResponseWriter, 
 			if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
 				status = appErr.StatusCode
 			}
-			middleware.WriteProblem(w, r, status, "ROLLOUT_START_FAILED", err.Error())
+			middleware.WriteDomainError(w, r, err, status)
 			return err
 		}
 		middleware.WriteSuccessEnvelope(w, r, http.StatusAccepted, exec)
@@ -94,7 +94,7 @@ func (h *DeploymentStrategiesHandler) HandleGetRollout(w http.ResponseWriter, r 
 		meta := middleware.ExtractIngressMetadata(r)
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 		if len(parts) < 3 {
-			middleware.WriteProblem(w, r, http.StatusBadRequest, "INVALID_PATH", "missing executionId")
+			middleware.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "missing executionId")
 			return nil
 		}
 		executionID := parts[len(parts)-1]

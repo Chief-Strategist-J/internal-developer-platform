@@ -55,7 +55,7 @@ func (h *DisasterRecoveryHandler) HandlePlans(w http.ResponseWriter, r *http.Req
 		case http.MethodGet:
 			h.listPlans(w, r, ctx, meta)
 		default:
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		}
 		return nil
 	})
@@ -83,7 +83,7 @@ func (h *DisasterRecoveryHandler) HandleSinglePlan(w http.ResponseWriter, r *htt
 			return nil
 		}
 
-		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
 }
@@ -92,7 +92,7 @@ func (h *DisasterRecoveryHandler) HandleDeclareIncident(w http.ResponseWriter, r
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.declare_incident", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 			return nil
 		}
 
@@ -124,7 +124,7 @@ func (h *DisasterRecoveryHandler) HandleApproveIncident(w http.ResponseWriter, r
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.approve_incident", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 			return nil
 		}
 
@@ -160,7 +160,7 @@ func (h *DisasterRecoveryHandler) HandleFailovers(w http.ResponseWriter, r *http
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.failovers", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 			return nil
 		}
 
@@ -210,7 +210,7 @@ func (h *DisasterRecoveryHandler) HandleSingleFailover(w http.ResponseWriter, r 
 			return nil
 		}
 
-		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
 }
@@ -227,7 +227,7 @@ func (h *DisasterRecoveryHandler) HandleFailback(w http.ResponseWriter, r *http.
 		}
 
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 			return nil
 		}
 
@@ -272,7 +272,7 @@ func (h *DisasterRecoveryHandler) HandleDatasets(w http.ResponseWriter, r *http.
 			return nil
 		}
 
-		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
 }
@@ -289,7 +289,7 @@ func (h *DisasterRecoveryHandler) HandleDrills(w http.ResponseWriter, r *http.Re
 		}
 
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 			return nil
 		}
 
@@ -329,7 +329,7 @@ func (h *DisasterRecoveryHandler) HandleRestores(w http.ResponseWriter, r *http.
 		}
 
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 			return nil
 		}
 
@@ -361,7 +361,7 @@ func (h *DisasterRecoveryHandler) HandleEvidence(w http.ResponseWriter, r *http.
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.evidence", func(ctx context.Context) error {
 		if r.Method != http.MethodGet {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodGet)
 			return nil
 		}
 
@@ -380,7 +380,7 @@ func (h *DisasterRecoveryHandler) HandleBreakglass(w http.ResponseWriter, r *htt
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.breakglass", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
 			return nil
 		}
 
@@ -447,7 +447,12 @@ func (h *DisasterRecoveryHandler) listPlans(w http.ResponseWriter, r *http.Reque
 		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, r, meta, http.StatusOK, plans)
+	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), plans, func(p contracts.DRPlanRecord) string { return p.ID }, middleware.BuildFilterHash("plans"))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return
+	}
+	h.writeSuccess(w, pageReq, meta, http.StatusOK, paged)
 }
 
 func (h *DisasterRecoveryHandler) getPlan(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, planID string) {

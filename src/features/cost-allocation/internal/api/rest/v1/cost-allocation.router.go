@@ -38,20 +38,20 @@ func (r *CostAllocationRouter) guard(action authz.Action, next http.HandlerFunc)
 	return r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, next)
 }
 
-func (r *CostAllocationRouter) wrapUnsafe(next http.HandlerFunc) http.HandlerFunc {
+func (r *CostAllocationRouter) wrapUnsafe(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
 	if r.idempMiddle == nil {
 		return next
 	}
-	return r.idempMiddle.Wrap(next)
+	return r.idempMiddle.WrapRequired(routeTpl, next)
 }
 
 func (r *CostAllocationRouter) RegisterRoutes(mux *http.ServeMux) {
-	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateRun))
+	create := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCostAllocationRuns, r.handler.HandleCreateRun))
 	read := r.guard(authz.ActionRead, r.handler.HandleRunSubresource)
-	write := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleRunSubresource))
+	write := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCostAllocationRunsPrefix, r.handler.HandleRunSubresource))
 	mux.HandleFunc(constants.EndpointCostAllocationRuns, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 			return
 		}
 		create(w, req)

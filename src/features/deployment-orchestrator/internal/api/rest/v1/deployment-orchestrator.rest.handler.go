@@ -92,8 +92,13 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), runs, func(run contracts.DeploymentRun) string { return run.ID }, middleware.BuildFilterHash("tenant_id="+tenantID))
+		if pErr != nil {
+			middleware.WriteDomainError(w, r.WithContext(ctx), pErr, http.StatusBadRequest)
+			return nil
+		}
 		setSpanHeader(w, ctx)
-		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, runs)
+		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }

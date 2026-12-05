@@ -89,7 +89,7 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 func (r *EnvironmentManagementRouter) guardMethod(method string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != method {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, method)
 			return
 		}
 		next(w, req)

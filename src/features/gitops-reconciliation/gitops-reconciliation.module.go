@@ -29,11 +29,12 @@ import (
 )
 
 type ModuleDeps struct {
-	DB             *sql.DB
-	Config         *config.AppConfig
-	ResilienceCfg  resilience.ResilienceConfig
-	RBACMiddleware *middleware.RBACMiddleware
-	TaskLeasePort  TaskLeaseBridge
+	DB                    *sql.DB
+	Config                *config.AppConfig
+	ResilienceCfg         resilience.ResilienceConfig
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	TaskLeasePort         TaskLeaseBridge
 }
 
 type taskLeasePortAdapter struct {
@@ -83,7 +84,7 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 		svc.SetTaskLeasePort(&taskLeasePortAdapter{bridge: deps.TaskLeasePort})
 	}
 	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, deps.Config.ArgoCD.WebhookSecret)
-	router := restv1.NewGitOpsReconciliationRouter(handler, deps.RBACMiddleware)
+	router := restv1.NewGitOpsReconciliationRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	var lcs []kernel.Lifecycle
 	if deps.DB != nil {
 		lcs = append(lcs, gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second))
