@@ -10,7 +10,6 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -18,6 +17,7 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -31,18 +31,16 @@ func NewDeploymentOrchestratorHandler(svc *service.DeploymentOrchestratorService
 	return &DeploymentOrchestratorHandler{svc: svc}
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+func setSpanHeader(w http.ResponseWriter, ctx context.Context) {
+	w.Header().Set("X-Span-Id", instrument.SpanID(ctx))
 }
 
-func setTraceHeaders(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Trace-Id", instrument.TraceID(r.Context()))
-	w.Header().Set("X-Span-Id", instrument.SpanID(r.Context()))
-}
-
-func writeDomainError(w http.ResponseWriter, r *http.Request, err error, run *contracts.DeploymentRun) {
+func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
+	setSpanHeader(w, r.Context())
+	if _, ok := errors.AsApplicationError(err); ok {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return
+	}
 	status := http.StatusBadRequest
 	switch {
 	case errors.IsNotFoundError(err):
@@ -56,19 +54,19 @@ func writeDomainError(w http.ResponseWriter, r *http.Request, err error, run *co
 	case strings.Contains(err.Error(), "unavailable"):
 		status = http.StatusServiceUnavailable
 	}
-	setTraceHeaders(w, r)
-	body := map[string]any{"success": false, "statusCode": status, "error": err.Error()}
-	if run != nil {
-		body["data"] = run
-	}
-	writeJSON(w, status, body)
+	middleware.WriteDomainError(w, r, err, status)
 }
 
 func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.create.handler", func(ctx context.Context) error {
 		var req contracts.DeployRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeDomainError(w, r, errors.NewValidationError("invalid JSON payload"), nil)
+		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
+			setSpanHeader(w, ctx)
+			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			return nil
+		}
+		if err := middleware.VerifyPrincipalMatch(r, req.TenantID); err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
 		instrument.SetAttrs(ctx,
@@ -77,15 +75,11 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 		)
 		run, err := h.svc.StartDeployment(ctx, req)
 		if err != nil {
-			writeDomainError(w, r, err, &run)
+			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		setTraceHeaders(w, r)
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"success":    true,
-			"statusCode": http.StatusCreated,
-			"data":       run,
-		})
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusCreated, run)
 		return nil
 	})
 }
@@ -95,15 +89,11 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 		runs, err := h.svc.ListRuns(ctx, tenantID)
 		if err != nil {
-			writeDomainError(w, r, err, nil)
+			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		setTraceHeaders(w, r)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"success":    true,
-			"statusCode": http.StatusOK,
-			"data":       runs,
-		})
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, runs)
 		return nil
 	})
 }
@@ -112,21 +102,17 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseW
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.get.handler", func(ctx context.Context) error {
 		runID := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)
 		if runID == "" || strings.Contains(runID, "/") {
-			writeDomainError(w, r, errors.NewValidationError("invalid deployment run id"), nil)
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid deployment run id"))
 			return nil
 		}
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 		run, err := h.svc.GetRun(ctx, tenantID, runID)
 		if err != nil {
-			writeDomainError(w, r, err, nil)
+			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		setTraceHeaders(w, r)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"success":    true,
-			"statusCode": http.StatusOK,
-			"data":       run,
-		})
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, run)
 		return nil
 	})
 }

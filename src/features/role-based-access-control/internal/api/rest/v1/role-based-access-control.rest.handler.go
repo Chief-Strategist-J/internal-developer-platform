@@ -21,7 +21,6 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	stdErrors "errors"
 	"net/http"
 	"strings"
@@ -33,7 +32,6 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/types"
 )
 
 const rbacHandlerSpanPrefix = "rbac.handler"
@@ -389,9 +387,15 @@ func (h *RBACHandler) ClaimExclusiveRoleBinding(w http.ResponseWriter, r *http.R
 }
 
 func (h *RBACHandler) decodeClosedJSON(r *http.Request, dst interface{}) error {
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(dst)
+	status, code, err := middleware.DecodeStrictJSON(r, dst)
+	if err == nil {
+		return nil
+	}
+	return &sharedErrors.ApplicationError{
+		StatusCode:    status,
+		CanonicalCode: code,
+		Message:       err.Error(),
+	}
 }
 
 func extractSubjectIDFromRequest(r *http.Request) string {
@@ -416,32 +420,12 @@ func extractGrantIDFromRequest(r *http.Request) string {
 	return ""
 }
 
-func (h *RBACHandler) emitSuccess(w http.ResponseWriter, r *http.Request, status int, data interface{}, start time.Time) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, r.Header.Get(constants.HeaderTraceparent))
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    true,
-		StatusCode: status,
-		Data:       data,
-		Meta:       buildResponseMeta(r, start),
-	})
+func (h *RBACHandler) emitSuccess(w http.ResponseWriter, r *http.Request, status int, data interface{}, _ time.Time) {
+	middleware.WriteSuccessEnvelope(w, r, status, data)
 }
 
-func (h *RBACHandler) emitDecisionDenied(w http.ResponseWriter, r *http.Request, decision rbacContracts.EvaluationResult, start time.Time) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, r.Header.Get(constants.HeaderTraceparent))
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: http.StatusForbidden,
-		Data:       decision,
-		Error: &types.ResponseError{
-			Code:    constants.ErrCodeForbidden,
-			Message: decision.Reason,
-		},
-		Meta: buildResponseMeta(r, start),
-	})
+func (h *RBACHandler) emitDecisionDenied(w http.ResponseWriter, r *http.Request, decision rbacContracts.EvaluationResult, _ time.Time) {
+	middleware.WriteProblem(w, r, http.StatusForbidden, constants.ErrCodeForbidden, decision.Reason)
 }
 
 func (h *RBACHandler) emitFailure(w http.ResponseWriter, r *http.Request, err error, start time.Time) {
@@ -467,33 +451,11 @@ func (h *RBACHandler) emitFailureWithStatus(w http.ResponseWriter, r *http.Reque
 	h.emitFailureWithStatusAndRetry(w, r, status, errCode, message, status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable, start)
 }
 
-func (h *RBACHandler) emitFailureWithStatusAndRetry(w http.ResponseWriter, r *http.Request, status int, errCode string, message string, retryable bool, start time.Time) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, r.Header.Get(constants.HeaderTraceparent))
+func (h *RBACHandler) emitFailureWithStatusAndRetry(w http.ResponseWriter, r *http.Request, status int, errCode string, message string, _ bool, _ time.Time) {
 	if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
 		w.Header().Set(constants.HeaderRetryAfter, "1")
 	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Error: &types.ResponseError{
-			Code:      errCode,
-			Message:   message,
-			Retryable: retryable,
-		},
-		Meta: buildResponseMeta(r, start),
-	})
-}
-
-func buildResponseMeta(r *http.Request, start time.Time) types.ResponseMeta {
-	return types.ResponseMeta{
-		RequestID:       r.Header.Get(constants.HeaderXRequestID),
-		CorrelationID:   r.Header.Get(constants.HeaderXCorrelationID),
-		Timestamp:       time.Now().UTC().Format(time.RFC3339),
-		ExecutionTimeMs: time.Since(start).Milliseconds(),
-		APIVersion:      "v1",
-	}
+	middleware.WriteProblem(w, r, status, errCode, message)
 }
 
 func (h *RBACHandler) completeRequest(ctx context.Context, route string, status int, err error) {

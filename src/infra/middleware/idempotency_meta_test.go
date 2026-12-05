@@ -13,9 +13,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
-	"internal-developer-platform/src/shared/types"
+	"internal-developer-platform/src/shared/errors"
 )
 
 func TestWriteIdempotencyError_PopulatesMetaAndEchoHeaders(t *testing.T) {
@@ -25,14 +26,17 @@ func TestWriteIdempotencyError_PopulatesMetaAndEchoHeaders(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeIdempotencyError(rec, req, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "idempotency key reused with different payload")
 
-	var env types.ApiResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+	if !strings.Contains(rec.Header().Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("expected application/problem+json content type, got %s", rec.Header().Get("Content-Type"))
+	}
+	var prob errors.ProblemDetails
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if env.Meta.RequestID != "req-9" || env.Meta.CorrelationID != "corr-9" || env.Meta.Timestamp == "" || env.Meta.APIVersion == "" {
-		t.Fatalf("meta not populated: %+v", env.Meta)
+	if prob.RequestID != "req-9" || prob.Code != "VALIDATION_FAILED" || prob.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("problem not populated: %+v", prob)
 	}
-	if rec.Header().Get("x-request-id") != "req-9" {
-		t.Fatalf("x-request-id not echoed: %v", rec.Header())
+	if rec.Header().Get("x-request-id") != "req-9" || rec.Header().Get("x-correlation-id") != "corr-9" {
+		t.Fatalf("headers not echoed: %v", rec.Header())
 	}
 }

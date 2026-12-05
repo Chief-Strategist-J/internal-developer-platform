@@ -12,7 +12,6 @@ package restv1
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
@@ -32,17 +31,16 @@ func NewSelfServiceProvisioningHandler(svc *service.SelfServiceProvisioningServi
 
 func (h *SelfServiceProvisioningHandler) ProvisionCluster(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.provision", func(ctx context.Context) error {
-		start := time.Now()
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
-		spec, err := contracts.DecodeClusterSpec(r.Body)
-		if err != nil {
+		var spec contracts.ClusterSpec
+		if status, code, err := middleware.DecodeStrictJSON(r, &spec); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid cluster provision payload",
-				observability.String("error.type", constants.ErrCodeValidationFailed),
-				observability.Int("http.status_code", http.StatusBadRequest),
+				observability.String("error.type", code),
+				observability.Int("http.status_code", status),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
 		rec, err := h.svc.ProvisionCluster(ctx, spec)
@@ -53,26 +51,27 @@ func (h *SelfServiceProvisioningHandler) ProvisionCluster(w http.ResponseWriter,
 				observability.Int("http.status_code", status),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, status, code, err.Error())
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		return contracts.WriteSuccessEnvelope(w, http.StatusCreated, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, rec)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, rec)
+		return nil
 	})
 }
 
 func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.get", func(ctx context.Context) error {
-		start := time.Now()
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
 		if clusterID == "" {
 			clusters, listErr := h.svc.ListClusters(ctx, meta.TenantID)
 			if listErr != nil {
-				contracts.WriteErrorEnvelope(w, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
+				middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
 				return listErr
 			}
-			return contracts.WriteSuccessEnvelope(w, http.StatusOK, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, clusters)
+			middleware.WriteSuccessEnvelope(w, r, http.StatusOK, clusters)
+			return nil
 		}
 		rec, err := h.svc.GetCluster(ctx, clusterID)
 		if err != nil {
@@ -82,16 +81,16 @@ func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *ht
 				observability.String("cluster_id", clusterID),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusNotFound, constants.ErrCodeNotFound, err.Error())
+			middleware.WriteProblem(w, r, http.StatusNotFound, constants.ErrCodeNotFound, err.Error())
 			return err
 		}
-		return contracts.WriteSuccessEnvelope(w, http.StatusOK, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, rec)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, rec)
+		return nil
 	})
 }
 
 func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.validate_posture", func(ctx context.Context) error {
-		start := time.Now()
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
@@ -103,26 +102,26 @@ func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, 
 				observability.String("cluster_id", clusterID),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusNotFound, constants.ErrCodeNotFound, err.Error())
+			middleware.WriteProblem(w, r, http.StatusNotFound, constants.ErrCodeNotFound, err.Error())
 			return err
 		}
-		return contracts.WriteSuccessEnvelope(w, http.StatusOK, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, report)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, report)
+		return nil
 	})
 }
 
 func (h *SelfServiceProvisioningHandler) ProvisionResource(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cloudresource.provision", func(ctx context.Context) error {
-		start := time.Now()
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
-		spec, err := contracts.DecodeWorkloadIdentitySpec(r.Body)
-		if err != nil {
+		var spec contracts.WorkloadIdentitySpec
+		if status, code, err := middleware.DecodeStrictJSON(r, &spec); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid cloud resource payload",
-				observability.String("error.type", constants.ErrCodeValidationFailed),
-				observability.Int("http.status_code", http.StatusBadRequest),
+				observability.String("error.type", code),
+				observability.Int("http.status_code", status),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
 		res, err := h.svc.ProvisionWorkloadIdentity(ctx, spec)
@@ -133,26 +132,26 @@ func (h *SelfServiceProvisioningHandler) ProvisionResource(w http.ResponseWriter
 				observability.Int("http.status_code", status),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, status, code, err.Error())
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		return contracts.WriteSuccessEnvelope(w, http.StatusCreated, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, res)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, res)
+		return nil
 	})
 }
 
 func (h *SelfServiceProvisioningHandler) ReconcileLedger(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cloudresource.reconcile", func(ctx context.Context) error {
-		start := time.Now()
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
-		req, err := contracts.DecodeReconcileLedgerRequest(r.Body)
-		if err != nil {
+		var req contracts.ReconcileLedgerRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid reconcile ledger payload",
-				observability.String("error.type", constants.ErrCodeValidationFailed),
-				observability.Int("http.status_code", http.StatusBadRequest),
+				observability.String("error.type", code),
+				observability.Int("http.status_code", status),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
 		report, err := h.svc.ReconcileLedger(ctx, req.ActiveWorkloadIDs)
@@ -162,10 +161,11 @@ func (h *SelfServiceProvisioningHandler) ReconcileLedger(w http.ResponseWriter, 
 				observability.Int("http.status_code", http.StatusInternalServerError),
 				observability.String("error", err.Error()),
 			)
-			contracts.WriteErrorEnvelope(w, http.StatusInternalServerError, constants.ErrCodeInternalError, err.Error())
+			middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, err.Error())
 			return err
 		}
-		return contracts.WriteSuccessEnvelope(w, http.StatusOK, meta.Traceparent, meta.RequestID, meta.CorrelationID, start, report)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, report)
+		return nil
 	})
 }
 

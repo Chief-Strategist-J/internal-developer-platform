@@ -18,7 +18,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,6 +27,7 @@ import (
 
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/service"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
@@ -66,6 +66,7 @@ func extractIngressMeta(r *http.Request) utils.IngressMetadata {
 		tenantID = "default"
 	}
 	return utils.IngressMetadata{
+		TraceID:        instrument.TraceID(r.Context()),
 		Traceparent:    strings.TrimSpace(r.Header.Get("traceparent")),
 		RequestID:      reqID,
 		CorrelationID:  corrID,
@@ -93,12 +94,14 @@ func setResponseHeaders(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 
 func writeEnvelopeSuccess(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, status int, data any, etagVersion int64) {
 	setResponseHeaders(w, r, meta, etagVersion)
+	if (status == http.StatusCreated || status == http.StatusAccepted) && r != nil {
+		w.Header().Set("Location", r.URL.Path)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(types.ApiResponse{
 		Success:    true,
 		StatusCode: status,
 		Data:       data,
-		Error:      nil,
 		Meta:       utils.BuildResponseMeta(meta),
 	})
 }
@@ -106,14 +109,12 @@ func writeEnvelopeSuccess(w http.ResponseWriter, r *http.Request, meta utils.Ing
 func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, statusOverride int, err error) error {
 	status := http.StatusBadRequest
 	code := "BAD_REQUEST"
-	retryable := false
 	msg := err.Error()
 
 	if appErr, ok := err.(*errors.ApplicationError); ok {
 		status = appErr.StatusCode
 		code = appErr.CanonicalCode
 		msg = appErr.Message
-		retryable = appErr.Retryable
 	} else {
 		switch {
 		case errors.IsNotFoundError(err):
@@ -130,7 +131,7 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 			code = "FORBIDDEN"
 		}
 	}
-	if statusOverride > 0 {
+	if statusOverride > 0 && status != http.StatusUnsupportedMediaType {
 		status = statusOverride
 		if statusOverride == http.StatusPreconditionFailed {
 			code = "PRECONDITION_FAILED"
@@ -153,33 +154,21 @@ func writeEnvelopeError(w http.ResponseWriter, r *http.Request, meta utils.Ingre
 		)
 	}
 
-	setResponseHeaders(w, r, meta, 0)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Data:       nil,
-		Error: &types.ResponseError{
-			Code:      code,
-			Message:   msg,
-			Retryable: retryable,
-		},
-		Meta: utils.BuildResponseMeta(meta),
-	})
+	w.Header().Set("X-Span-Id", instrument.SpanID(r.Context()))
+	middleware.WriteProblem(w, r, status, code, msg)
 	return err
 }
 
 func decodeClosedJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return errors.NewValidationError("invalid or disallowed fields in JSON body: " + err.Error())
+	status, code, err := middleware.DecodeStrictJSON(r, dst)
+	if err == nil {
+		return nil
 	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return errors.NewValidationError("trailing data after JSON object")
+	return &errors.ApplicationError{
+		StatusCode:    status,
+		CanonicalCode: code,
+		Message:       err.Error(),
 	}
-	return nil
 }
 
 func parseIfMatchVersion(ifMatch string) (int64, bool) {

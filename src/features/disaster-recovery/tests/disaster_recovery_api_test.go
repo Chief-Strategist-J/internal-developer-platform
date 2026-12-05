@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
 	"internal-developer-platform/src/shared/constants"
+	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -239,9 +240,9 @@ func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	if wNilDB.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 Internal Server Error for uninitialized DB, got %d", wNilDB.Code)
 	}
-	var errResp types.ApiResponse
+	var errResp appErrors.ProblemDetails
 	_ = json.Unmarshal(wNilDB.Body.Bytes(), &errResp)
-	if errResp.Error == nil || errResp.Error.Message != "internal server error" {
-		t.Fatalf("expected sanitized 500 message, got %+v", errResp.Error)
+	if errResp.Detail != "internal server error" {
+		t.Fatalf("expected sanitized 500 message, got %+v", errResp)
 	}
 }

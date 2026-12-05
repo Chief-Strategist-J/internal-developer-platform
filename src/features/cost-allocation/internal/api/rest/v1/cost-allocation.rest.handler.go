@@ -19,7 +19,6 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"net/http"
 	"strings"
@@ -29,8 +28,6 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/types"
-	"internal-developer-platform/src/shared/utils"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -52,40 +49,36 @@ func mapPathToRunAction(path string) (runID, action string) {
 }
 
 func (h *CostAllocationHandler) HandleCreateRun(w http.ResponseWriter, r *http.Request) {
-	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.create_run", func(ctx context.Context) error {
 		var input contracts.AllocationInput
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil {
-			return writeFailure(ctx, w, meta, errors.NewValidationError(err.Error()), constants.ErrCodeInvalidPayload, http.StatusBadRequest)
+		if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
+			return writeFailure(ctx, w, r, err, code, status)
 		}
 		allocation, err := h.svc.RunAllocation(ctx, input)
 		if err != nil {
-			return writeFailure(ctx, w, meta, err, "", 0)
+			return writeFailure(ctx, w, r, err, "", 0)
 		}
-		writeSuccess(ctx, w, meta, http.StatusCreated, allocation)
+		writeSuccess(ctx, w, r, http.StatusCreated, allocation)
 		return nil
 	})
 }
 
 func (h *CostAllocationHandler) HandleRunSubresource(w http.ResponseWriter, r *http.Request) {
-	meta := middleware.ExtractIngressMetadata(r)
 	runID, action := mapPathToRunAction(r.URL.Path)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.run_"+actionName(action, r.Method), func(ctx context.Context) error {
 		observability.AnnotateSpan(ctx, attribute.String("cost.action", actionName(action, r.Method)))
 		switch {
 		case r.Method == http.MethodGet && action == "":
 			run, err := h.svc.GetRun(ctx, runID)
-			return finish(ctx, w, meta, run, err)
+			return finish(ctx, w, r, run, err)
 		case r.Method == http.MethodPost && action == "replay":
 			report, err := h.svc.ReplayRun(ctx, runID)
-			return finish(ctx, w, meta, report, err)
+			return finish(ctx, w, r, report, err)
 		case r.Method == http.MethodPost && action == "publish":
 			allocation, err := h.svc.PublishStatement(ctx, runID)
-			return finish(ctx, w, meta, allocation, err)
+			return finish(ctx, w, r, allocation, err)
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return nil
 	})
 }
@@ -97,29 +90,20 @@ func actionName(action, method string) string {
 	return action
 }
 
-func finish[T any](ctx context.Context, w http.ResponseWriter, meta utils.IngressMetadata, value T, err error) error {
+func finish[T any](ctx context.Context, w http.ResponseWriter, r *http.Request, value T, err error) error {
 	if err != nil {
-		return writeFailure(ctx, w, meta, err, "", 0)
+		return writeFailure(ctx, w, r, err, "", 0)
 	}
-	writeSuccess(ctx, w, meta, http.StatusOK, value)
+	writeSuccess(ctx, w, r, http.StatusOK, value)
 	return nil
 }
 
-func writeEchoHeaders(w http.ResponseWriter, meta utils.IngressMetadata) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	w.Header().Set(constants.HeaderXCorrelationID, meta.CorrelationID)
-}
-
-func writeSuccess[T any](ctx context.Context, w http.ResponseWriter, meta utils.IngressMetadata, status int, data T) {
+func writeSuccess[T any](ctx context.Context, w http.ResponseWriter, r *http.Request, status int, data T) {
 	observability.AnnotateSpan(ctx, attribute.String("cost.outcome", "ok"), attribute.Int("http.response.status_code", status))
-	writeEchoHeaders(w, meta)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{Success: true, StatusCode: status, Data: data, Meta: utils.BuildResponseMeta(meta)})
+	middleware.WriteSuccessEnvelope(w, r, status, data)
 }
 
-func writeFailure(ctx context.Context, w http.ResponseWriter, meta utils.IngressMetadata, err error, code string, status int) error {
+func writeFailure(ctx context.Context, w http.ResponseWriter, r *http.Request, err error, code string, status int) error {
 	var appErr *errors.ApplicationError
 	if !stderrors.As(err, &appErr) {
 		appErr = errors.NewInternalError("internal error", err)
@@ -132,9 +116,6 @@ func writeFailure(ctx context.Context, w http.ResponseWriter, meta utils.Ingress
 	}
 	observability.AnnotateSpan(ctx, attribute.String("cost.outcome", "rejected"), attribute.Int("http.response.status_code", status),
 		attribute.String("cost.reject_reason", appErr.Message))
-	writeEchoHeaders(w, meta)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{Success: false, StatusCode: status,
-		Error: &types.ResponseError{Code: code, Message: appErr.Message, Retryable: appErr.Retryable}, Meta: utils.BuildResponseMeta(meta)})
+	middleware.WriteProblem(w, r, status, code, appErr.Message)
 	return err
 }

@@ -10,46 +10,57 @@ package contracts
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
 
 	"internal-developer-platform/src/shared/constants"
+	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
-func DecodeClusterSpec(body io.Reader) (ClusterSpec, error) {
-	var spec ClusterSpec
+func decodeClosedJSON(body io.Reader, dst interface{}) error {
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
-	err := dec.Decode(&spec)
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing JSON payload")
+	}
+	return nil
+}
+
+func DecodeClusterSpec(body io.Reader) (ClusterSpec, error) {
+	var spec ClusterSpec
+	err := decodeClosedJSON(body, &spec)
 	return spec, err
 }
 
 func DecodeWorkloadIdentitySpec(body io.Reader) (WorkloadIdentitySpec, error) {
 	var spec WorkloadIdentitySpec
-	dec := json.NewDecoder(body)
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&spec)
+	err := decodeClosedJSON(body, &spec)
 	return spec, err
 }
 
 func DecodeReconcileLedgerRequest(body io.Reader) (ReconcileLedgerRequest, error) {
 	var req ReconcileLedgerRequest
-	dec := json.NewDecoder(body)
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&req)
+	err := decodeClosedJSON(body, &req)
 	return req, err
 }
 
 func WriteErrorEnvelope(w http.ResponseWriter, status int, code string, msg string) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
+	w.Header().Set(constants.HeaderContentType, "application/problem+json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Error:      &types.ResponseError{Code: code, Message: msg},
-	})
+	appErr := &appErrors.ApplicationError{
+		StatusCode:    status,
+		CanonicalCode: code,
+		Message:       msg,
+		Retryable:     status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable,
+	}
+	_ = json.NewEncoder(w).Encode(appErr.ToProblemDetails("", "", ""))
 }
 
 func WriteSuccessEnvelope(w http.ResponseWriter, status int, traceparent string, reqID string, corrID string, startedAt time.Time, data interface{}) error {

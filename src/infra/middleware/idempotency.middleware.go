@@ -26,8 +26,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/types"
-	"internal-developer-platform/src/shared/utils"
 )
 
 const (
@@ -209,21 +207,7 @@ func buildIdempotencyKey(r *http.Request, key string) string {
 }
 
 func writeIdempotencyError(w http.ResponseWriter, r *http.Request, status int, code string, msg string) {
-	meta := ExtractIngressMetadata(r)
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	w.Header().Set(constants.HeaderXCorrelationID, meta.CorrelationID)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Error: &types.ResponseError{
-			Code:    code,
-			Message: msg,
-		},
-		Meta: utils.BuildResponseMeta(meta),
-	})
+	WriteProblem(w, r, status, code, msg)
 }
 
 type responseCaptureWriter struct {

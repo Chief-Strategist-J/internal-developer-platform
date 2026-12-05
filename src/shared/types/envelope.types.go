@@ -18,6 +18,7 @@ type RequestContext struct {
 }
 
 type ResponseMeta struct {
+	TraceID         string `json:"traceId"`
 	RequestID       string `json:"requestId"`
 	CorrelationID   string `json:"correlationId"`
 	CausationID     string `json:"causationId"`
@@ -44,6 +45,6 @@ type ApiResponse struct {
 	Success    bool           `json:"success"`
 	StatusCode int            `json:"statusCode"`
 	Data       interface{}    `json:"data"`
-	Error      *ResponseError `json:"error"`
+	Error      *ResponseError `json:"error,omitempty"`
 	Meta       ResponseMeta   `json:"meta"`
 }

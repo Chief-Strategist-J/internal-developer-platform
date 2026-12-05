@@ -34,6 +34,7 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/domain/rules"
 	"internal-developer-platform/src/infra/config"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -107,9 +108,12 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	if badRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 DisallowUnknownFields rejection, got %d body=%s", badRec.Code, badRec.Body.String())
 	}
-	badEnv := decodeEnvelope(t, badRec.Body.Bytes())
-	if badEnv.Success || badEnv.Error == nil {
-		t.Fatalf("expected error envelope on invalid JSON")
+	var prob sharedErrors.ProblemDetails
+	if err := json.Unmarshal(badRec.Body.Bytes(), &prob); err != nil {
+		t.Fatalf("failed to decode ProblemDetails: %v body=%s", err, badRec.Body.String())
+	}
+	if prob.Status != http.StatusBadRequest || prob.Code == "" || prob.RequestID == "" {
+		t.Fatalf("expected RFC 9457 ProblemDetails with status/code/requestId, got %+v", prob)
 	}
 
 	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{

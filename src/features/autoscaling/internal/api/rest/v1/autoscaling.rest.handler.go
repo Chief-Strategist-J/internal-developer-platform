@@ -18,14 +18,12 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"internal-developer-platform/src/features/autoscaling/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/types"
 	"internal-developer-platform/src/shared/utils"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -43,20 +41,20 @@ func (h *AutoscalingHandler) HandleEvaluatePlan(w http.ResponseWriter, r *http.R
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "autoscaling.api.evaluate_plan", func(ctx context.Context) error {
 		observability.AnnotateSpan(ctx, attribute.Bool("autoscaling.tenant_header_present", meta.TenantID != ""))
-		input, err := mapRequestToInput(r, meta)
+		input, status, code, err := mapRequestToInput(r, meta)
 		if err != nil {
-			annotateOutcome(ctx, "invalid_payload", http.StatusBadRequest, err)
-			writeErrorResponse(w, meta, http.StatusBadRequest, constants.ErrCodeInvalidPayload, err.Error())
+			annotateOutcome(ctx, "invalid_payload", status, err)
+			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
 		evaluation, err := h.svc.EvaluatePlan(ctx, input)
 		if err != nil {
 			annotateOutcome(ctx, "validation_failed", http.StatusUnprocessableEntity, err)
-			writeErrorResponse(w, meta, http.StatusUnprocessableEntity, constants.ErrCodeValidationFailed, err.Error())
+			middleware.WriteProblem(w, r, http.StatusUnprocessableEntity, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
 		annotateOutcome(ctx, evaluationOutcome(evaluation), http.StatusOK, nil)
-		writeSuccessResponse(w, meta, http.StatusOK, evaluation)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, evaluation)
 		return nil
 	})
 }
@@ -79,42 +77,14 @@ func annotateOutcome(ctx context.Context, outcome string, status int, cause erro
 	observability.AnnotateSpan(ctx, attrs...)
 }
 
-func mapRequestToInput(r *http.Request, meta utils.IngressMetadata) (contracts.EvaluatePlanInput, error) {
+func mapRequestToInput(r *http.Request, meta utils.IngressMetadata) (contracts.EvaluatePlanInput, int, string, error) {
 	var input contracts.EvaluatePlanInput
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
-		return contracts.EvaluatePlanInput{}, err
+	if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
+		if code == "VALIDATION_FAILED" {
+			code = constants.ErrCodeInvalidPayload
+		}
+		return contracts.EvaluatePlanInput{}, status, code, err
 	}
 	input.Plan.TenantID = meta.TenantID
-	return input, nil
-}
-
-func writeEchoHeaders(w http.ResponseWriter, meta utils.IngressMetadata) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	w.Header().Set(constants.HeaderXCorrelationID, meta.CorrelationID)
-}
-
-func writeSuccessResponse(w http.ResponseWriter, meta utils.IngressMetadata, status int, data contracts.Evaluation) {
-	writeEchoHeaders(w, meta)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    true,
-		StatusCode: status,
-		Data:       data,
-		Meta:       utils.BuildResponseMeta(meta),
-	})
-}
-
-func writeErrorResponse(w http.ResponseWriter, meta utils.IngressMetadata, status int, code, message string) {
-	writeEchoHeaders(w, meta)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.ApiResponse{
-		Success:    false,
-		StatusCode: status,
-		Error:      &types.ResponseError{Code: code, Message: message, Retryable: false},
-		Meta:       utils.BuildResponseMeta(meta),
-	})
+	return input, 0, "", nil
 }

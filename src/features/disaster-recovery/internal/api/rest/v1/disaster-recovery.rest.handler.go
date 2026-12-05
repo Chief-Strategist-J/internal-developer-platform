@@ -25,7 +25,6 @@ package restv1
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"net/http"
 	"strings"
@@ -36,7 +35,6 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/types"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -57,7 +55,7 @@ func (h *DisasterRecoveryHandler) HandlePlans(w http.ResponseWriter, r *http.Req
 		case http.MethodGet:
 			h.listPlans(w, r, ctx, meta)
 		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 		return nil
 	})
@@ -85,7 +83,7 @@ func (h *DisasterRecoveryHandler) HandleSinglePlan(w http.ResponseWriter, r *htt
 			return nil
 		}
 
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return nil
 	})
 }
@@ -94,29 +92,30 @@ func (h *DisasterRecoveryHandler) HandleDeclareIncident(w http.ResponseWriter, r
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.declare_incident", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.DeclareIncidentCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		inc, err := h.service.DeclareIncident(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusAccepted, inc)
+		inc, err := h.service.DeclareIncident(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusAccepted, inc)
 		return nil
 	})
 }
@@ -125,7 +124,7 @@ func (h *DisasterRecoveryHandler) HandleApproveIncident(w http.ResponseWriter, r
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.approve_incident", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
@@ -133,10 +132,7 @@ func (h *DisasterRecoveryHandler) HandleApproveIncident(w http.ResponseWriter, r
 		incidentID := strings.TrimSuffix(path, ":approve")
 
 		var cmd contracts.ApproveIncidentCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
@@ -144,14 +140,18 @@ func (h *DisasterRecoveryHandler) HandleApproveIncident(w http.ResponseWriter, r
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		inc, err := h.service.ApproveIncident(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusOK, inc)
+		inc, err := h.service.ApproveIncident(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusOK, inc)
 		return nil
 	})
 }
@@ -160,29 +160,30 @@ func (h *DisasterRecoveryHandler) HandleFailovers(w http.ResponseWriter, r *http
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.failovers", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.InitiateFailoverCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		op, err := h.service.InitiateFailover(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusAccepted, op)
+		op, err := h.service.InitiateFailover(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusAccepted, op)
 		return nil
 	})
 }
@@ -209,7 +210,7 @@ func (h *DisasterRecoveryHandler) HandleSingleFailover(w http.ResponseWriter, r 
 			return nil
 		}
 
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return nil
 	})
 }
@@ -226,29 +227,30 @@ func (h *DisasterRecoveryHandler) HandleFailback(w http.ResponseWriter, r *http.
 		}
 
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.ExecuteFailbackCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		op, err := h.service.ExecuteFailback(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusOK, op)
+		op, err := h.service.ExecuteFailback(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusOK, op)
 		return nil
 	})
 }
@@ -270,7 +272,7 @@ func (h *DisasterRecoveryHandler) HandleDatasets(w http.ResponseWriter, r *http.
 			return nil
 		}
 
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return nil
 	})
 }
@@ -287,29 +289,30 @@ func (h *DisasterRecoveryHandler) HandleDrills(w http.ResponseWriter, r *http.Re
 		}
 
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.RunDrillCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		rec, err := h.service.RunDrill(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusOK, rec)
+		rec, err := h.service.RunDrill(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusOK, rec)
 		return nil
 	})
 }
@@ -326,29 +329,30 @@ func (h *DisasterRecoveryHandler) HandleRestores(w http.ResponseWriter, r *http.
 		}
 
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.InitiateRestoreCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		rec, err := h.service.InitiateRestore(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusAccepted, rec)
+		rec, err := h.service.InitiateRestore(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusAccepted, rec)
 		return nil
 	})
 }
@@ -357,13 +361,13 @@ func (h *DisasterRecoveryHandler) HandleEvidence(w http.ResponseWriter, r *http.
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.evidence", func(ctx context.Context) error {
 		if r.Method != http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		path := strings.TrimPrefix(r.URL.Path, constants.EndpointDREvidencePrefix)
 		if path == "" || path == r.URL.Path {
-			w.WriteHeader(http.StatusBadRequest)
+			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "missing evidence runId")
 			return nil
 		}
 
@@ -376,44 +380,46 @@ func (h *DisasterRecoveryHandler) HandleBreakglass(w http.ResponseWriter, r *htt
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.breakglass", func(ctx context.Context) error {
 		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			middleware.WriteProblem(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return nil
 		}
 
 		var cmd contracts.ActivateBreakglassCommand
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cmd); err != nil {
-			h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
 
 		if cmd.TenantID == "" {
 			cmd.TenantID = meta.TenantID
 		}
-
-		rec, err := h.service.ActivateBreakglass(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, meta, err)
+		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+			h.writeError(ctx, w, r, meta, err)
 			return err
 		}
 
-		h.writeSuccess(w, meta, http.StatusOK, rec)
+		rec, err := h.service.ActivateBreakglass(ctx, cmd)
+		if err != nil {
+			h.writeError(ctx, w, r, meta, err)
+			return err
+		}
+
+		h.writeSuccess(w, r, meta, http.StatusOK, rec)
 		return nil
 	})
 }
 
 func (h *DisasterRecoveryHandler) createPlan(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata) {
 	var cmd contracts.CreateDRPlanCommand
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cmd); err != nil {
-		h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid closed-schema request payload"))
+	if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 		return
 	}
 
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
+	}
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return
 	}
 	if cmd.CorrelationID == "" {
 		cmd.CorrelationID = meta.CorrelationID
@@ -424,127 +430,125 @@ func (h *DisasterRecoveryHandler) createPlan(w http.ResponseWriter, r *http.Requ
 
 	plan, err := h.service.CreatePlan(ctx, cmd)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
 
-	h.writeSuccess(w, meta, http.StatusCreated, plan)
+	h.writeSuccess(w, r, meta, http.StatusCreated, plan)
 }
 
 func (h *DisasterRecoveryHandler) listPlans(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata) {
 	if err := contracts.ValidateTenantID(meta.TenantID); err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
 	plans, err := h.service.ListPlans(ctx, meta.TenantID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, plans)
+	h.writeSuccess(w, r, meta, http.StatusOK, plans)
 }
 
 func (h *DisasterRecoveryHandler) getPlan(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, planID string) {
 	plan, err := h.service.GetPlan(ctx, meta.TenantID, planID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, plan)
+	h.writeSuccess(w, r, meta, http.StatusOK, plan)
 }
 
 func (h *DisasterRecoveryHandler) getPlanRPO(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, planID string) {
 	rpo, err := h.service.GetPlanRPO(ctx, meta.TenantID, planID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, rpo)
+	h.writeSuccess(w, r, meta, http.StatusOK, rpo)
 }
 
 func (h *DisasterRecoveryHandler) getFailoverOperation(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, opID string) {
 	op, err := h.service.GetFailoverOperation(ctx, meta.TenantID, opID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, op)
+	h.writeSuccess(w, r, meta, http.StatusOK, op)
 }
 
 func (h *DisasterRecoveryHandler) getFailbackOperation(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, opID string) {
 	op, err := h.service.GetFailbackOperation(ctx, meta.TenantID, opID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, op)
+	h.writeSuccess(w, r, meta, http.StatusOK, op)
 }
 
 func (h *DisasterRecoveryHandler) getDrillRun(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, runID string) {
 	drill, err := h.service.GetDrillRun(ctx, runID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, drill)
+	h.writeSuccess(w, r, meta, http.StatusOK, drill)
 }
 
 func (h *DisasterRecoveryHandler) getEvidenceBundle(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, runID string) {
 	evidence, err := h.service.GetEvidenceBundle(ctx, runID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, evidence)
+	h.writeSuccess(w, r, meta, http.StatusOK, evidence)
 }
 
 func (h *DisasterRecoveryHandler) getRestoreOperation(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, opID string) {
 	restore, err := h.service.GetRestoreOperation(ctx, meta.TenantID, opID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, restore)
+	h.writeSuccess(w, r, meta, http.StatusOK, restore)
 }
 
 func (h *DisasterRecoveryHandler) checkReadiness(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, planID string) {
 	result, err := h.service.CheckReadiness(ctx, meta.TenantID, planID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, result)
+	h.writeSuccess(w, r, meta, http.StatusOK, result)
 }
 
 func (h *DisasterRecoveryHandler) approveFailover(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, opID string) {
 	var cmd contracts.ApproveFailoverCommand
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cmd); err != nil {
-		h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+	if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 		return
 	}
 
 	cmd.OperationID = opID
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
+	}
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return
 	}
 
 	op, err := h.service.ApproveAndExecuteFailover(ctx, cmd)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
 
-	h.writeSuccess(w, meta, http.StatusOK, op)
+	h.writeSuccess(w, r, meta, http.StatusOK, op)
 }
 
 func (h *DisasterRecoveryHandler) abortFailover(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, opID string) {
 	var cmd contracts.AbortFailoverCommand
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cmd); err != nil {
-		h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+	if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 		return
 	}
 
@@ -552,22 +556,23 @@ func (h *DisasterRecoveryHandler) abortFailover(w http.ResponseWriter, r *http.R
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
 	}
-
-	op, err := h.service.AbortFailover(ctx, cmd)
-	if err != nil {
-		h.writeError(ctx, w, meta, err)
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
 
-	h.writeSuccess(w, meta, http.StatusOK, op)
+	op, err := h.service.AbortFailover(ctx, cmd)
+	if err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return
+	}
+
+	h.writeSuccess(w, r, meta, http.StatusOK, op)
 }
 
 func (h *DisasterRecoveryHandler) fenceDataset(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, datasetID string) {
 	var cmd contracts.FenceDatasetCommand
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cmd); err != nil {
-		h.writeError(ctx, w, meta, appErrors.NewValidationError("invalid request body schema"))
+	if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 		return
 	}
 
@@ -575,56 +580,50 @@ func (h *DisasterRecoveryHandler) fenceDataset(w http.ResponseWriter, r *http.Re
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
 	}
-
-	epoch, err := h.service.FenceDataset(ctx, cmd)
-	if err != nil {
-		h.writeError(ctx, w, meta, err)
+	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
 
-	h.writeSuccess(w, meta, http.StatusOK, epoch)
+	epoch, err := h.service.FenceDataset(ctx, cmd)
+	if err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return
+	}
+
+	h.writeSuccess(w, r, meta, http.StatusOK, epoch)
 }
 
 func (h *DisasterRecoveryHandler) getDatasetEpoch(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, datasetID string) {
 	epoch, err := h.service.GetFencingEpoch(ctx, datasetID)
 	if err != nil {
-		h.writeError(ctx, w, meta, err)
+		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	h.writeSuccess(w, meta, http.StatusOK, epoch)
+	h.writeSuccess(w, r, meta, http.StatusOK, epoch)
 }
 
-func (h *DisasterRecoveryHandler) writeSuccess(w http.ResponseWriter, meta utils.IngressMetadata, statusCode int, data interface{}) {
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
+func (h *DisasterRecoveryHandler) decodeStrict(ctx context.Context, w http.ResponseWriter, r *http.Request, dst interface{}) error {
+	status, code, err := middleware.DecodeStrictJSON(r, dst)
+	if err == nil {
+		return nil
 	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
-	}
-	w.WriteHeader(statusCode)
-
-	resp := types.ApiResponse{
-		Success:    true,
-		StatusCode: statusCode,
-		Data:       data,
-		Meta:       utils.BuildResponseMeta(meta),
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (h *DisasterRecoveryHandler) writeError(ctx context.Context, w http.ResponseWriter, meta utils.IngressMetadata, err error) {
 	span := observability.CurrentSpan(ctx)
 	if span != nil && span.IsRecording() {
 		observability.RecordError(span, err)
 	}
+	middleware.WriteProblem(w, r, status, code, err.Error())
+	return err
+}
 
-	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if meta.Traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
-	}
-	if meta.RequestID != "" {
-		w.Header().Set(constants.HeaderXRequestID, meta.RequestID)
+func (h *DisasterRecoveryHandler) writeSuccess(w http.ResponseWriter, r *http.Request, _ utils.IngressMetadata, statusCode int, data interface{}) {
+	middleware.WriteSuccessEnvelope(w, r, statusCode, data)
+}
+
+func (h *DisasterRecoveryHandler) writeError(ctx context.Context, w http.ResponseWriter, r *http.Request, _ utils.IngressMetadata, err error) {
+	span := observability.CurrentSpan(ctx)
+	if span != nil && span.IsRecording() {
+		observability.RecordError(span, err)
 	}
 
 	statusCode := http.StatusInternalServerError
@@ -640,16 +639,5 @@ func (h *DisasterRecoveryHandler) writeError(ctx context.Context, w http.Respons
 			errMsg = appErr.Message
 		}
 	}
-
-	w.WriteHeader(statusCode)
-	resp := types.ApiResponse{
-		Success:    false,
-		StatusCode: statusCode,
-		Error: &types.ResponseError{
-			Code:    errCode,
-			Message: errMsg,
-		},
-		Meta: utils.BuildResponseMeta(meta),
-	}
-	_ = json.NewEncoder(w).Encode(resp)
+	middleware.WriteProblem(w, r, statusCode, errCode, errMsg)
 }

@@ -315,8 +315,8 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 	})
 	blockedRec := httptest.NewRecorder()
 	orchMux.ServeHTTP(blockedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
-	if !strings.Contains(blockedRec.Body.String(), "BLOCKED") {
-		t.Fatalf("expected orchestrator run BLOCKED before ci-trust approval, got %s", blockedRec.Body.String())
+	if blockedRec.Code != http.StatusForbidden || !strings.Contains(blockedRec.Body.String(), "ID-10 violation") {
+		t.Fatalf("expected orchestrator 403 ProblemDetails before ci-trust approval, got code=%d body=%s", blockedRec.Code, blockedRec.Body.String())
 	}
 
 	appRec := httptest.NewRecorder()
