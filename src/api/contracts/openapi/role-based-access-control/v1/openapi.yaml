@@ -1,0 +1,1447 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: role-based-access-control API'
+  version: 1.0.0
+paths:
+  /api/v1/auth/token:
+    post:
+      summary: Issue RBAC authentication token
+      operationId: issueAuthToken
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueTokenRequest'
+      responses:
+        '200':
+          description: Token successfully issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssueTokenResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Issue RBAC authentication token
+  /api/v1/auth/me:
+    get:
+      summary: Get caller identity from authentication context
+      operationId: getCallerIdentity
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Caller identity returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallerIdentityResponseWrapper'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get caller identity from authentication context
+  /api/v1/auth/revoke:
+    post:
+      summary: Revoke session or subject identity
+      operationId: revokeSession
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeSessionRequest'
+      responses:
+        '200':
+          description: Revocation acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeSessionResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke session or subject identity
+  /api/v1/auth/evaluate:
+    post:
+      summary: Evaluate RBAC authorization policy for subject
+      operationId: evaluatePolicy
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluatePolicyRequest'
+      responses:
+        '200':
+          description: Policy evaluation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluatePolicyResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Evaluate RBAC authorization policy for subject
+  /api/v1/rbac/sidecar/evaluate:
+    post:
+      summary: Evaluate authorization via local sidecar PDP (OPA/Cedar) with core
+        fallback
+      operationId: evaluateSidecarPDP
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - subject
+              - targetTenantId
+              - resource
+              - action
+              properties:
+                subject:
+                  type: object
+                targetTenantId:
+                  type: string
+                resource:
+                  type: string
+                action:
+                  type: string
+                targetEnvironment:
+                  type: string
+      responses:
+        '200':
+          description: Authorized
+        '403':
+          description: Access Denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Evaluate authorization via local sidecar PDP (OPA/Cedar) with core
+        fallback
+  /api/v1/rbac/least-privilege/analyze:
+    post:
+      summary: Analyze role permissions for unused or stale grants
+      operationId: analyzeLeastPrivilege
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - roles
+              - usage
+              properties:
+                roles:
+                  type: object
+                usage:
+                  type: array
+                  items:
+                    type: object
+                staleHours:
+                  type: integer
+      responses:
+        '200':
+          description: Least-privilege analysis report
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Analyze role permissions for unused or stale grants
+  /api/v1/rbac/least-privilege/prune:
+    post:
+      summary: Prune unused or stale permissions from role definitions
+      operationId: pruneLeastPrivilege
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - roles
+              - usage
+              properties:
+                roles:
+                  type: object
+                usage:
+                  type: array
+                  items:
+                    type: object
+                staleHours:
+                  type: integer
+      responses:
+        '200':
+          description: Pruned roles and least-privilege report
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Prune unused or stale permissions from role definitions
+  /api/v1/rbac/ebpf/enforce:
+    post:
+      summary: Enforce eBPF syscall and path policy against workload hook event
+      operationId: enforceEBPFHook
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - event
+              - policy
+              properties:
+                event:
+                  type: object
+                policy:
+                  type: object
+      responses:
+        '200':
+          description: Hook event permitted
+        '403':
+          description: Hook event blocked by eBPF policy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Enforce eBPF syscall and path policy against workload hook event
+  /api/v1/rbac/leases/evaluate:
+    post:
+      summary: Evaluate long-running task execution lease validity
+      operationId: evaluateTaskLease
+      parameters:
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tokenExpired:
+                  type: boolean
+                isIdempotentBatchStep:
+                  type: boolean
+                hasSignedTaskLease:
+                  type: boolean
+                leaseExpired:
+                  type: boolean
+                refreshSucceeded:
+                  type: boolean
+      responses:
+        '200':
+          description: Task lease valid or refreshed
+        '401':
+          description: Task lease expired or unrefreshable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Evaluate long-running task execution lease validity
+  /api/v1/rbac/jobs/evaluate-drift:
+    post:
+      summary: Evaluate async job queue drift and OIDC revocation status
+      operationId: evaluateAsyncJobDrift
+      parameters:
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - subjectId
+              - jti
+              - queueLatencySeconds
+              properties:
+                subjectId:
+                  type: string
+                jti:
+                  type: string
+                rawToken:
+                  type: string
+                queueLatencySeconds:
+                  type: integer
+      responses:
+        '200':
+          description: Async job permitted for execution
+        '403':
+          description: Async job discarded due to revocation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Evaluate async job queue drift and OIDC revocation status
+  /api/v1/rbac/sessions/stream:
+    get:
+      summary: Open a time-bounded streaming terminal session tracked by the socket
+        reaper
+      operationId: streamTerminalSession
+      parameters:
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Active SSE terminal session stream
+        '401':
+          description: Unauthenticated or expired session
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Missing infrastructure execute permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Open a time-bounded streaming terminal session tracked by the socket
+        reaper
+  /api/v1/rbac/authorize:
+    post:
+      summary: Authorize RBAC and ABAC evaluation request with decision caching and
+        audit outbox
+      operationId: authorizeRBAC
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluatePolicyRequest'
+      responses:
+        '200':
+          description: Authorization permitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluatePolicyResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Authorization denied
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Authorize RBAC and ABAC evaluation request with decision caching
+        and audit outbox
+  /api/v1/rbac/roles/validate-hierarchy:
+    post:
+      summary: Validate role inheritance hierarchy DAG and max nesting depth
+      operationId: validateRoleHierarchy
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidateRoleHierarchyRequest'
+      responses:
+        '200':
+          description: Role hierarchy DAG is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidateRoleHierarchyResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Cyclic dependency or depth exceeded
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Validate role inheritance hierarchy DAG and max nesting depth
+  /api/v1/auth/jit/grants:
+    post:
+      summary: Request Just-In-Time (JIT) access grant
+      operationId: requestJITAccess
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessGrantRequest'
+      responses:
+        '201':
+          description: JIT access grant created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGrantRecordResponse'
+        '400':
+          description: Validation error or ceiling exceeded
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden - nodes/proxy or unauthorized approver
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Request Just-In-Time (JIT) access grant
+    get:
+      summary: List active JIT access grants
+      operationId: listActiveGrants
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List of active access grants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGrantListResponse'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List active JIT access grants
+  /api/v1/auth/jit/grants/{id}/revoke:
+    post:
+      summary: Revoke active JIT access grant
+      operationId: revokeJITAccess
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Grant revocation acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeSessionResponseWrapper'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke active JIT access grant
+  /api/v1/auth/bindings:
+    get:
+      summary: List user role bindings for subject and tenant
+      operationId: getUserBindings
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: subjectId
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Subject role bindings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSuccess'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List user role bindings for subject and tenant
+    post:
+      summary: Bind role to subject in tenant
+      operationId: bindUserRole
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subjectId
+              - tenantId
+              - roleName
+              additionalProperties: false
+              properties:
+                subjectId:
+                  type: string
+                tenantId:
+                  type: string
+                roleName:
+                  type: string
+      responses:
+        '201':
+          description: Role binding created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSuccess'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Bind role to subject in tenant
+    delete:
+      summary: Unbind role from subject in tenant
+      operationId: unbindUserRole
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subjectId
+              - tenantId
+              - roleName
+              additionalProperties: false
+              properties:
+                subjectId:
+                  type: string
+                tenantId:
+                  type: string
+                roleName:
+                  type: string
+      responses:
+        '200':
+          description: Role binding removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSuccess'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Unbind role from subject in tenant
+  /api/v1/auth/bindings/claim:
+    post:
+      summary: Atomically claim an exclusive unassigned role binding
+      operationId: claimExclusiveRoleBinding
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subjectId
+              - tenantId
+              - roleName
+              additionalProperties: false
+              properties:
+                subjectId:
+                  type: string
+                tenantId:
+                  type: string
+                roleName:
+                  type: string
+      responses:
+        '200':
+          description: Exclusive role binding claimed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSuccess'
+        '409':
+          description: Role binding already claimed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Atomically claim an exclusive unassigned role binding
+  /api/v1/auth/bindings/{subjectId}:
+    get:
+      summary: Get user role bindings by subject path parameter
+      operationId: getUserBindingsBySubject
+      parameters:
+      - name: subjectId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Subject role bindings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSuccess'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get user role bindings by subject path parameter
+components:
+  schemas:
+    AccessGrantListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessGrantRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    AccessGrantRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - subjectId
+      - targetNamespace
+      - role
+      - reason
+      - durationSeconds
+      - approvedBy
+      - status
+      - expiresAt
+      - idempotencyKey
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        subjectId:
+          type: string
+        targetNamespace:
+          type: string
+        role:
+          type: string
+        reason:
+          type: string
+          x-untrusted-content: true
+        durationSeconds:
+          type: integer
+        approvedBy:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+        expiresAt:
+          type: string
+          format: date-time
+        idempotencyKey:
+          type: string
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AccessGrantRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/AccessGrantRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    AccessGrantRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - subjectId
+      - targetNamespace
+      - role
+      - reason
+      - durationSeconds
+      - approverRole
+      - idempotencyKey
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        subjectId:
+          type: string
+        targetNamespace:
+          type: string
+        role:
+          type: string
+        reason:
+          type: string
+          x-untrusted-content: true
+        durationSeconds:
+          type: integer
+          minimum: 1
+          maximum: 14400
+        approverRole:
+          type: string
+        idempotencyKey:
+          type: string
+    CallerIdentityResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - subjectId
+      - tenantId
+      - roles
+      - issuer
+      - expiresAt
+      properties:
+        subjectId:
+          type: string
+        tenantId:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+        issuer:
+          type: string
+        expiresAt:
+          type: string
+    CallerIdentityResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/CallerIdentityResponse'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    EvaluatePolicyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - targetTenantId
+      - resource
+      - action
+      properties:
+        targetTenantId:
+          type: string
+        resource:
+          type: string
+        action:
+          type: string
+        targetEnvironment:
+          type: string
+        changeFreezeActive:
+          type: boolean
+        requireStepUpMfa:
+          type: boolean
+        resourceClassification:
+          type: string
+    EvaluatePolicyResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/EvaluationResult'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    EvaluationResult:
+      type: object
+      additionalProperties: false
+      required:
+      - granted
+      - reason
+      properties:
+        granted:
+          type: boolean
+        elevatedPermit:
+          type: boolean
+        reason:
+          type: string
+          x-untrusted-content: true
+        violationCode:
+          type: string
+    IssueTokenRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - subjectId
+      - tenantId
+      - roles
+      properties:
+        subjectId:
+          type: string
+        tenantId:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+        ttlSeconds:
+          type: integer
+    IssueTokenResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      - subjectId
+      - tenantId
+      - roles
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+        expiresIn:
+          type: integer
+        subjectId:
+          type: string
+        tenantId:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    IssueTokenResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/IssueTokenResponse'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    Permission:
+      type: object
+      additionalProperties: false
+      required:
+      - resource
+      - action
+      properties:
+        resource:
+          type: string
+        action:
+          type: string
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    RevokeSessionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        subjectId:
+          type: string
+        jti:
+          type: string
+        reason:
+          type: string
+          x-untrusted-content: true
+    RevokeSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      properties:
+        status:
+          type: string
+    RevokeSessionResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/RevokeSessionResponse'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ValidateRoleHierarchyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - edges
+      properties:
+        edges:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ValidateRoleHierarchyResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - valid
+      - message
+      properties:
+        valid:
+          type: boolean
+        message:
+          type: string
+          x-untrusted-content: true
+    ValidateRoleHierarchyResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/ValidateRoleHierarchyResponse'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'

@@ -1,0 +1,630 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: kubernetes-workload-provisioning API'
+  version: 1.0.0
+paths:
+  /api/v1/workloads:
+    post:
+      summary: Provision Kubernetes Workload
+      operationId: provisionKubernetesWorkload
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-idempotency-key
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkloadProvisionCommand'
+      responses:
+        '201':
+          description: Workload admitted and provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadProvisionResultResponse'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or transition error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Provision Kubernetes Workload
+  /api/v1/workloads/{id}:
+    get:
+      summary: Get workload provision by ID
+      operationId: getKubernetesWorkload
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Workload details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkloadProvisionRecordResponse'
+        '404':
+          description: Workload not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get workload provision by ID
+  /api/v1/workloads/timeline:
+    get:
+      summary: List workload incident timeline events
+      description: Lists incident timeline events for workloads with cursor pagination.
+      operationId: listWorkloadTimelineEvents
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Timeline events returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Record workload incident timeline event
+      description: Appends an incident timeline event for a workload idempotently.
+      operationId: recordWorkloadTimelineEvent
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '201':
+          description: Timeline event recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  schemas:
+    AuditLoggingConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        enableDataAccessLogs:
+          type: boolean
+        destinationBucket:
+          type: string
+        retentionDays:
+          type: integer
+        lockedRetention:
+          type: boolean
+        kmsKeyUri:
+          type: string
+        offNodeLogCollection:
+          type: boolean
+        piiScrubbingEnabled:
+          type: boolean
+    EgressRule:
+      type: object
+      additionalProperties: false
+      required:
+      - host
+      - port
+      - protocol
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+    GenericEnvelope:
+      type: object
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    MeshSecurityConfig:
+      type: object
+      additionalProperties: false
+      required:
+      - mtlsMode
+      properties:
+        mtlsMode:
+          type: string
+          enum:
+          - STRICT
+          - PERMISSIVE
+          - DISABLE
+        allowedPrincipals:
+          type: array
+          items:
+            type: string
+        allowedMethods:
+          type: array
+          items:
+            type: string
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    SecretVolumeMount:
+      type: object
+      additionalProperties: false
+      required:
+      - volumeName
+      - secretName
+      - mountPath
+      properties:
+        volumeName:
+          type: string
+        secretName:
+          type: string
+        mountPath:
+          type: string
+        subPath:
+          type: string
+        readOnly:
+          type: boolean
+    WorkloadProvisionCommand:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - serviceId
+      - namespace
+      - workloadName
+      - image
+      - cpuRequest
+      - cpuLimit
+      - memoryRequest
+      - memoryLimit
+      - replicas
+      - idempotencyKey
+      properties:
+        id:
+          type: string
+        publicId:
+          type: string
+        tenantId:
+          type: string
+        source:
+          type: string
+        externalId:
+          type: string
+        correlationId:
+          type: string
+        serviceId:
+          type: string
+        namespace:
+          type: string
+        workloadName:
+          type: string
+        image:
+          type: string
+        imagePullPolicy:
+          type: string
+        breakglassJustification:
+          type: string
+        cpuRequest:
+          type: string
+        cpuLimit:
+          type: string
+        memoryRequest:
+          type: string
+        memoryLimit:
+          type: string
+        replicas:
+          type: integer
+          minimum: 1
+          maximum: 100
+        strategy:
+          type: string
+          enum:
+          - CANARY
+          - ROLLING_UPDATE
+          - BLUE_GREEN
+        idempotencyKey:
+          type: string
+        approvedSpecHash:
+          type: string
+        approverRole:
+          type: string
+        secretMounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecretVolumeMount'
+        kmsKeyUri:
+          type: string
+        encryptedSecrets:
+          type: object
+          additionalProperties:
+            type: string
+        tlsHosts:
+          type: array
+          items:
+            type: string
+        meshSecurity:
+          $ref: '#/components/schemas/MeshSecurityConfig'
+        unsupportedMeshResources:
+          type: array
+          items:
+            type: string
+        egressRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/EgressRule'
+        auditLogging:
+          $ref: '#/components/schemas/AuditLoggingConfig'
+        onCallPager:
+          type: string
+        runbookUrl:
+          type: string
+        incidentTier:
+          type: string
+          enum:
+          - TIER_0
+          - TIER_1
+          - TIER_2
+          - TIER_3
+        costCenter:
+          type: string
+        requestedResources:
+          type: array
+          items:
+            type: string
+        disasterRecovery:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            primaryCluster:
+              type: string
+            standbyCluster:
+              type: string
+            standbyRegion:
+              type: string
+            topology:
+              type: string
+              enum:
+              - ACTIVE_PASSIVE
+              - ACTIVE_ACTIVE
+            datasetFencingEnabled:
+              type: boolean
+            activeWriterCluster:
+              type: string
+    WorkloadProvisionRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - serviceId
+      - namespace
+      - workloadName
+      - cpuRequest
+      - cpuLimit
+      - memoryRequest
+      - memoryLimit
+      - replicas
+      - status
+      - idempotencyKey
+      - version
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+        publicId:
+          type: string
+        tenantId:
+          type: string
+        source:
+          type: string
+        externalId:
+          type: string
+        correlationId:
+          type: string
+        specHash:
+          type: string
+        approvedSpecHash:
+          type: string
+        approverRole:
+          type: string
+        imagePullPolicy:
+          type: string
+        breakglassJustification:
+          type: string
+        serviceId:
+          type: string
+        namespace:
+          type: string
+        workloadName:
+          type: string
+        cpuRequest:
+          type: string
+        cpuLimit:
+          type: string
+        memoryRequest:
+          type: string
+        memoryLimit:
+          type: string
+        replicas:
+          type: integer
+        strategy:
+          type: string
+        status:
+          type: string
+          enum:
+          - SUBMITTED
+          - VALIDATED
+          - ADMITTED
+          - ACTIVE
+          - REJECTED
+        enableDataAccessLogs:
+          type: boolean
+        auditDestinationBucket:
+          type: string
+        auditRetentionDays:
+          type: integer
+        auditLockedRetention:
+          type: boolean
+        idempotencyKey:
+          type: string
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WorkloadProvisionRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/WorkloadProvisionRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    WorkloadProvisionResult:
+      type: object
+      additionalProperties: false
+      required:
+      - provision
+      - injectedSecurityContext
+      - injectedProbes
+      - pdbCreated
+      - message
+      properties:
+        provision:
+          $ref: '#/components/schemas/WorkloadProvisionRecord'
+        injectedSecurityContext:
+          type: boolean
+        injectedProbes:
+          type: boolean
+        pdbCreated:
+          type: boolean
+        message:
+          type: string
+          x-untrusted-content: true
+    WorkloadProvisionResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/WorkloadProvisionResult'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'

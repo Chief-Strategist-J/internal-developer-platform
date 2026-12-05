@@ -1,0 +1,294 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: deployment-orchestrator API'
+  version: 1.0.0
+paths:
+  /api/v1/deployments:
+    post:
+      summary: Trigger unified single-command deployment orchestration run
+      tags:
+      - deployment-orchestrator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentRunRequest'
+      responses:
+        '201':
+          description: Deployment orchestration run accepted or completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '400':
+          description: Invalid deployment specification
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Blocked by image-security or policy-as-code gate
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Trigger unified single-command deployment orchestration run
+      operationId: postApiV1Deployments
+    get:
+      summary: List deployment orchestration runs for tenant
+      tags:
+      - deployment-orchestrator
+      responses:
+        '200':
+          description: Deployment orchestration runs
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List deployment orchestration runs for tenant
+      operationId: getApiV1Deployments
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/deployments/{id}:
+    get:
+      summary: Get deployment orchestration run status and stage results
+      tags:
+      - deployment-orchestrator
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deployment orchestration run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '404':
+          description: Deployment run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get deployment orchestration run status and stage results
+      operationId: getApiV1DeploymentsId
+components:
+  schemas:
+    DeploymentRun:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenant_id
+      - service_name
+      - environment
+      - status
+      - stages
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        service_name:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        image_repository:
+          type: string
+        image_digest:
+          type: string
+        status:
+          type: string
+        endpoint_url:
+          type: string
+        failure_reason:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeploymentStageResult'
+    DeploymentRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - tenant_id
+      - service_name
+      - environment
+      - image_repository
+      - image_digest
+      properties:
+        tenant_id:
+          type: string
+        service_name:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        image_repository:
+          type: string
+        image_digest:
+          type: string
+        port:
+          type: integer
+        replicas:
+          type: integer
+        strategy:
+          type: string
+        wait:
+          type: boolean
+    DeploymentRunResponseWrapper:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/DeploymentRun'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    DeploymentStageResult:
+      type: object
+      additionalProperties: false
+      required:
+      - stage
+      - status
+      - duration_ms
+      properties:
+        stage:
+          type: string
+        status:
+          type: string
+        message:
+          type: string
+          x-untrusted-content: true
+        duration_ms:
+          type: integer
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string

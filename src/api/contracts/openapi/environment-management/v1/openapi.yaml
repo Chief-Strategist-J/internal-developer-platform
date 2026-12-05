@@ -1,0 +1,1097 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: environment-management API'
+  version: 1.0.0
+paths:
+  /api/v1/projects:initialize:
+    post:
+      summary: Initialize a new or existing GCP project via APIs only (CREATE_NEW
+        or ATTACH_EXISTING)
+      tags:
+      - environment-management
+      responses:
+        '201':
+          description: Project initialized and APIs enabled
+        '400':
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Missing orchestrator IAM permissions on existing project
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: GCP control-plane API unavailable (fail-closed)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Initialize a new or existing GCP project via APIs only (CREATE_NEW
+        or ATTACH_EXISTING)
+      operationId: postApiV1ProjectsInitialize
+  /api/v1/projects:
+    get:
+      summary: List initialized tenant projects
+      tags:
+      - environment-management
+      responses:
+        '200':
+          description: Tenant projects
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List initialized tenant projects
+      operationId: getApiV1Projects
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+  /v1/env-classes:
+    get:
+      operationId: listEnvClasses
+      summary: List environment classes from registry
+      tags:
+      - environment-management
+      responses:
+        '200':
+          description: Environment classes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List environment classes from registry
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      operationId: upsertEnvClass
+      summary: Create or update an environment class in registry
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentClass'
+      responses:
+        '200':
+          description: Environment class saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Validation or Idempotency-Key missing
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Create or update an environment class in registry
+    patch:
+      operationId: patchEnvClass
+      summary: Update an environment class in registry
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentClass'
+      responses:
+        '200':
+          description: Environment class updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Update an environment class in registry
+  /v1/env-types:
+    get:
+      operationId: listEnvTypes
+      summary: List environment types from registry
+      tags:
+      - environment-management
+      responses:
+        '200':
+          description: Environment types
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List environment types from registry
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      operationId: upsertEnvType
+      summary: Create or update an environment type in registry
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentType'
+      responses:
+        '200':
+          description: Environment type saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Create or update an environment type in registry
+    patch:
+      operationId: patchEnvType
+      summary: Update an environment type in registry
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvironmentType'
+      responses:
+        '200':
+          description: Environment type updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Update an environment type in registry
+  /v1/environments:plan:
+    post:
+      operationId: planEnvironment
+      summary: Dry-run environment creation or adoption plan
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEnvironmentRequest'
+      responses:
+        '200':
+          description: Computed environment plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '422':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Dry-run environment creation or adoption plan
+  /v1/environments:
+    get:
+      operationId: listEnvironments
+      summary: List environments
+      tags:
+      - environment-management
+      responses:
+        '200':
+          description: Environments list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List environments
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      operationId: createOrAdoptEnvironment
+      summary: Create or adopt an environment
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEnvironmentRequest'
+      responses:
+        '202':
+          description: Environment lifecycle operation accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '409':
+          description: Quota or conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Validation or adoption audit blocked
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Create or adopt an environment
+  /v1/environments/{env_uid}:
+    get:
+      operationId: getEnvironment
+      summary: Get environment details
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Environment record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '404':
+          description: Environment not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get environment details
+    patch:
+      operationId: updateEnvironment
+      summary: Add regions or update environment (If-Match required)
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEnvironmentRequest'
+      responses:
+        '200':
+          description: Environment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentManagementEnvelope'
+        '412':
+          description: Precondition failed (If-Match mismatch)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition required (If-Match missing)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Add regions or update environment (If-Match required)
+  /v1/environments/{env_uid}/audit:
+    get:
+      summary: Get adoption audit findings and posture verification result
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Environment audit report
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get adoption audit findings and posture verification result
+      operationId: getV1EnvironmentsEnv_uidAudit
+  /v1/environments/{env_uid}:retire:
+    post:
+      summary: Ordered environment teardown and project ID retirement
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Environment retirement initiated
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Ordered environment teardown and project ID retirement
+      operationId: postV1EnvironmentsEnv_uidRetire
+  /v1/environments/{env_uid}:terraform:
+    post:
+      summary: Render declarative Terraform configuration and import blocks
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Rendered Terraform configuration
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Render declarative Terraform configuration and import blocks
+      operationId: postV1EnvironmentsEnv_uidTerraform
+  /v1/environments/{env_uid}:plan-check:
+    post:
+      summary: Validate Terraform plan JSON resources against EM-16, EM-19, EC-E25
+        policies
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Plan policy checks passed
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Validate Terraform plan JSON resources against EM-16, EM-19, EC-E25
+        policies
+      operationId: postV1EnvironmentsEnv_uidPlanCheck
+  /v1/environments/{env_uid}:verify:
+    post:
+      summary: Verify cloud posture against baseline requirements
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Posture report returned
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Verify cloud posture against baseline requirements
+      operationId: postV1EnvironmentsEnv_uidVerify
+  /v1/environments/{env_uid}:drift:
+    post:
+      summary: Trigger read-only Terraform drift scan for environment
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Drift scan classification result
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Trigger read-only Terraform drift scan for environment
+      operationId: postV1EnvironmentsEnv_uidDrift
+  /v1/environments/{env_uid}:render-config:
+    post:
+      summary: Resolve 5-layer runtime configuration with cross-env literal guard
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Resolved configuration and secret store references
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Resolve 5-layer runtime configuration with cross-env literal guard
+      operationId: postV1EnvironmentsEnv_uidRenderConfig
+  /v1/environments/{env_uid}/promotions:
+    post:
+      summary: Request digest-only artifact promotion into target environment
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Promotion pending approvals
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Request digest-only artifact promotion into target environment
+      operationId: postV1EnvironmentsEnv_uidPromotions
+  /v1/environments/{env_uid}/access-requests:
+    post:
+      summary: Request time-bound PAM access grant for an environment
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '201':
+          description: Access grant created
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Request time-bound PAM access grant for an environment
+      operationId: postV1EnvironmentsEnv_uidAccessRequests
+  /v1/environments/{env_uid}/access:
+    get:
+      summary: List PAM access grants for an environment
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Access grants
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List PAM access grants for an environment
+      operationId: getV1EnvironmentsEnv_uidAccess
+  /v1/previews:
+    post:
+      summary: Provision an ephemeral preview environment with clamped TTL
+      tags:
+      - environment-management
+      responses:
+        '202':
+          description: Preview provisioned
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Provision an ephemeral preview environment with clamped TTL
+      operationId: postV1Previews
+  /v1/previews/{id}:extend:
+    post:
+      summary: Extend ephemeral preview TTL up to class ttl_max
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Preview extended
+        '422':
+          description: TTL beyond class maximum
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Extend ephemeral preview TTL up to class ttl_max
+      operationId: postV1PreviewsIdExtend
+  /v1/previews/{id}:
+    delete:
+      summary: Tear down ephemeral preview (DNS first)
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Preview teardown initiated
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Tear down ephemeral preview (DNS first)
+      operationId: deleteV1PreviewsId
+  /v1/flows:
+    get:
+      summary: List cross-environment flows
+      tags:
+      - environment-management
+      responses:
+        '200':
+          description: Cross-environment flows
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List cross-environment flows
+      operationId: getV1Flows
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+    post:
+      summary: Request a cross-environment flow
+      tags:
+      - environment-management
+      responses:
+        '202':
+          description: Flow pending approval
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Request a cross-environment flow
+      operationId: postV1Flows
+  /v1/flows/{id}:approve:
+    post:
+      summary: Approve cross-environment flow and render perimeter/IAM/mesh controls
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Flow approved
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve cross-environment flow and render perimeter/IAM/mesh controls
+      operationId: postV1FlowsIdApprove
+  /v1/flows/{id}:revoke:
+    post:
+      summary: Revoke cross-environment flow and remove rendered controls
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Flow revoked
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Revoke cross-environment flow and remove rendered controls
+      operationId: postV1FlowsIdRevoke
+  /v1/promotions/{id}:approve:
+    post:
+      summary: Approve promotion bound to plan hash
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Promotion approved
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Approve promotion bound to plan hash
+      operationId: postV1PromotionsIdApprove
+  /v1/promotions/{id}:rollout:
+    post:
+      summary: Execute or rollback promotion rollout
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Promotion rollout completed or rolled back
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Execute or rollback promotion rollout
+      operationId: postV1PromotionsIdRollout
+  /v1/promotions/{id}:
+    get:
+      summary: Get promotion status and gates
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Promotion record
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Get promotion status and gates
+      operationId: getV1PromotionsId
+components:
+  schemas:
+    CreateEnvironmentRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - tenant_ref
+      - app_ref
+      - type_ref
+      - mode
+      - regions
+      properties:
+        tenant_ref:
+          type: string
+        app_ref:
+          type: string
+        type_ref:
+          type: string
+        mode:
+          type: string
+          enum:
+          - create
+          - adopt
+        regions:
+          type: array
+          items:
+            type: string
+        requester:
+          type: string
+        requester_roles:
+          type: array
+          items:
+            type: string
+        data_classes:
+          type: array
+          items:
+            type: string
+        existing_project_ids:
+          type: object
+          additionalProperties:
+            type: string
+    EnvironmentClass:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - folder_id
+      - allowed_regions
+      - perimeter_id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        folder_id:
+          type: string
+        allowed_regions:
+          type: array
+          items:
+            type: string
+        perimeter_id:
+          type: string
+        shared_vpc_host_by_region:
+          type: object
+          additionalProperties:
+            type: string
+        approver_roles:
+          type: array
+          items:
+            type: string
+        freeze_calendar_ref:
+          type: string
+        ttl_max_seconds:
+          type: integer
+        data_policy:
+          type: string
+        guardrail_bundle_version:
+          type: string
+        max_quota_per_tenant:
+          type: integer
+        version:
+          type: integer
+    EnvironmentManagementEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          oneOf:
+          - type: object
+            additionalProperties: true
+          - type: array
+            items:
+              type: object
+              additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    EnvironmentType:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - class_ref
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        class_ref:
+          type: string
+        promotion_from:
+          type: array
+          items:
+            type: string
+        gates:
+          type: array
+          items:
+            type: string
+        required_apis:
+          type: array
+          items:
+            type: string
+        allow_emergency:
+          type: boolean
+        version:
+          type: integer
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    UpdateEnvironmentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        add_regions:
+          type: array
+          items:
+            type: string
+        data_classes:
+          type: array
+          items:
+            type: string

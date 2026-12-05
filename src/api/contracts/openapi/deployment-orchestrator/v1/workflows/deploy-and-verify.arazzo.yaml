@@ -1,0 +1,72 @@
+arazzo: 1.0.1
+info:
+  title: Deployment Orchestrator Trigger and Verification Workflow
+  version: 1.0.0
+  summary: Triggers a single-command deployment run, polls deployment run status, and verifies workload incident timeline state.
+sourceDescriptions:
+  - name: deployment-orchestrator-v1
+    url: ../openapi.yaml
+    type: openapi
+  - name: kubernetes-workload-v1
+    url: ../../../kubernetes-workload-provisioning/v1/openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: deploy-and-verify-run
+    summary: Trigger deployment run with idempotency key and poll status until terminal or ready.
+    inputs:
+      type: object
+      required: [tenantId, serviceName, namespace, environment, imageDigest]
+      properties:
+        tenantId:
+          type: string
+        serviceName:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        imageDigest:
+          type: string
+    steps:
+      - stepId: trigger-deployment
+        operationPath: deployment-orchestrator-v1#/paths/~1api~1v1~1deployments/post
+        parameters:
+          - name: Idempotency-Key
+            in: header
+            value: $inputs.tenantId-$inputs.serviceName-$inputs.environment
+        requestBody:
+          contentType: application/json
+          payload:
+            tenant_id: $inputs.tenantId
+            service_name: $inputs.serviceName
+            namespace: $inputs.namespace
+            environment: $inputs.environment
+            image_digest: $inputs.imageDigest
+        successCriteria:
+          - condition: $statusCode == 201 || $statusCode == 202
+        outputs:
+          deploymentId: $response.body#/data/id
+      - stepId: fetch-deployment-status
+        operationPath: deployment-orchestrator-v1#/paths/~1api~1v1~1deployments~1{id}/get
+        parameters:
+          - name: id
+            in: path
+            value: $steps.trigger-deployment.outputs.deploymentId
+          - name: tenant_id
+            in: query
+            value: $inputs.tenantId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          runStatus: $response.body#/data/status
+      - stepId: inspect-workload-timeline
+        operationPath: kubernetes-workload-v1#/paths/~1api~1v1~1workloads~1timeline/get
+        parameters:
+          - name: limit
+            in: query
+            value: 20
+        successCriteria:
+          - condition: $statusCode == 200
+    outputs:
+      deploymentId: $steps.trigger-deployment.outputs.deploymentId
+      status: $steps.fetch-deployment-status.outputs.runStatus

@@ -1,0 +1,85 @@
+arazzo: 1.0.1
+info:
+  title: Environment Management Provision and Promotion Lifecycle
+  version: 1.0.0
+  summary: Validates an environment plan, creates the environment idempotently, submits a digest promotion, and records dual-control approval.
+sourceDescriptions:
+  - name: environment-management-v1
+    url: ../openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: provision-and-promote-environment
+    summary: Plan, create, promote, and approve an environment across stages.
+    inputs:
+      type: object
+      required: [tenantRef, appRef, typeRef, region, targetEnvUid]
+      properties:
+        tenantRef:
+          type: string
+        appRef:
+          type: string
+        typeRef:
+          type: string
+        region:
+          type: string
+        targetEnvUid:
+          type: string
+    steps:
+      - stepId: plan-environment
+        operationPath: environment-management-v1#/paths/~1v1~1environments:plan/post
+        requestBody:
+          contentType: application/json
+          payload:
+            tenant_ref: $inputs.tenantRef
+            app_ref: $inputs.appRef
+            type_ref: $inputs.typeRef
+            region: $inputs.region
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          planHash: $response.body#/data/plan_hash
+      - stepId: create-environment
+        operationPath: environment-management-v1#/paths/~1v1~1environments/post
+        parameters:
+          - name: Idempotency-Key
+            in: header
+            value: $inputs.tenantRef-$inputs.appRef-create
+        requestBody:
+          contentType: application/json
+          payload:
+            tenant_ref: $inputs.tenantRef
+            app_ref: $inputs.appRef
+            type_ref: $inputs.typeRef
+            region: $inputs.region
+            plan_hash: $steps.plan-environment.outputs.planHash
+        successCriteria:
+          - condition: $statusCode == 202 || $statusCode == 201 || $statusCode == 200
+        outputs:
+          envUid: $response.body#/data/env_uid
+      - stepId: request-promotion
+        operationPath: environment-management-v1#/paths/~1v1~1environments~1{env_uid}~1promotions/post
+        parameters:
+          - name: env_uid
+            in: path
+            value: $steps.create-environment.outputs.envUid
+          - name: Idempotency-Key
+            in: header
+            value: $inputs.tenantRef-$inputs.appRef-promote
+        successCriteria:
+          - condition: $statusCode == 202 || $statusCode == 201
+        outputs:
+          promotionId: $response.body#/data/id
+      - stepId: approve-promotion
+        operationPath: environment-management-v1#/paths/~1v1~1promotions~1{id}:approve/post
+        parameters:
+          - name: id
+            in: path
+            value: $steps.request-promotion.outputs.promotionId
+          - name: Idempotency-Key
+            in: header
+            value: $inputs.tenantRef-approve-$steps.request-promotion.outputs.promotionId
+        successCriteria:
+          - condition: $statusCode == 200
+    outputs:
+      envUid: $steps.create-environment.outputs.envUid
+      promotionId: $steps.request-promotion.outputs.promotionId
