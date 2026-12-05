@@ -186,6 +186,84 @@ type EndpointsConfig struct {
 	Routes   map[string]RouteMap `yaml:"routes"`
 }
 
+type APIIdempotencyConfig struct {
+	RetentionSeconds  int `yaml:"retention_seconds"`
+	LeaseSeconds      int `yaml:"lease_seconds"`
+	RetryAfterSeconds int `yaml:"retry_after_seconds"`
+	KeyMaxLength      int `yaml:"key_max_length"`
+}
+
+type APIRequestIDConfig struct {
+	Format string `yaml:"format"`
+}
+
+type APITimestampConfig struct {
+	Precision string `yaml:"precision"`
+}
+
+type APILimitsConfig struct {
+	MaxBodyBytes  int64 `yaml:"max_body_bytes"`
+	MaxHeaderBytes int  `yaml:"max_header_bytes"`
+	MaxJSONDepth  int   `yaml:"max_json_depth"`
+	MaxArrayItems int   `yaml:"max_array_items"`
+}
+
+type APIRateLimitConfig struct {
+	PreAuthRPS        int `yaml:"pre_auth_rps"`
+	PreAuthBurst      int `yaml:"pre_auth_burst"`
+	PrincipalRPS      int `yaml:"principal_rps"`
+	PrincipalBurst    int `yaml:"principal_burst"`
+	AgentRPS          int `yaml:"agent_rps"`
+	AgentBurst        int `yaml:"agent_burst"`
+	RetryAfterSeconds int `yaml:"retry_after_seconds"`
+}
+
+type APIPageConfig struct {
+	DefaultLimit int `yaml:"default_limit"`
+	MaxLimit     int `yaml:"max_limit"`
+}
+
+type APIBatchConfig struct {
+	MaxItems int `yaml:"max_items"`
+}
+
+type APICORSConfig struct {
+	AllowedOrigins []string `yaml:"allowed_origins"`
+}
+
+type APIErrorsConfig struct {
+	MaxItems int `yaml:"max_items"`
+}
+
+type APITXConfig struct {
+	RetryBudget int `yaml:"retry_budget"`
+}
+
+type APIPlanConfig struct {
+	TTLSeconds int `yaml:"ttl_seconds"`
+}
+
+type APIDeprecationConfig struct {
+	MinSupportWindowDays int `yaml:"min_support_window_days"`
+	ZeroUsagePeriodDays  int `yaml:"zero_usage_period_days"`
+}
+
+type APIConfig struct {
+	ProblemBaseURI string               `yaml:"problem_base_uri"`
+	Idempotency    APIIdempotencyConfig `yaml:"idempotency"`
+	RequestID      APIRequestIDConfig   `yaml:"request_id"`
+	Timestamp      APITimestampConfig   `yaml:"timestamp"`
+	Limits         APILimitsConfig      `yaml:"limits"`
+	RateLimit      APIRateLimitConfig   `yaml:"ratelimit"`
+	Page           APIPageConfig        `yaml:"page"`
+	Batch          APIBatchConfig       `yaml:"batch"`
+	CORS           APICORSConfig        `yaml:"cors"`
+	Errors         APIErrorsConfig      `yaml:"errors"`
+	TX             APITXConfig          `yaml:"tx"`
+	Plan           APIPlanConfig        `yaml:"plan"`
+	Deprecation    APIDeprecationConfig `yaml:"deprecation"`
+}
+
 type AppConfig struct {
 	Environment   string              `yaml:"environment"`
 	Server        ServerConfig        `yaml:"server"`
@@ -203,6 +281,7 @@ type AppConfig struct {
 	DRCLI         DRCLIConfig         `yaml:"dr_cli"`
 	FeatureFlags  FeatureFlags        `yaml:"feature_flags"`
 	Endpoints     EndpointsConfig     `yaml:"endpoints"`
+	API           APIConfig           `yaml:"api"`
 }
 
 func LoadConfig(configPathOrDir string) (*AppConfig, error) {
@@ -429,6 +508,82 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 		cfg.Identity.ClientBearerToken = cfg.GCP.OAuthAccessToken
 	}
 	applyEnvMgmtOverrides(cfg)
+	applyAPIDefaults(cfg)
+}
+
+func applyAPIDefaults(cfg *AppConfig) {
+	if cfg.API.ProblemBaseURI == "" {
+		cfg.API.ProblemBaseURI = "https://errors.platform.internal/problems"
+	}
+	if cfg.API.Idempotency.RetentionSeconds <= 0 {
+		cfg.API.Idempotency.RetentionSeconds = 86400
+	}
+	if cfg.API.Idempotency.LeaseSeconds <= 0 {
+		cfg.API.Idempotency.LeaseSeconds = 30
+	}
+	if cfg.API.Idempotency.RetryAfterSeconds <= 0 {
+		cfg.API.Idempotency.RetryAfterSeconds = 1
+	}
+	if cfg.API.Idempotency.KeyMaxLength <= 0 {
+		cfg.API.Idempotency.KeyMaxLength = 128
+	}
+	if cfg.API.RequestID.Format == "" {
+		cfg.API.RequestID.Format = "^[A-Za-z0-9_.:-]{1,128}$"
+	}
+	if cfg.API.Timestamp.Precision == "" {
+		cfg.API.Timestamp.Precision = "millisecond"
+	}
+	if cfg.API.Limits.MaxBodyBytes <= 0 {
+		cfg.API.Limits.MaxBodyBytes = 1048576
+	}
+	if cfg.API.Limits.MaxHeaderBytes <= 0 {
+		cfg.API.Limits.MaxHeaderBytes = 65536
+	}
+	if cfg.API.Limits.MaxJSONDepth <= 0 {
+		cfg.API.Limits.MaxJSONDepth = 32
+	}
+	if cfg.API.Limits.MaxArrayItems <= 0 {
+		cfg.API.Limits.MaxArrayItems = 1000
+	}
+	if cfg.API.RateLimit.PreAuthRPS <= 0 {
+		cfg.API.RateLimit.PreAuthRPS = 200
+	}
+	if cfg.API.RateLimit.PreAuthBurst <= 0 {
+		cfg.API.RateLimit.PreAuthBurst = 400
+	}
+	if cfg.API.RateLimit.PrincipalRPS <= 0 {
+		cfg.API.RateLimit.PrincipalRPS = 100
+	}
+	if cfg.API.RateLimit.PrincipalBurst <= 0 {
+		cfg.API.RateLimit.PrincipalBurst = 200
+	}
+	if cfg.API.RateLimit.AgentRPS <= 0 {
+		cfg.API.RateLimit.AgentRPS = 60
+	}
+	if cfg.API.RateLimit.AgentBurst <= 0 {
+		cfg.API.RateLimit.AgentBurst = 120
+	}
+	if cfg.API.RateLimit.RetryAfterSeconds <= 0 {
+		cfg.API.RateLimit.RetryAfterSeconds = 1
+	}
+	if cfg.API.Page.DefaultLimit <= 0 {
+		cfg.API.Page.DefaultLimit = 50
+	}
+	if cfg.API.Page.MaxLimit <= 0 {
+		cfg.API.Page.MaxLimit = 200
+	}
+	if cfg.API.Batch.MaxItems <= 0 {
+		cfg.API.Batch.MaxItems = 100
+	}
+	if cfg.API.Errors.MaxItems <= 0 {
+		cfg.API.Errors.MaxItems = 50
+	}
+	if cfg.API.TX.RetryBudget <= 0 {
+		cfg.API.TX.RetryBudget = 3
+	}
+	if cfg.API.Plan.TTLSeconds <= 0 {
+		cfg.API.Plan.TTLSeconds = 900
+	}
 }
 
 func applyEnvMgmtOverrides(cfg *AppConfig) {
