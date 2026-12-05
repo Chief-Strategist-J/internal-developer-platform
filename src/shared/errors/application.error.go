@@ -2,8 +2,11 @@ package errors
 
 import (
 	stdErrors "errors"
+	"sort"
 	"strings"
 )
+
+const DefaultProblemBaseURI = "https://errors.platform.internal/problems"
 
 type ProblemFieldError struct {
 	Pointer string `json:"pointer,omitempty"`
@@ -21,7 +24,15 @@ type ProblemDetails struct {
 	Retryable bool                `json:"retryable"`
 	TraceID   string              `json:"traceId"`
 	RequestID string              `json:"requestId,omitempty"`
+	Existing  string              `json:"existing,omitempty"`
+	Truncated bool                `json:"truncated,omitempty"`
 	Errors    []ProblemFieldError `json:"errors,omitempty"`
+}
+
+type ProblemSpec struct {
+	Status    int
+	Title     string
+	Retryable bool
 }
 
 type ApplicationError struct {
@@ -30,68 +41,129 @@ type ApplicationError struct {
 	Message       string
 	Retryable     bool
 	RuleID        string
+	ExistingID    string
+	Fields        []ProblemFieldError
 }
 
 func (e *ApplicationError) Error() string {
 	return e.Message
 }
 
-func (e *ApplicationError) ToProblemDetails(instance, traceID, requestID string) ProblemDetails {
-	code := e.CanonicalCode
-	if code == "" {
-		code = "INTERNAL_ERROR"
+var catalogSpecs = map[string]ProblemSpec{
+	"VALIDATION_FAILED":       {Status: 400, Title: "Request validation failed", Retryable: false},
+	"IDEMPOTENCY_KEY_MISSING": {Status: 400, Title: "Idempotency-Key header is required", Retryable: false},
+	"CURSOR_INVALID":          {Status: 400, Title: "Pagination cursor is invalid", Retryable: false},
+	"API_VERSION_MISMATCH":    {Status: 400, Title: "Header X-Api-Version does not match route version", Retryable: false},
+	"UNAUTHENTICATED":         {Status: 401, Title: "Authentication credential missing or invalid", Retryable: false},
+	"FORBIDDEN":               {Status: 403, Title: "Operation not permitted for principal", Retryable: false},
+	"TENANT_MISMATCH":         {Status: 403, Title: "Request tenant or actor conflicts with verified credential", Retryable: false},
+	"NOT_FOUND":               {Status: 404, Title: "Requested resource was not found", Retryable: false},
+	"METHOD_NOT_ALLOWED":      {Status: 405, Title: "HTTP method not allowed on route", Retryable: false},
+	"NOT_ACCEPTABLE":          {Status: 406, Title: "Requested response media type not acceptable", Retryable: false},
+	"IDEMPOTENCY_IN_PROGRESS": {Status: 409, Title: "Idempotent request is already in progress", Retryable: true},
+	"STATE_CONFLICT":          {Status: 409, Title: "Resource state conflict", Retryable: false},
+	"DUPLICATE_RESOURCE":      {Status: 409, Title: "Resource with natural key already exists", Retryable: false},
+	"GONE":                    {Status: 410, Title: "Resource or API version is permanently gone", Retryable: false},
+	"PRECONDITION_FAILED":     {Status: 412, Title: "The resource changed since you read it", Retryable: false},
+	"PAYLOAD_TOO_LARGE":       {Status: 413, Title: "Request body exceeds declared size limit", Retryable: false},
+	"UNSUPPORTED_MEDIA_TYPE":  {Status: 415, Title: "Unsupported Content-Type media type", Retryable: false},
+	"IDEMPOTENCY_KEY_REUSED":  {Status: 422, Title: "Idempotency-Key reused with different request payload", Retryable: false},
+	"RULE_VIOLATED":           {Status: 422, Title: "Business or policy rule violated", Retryable: false},
+	"PLAN_LIMIT_REACHED":      {Status: 422, Title: "Plan or tenant quota limit reached", Retryable: false},
+	"PRECONDITION_REQUIRED":   {Status: 428, Title: "If-Match header is required for versioned write", Retryable: false},
+	"RATE_LIMITED":            {Status: 429, Title: "Request rate limit exceeded", Retryable: true},
+	"HEADERS_TOO_LARGE":       {Status: 431, Title: "Request header fields exceed declared size limit", Retryable: false},
+	"INTERNAL_ERROR":          {Status: 500, Title: "Unexpected internal server error", Retryable: false},
+	"DEPENDENCY_UNAVAILABLE":  {Status: 503, Title: "Downstream dependency unavailable", Retryable: true},
+	"OVERLOADED":              {Status: 503, Title: "Service temporarily overloaded", Retryable: true},
+	"DEADLINE_EXCEEDED":       {Status: 504, Title: "Request deadline exceeded before any effect started", Retryable: true},
+}
+
+func CatalogProblemSpec(code string) (ProblemSpec, bool) {
+	spec, ok := catalogSpecs[normalizeCatalogCode(code)]
+	return spec, ok
+}
+
+func normalizeCatalogCode(code string) string {
+	switch code {
+	case "", "INTERNAL_SERVER_ERROR":
+		return "INTERNAL_ERROR"
+	case "RESOURCE_NOT_FOUND":
+		return "NOT_FOUND"
+	case "CONFLICT":
+		return "STATE_CONFLICT"
+	case "UNAUTHORIZED":
+		return "UNAUTHENTICATED"
+	case "INVALID_PAYLOAD":
+		return "VALIDATION_FAILED"
+	case "DOWNSTREAM_UNAVAILABLE", "SERVICE_UNAVAILABLE":
+		return "DEPENDENCY_UNAVAILABLE"
+	case "DOWNSTREAM_RATE_LIMITED":
+		return "RATE_LIMITED"
+	default:
+		if _, ok := catalogSpecs[code]; ok {
+			return code
+		}
+		return "INTERNAL_ERROR"
 	}
-	var fieldErrs []ProblemFieldError
-	if e.RuleID != "" {
-		fieldErrs = []ProblemFieldError{{Detail: e.Message, Rule: e.RuleID}}
+}
+
+func (e *ApplicationError) ToProblemDetails(instance, traceID, requestID string) ProblemDetails {
+	return e.ToProblemDetailsWithConfig(DefaultProblemBaseURI, 50, instance, traceID, requestID)
+}
+
+func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems int, instance, traceID, requestID string) ProblemDetails {
+	code := normalizeCatalogCode(e.CanonicalCode)
+	spec, _ := catalogSpecs[code]
+	status := e.StatusCode
+	if status == 0 {
+		status = spec.Status
+	}
+	retryable := spec.Retryable || e.Retryable
+	if baseURI == "" {
+		baseURI = DefaultProblemBaseURI
+	}
+	fieldErrs, truncated := buildSortedFieldErrors(e, maxItems)
+	detail := e.Message
+	if status >= 500 && code == "INTERNAL_ERROR" {
+		detail = "internal server error"
 	}
 	return ProblemDetails{
-		Type:      "https://errors.platform.internal/problems/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
-		Title:     statusTitle(e.StatusCode),
-		Status:    e.StatusCode,
-		Detail:    e.Message,
+		Type:      strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
+		Title:     spec.Title,
+		Status:    status,
+		Detail:    detail,
 		Instance:  instance,
 		Code:      code,
-		Retryable: e.Retryable,
+		Retryable: retryable,
 		TraceID:   traceID,
 		RequestID: requestID,
+		Existing:  e.ExistingID,
+		Truncated: truncated,
 		Errors:    fieldErrs,
 	}
 }
 
-func statusTitle(code int) string {
-	switch code {
-	case 400:
-		return "Bad Request"
-	case 401:
-		return "Unauthorized"
-	case 403:
-		return "Forbidden"
-	case 404:
-		return "Not Found"
-	case 405:
-		return "Method Not Allowed"
-	case 409:
-		return "Conflict"
-	case 412:
-		return "Precondition Failed"
-	case 415:
-		return "Unsupported Media Type"
-	case 422:
-		return "Unprocessable Entity"
-	case 428:
-		return "Precondition Required"
-	case 429:
-		return "Too Many Requests"
-	case 502:
-		return "Bad Gateway"
-	case 503:
-		return "Service Unavailable"
-	case 504:
-		return "Gateway Timeout"
-	default:
-		return "Internal Server Error"
+func buildSortedFieldErrors(e *ApplicationError, maxItems int) ([]ProblemFieldError, bool) {
+	if len(e.Fields) == 0 && e.RuleID == "" {
+		return nil, false
 	}
+	out := make([]ProblemFieldError, 0, len(e.Fields)+1)
+	if len(e.Fields) > 0 {
+		out = append(out, e.Fields...)
+	} else {
+		out = append(out, ProblemFieldError{Detail: e.Message, Rule: e.RuleID})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Pointer == out[j].Pointer {
+			return out[i].Rule < out[j].Rule
+		}
+		return out[i].Pointer < out[j].Pointer
+	})
+	if maxItems > 0 && len(out) > maxItems {
+		return out[:maxItems], true
+	}
+	return out, false
 }
 
 func AsApplicationError(err error) (*ApplicationError, bool) {
@@ -103,103 +175,83 @@ func AsApplicationError(err error) (*ApplicationError, bool) {
 }
 
 func NewRuleViolationError(ruleID, message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    422,
-		CanonicalCode: "RULE_VIOLATED",
-		Message:       message,
-		Retryable:     false,
-		RuleID:        ruleID,
-	}
+	return &ApplicationError{StatusCode: 422, CanonicalCode: "RULE_VIOLATED", Message: message, RuleID: ruleID}
 }
 
 func NewPreconditionRequiredError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    428,
-		CanonicalCode: "PRECONDITION_REQUIRED",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 428, CanonicalCode: "PRECONDITION_REQUIRED", Message: message}
 }
 
 func NewPreconditionFailedError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    412,
-		CanonicalCode: "PRECONDITION_FAILED",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 412, CanonicalCode: "PRECONDITION_FAILED", Message: message}
 }
 
-func NewValidationError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    400,
-		CanonicalCode: "VALIDATION_FAILED",
-		Message:       message,
-		Retryable:     false,
-	}
+func NewValidationError(message string, fields ...ProblemFieldError) *ApplicationError {
+	return &ApplicationError{StatusCode: 400, CanonicalCode: "VALIDATION_FAILED", Message: message, Fields: fields}
+}
+
+func NewCursorInvalidError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 400, CanonicalCode: "CURSOR_INVALID", Message: message}
+}
+
+func NewAPIVersionMismatchError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 400, CanonicalCode: "API_VERSION_MISMATCH", Message: message}
+}
+
+func NewIdempotencyKeyMissingError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 400, CanonicalCode: "IDEMPOTENCY_KEY_MISSING", Message: message}
+}
+
+func NewIdempotencyInProgressError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 409, CanonicalCode: "IDEMPOTENCY_IN_PROGRESS", Message: message, Retryable: true}
+}
+
+func NewIdempotencyKeyReusedError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 422, CanonicalCode: "IDEMPOTENCY_KEY_REUSED", Message: message}
 }
 
 func NewNotFoundError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    404,
-		CanonicalCode: "RESOURCE_NOT_FOUND",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 404, CanonicalCode: "NOT_FOUND", Message: message}
 }
 
 func NewConflictError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    409,
-		CanonicalCode: "CONFLICT",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 409, CanonicalCode: "STATE_CONFLICT", Message: message}
+}
+
+func NewDuplicateResourceError(message, existingPublicID string) *ApplicationError {
+	return &ApplicationError{StatusCode: 409, CanonicalCode: "DUPLICATE_RESOURCE", Message: message, ExistingID: existingPublicID}
 }
 
 func NewUnauthorizedError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    401,
-		CanonicalCode: "UNAUTHORIZED",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 401, CanonicalCode: "UNAUTHENTICATED", Message: message}
 }
 
 func NewForbiddenError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    403,
-		CanonicalCode: "FORBIDDEN",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 403, CanonicalCode: "FORBIDDEN", Message: message}
+}
+
+func NewTenantMismatchError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 403, CanonicalCode: "TENANT_MISMATCH", Message: message}
+}
+
+func NewPlanLimitReachedError(ruleID, message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 422, CanonicalCode: "PLAN_LIMIT_REACHED", Message: message, RuleID: ruleID}
 }
 
 func NewDownstreamUnavailableError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    503,
-		CanonicalCode: "DOWNSTREAM_UNAVAILABLE",
-		Message:       message,
-		Retryable:     true,
-	}
+	return &ApplicationError{StatusCode: 503, CanonicalCode: "DEPENDENCY_UNAVAILABLE", Message: message, Retryable: true}
+}
+
+func NewOverloadedError(message string) *ApplicationError {
+	return &ApplicationError{StatusCode: 503, CanonicalCode: "OVERLOADED", Message: message, Retryable: true}
 }
 
 func NewDownstreamRateLimitedError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    429,
-		CanonicalCode: "DOWNSTREAM_RATE_LIMITED",
-		Message:       message,
-		Retryable:     true,
-	}
+	return &ApplicationError{StatusCode: 429, CanonicalCode: "RATE_LIMITED", Message: message, Retryable: true}
 }
 
 func NewDeadlineExceededError(message string) *ApplicationError {
-	return &ApplicationError{
-		StatusCode:    504,
-		CanonicalCode: "DEADLINE_EXCEEDED",
-		Message:       message,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 504, CanonicalCode: "DEADLINE_EXCEEDED", Message: message, Retryable: true}
 }
 
 func NewInternalError(message string, cause ...error) *ApplicationError {
@@ -207,12 +259,7 @@ func NewInternalError(message string, cause ...error) *ApplicationError {
 	if len(cause) > 0 && cause[0] != nil {
 		errMsg = message + ": " + cause[0].Error()
 	}
-	return &ApplicationError{
-		StatusCode:    500,
-		CanonicalCode: "INTERNAL_ERROR",
-		Message:       errMsg,
-		Retryable:     false,
-	}
+	return &ApplicationError{StatusCode: 500, CanonicalCode: "INTERNAL_ERROR", Message: errMsg}
 }
 
 func IsConflictError(err error) bool {
