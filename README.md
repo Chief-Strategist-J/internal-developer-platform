@@ -152,3 +152,6 @@ The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployme
 | **Pre-Deploy Gates** | `image-security`, `policy-as-code`, `disaster-recovery`, `health-checks` | `service-templates`, `secrets-management` |
 | **Provision & Rollout** | `environment-management`, `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, `deployment-strategies` | `infrastructure-as-code`, `automated-rollback` |
 | **Day-2 & Observability** | `autoscaling`, `cost-allocation` | `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` |
+
+chiefJ
+scaibu
