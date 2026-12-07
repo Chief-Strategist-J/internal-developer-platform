@@ -1,0 +1,13 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED POSTGRES SESSION PRELUDE QUERIES
+
+1. Purpose:
+   - Holds parameterized PostgreSQL session setting SQL used by db.pool.go.
+2. Invariants:
+   - Zero inline comments inside function bodies (C-01).
+*/
+package queries
+
+const (
+	SetCurrentTenantSessionSQL = `SELECT set_config('app.current_tenant_id', $1, true)`
+)

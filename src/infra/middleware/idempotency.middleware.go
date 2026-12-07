@@ -3,16 +3,16 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DISTRIBUTED IDEMPOTENCY MIDDLEWARE
 
 1. Purpose:
    - Enforces AP-41 storage-backed idempotency for mutating endpoints keyed by (principal_id, route_template, idempotency_key).
-   - Uses PostgreSQL (platform.idempotency_record) when *sql.DB is supplied, with Redis and fenced memory fallback for unit tests/offline mode.
-   - Emits 400 IDEMPOTENCY_KEY_MISSING, 409 IDEMPOTENCY_IN_PROGRESS + Retry-After, 422 IDEMPOTENCY_KEY_REUSED, and 202 pending_confirmation on post-effect 5xx.
+   - Delegates PostgreSQL persistence exclusively to db.PostgresIdempotencyStore with fail-closed 503 on store outage.
 2. Invariants:
-   - Zero inline comments inside function bodies.
-   - Preserves original request body before passing to downstream handlers.
+   - Zero SQL strings or *sql.DB queries in middleware; every function <= 30 lines and <= 5 parameters.
+   - Zero inline comments inside function bodies (C-01).
 */
 package middleware
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -24,14 +24,13 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-)
-
-const (
-	defaultRetentionTTL = 24 * time.Hour
-	defaultLockTTL      = 30 * time.Second
+	"internal-developer-platform/src/shared/types"
 )
 
 type idempotencyRecord struct {
@@ -46,11 +45,24 @@ type idempotencyRecord struct {
 	ExpiresAt   time.Time
 }
 
+type idempotencyStorePort interface {
+	Acquire(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error)
+	Complete(ctx context.Context, in types.IdempotencyCompleteInput)
+	MarkPending(ctx context.Context, scope types.IdempotencyScope, fence int64, opID string)
+	Release(ctx context.Context, scope types.IdempotencyScope, fence int64)
+}
+
+type idempExecCtx struct {
+	scope   types.IdempotencyScope
+	cfg     config.APIIdempotencyConfig
+	tracker *idempotencyTracker
+}
+
 type IdempotencyMiddleware struct {
 	mu          sync.Mutex
 	records     map[string]idempotencyRecord
 	redisClient *redis.Client
-	db          *sql.DB
+	store       idempotencyStorePort
 	apiCfg      config.APIIdempotencyConfig
 }
 
@@ -92,7 +104,7 @@ func NewIdempotencyMiddlewareWithRedis(client *redis.Client) *IdempotencyMiddlew
 	}
 }
 
-func NewIdempotencyMiddlewareWithStores(db *sql.DB, redisAddr string, apiCfg config.APIConfig) *IdempotencyMiddleware {
+func NewIdempotencyMiddlewareWithStores(sqlDB *sql.DB, redisAddr string, apiCfg config.APIConfig) *IdempotencyMiddleware {
 	var rdb *redis.Client
 	if redisAddr != "" {
 		rdb = redis.NewClient(&redis.Options{
@@ -105,27 +117,32 @@ func NewIdempotencyMiddlewareWithStores(db *sql.DB, redisAddr string, apiCfg con
 	if idempCfg.RetentionSeconds <= 0 {
 		idempCfg = CurrentAPIConfig().Idempotency
 	}
+	var pgStore idempotencyStorePort
+	if sqlDB != nil {
+		pgStore = db.NewPostgresIdempotencyStore(sqlDB)
+	}
 	return &IdempotencyMiddleware{
 		records:     make(map[string]idempotencyRecord),
 		redisClient: rdb,
-		db:          db,
+		store:       pgStore,
 		apiCfg:      idempCfg,
 	}
 }
 
 func (m *IdempotencyMiddleware) effectiveCfg() config.APIIdempotencyConfig {
+	def := CurrentAPIConfig().Idempotency
 	cfg := m.apiCfg
 	if cfg.RetentionSeconds <= 0 {
-		cfg = CurrentAPIConfig().Idempotency
+		cfg.RetentionSeconds = def.RetentionSeconds
 	}
 	if cfg.LeaseSeconds <= 0 {
-		cfg.LeaseSeconds = 30
+		cfg.LeaseSeconds = def.LeaseSeconds
 	}
 	if cfg.RetryAfterSeconds <= 0 {
-		cfg.RetryAfterSeconds = 1
+		cfg.RetryAfterSeconds = def.RetryAfterSeconds
 	}
 	if cfg.KeyMaxLength <= 0 {
-		cfg.KeyMaxLength = 128
+		cfg.KeyMaxLength = def.KeyMaxLength
 	}
 	return cfg
 }
@@ -138,205 +155,236 @@ func (m *IdempotencyMiddleware) WrapRequired(routeTemplate string, next http.Han
 	return m.wrapRoute(routeTemplate, true, next)
 }
 
+func (m *IdempotencyMiddleware) prepareScope(w http.ResponseWriter, r *http.Request, routeTpl string, required bool) (idempExecCtx, bool) {
+	rawKey, hasKey := extractIdempotencyKey(r)
+	if !hasKey {
+		if required && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
+			instrument.AddEvent(r.Context(), "idempotency.key_missing")
+			writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeIdempotencyKeyMissing, "Idempotency-Key header is required")
+		}
+		return idempExecCtx{cfg: m.effectiveCfg()}, false
+	}
+	cfg := m.effectiveCfg()
+	if rawKey == "" || len(rawKey) > cfg.KeyMaxLength {
+		writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "Idempotency-Key exceeds valid length bounds")
+		return idempExecCtx{}, false
+	}
+	tpl := routeTpl
+	if tpl == "" {
+		tpl = r.URL.Path
+	}
+	fp, err := computeRequestFingerprint(r, tpl)
+	if err != nil {
+		writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request payload")
+		return idempExecCtx{}, false
+	}
+	return idempExecCtx{
+		scope: types.IdempotencyScope{PrincipalID: resolveIdempotencyPrincipal(r), RouteTpl: tpl, Key: rawKey, Fingerprint: fp},
+		cfg:   cfg,
+	}, true
+}
+
 func (m *IdempotencyMiddleware) wrapRoute(routeTemplate string, required bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rawKey, hasKey := extractIdempotencyKey(r)
-		if !hasKey {
-			if required && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
-				writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeIdempotencyKeyMissing, "Idempotency-Key header is required")
-				return
+		execCtx, proceed := m.prepareScope(w, r, routeTemplate, required)
+		if !proceed {
+			if _, hasKey := extractIdempotencyKey(r); !hasKey && !(required && (r.Method == http.MethodPost || r.Method == http.MethodPatch)) {
+				next(w, r)
 			}
-			next(w, r)
 			return
 		}
-		cfg := m.effectiveCfg()
-		if rawKey == "" || len(rawKey) > cfg.KeyMaxLength {
-			writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "Idempotency-Key must be between 1 and 128 characters")
-			return
-		}
-		tpl := routeTemplate
-		if tpl == "" {
-			tpl = r.URL.Path
-		}
-		principalID := resolveIdempotencyPrincipal(r)
-		fp, err := computeRequestFingerprint(r, tpl)
-		if err != nil {
-			writeIdempotencyError(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request payload")
-			return
-		}
-
-		ctx, tracker := withIdempotencyTracker(r.Context())
-		req := r.WithContext(ctx)
-
-		if m.db != nil {
-			res, acquireErr := m.acquirePG(ctx, principalID, tpl, rawKey, fp, cfg)
-			if acquireErr == nil {
-				m.handlePGOutcome(w, req, next, principalID, tpl, rawKey, res, tracker)
-				return
+		_ = instrument.Span(r.Context(), "middleware.idempotency.wrap", func(sCtx context.Context) error {
+			ctx, tracker := withIdempotencyTracker(sCtx)
+			execCtx.tracker = tracker
+			req := r.WithContext(ctx)
+			if m.store != nil {
+				m.executeWithStore(w, req, next, execCtx)
+				return nil
 			}
-		}
-
-		compositeKey := buildIdempotencyKey(principalID, tpl, rawKey)
-		if m.redisClient != nil && m.handleRedis(w, req, next, compositeKey, fp, cfg, tracker) {
-			return
-		}
-		m.handleMemory(w, req, next, compositeKey, fp, cfg, tracker)
+			if m.redisClient != nil && m.redisClient.Ping(ctx).Err() == nil {
+				m.executeWithRedis(w, req, next, execCtx)
+				return nil
+			}
+			m.executeWithMemory(w, req, next, execCtx)
+			return nil
+		}, attribute.String("http.route", execCtx.scope.RouteTpl))
 	}
 }
 
-func (m *IdempotencyMiddleware) handlePGOutcome(
-	w http.ResponseWriter,
-	r *http.Request,
-	next http.HandlerFunc,
-	principalID, tpl, rawKey string,
-	res *pgAcquireResult,
-	tracker *idempotencyTracker,
-) {
-	switch res.outcome {
-	case pgOutcomeReplay:
-		writeReplayResponse(w, res.statusCode, res.headers, res.body)
-		return
-	case pgOutcomeInProgress:
-		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
-		return
-	case pgOutcomeReused:
-		writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, "idempotency key reused with different request payload")
-		return
-	case pgOutcomePendingConfirmation:
-		writePendingConfirmation(w, r, res.operationID)
+func (m *IdempotencyMiddleware) executeWithStore(w http.ResponseWriter, r *http.Request, next http.HandlerFunc, execCtx idempExecCtx) {
+	res, acquireErr := m.store.Acquire(r.Context(), execCtx.scope, execCtx.cfg)
+	if acquireErr != nil {
+		instrument.AddEvent(r.Context(), "idempotency.store_unavailable")
+		writeIdempotencyError(w, r, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, "idempotency store unavailable")
 		return
 	}
-
+	if !renderStorePreconditionOutcome(w, r, res) {
+		return
+	}
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
 	next(rec, r)
-	started, opID := tracker.snapshot()
+	started, opID := execCtx.tracker.snapshot()
 	if rec.statusCode >= 500 {
 		if started {
-			m.markPendingPG(r.Context(), principalID, tpl, rawKey, res.fence, opID)
+			m.store.MarkPending(r.Context(), execCtx.scope, res.Fence, opID)
 			return
 		}
-		m.releasePG(r.Context(), principalID, tpl, rawKey, res.fence)
+		m.store.Release(r.Context(), execCtx.scope, res.Fence)
 		return
 	}
-	m.completePG(r.Context(), principalID, tpl, rawKey, res.fence, rec.statusCode, extractAllowlistedHeaders(rec.Header()), append([]byte(nil), rec.body.Bytes()...), opID)
-}
-
-func (m *IdempotencyMiddleware) handleRedis(
-	w http.ResponseWriter,
-	r *http.Request,
-	next http.HandlerFunc,
-	compositeKey, fp string,
-	cfg config.APIIdempotencyConfig,
-	tracker *idempotencyTracker,
-) bool {
-	ctx := r.Context()
-	if m.redisClient.Ping(ctx).Err() != nil {
-		return false
-	}
-	redisKey := "idemp:" + compositeKey
-	recJSON, getErr := m.redisClient.Get(ctx, redisKey).Bytes()
-	if getErr == nil {
-		var rec idempotencyRecord
-		if json.Unmarshal(recJSON, &rec) == nil {
-			if rec.BodyHash != fp {
-				writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, "idempotency key reused with different request payload")
-				return true
-			}
-			switch rec.State {
-			case "in_progress":
-				writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
-			case "pending_confirmation":
-				writePendingConfirmation(w, r, rec.OperationID)
-			default:
-				writeReplayResponse(w, rec.StatusCode, rec.Headers, rec.Body)
-			}
-			return true
-		}
-	}
-	inFlight := idempotencyRecord{State: "in_progress", Fence: 1, BodyHash: fp, LeaseUntil: time.Now().UTC().Add(time.Duration(cfg.LeaseSeconds) * time.Second)}
-	inFlightBytes, _ := json.Marshal(inFlight)
-	acquired, setErr := m.redisClient.SetNX(ctx, redisKey, inFlightBytes, time.Duration(cfg.LeaseSeconds)*time.Second).Result()
-	if setErr == nil && !acquired {
-		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
-		return true
-	}
-	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
-	next(rec, r)
-	started, opID := tracker.snapshot()
-	if rec.statusCode >= 500 {
-		if started {
-			pending := idempotencyRecord{State: "pending_confirmation", Fence: 1, BodyHash: fp, OperationID: opID}
-			pendingBytes, _ := json.Marshal(pending)
-			_ = m.redisClient.Set(ctx, redisKey, pendingBytes, time.Duration(cfg.RetentionSeconds)*time.Second).Err()
-			return true
-		}
-		_ = m.redisClient.Del(ctx, redisKey).Err()
-		return true
-	}
-	finalRec := idempotencyRecord{
-		State:       "completed",
-		Fence:       1,
-		BodyHash:    fp,
+	m.store.Complete(r.Context(), types.IdempotencyCompleteInput{
+		Scope:       execCtx.scope,
+		Fence:       res.Fence,
 		StatusCode:  rec.statusCode,
 		Headers:     extractAllowlistedHeaders(rec.Header()),
 		Body:        append([]byte(nil), rec.body.Bytes()...),
 		OperationID: opID,
+	})
+}
+
+func renderStorePreconditionOutcome(w http.ResponseWriter, r *http.Request, res *types.IdempotencyAcquireResult) bool {
+	switch res.Outcome {
+	case types.IdempotencyOutcomeReplay:
+		instrument.AddEvent(r.Context(), "idempotency.hit_replay")
+		writeReplayResponse(w, res.StatusCode, res.Headers, res.Body)
+		return false
+	case types.IdempotencyOutcomeInProgress:
+		instrument.AddEvent(r.Context(), "idempotency.in_progress")
+		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
+		return false
+	case types.IdempotencyOutcomeReused:
+		instrument.AddEvent(r.Context(), "idempotency.key_reused")
+		writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, "idempotency key reused with different request payload")
+		return false
+	case types.IdempotencyOutcomePendingConfirmation:
+		instrument.AddEvent(r.Context(), "idempotency.pending_confirmation")
+		writePendingConfirmation(w, r, res.OperationID)
+		return false
+	default:
+		return true
 	}
-	finalBytes, _ := json.Marshal(finalRec)
-	_ = m.redisClient.Set(ctx, redisKey, finalBytes, time.Duration(cfg.RetentionSeconds)*time.Second).Err()
+}
+
+func (m *IdempotencyMiddleware) executeWithRedis(w http.ResponseWriter, r *http.Request, next http.HandlerFunc, execCtx idempExecCtx) {
+	ctx := r.Context()
+	redisKey := constants.IdempotencyRedisPrefix + buildIdempotencyKey(execCtx.scope)
+	if !m.tryAcquireRedis(w, r, redisKey, execCtx) {
+		return
+	}
+	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
+	next(rec, r)
+	m.finalizeRedis(ctx, redisKey, rec, execCtx)
+}
+
+func (m *IdempotencyMiddleware) tryAcquireRedis(w http.ResponseWriter, r *http.Request, redisKey string, execCtx idempExecCtx) bool {
+	ctx := r.Context()
+	if recJSON, getErr := m.redisClient.Get(ctx, redisKey).Bytes(); getErr == nil {
+		var existing idempotencyRecord
+		if json.Unmarshal(recJSON, &existing) == nil {
+			return renderCachedRecord(w, r, existing, execCtx.scope.Fingerprint)
+		}
+	}
+	inFlight := idempotencyRecord{
+		State:      constants.IdempotencyStateInProgress,
+		Fence:      1,
+		BodyHash:   execCtx.scope.Fingerprint,
+		LeaseUntil: time.Now().UTC().Add(time.Duration(execCtx.cfg.LeaseSeconds) * time.Second),
+	}
+	raw, _ := json.Marshal(inFlight)
+	acquired, setErr := m.redisClient.SetNX(ctx, redisKey, raw, time.Duration(execCtx.cfg.LeaseSeconds)*time.Second).Result()
+	if setErr != nil {
+		writeIdempotencyError(w, r, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, "idempotency store unavailable")
+		return false
+	}
+	if !acquired {
+		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
+		return false
+	}
 	return true
 }
 
-func (m *IdempotencyMiddleware) handleMemory(
-	w http.ResponseWriter,
-	r *http.Request,
-	next http.HandlerFunc,
-	compositeKey, fp string,
-	cfg config.APIIdempotencyConfig,
-	tracker *idempotencyTracker,
-) {
+func (m *IdempotencyMiddleware) finalizeRedis(ctx context.Context, redisKey string, rec *responseRecorder, execCtx idempExecCtx) {
+	started, opID := execCtx.tracker.snapshot()
+	retention := time.Duration(execCtx.cfg.RetentionSeconds) * time.Second
+	if rec.statusCode >= 500 {
+		if started {
+			raw, _ := json.Marshal(idempotencyRecord{
+				State:       constants.IdempotencyStatePendingConfirmation,
+				Fence:       1,
+				BodyHash:    execCtx.scope.Fingerprint,
+				OperationID: opID,
+			})
+			_ = m.redisClient.Set(ctx, redisKey, raw, retention).Err()
+			return
+		}
+		_ = m.redisClient.Del(ctx, redisKey).Err()
+		return
+	}
+	raw, _ := json.Marshal(idempotencyRecord{
+		State:       constants.IdempotencyStateCompleted,
+		Fence:       1,
+		BodyHash:    execCtx.scope.Fingerprint,
+		StatusCode:  rec.statusCode,
+		Headers:     extractAllowlistedHeaders(rec.Header()),
+		Body:        append([]byte(nil), rec.body.Bytes()...),
+		OperationID: opID,
+	})
+	_ = m.redisClient.Set(ctx, redisKey, raw, retention).Err()
+}
+
+func renderCachedRecord(w http.ResponseWriter, r *http.Request, rec idempotencyRecord, fingerprint string) bool {
+	if rec.BodyHash != fingerprint {
+		writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, "idempotency key reused with different request payload")
+		return false
+	}
+	switch rec.State {
+	case constants.IdempotencyStateInProgress:
+		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
+	case constants.IdempotencyStatePendingConfirmation:
+		writePendingConfirmation(w, r, rec.OperationID)
+	default:
+		writeReplayResponse(w, rec.StatusCode, rec.Headers, rec.Body)
+	}
+	return false
+}
+
+func (m *IdempotencyMiddleware) acquireMemory(w http.ResponseWriter, r *http.Request, compositeKey string, execCtx idempExecCtx) (int64, bool) {
 	now := time.Now().UTC()
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	existing, exists := m.records[compositeKey]
 	var fence int64 = 1
 	if exists && existing.ExpiresAt.After(now) {
-		if existing.BodyHash != fp {
-			m.mu.Unlock()
-			writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, "idempotency key reused with different request payload")
-			return
+		if existing.State != constants.IdempotencyStateInProgress || existing.LeaseUntil.After(now) {
+			return 0, renderCachedRecord(w, r, existing, execCtx.scope.Fingerprint)
 		}
-		switch existing.State {
-		case "completed":
-			m.mu.Unlock()
-			writeReplayResponse(w, existing.StatusCode, existing.Headers, existing.Body)
-			return
-		case "pending_confirmation":
-			m.mu.Unlock()
-			writePendingConfirmation(w, r, existing.OperationID)
-			return
-		case "in_progress":
-			if existing.LeaseUntil.After(now) {
-				m.mu.Unlock()
-				writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, "idempotent request is currently in progress")
-				return
-			}
-			fence = existing.Fence + 1
-		}
+		fence = existing.Fence + 1
 	} else if exists {
 		fence = existing.Fence + 1
 	}
 	m.records[compositeKey] = idempotencyRecord{
-		State:      "in_progress",
+		State:      constants.IdempotencyStateInProgress,
 		Fence:      fence,
-		BodyHash:   fp,
-		LeaseUntil: now.Add(time.Duration(cfg.LeaseSeconds) * time.Second),
-		ExpiresAt:  now.Add(time.Duration(cfg.RetentionSeconds) * time.Second),
+		BodyHash:   execCtx.scope.Fingerprint,
+		LeaseUntil: now.Add(time.Duration(execCtx.cfg.LeaseSeconds) * time.Second),
+		ExpiresAt:  now.Add(time.Duration(execCtx.cfg.RetentionSeconds) * time.Second),
 	}
-	m.mu.Unlock()
+	return fence, true
+}
 
+func (m *IdempotencyMiddleware) executeWithMemory(w http.ResponseWriter, r *http.Request, next http.HandlerFunc, execCtx idempExecCtx) {
+	compositeKey := buildIdempotencyKey(execCtx.scope)
+	fence, acquired := m.acquireMemory(w, r, compositeKey, execCtx)
+	if !acquired {
+		return
+	}
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
 	next(rec, r)
-	started, opID := tracker.snapshot()
+	m.finalizeMemory(compositeKey, fence, rec, execCtx)
+}
+
+func (m *IdempotencyMiddleware) finalizeMemory(compositeKey string, fence int64, rec *responseRecorder, execCtx idempExecCtx) {
+	started, opID := execCtx.tracker.snapshot()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cur, ok := m.records[compositeKey]
@@ -345,34 +393,24 @@ func (m *IdempotencyMiddleware) handleMemory(
 	}
 	if rec.statusCode >= 500 {
 		if started {
-			m.records[compositeKey] = idempotencyRecord{
-				State:       "pending_confirmation",
-				Fence:       fence,
-				BodyHash:    fp,
-				OperationID: opID,
-				LeaseUntil:  cur.LeaseUntil,
-				ExpiresAt:   cur.ExpiresAt,
-			}
+			cur.State = constants.IdempotencyStatePendingConfirmation
+			cur.OperationID = opID
+			m.records[compositeKey] = cur
 			return
 		}
 		delete(m.records, compositeKey)
 		return
 	}
-	m.records[compositeKey] = idempotencyRecord{
-		State:       "completed",
-		Fence:       fence,
-		BodyHash:    fp,
-		StatusCode:  rec.statusCode,
-		Headers:     extractAllowlistedHeaders(rec.Header()),
-		Body:        append([]byte(nil), rec.body.Bytes()...),
-		OperationID: opID,
-		LeaseUntil:  cur.LeaseUntil,
-		ExpiresAt:   cur.ExpiresAt,
-	}
+	cur.State = constants.IdempotencyStateCompleted
+	cur.StatusCode = rec.statusCode
+	cur.Headers = extractAllowlistedHeaders(rec.Header())
+	cur.Body = append([]byte(nil), rec.body.Bytes()...)
+	cur.OperationID = opID
+	m.records[compositeKey] = cur
 }
 
 func extractIdempotencyKey(r *http.Request) (string, bool) {
-	if vals, ok := r.Header["Idempotency-Key"]; ok && len(vals) > 0 {
+	if vals, ok := r.Header[constants.HeaderIdempotencyKey]; ok && len(vals) > 0 {
 		return strings.TrimSpace(vals[0]), true
 	}
 	if vals, ok := r.Header[http.CanonicalHeaderKey(constants.HeaderXIdempotencyKey)]; ok && len(vals) > 0 {
@@ -419,12 +457,12 @@ func computeRequestFingerprint(r *http.Request, routeTpl string) (string, error)
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-func buildIdempotencyKey(principalID, routeTpl, key string) string {
-	return principalID + "|" + routeTpl + "|" + key
+func buildIdempotencyKey(scope types.IdempotencyScope) string {
+	return scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
 }
 
 func extractAllowlistedHeaders(h http.Header) map[string]string {
-	allow := []string{"Content-Type", "Location", "ETag", "X-Trace-Id", constants.HeaderXRequestID, constants.HeaderXCorrelationID}
+	allow := []string{constants.HeaderContentType, constants.HeaderLocation, constants.HeaderETag, constants.HeaderXTraceID, constants.HeaderXRequestID, constants.HeaderXCorrelationID}
 	out := make(map[string]string, len(allow))
 	for _, k := range allow {
 		if v := h.Get(k); v != "" {
@@ -440,23 +478,20 @@ func writeReplayResponse(w http.ResponseWriter, statusCode int, headers map[stri
 			w.Header().Set(k, v)
 		}
 	}
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get(constants.HeaderContentType) == "" {
+		w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Idempotency-Replayed", "true")
+	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	w.Header().Set(constants.HeaderXIdempotencyReplay, "true")
 	w.WriteHeader(statusCode)
 	_, _ = w.Write(body)
 }
 
 func writePendingConfirmation(w http.ResponseWriter, r *http.Request, opID string) {
-	payload := map[string]any{
-		"status": "pending_confirmation",
-	}
-	if opID != "" {
-		payload["operationId"] = opID
-	}
-	WriteSuccessEnvelope(w, r, http.StatusAccepted, payload)
+	WriteSuccessEnvelope(w, r, http.StatusAccepted, types.PendingConfirmationPayload{
+		Status:      constants.IdempotencyStatePendingConfirmation,
+		OperationID: opID,
+	})
 }
 
 func writeIdempotencyError(w http.ResponseWriter, r *http.Request, status int, code string, msg string) {

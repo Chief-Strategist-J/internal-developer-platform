@@ -89,6 +89,10 @@ func (h *EnvironmentManagementHandler) HandleInitializeProject(w http.ResponseWr
 	writeEnvelope(w, r, http.StatusCreated, rec)
 }
 
+type tenantProjectListPayload struct {
+	Items []contracts.TenantProjectRecord `json:"items"`
+}
+
 func (h *EnvironmentManagementHandler) HandleListProjects(w http.ResponseWriter, r *http.Request) {
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
 	if err := verifyPrincipalMatch(r, tenantID); err != nil {
@@ -105,5 +109,5 @@ func (h *EnvironmentManagementHandler) HandleListProjects(w http.ResponseWriter,
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
-	writeEnvelope(w, pageReq, http.StatusOK, map[string]any{"items": paged})
+	writeEnvelope(w, pageReq, http.StatusOK, tenantProjectListPayload{Items: paged})
 }
