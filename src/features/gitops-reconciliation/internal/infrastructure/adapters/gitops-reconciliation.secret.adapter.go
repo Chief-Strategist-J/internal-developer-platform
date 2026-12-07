@@ -44,18 +44,14 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 	ctx context.Context,
 	cfg contracts.SecretBackendConfig,
 ) (*contracts.SecretBackendConfig, error) {
-	tracer := observability.GetTracer()
-	ctx, span := tracer.StartSpan(ctx, "gitops.secret_adapter.configure",
-		attribute.String("tenant.id", cfg.TenantID),
-		attribute.String("secret.mechanism", string(cfg.Mechanism)),
+	ctx, span := observability.GetTracer().StartSpan(ctx, "gitops.secret_adapter.configure",
+		attribute.String("tenant.id", cfg.TenantID), attribute.String("secret.mechanism", string(cfg.Mechanism)),
 	)
 	defer span.End()
-
 	if err := rules.ValidateSecretMechanismConfig(cfg); err != nil {
 		observability.RecordError(span, err)
 		return nil, err
 	}
-
 	if a.db != nil {
 		if _, err := a.db.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
 			cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
@@ -65,43 +61,23 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 			return nil, errors.NewInternalError(constants.ErrSecretPersistFailed)
 		}
 	}
-
 	a.mu.Lock()
 	a.configs[cfg.TenantID] = cfg
 	a.mu.Unlock()
-
 	saved := cfg
 	return &saved, nil
 }
 
-func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(
-	ctx context.Context,
-	tenantID string,
-) (*contracts.SecretBackendConfig, error) {
-	tracer := observability.GetTracer()
-	ctx, span := tracer.StartSpan(ctx, "gitops.secret_adapter.get_config",
-		attribute.String("tenant.id", tenantID),
-	)
+func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
+	ctx, span := observability.GetTracer().StartSpan(ctx, "gitops.secret_adapter.get_config", attribute.String("tenant.id", tenantID))
 	defer span.End()
-
 	if a.db != nil {
-		var cfg contracts.SecretBackendConfig
-		var mech string
-		err := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_SECRET_MECHANISM_CONFIG, tenantID).Scan(
-			&cfg.TenantID, &mech, &cfg.VaultEndpoint, &cfg.ClusterScope,
-			&cfg.SecretStoreRef, &cfg.CSIDriverName, &cfg.EncryptionKeyRef, &cfg.Enabled,
-		)
-		if err == sql.ErrNoRows {
-			return nil, errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
-		}
+		cfg, err := a.loadSecretConfigFromDB(ctx, tenantID)
 		if err != nil {
 			observability.RecordError(span, err)
-			return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
 		}
-		cfg.Mechanism = contracts.SecretMechanismType(mech)
-		return &cfg, nil
+		return cfg, err
 	}
-
 	a.mu.RLock()
 	cfg, ok := a.configs[tenantID]
 	a.mu.RUnlock()
@@ -110,6 +86,23 @@ func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(
 	}
 	copyCfg := cfg
 	return &copyCfg, nil
+}
+
+func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
+	var cfg contracts.SecretBackendConfig
+	var mech string
+	err := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_SECRET_MECHANISM_CONFIG, tenantID).Scan(
+		&cfg.TenantID, &mech, &cfg.VaultEndpoint, &cfg.ClusterScope,
+		&cfg.SecretStoreRef, &cfg.CSIDriverName, &cfg.EncryptionKeyRef, &cfg.Enabled,
+	)
+	if err == sql.ErrNoRows {
+		return nil, errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
+	}
+	if err != nil {
+		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+	}
+	cfg.Mechanism = contracts.SecretMechanismType(mech)
+	return &cfg, nil
 }
 
 func (a *ConfigurableSecretAdapter) ResolveSecretReference(

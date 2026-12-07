@@ -52,98 +52,53 @@ func (a *PostgresGitOpsRepositoryAdapter) Save(ctx context.Context, record contr
 	})
 }
 
+func scanReconciliation(scanner interface{ Scan(...any) error }) (contracts.ReconciliationRecord, error) {
+	var rec contracts.ReconciliationRecord
+	var phase, health string
+	err := scanner.Scan(
+		&rec.ID, &rec.TenantID, &rec.ServiceID, &rec.AppName, &rec.TargetRevision, &rec.CurrentRevision,
+		&phase, &health, &rec.IdempotencyKey, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt,
+	)
+	rec.SyncPhase = contracts.SyncPhase(phase)
+	rec.HealthStatus = contracts.HealthStatus(health)
+	return rec, err
+}
+
 func (a *PostgresGitOpsRepositoryAdapter) GetByID(ctx context.Context, tenantID string, id string) (*contracts.ReconciliationRecord, error) {
 	return observability.RunTraced(ctx, "postgres.gitops.get_by_id", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
-		row := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_RECONCILIATION_BY_ID, tenantID, id)
-		var rec contracts.ReconciliationRecord
-		var phase string
-		var health string
-		err := row.Scan(
-			&rec.ID,
-			&rec.TenantID,
-			&rec.ServiceID,
-			&rec.AppName,
-			&rec.TargetRevision,
-			&rec.CurrentRevision,
-			&phase,
-			&health,
-			&rec.IdempotencyKey,
-			&rec.Version,
-			&rec.CreatedAt,
-			&rec.UpdatedAt,
-		)
+		rec, err := scanReconciliation(a.db.QueryRowContext(ctx, queries.FLOW_SELECT_RECONCILIATION_BY_ID, tenantID, id))
+		if err == sql.ErrNoRows {
+			return nil, errors.NewNotFoundError("reconciliation record not found")
+		}
 		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, errors.NewNotFoundError("reconciliation record not found")
-			}
 			return nil, err
 		}
-		rec.SyncPhase = contracts.SyncPhase(phase)
-		rec.HealthStatus = contracts.HealthStatus(health)
 		return &rec, nil
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) GetByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.ReconciliationRecord, error) {
 	return observability.RunTraced(ctx, "postgres.gitops.get_by_idempotency_key", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
-		row := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_RECONCILIATION_BY_IDEMPOTENCY, tenantID, key)
-		var rec contracts.ReconciliationRecord
-		var phase string
-		var health string
-		err := row.Scan(
-			&rec.ID,
-			&rec.TenantID,
-			&rec.ServiceID,
-			&rec.AppName,
-			&rec.TargetRevision,
-			&rec.CurrentRevision,
-			&phase,
-			&health,
-			&rec.IdempotencyKey,
-			&rec.Version,
-			&rec.CreatedAt,
-			&rec.UpdatedAt,
-		)
+		rec, err := scanReconciliation(a.db.QueryRowContext(ctx, queries.FLOW_SELECT_RECONCILIATION_BY_IDEMPOTENCY, tenantID, key))
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
 		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, nil
-			}
 			return nil, err
 		}
-		rec.SyncPhase = contracts.SyncPhase(phase)
-		rec.HealthStatus = contracts.HealthStatus(health)
 		return &rec, nil
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) GetLatestSyncedRecord(ctx context.Context, tenantID string, serviceID string) (*contracts.ReconciliationRecord, error) {
 	return observability.RunTraced(ctx, "postgres.gitops.get_latest_synced", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
-		row := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_LATEST_SYNCED, tenantID, serviceID)
-		var rec contracts.ReconciliationRecord
-		var phase string
-		var health string
-		err := row.Scan(
-			&rec.ID,
-			&rec.TenantID,
-			&rec.ServiceID,
-			&rec.AppName,
-			&rec.TargetRevision,
-			&rec.CurrentRevision,
-			&phase,
-			&health,
-			&rec.IdempotencyKey,
-			&rec.Version,
-			&rec.CreatedAt,
-			&rec.UpdatedAt,
-		)
+		rec, err := scanReconciliation(a.db.QueryRowContext(ctx, queries.FLOW_SELECT_LATEST_SYNCED, tenantID, serviceID))
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
 		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, nil
-			}
 			return nil, err
 		}
-		rec.SyncPhase = contracts.SyncPhase(phase)
-		rec.HealthStatus = contracts.HealthStatus(health)
 		return &rec, nil
 	})
 }
@@ -159,34 +114,20 @@ func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contr
 			return nil, err
 		}
 		defer rows.Close()
-
-		records := make([]contracts.ReconciliationRecord, 0)
-		for rows.Next() {
-			var rec contracts.ReconciliationRecord
-			var phase string
-			var health string
-			if err := rows.Scan(
-				&rec.ID,
-				&rec.TenantID,
-				&rec.ServiceID,
-				&rec.AppName,
-				&rec.TargetRevision,
-				&rec.CurrentRevision,
-				&phase,
-				&health,
-				&rec.IdempotencyKey,
-				&rec.Version,
-				&rec.CreatedAt,
-				&rec.UpdatedAt,
-			); err != nil {
-				return nil, err
-			}
-			rec.SyncPhase = contracts.SyncPhase(phase)
-			rec.HealthStatus = contracts.HealthStatus(health)
-			records = append(records, rec)
-		}
-		return records, rows.Err()
+		return collectReconciliations(rows)
 	})
+}
+
+func collectReconciliations(rows *sql.Rows) ([]contracts.ReconciliationRecord, error) {
+	records := make([]contracts.ReconciliationRecord, 0)
+	for rows.Next() {
+		rec, err := scanReconciliation(rows)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, rec)
+	}
+	return records, rows.Err()
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) Update(ctx context.Context, record contracts.ReconciliationRecord) error {

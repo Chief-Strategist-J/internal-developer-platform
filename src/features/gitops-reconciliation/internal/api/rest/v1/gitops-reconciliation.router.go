@@ -35,7 +35,31 @@ func (r *GitOpsReconciliationRouter) wrapIdem(routeTpl string, next http.Handler
 }
 
 func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
-	reconcileHandler := r.wrapIdem(constants.EndpointReconciliations, func(w http.ResponseWriter, req *http.Request) {
+	reconcileHandler := r.reconcileHTTPHandler()
+	singleHandler := r.singleReconcileHTTPHandler()
+	secretConfigHandler := r.secretConfigHTTPHandler()
+	secretValidateHandler := requireHTTPMethod(http.MethodPost, r.handler.ValidateSecretManifest)
+	fleetHandler := r.wrapIdem(constants.EndpointGitOpsFleetRollout, requireHTTPMethod(http.MethodPost, r.handler.ExecuteFleetRollout))
+	webhookHandler := requireHTTPMethod(http.MethodPost, r.handler.HandleWebhook)
+
+	r.bindRoute(mux, constants.EndpointGitOpsSecretsConfig, authz.ActionWrite, secretConfigHandler)
+	r.bindRoute(mux, constants.EndpointGitOpsSecretsValidate, authz.ActionRead, secretValidateHandler)
+	r.bindRoute(mux, constants.EndpointGitOpsFleetRollout, authz.ActionWrite, fleetHandler)
+	r.bindRoute(mux, constants.EndpointReconciliations, authz.ActionWrite, reconcileHandler)
+	r.bindRoute(mux, constants.EndpointReconciliationsPrefix, authz.ActionRead, singleHandler)
+	mux.HandleFunc(constants.EndpointGitOpsWebhook, webhookHandler)
+}
+
+func (r *GitOpsReconciliationRouter) bindRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
+	if r.rbacMiddle != nil {
+		mux.HandleFunc(pattern, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h))
+		return
+	}
+	mux.HandleFunc(pattern, h)
+}
+
+func (r *GitOpsReconciliationRouter) reconcileHTTPHandler() http.HandlerFunc {
+	return r.wrapIdem(constants.EndpointReconciliations, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
 			r.handler.TriggerSync(w, req)
@@ -45,8 +69,10 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
+}
 
-	singleReconcileHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+func (r *GitOpsReconciliationRouter) singleReconcileHTTPHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		if strings.HasSuffix(req.URL.Path, "/diff") && req.Method == http.MethodGet {
 			r.handler.GetDriftDiff(w, req)
 			return
@@ -56,17 +82,11 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
-	})
+	}
+}
 
-	webhookHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
-			r.handler.HandleWebhook(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-	})
-
-	secretConfigHandler := r.wrapIdem(constants.EndpointGitOpsSecretsConfig, func(w http.ResponseWriter, req *http.Request) {
+func (r *GitOpsReconciliationRouter) secretConfigHTTPHandler() http.HandlerFunc {
+	return r.wrapIdem(constants.EndpointGitOpsSecretsConfig, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPut, http.MethodPost:
 			r.handler.ConfigureSecretMechanism(w, req)
@@ -76,42 +96,14 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost, http.MethodPut)
 		}
 	})
-	secretValidateHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
-			r.handler.ValidateSecretManifest(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-	})
-	fleetRolloutHandler := r.wrapIdem(constants.EndpointGitOpsFleetRollout, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
-			r.handler.ExecuteFleetRollout(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-	})
+}
 
-	if r.rbacMiddle != nil {
-		mux.HandleFunc(constants.EndpointGitOpsSecretsConfig, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionWrite, secretConfigHandler))
-		mux.HandleFunc(constants.EndpointGitOpsSecretsValidate, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionRead, secretValidateHandler))
-		mux.HandleFunc(constants.EndpointGitOpsFleetRollout, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionWrite, fleetRolloutHandler))
-		mux.HandleFunc(constants.EndpointReconciliations, r.rbacMiddle.RequirePermission(
-			authz.ResourceServiceCatalog,
-			authz.ActionWrite,
-			reconcileHandler,
-		))
-		mux.HandleFunc(constants.EndpointReconciliationsPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceServiceCatalog,
-			authz.ActionRead,
-			singleReconcileHandler,
-		))
-	} else {
-		mux.HandleFunc(constants.EndpointGitOpsSecretsConfig, secretConfigHandler)
-		mux.HandleFunc(constants.EndpointGitOpsSecretsValidate, secretValidateHandler)
-		mux.HandleFunc(constants.EndpointGitOpsFleetRollout, fleetRolloutHandler)
-		mux.HandleFunc(constants.EndpointReconciliations, reconcileHandler)
-		mux.HandleFunc(constants.EndpointReconciliationsPrefix, singleReconcileHandler)
+func requireHTTPMethod(method string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == method {
+			next(w, req)
+			return
+		}
+		middleware.WriteMethodNotAllowed(w, req, method)
 	}
-
-	mux.HandleFunc(constants.EndpointGitOpsWebhook, webhookHandler)
 }

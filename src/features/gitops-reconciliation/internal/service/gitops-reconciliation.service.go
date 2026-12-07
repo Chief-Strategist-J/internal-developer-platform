@@ -60,59 +60,53 @@ func (s *GitOpsReconciliationService) SetTaskLeasePort(port ports.TaskLeaseGuard
 
 func (s *GitOpsReconciliationService) TriggerReconciliation(ctx context.Context, cmd contracts.SyncCommand) (*contracts.SyncResult, error) {
 	return observability.RunTraced(ctx, SpanPrefixGitOps+".trigger", func(ctx context.Context) (*contracts.SyncResult, error) {
-		if err := contracts.ValidateSyncCommand(cmd); err != nil {
-			return nil, err
-		}
-
-		if err := s.evaluateReconciliationPolicyGates(ctx, cmd); err != nil {
-			return nil, err
-		}
-
-		if replay, err := s.checkIdempotencyReplay(ctx, cmd); replay != nil || err != nil {
+		lastGoodRev, manifests, replay, err := s.prepareSyncExecution(ctx, cmd)
+		if err != nil || replay != nil {
 			return replay, err
 		}
+		return s.runSyncLifecycle(ctx, cmd, lastGoodRev, manifests)
+	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("service.id", cmd.ServiceID), attribute.String("app.name", cmd.AppName), attribute.String("target.revision", cmd.TargetRevision))
+}
 
-		if err := s.ensureNoConcurrentSync(ctx, cmd); err != nil {
-			return nil, err
-		}
+func (s *GitOpsReconciliationService) prepareSyncExecution(ctx context.Context, cmd contracts.SyncCommand) (string, []rules.ResourceManifest, *contracts.SyncResult, error) {
+	if err := contracts.ValidateSyncCommand(cmd); err != nil {
+		return "", nil, nil, err
+	}
+	if err := s.evaluateReconciliationPolicyGates(ctx, cmd); err != nil {
+		return "", nil, nil, err
+	}
+	if replay, err := s.checkIdempotencyReplay(ctx, cmd); replay != nil || err != nil {
+		return "", nil, replay, err
+	}
+	if err := s.ensureNoConcurrentSync(ctx, cmd); err != nil {
+		return "", nil, nil, err
+	}
+	manifests, err := s.validateManifestsAndGuardrails(ctx, cmd)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return s.resolveLastGoodRevision(ctx, cmd), manifests, nil, nil
+}
 
-		lastGoodRev := s.resolveLastGoodRevision(ctx, cmd)
-
-		manifests, err := s.validateManifestsAndGuardrails(ctx, cmd)
-		if err != nil {
-			return nil, err
-		}
-
-		execution := workflows.ExecuteReconciliationPlan(ctx, manifests)
-		initialRecord := buildInitialRecord(cmd, lastGoodRev)
-
-		if err := s.store.Save(ctx, initialRecord); err != nil {
-			return nil, err
-		}
-
-		inProgressPhase, err := s.advanceSyncStateMachine(ctx, initialRecord.SyncPhase, machines.EventStartSync)
-		if err != nil {
-			return nil, err
-		}
-		initialRecord.SyncPhase = inProgressPhase
-
-		hooksApplied, appHealth, syncErr := s.dispatchArgoCDSync(ctx, cmd)
-
-		if rules.ShouldTriggerRollback(syncErr, appHealth, lastGoodRev) {
-			return s.executeStatefulRollback(ctx, &initialRecord, lastGoodRev, syncErr)
-		}
-
-		if syncErr != nil {
-			return nil, s.handleFailedSync(ctx, &initialRecord, inProgressPhase, cmd.TargetRevision, syncErr)
-		}
-
-		return s.finalizeSuccessRecord(ctx, &initialRecord, inProgressPhase, cmd.TargetRevision, execution, hooksApplied)
-	},
-		attribute.String("tenant.id", cmd.TenantID),
-		attribute.String("service.id", cmd.ServiceID),
-		attribute.String("app.name", cmd.AppName),
-		attribute.String("target.revision", cmd.TargetRevision),
-	)
+func (s *GitOpsReconciliationService) runSyncLifecycle(ctx context.Context, cmd contracts.SyncCommand, lastGoodRev string, manifests []rules.ResourceManifest) (*contracts.SyncResult, error) {
+	execution := workflows.ExecuteReconciliationPlan(ctx, manifests)
+	record := buildInitialRecord(cmd, lastGoodRev)
+	if err := s.store.Save(ctx, record); err != nil {
+		return nil, err
+	}
+	inProgressPhase, err := s.advanceSyncStateMachine(ctx, record.SyncPhase, machines.EventStartSync)
+	if err != nil {
+		return nil, err
+	}
+	record.SyncPhase = inProgressPhase
+	hooksApplied, appHealth, syncErr := s.dispatchArgoCDSync(ctx, cmd)
+	if rules.ShouldTriggerRollback(syncErr, appHealth, lastGoodRev) {
+		return s.executeStatefulRollback(ctx, &record, lastGoodRev, syncErr)
+	}
+	if syncErr != nil {
+		return nil, s.handleFailedSync(ctx, &record, inProgressPhase, cmd.TargetRevision, syncErr)
+	}
+	return s.finalizeSuccessRecord(ctx, &record, inProgressPhase, execution, hooksApplied)
 }
 
 func (s *GitOpsReconciliationService) IngestWebhook(
@@ -126,27 +120,18 @@ func (s *GitOpsReconciliationService) IngestWebhook(
 		if err := contracts.ValidateWebhookPayload(payload); err != nil {
 			return nil, err
 		}
-
 		if webhookSecret != "" && !rules.VerifyWebhookHMAC(payloadBytes, signature, webhookSecret) {
 			return nil, errors.NewUnauthorizedError("invalid webhook HMAC signature")
 		}
-
 		refreshedApps, err := s.argoCD.RefreshAppsForRepo(ctx, payload.RepositoryURL, payload.Branch)
 		if err != nil {
 			return nil, err
 		}
-
 		return &contracts.GitOpsWebhookResult{
-			Accepted:       true,
-			RefreshedApps:  refreshedApps,
-			TriggeredSyncs: make([]string, 0),
-			Message:        fmt.Sprintf("webhook accepted: refreshed %d applications for branch %s", len(refreshedApps), payload.Branch),
+			Accepted: true, RefreshedApps: refreshedApps, TriggeredSyncs: make([]string, 0),
+			Message: fmt.Sprintf("webhook accepted: refreshed %d applications for branch %s", len(refreshedApps), payload.Branch),
 		}, nil
-	},
-		attribute.String("repository.url", payload.RepositoryURL),
-		attribute.String("branch", payload.Branch),
-		attribute.String("commit.sha", payload.CommitSHA),
-	)
+	}, attribute.String("repository.url", payload.RepositoryURL), attribute.String("branch", payload.Branch), attribute.String("commit.sha", payload.CommitSHA))
 }
 
 func (s *GitOpsReconciliationService) InspectDrift(
@@ -251,23 +236,25 @@ func (s *GitOpsReconciliationService) evaluateReconciliationPolicyGates(ctx cont
 		if err := rules.EvaluateBreakGlassAutoSyncGuard(cmd.EmergencyChangePending, cmd.EmergencyCommittedAndSigned); err != nil {
 			return err
 		}
-		if s.taskLeasePort != nil && (cmd.TaskLeaseRequired || cmd.LeaseToken != "" || cmd.TokenExpired || cmd.LeaseExpired) {
-			leaseRes, leaseErr := s.taskLeasePort.EvaluateTaskLease(ctx, ports.TaskLeaseRequest{
-				TenantID:     cmd.TenantID,
-				TaskType:     "gitops.reconcile",
-				LeaseToken:   cmd.LeaseToken,
-				TokenExpired: cmd.TokenExpired,
-				LeaseExpired: cmd.LeaseExpired,
-			})
-			if leaseErr != nil {
-				return leaseErr
-			}
-			if !leaseRes.Granted {
-				return errors.NewUnauthorizedError(leaseRes.Reason)
-			}
-		}
-		return nil
+		return s.checkTaskLeaseGate(ctx, cmd)
 	}, attribute.String("app.name", cmd.AppName))
+}
+
+func (s *GitOpsReconciliationService) checkTaskLeaseGate(ctx context.Context, cmd contracts.SyncCommand) error {
+	if s.taskLeasePort == nil || (!cmd.TaskLeaseRequired && cmd.LeaseToken == "" && !cmd.TokenExpired && !cmd.LeaseExpired) {
+		return nil
+	}
+	leaseRes, leaseErr := s.taskLeasePort.EvaluateTaskLease(ctx, ports.TaskLeaseRequest{
+		TenantID: cmd.TenantID, TaskType: "gitops.reconcile",
+		LeaseToken: cmd.LeaseToken, TokenExpired: cmd.TokenExpired, LeaseExpired: cmd.LeaseExpired,
+	})
+	if leaseErr != nil {
+		return leaseErr
+	}
+	if !leaseRes.Granted {
+		return errors.NewUnauthorizedError(leaseRes.Reason)
+	}
+	return nil
 }
 
 func (s *GitOpsReconciliationService) checkIdempotencyReplay(ctx context.Context, cmd contracts.SyncCommand) (*contracts.SyncResult, error) {
@@ -316,37 +303,47 @@ func (s *GitOpsReconciliationService) validateManifestsAndGuardrails(ctx context
 		if err != nil {
 			return nil, err
 		}
-
 		for _, m := range manifests {
-			if err := rules.ValidateTenantProjectGuardrails(true, m.Kind); err != nil {
+			if err := s.validateSingleManifestGuardrail(ctx, cmd, m); err != nil {
 				return nil, err
-			}
-			if m.Kind == "Secret" {
-				mech := contracts.SecretMechanismSealedSecrets
-				if s.secretPort != nil {
-					if cfg, cfgErr := s.secretPort.GetSecretMechanismConfig(ctx, cmd.TenantID); cfgErr == nil && cfg != nil {
-						mech = cfg.Mechanism
-					}
-				}
-				hasPlaintext := m.Annotations != nil && m.Annotations["gitops.idp/has-plaintext-secret"] == "true"
-				secRes := rules.EvaluateSecretInGitOpsPath(mech, hasPlaintext, false)
-				if !secRes.Allowed {
-					return nil, errors.NewForbiddenError(secRes.Reason)
-				}
-			}
-			if ownerApp, exists := cmd.OwnerAppMap[m.Kind+"/"+m.Name]; exists {
-				if err := rules.ValidateSharedResourceOwnership(ownerApp, cmd.AppName); err != nil {
-					return nil, err
-				}
-			}
-			if cmd.Prune {
-				if err := rules.ValidatePruneSafety(m.Kind, m.Annotations); err != nil {
-					return nil, err
-				}
 			}
 		}
 		return manifests, nil
 	}, attribute.String("app.name", cmd.AppName), attribute.String("target.revision", cmd.TargetRevision))
+}
+
+func (s *GitOpsReconciliationService) validateSingleManifestGuardrail(ctx context.Context, cmd contracts.SyncCommand, m rules.ResourceManifest) error {
+	if err := rules.ValidateTenantProjectGuardrails(true, m.Kind); err != nil {
+		return err
+	}
+	if m.Kind == "Secret" {
+		if err := s.validateSecretManifestRule(ctx, cmd.TenantID, m); err != nil {
+			return err
+		}
+	}
+	if ownerApp, exists := cmd.OwnerAppMap[m.Kind+"/"+m.Name]; exists {
+		if err := rules.ValidateSharedResourceOwnership(ownerApp, cmd.AppName); err != nil {
+			return err
+		}
+	}
+	if cmd.Prune {
+		return rules.ValidatePruneSafety(m.Kind, m.Annotations)
+	}
+	return nil
+}
+
+func (s *GitOpsReconciliationService) validateSecretManifestRule(ctx context.Context, tenantID string, m rules.ResourceManifest) error {
+	mech := contracts.SecretMechanismSealedSecrets
+	if s.secretPort != nil {
+		if cfg, cfgErr := s.secretPort.GetSecretMechanismConfig(ctx, tenantID); cfgErr == nil && cfg != nil {
+			mech = cfg.Mechanism
+		}
+	}
+	hasPlaintext := m.Annotations != nil && m.Annotations["gitops.idp/has-plaintext-secret"] == "true"
+	if secRes := rules.EvaluateSecretInGitOpsPath(mech, hasPlaintext, false); !secRes.Allowed {
+		return errors.NewForbiddenError(secRes.Reason)
+	}
+	return nil
 }
 
 func buildInitialRecord(cmd contracts.SyncCommand, lastGoodRev string) contracts.ReconciliationRecord {
@@ -417,7 +414,6 @@ func (s *GitOpsReconciliationService) finalizeSuccessRecord(
 	ctx context.Context,
 	record *contracts.ReconciliationRecord,
 	inProgressPhase contracts.SyncPhase,
-	targetRevision string,
 	execution workflows.WorkflowExecution,
 	hooksApplied int,
 ) (*contracts.SyncResult, error) {
@@ -425,32 +421,26 @@ func (s *GitOpsReconciliationService) finalizeSuccessRecord(
 	if err != nil {
 		return nil, err
 	}
-
-	hasFailures := false
-	for _, step := range execution.Steps {
-		if !step.Passed {
-			hasFailures = true
-			break
-		}
-	}
-
 	record.SyncPhase = finalPhase
-	record.HealthStatus = workflows.DetermineFinalHealth(hasFailures)
-	record.CurrentRevision = targetRevision
-
+	record.HealthStatus = workflows.DetermineFinalHealth(executionHasFailure(execution))
+	record.CurrentRevision = record.TargetRevision
 	if err := s.retryTransaction(ctx, "update_synced", func(txCtx context.Context) error {
 		return s.store.Update(txCtx, *record)
 	}); err != nil {
 		return nil, err
 	}
-	record.Version = record.Version + 1
+	record.Version++
 	s.emitOutboxEvent(ctx, contracts.OutboxEventReconciliationSucceeded, *record)
+	return &contracts.SyncResult{Reconciliation: *record, AppliedHooks: hooksApplied, Message: "reconciliation completed successfully"}, nil
+}
 
-	return &contracts.SyncResult{
-		Reconciliation: *record,
-		AppliedHooks:   hooksApplied,
-		Message:        "reconciliation completed successfully",
-	}, nil
+func executionHasFailure(execution workflows.WorkflowExecution) bool {
+	for _, step := range execution.Steps {
+		if !step.Passed {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *GitOpsReconciliationService) executeStatefulRollback(
@@ -500,34 +490,22 @@ func (s *GitOpsReconciliationService) completeRollbackRecord(
 	if cause != nil {
 		causeMsg = cause.Error()
 	}
-
 	record.RollbackDetails = &contracts.RollbackResult{
-		PreviousRevision: record.TargetRevision,
-		RestoredRevision: restoreRevision,
-		Reason:           causeMsg,
-		Success:          true,
+		PreviousRevision: record.TargetRevision, RestoredRevision: restoreRevision, Reason: causeMsg, Success: true,
 	}
-
 	restoredPhase, err := machines.TransitionSyncState(rollingBackPhase, machines.EventCompleteRollback)
 	if err != nil {
 		return nil, err
 	}
-
-	record.SyncPhase = restoredPhase
-	record.HealthStatus = contracts.HealthStatusHealthy
-	record.CurrentRevision = restoreRevision
-	record.Version = record.Version + 1
-
+	record.SyncPhase, record.HealthStatus, record.CurrentRevision = restoredPhase, contracts.HealthStatusHealthy, restoreRevision
+	record.Version++
 	if err := s.retryTransaction(ctx, "update_rollback_complete", func(txCtx context.Context) error {
 		return s.store.Update(txCtx, *record)
 	}); err != nil {
 		return nil, err
 	}
-
 	return &contracts.SyncResult{
-		Reconciliation: *record,
-		AppliedHooks:   1,
-		Message:        fmt.Sprintf("deployment failed; recorded rollback to %s", restoreRevision),
+		Reconciliation: *record, AppliedHooks: 1, Message: fmt.Sprintf("deployment failed; recorded rollback to %s", restoreRevision),
 	}, nil
 }
 
@@ -565,104 +543,86 @@ func (s *GitOpsReconciliationService) emitOutboxEvent(ctx context.Context, event
 }
 
 func (s *GitOpsReconciliationService) RelayPendingOutboxEvents(
-	ctx context.Context,
-	limit int,
-	publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
+	ctx context.Context, limit int, publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
 ) (int, error) {
 	return observability.RunTraced(ctx, SpanPrefixGitOps+".outbox_relay", func(ctx context.Context) (int, error) {
-		logger := observability.GetLogger()
 		if s.outboxPort == nil {
 			err := errors.NewInternalError("outbox port not configured")
-			logger.Error(ctx, "outbox relay failed: outbox port not configured", observability.String("error", err.Error()))
+			observability.GetLogger().Error(ctx, "outbox relay failed: outbox port not configured", observability.String("error", err.Error()))
 			return 0, err
 		}
-
-		events, err := observability.RunTraced(ctx, SpanPrefixGitOps+".outbox_relay.fetch", func(fetchCtx context.Context) ([]contracts.OutboxEvent, error) {
-			fetched, fetchErr := s.outboxPort.FetchUnpublished(fetchCtx, limit)
-			if fetchErr != nil {
-				logger.Error(fetchCtx, "failed to fetch unpublished outbox events",
-					observability.Int("batch_limit", limit),
-					observability.String("error", fetchErr.Error()),
-				)
-				return nil, fetchErr
-			}
-			observability.CurrentSpan(fetchCtx).SetAttributes(attribute.Int("outbox.fetched_count", len(fetched)))
-			return fetched, nil
-		}, attribute.Int("outbox.batch_limit", limit))
+		events, err := s.fetchOutboxBatch(ctx, limit)
 		if err != nil {
 			return 0, err
 		}
-
 		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.fetched_count", len(events)))
-
-		relayed := 0
-		for _, ev := range events {
-			if err := s.relaySingleOutboxEvent(ctx, ev, publishFn); err != nil {
-				observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
-				return relayed, err
-			}
-			relayed++
-		}
-
-		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
-		return relayed, nil
+		return s.relayOutboxBatch(ctx, events, publishFn)
 	}, attribute.Int("outbox.batch_limit", limit))
 }
 
+func (s *GitOpsReconciliationService) fetchOutboxBatch(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
+	return observability.RunTraced(ctx, SpanPrefixGitOps+".outbox_relay.fetch", func(fetchCtx context.Context) ([]contracts.OutboxEvent, error) {
+		fetched, fetchErr := s.outboxPort.FetchUnpublished(fetchCtx, limit)
+		if fetchErr != nil {
+			observability.GetLogger().Error(fetchCtx, "failed to fetch unpublished outbox events",
+				observability.Int("batch_limit", limit), observability.String("error", fetchErr.Error()))
+			return nil, fetchErr
+		}
+		observability.CurrentSpan(fetchCtx).SetAttributes(attribute.Int("outbox.fetched_count", len(fetched)))
+		return fetched, nil
+	}, attribute.Int("outbox.batch_limit", limit))
+}
+
+func (s *GitOpsReconciliationService) relayOutboxBatch(ctx context.Context, events []contracts.OutboxEvent, publishFn func(context.Context, contracts.OutboxEvent) error) (int, error) {
+	relayed := 0
+	for _, ev := range events {
+		if err := s.relaySingleOutboxEvent(ctx, ev, publishFn); err != nil {
+			observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
+			return relayed, err
+		}
+		relayed++
+	}
+	observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
+	return relayed, nil
+}
+
 func (s *GitOpsReconciliationService) relaySingleOutboxEvent(
-	ctx context.Context,
-	ev contracts.OutboxEvent,
-	publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
+	ctx context.Context, ev contracts.OutboxEvent, publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
 ) error {
 	eventCtx := observability.WithTenantID(ctx, ev.TenantID)
-	logger := observability.GetLogger()
-
 	return observability.WithSpan(eventCtx, SpanPrefixGitOps+".outbox_relay.process_event", func(evCtx context.Context) error {
-		if publishFn != nil {
-			if err := observability.WithSpan(evCtx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
-				if pubErr := publishFn(pubCtx, ev); pubErr != nil {
-					logger.Error(pubCtx, "failed to publish gitops outbox event",
-						observability.String("event_id", ev.ID),
-						observability.String("event_type", string(ev.EventType)),
-						observability.String("aggregate_id", ev.AggregateID),
-						observability.String("error", pubErr.Error()),
-					)
-					return pubErr
-				}
-				return nil
-			},
-				attribute.String("outbox.event_id", ev.ID),
-				attribute.String("outbox.event_type", string(ev.EventType)),
-			); err != nil {
-				return err
-			}
-		}
-
-		if err := s.outboxPort.MarkPublished(evCtx, ev.ID); err != nil {
-			logger.Error(evCtx, "failed to mark gitops outbox event published",
-				observability.String("event_id", ev.ID),
-				observability.String("event_type", string(ev.EventType)),
-				observability.String("error", err.Error()),
-			)
+		if err := publishOutboxEvent(evCtx, ev, publishFn); err != nil {
 			return err
 		}
-
-		logger.Info(evCtx, "relayed gitops outbox event",
-			observability.String("event_id", ev.ID),
-			observability.String("event_type", string(ev.EventType)),
-			observability.String("aggregate_id", ev.AggregateID),
-			observability.String("app_name", ev.AppName),
-			observability.String("revision", ev.Revision),
-		)
+		if err := s.outboxPort.MarkPublished(evCtx, ev.ID); err != nil {
+			observability.GetLogger().Error(evCtx, "failed to mark gitops outbox event published",
+				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)), observability.String("error", err.Error()))
+			return err
+		}
+		observability.GetLogger().Info(evCtx, "relayed gitops outbox event",
+			observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)),
+			observability.String("aggregate_id", ev.AggregateID), observability.String("app_name", ev.AppName), observability.String("revision", ev.Revision))
 		return nil
 	},
-		attribute.String("tenant.id", ev.TenantID),
-		attribute.String("outbox.event_id", ev.ID),
-		attribute.String("outbox.event_type", string(ev.EventType)),
-		attribute.String("aggregate.id", ev.AggregateID),
-		attribute.String("app.name", ev.AppName),
-		attribute.String("git.revision", ev.Revision),
+		attribute.String("tenant.id", ev.TenantID), attribute.String("outbox.event_id", ev.ID),
+		attribute.String("outbox.event_type", string(ev.EventType)), attribute.String("aggregate.id", ev.AggregateID),
+		attribute.String("app.name", ev.AppName), attribute.String("git.revision", ev.Revision),
 	)
+}
+
+func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn func(context.Context, contracts.OutboxEvent) error) error {
+	if publishFn == nil {
+		return nil
+	}
+	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
+		if pubErr := publishFn(pubCtx, ev); pubErr != nil {
+			observability.GetLogger().Error(pubCtx, "failed to publish gitops outbox event",
+				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)),
+				observability.String("aggregate_id", ev.AggregateID), observability.String("error", pubErr.Error()))
+			return pubErr
+		}
+		return nil
+	}, attribute.String("outbox.event_id", ev.ID), attribute.String("outbox.event_type", string(ev.EventType)))
 }
 
 func (s *GitOpsReconciliationService) ExecuteFleetRingRollout(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
@@ -670,63 +630,49 @@ func (s *GitOpsReconciliationService) ExecuteFleetRingRollout(ctx context.Contex
 		if cmd.TenantID == "" || cmd.AppName == "" || cmd.TargetRevision == "" {
 			return nil, errors.NewValidationError("tenantId, appName, and targetRevision are required")
 		}
-
-		ringOrder := []contracts.ClusterRing{
-			contracts.ClusterRingCanary,
-			contracts.ClusterRingStaging,
-			contracts.ClusterRingProdWave1,
-			contracts.ClusterRingProdWave2,
-		}
-
-		result := &contracts.FleetRolloutResult{
-			AppName:        cmd.AppName,
-			TargetRevision: cmd.TargetRevision,
-			Results:        make([]contracts.FleetTargetResult, 0, len(cmd.Targets)),
-		}
-
-		for _, ring := range ringOrder {
-			ringResults := make([]contracts.FleetTargetResult, 0)
-			for _, target := range cmd.Targets {
-				if target.Ring != ring {
-					continue
-				}
-				clusterApp := cmd.AppName + "-" + target.ClusterName
-				_, syncErr := s.argoCD.TriggerSync(ctx, clusterApp, cmd.TargetRevision, false, false)
-				phase := contracts.SyncPhaseSynced
-				health := contracts.HealthStatusHealthy
-				errMsg := ""
-				if syncErr != nil {
-					phase = contracts.SyncPhaseFailed
-					health = contracts.HealthStatusDegraded
-					errMsg = syncErr.Error()
-				} else {
-					_, h, _, hErr := s.argoCD.GetApplicationStatus(ctx, clusterApp)
-					if hErr == nil {
-						health = h
-					}
-				}
-				tr := contracts.FleetTargetResult{
-					ClusterName:  target.ClusterName,
-					Ring:         ring,
-					SyncPhase:    phase,
-					HealthStatus: health,
-					Error:        errMsg,
-				}
-				ringResults = append(ringResults, tr)
-				result.Results = append(result.Results, tr)
-			}
-
-			if len(ringResults) > 0 {
-				if err := rules.EvaluateFleetRingHealth(ringResults); err != nil {
-					result.Halted = true
-					result.HaltedRing = ring
-					return result, err
-				}
-			}
-		}
-
-		return result, nil
+		return s.runFleetRingPhases(ctx, cmd)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("app.name", cmd.AppName))
+}
+
+func (s *GitOpsReconciliationService) runFleetRingPhases(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
+	ringOrder := []contracts.ClusterRing{
+		contracts.ClusterRingCanary, contracts.ClusterRingStaging, contracts.ClusterRingProdWave1, contracts.ClusterRingProdWave2,
+	}
+	result := &contracts.FleetRolloutResult{
+		AppName: cmd.AppName, TargetRevision: cmd.TargetRevision, Results: make([]contracts.FleetTargetResult, 0, len(cmd.Targets)),
+	}
+	for _, ring := range ringOrder {
+		ringResults := s.executeSingleRing(ctx, cmd, ring)
+		result.Results = append(result.Results, ringResults...)
+		if len(ringResults) > 0 {
+			if err := rules.EvaluateFleetRingHealth(ringResults); err != nil {
+				result.Halted, result.HaltedRing = true, ring
+				return result, err
+			}
+		}
+	}
+	return result, nil
+}
+
+func (s *GitOpsReconciliationService) executeSingleRing(ctx context.Context, cmd contracts.FleetRolloutCommand, ring contracts.ClusterRing) []contracts.FleetTargetResult {
+	var ringResults []contracts.FleetTargetResult
+	for _, target := range cmd.Targets {
+		if target.Ring != ring {
+			continue
+		}
+		clusterApp := cmd.AppName + "-" + target.ClusterName
+		_, syncErr := s.argoCD.TriggerSync(ctx, clusterApp, cmd.TargetRevision, false, false)
+		phase, health, errMsg := contracts.SyncPhaseSynced, contracts.HealthStatusHealthy, ""
+		if syncErr != nil {
+			phase, health, errMsg = contracts.SyncPhaseFailed, contracts.HealthStatusDegraded, syncErr.Error()
+		} else if _, h, _, hErr := s.argoCD.GetApplicationStatus(ctx, clusterApp); hErr == nil {
+			health = h
+		}
+		ringResults = append(ringResults, contracts.FleetTargetResult{
+			ClusterName: target.ClusterName, Ring: ring, SyncPhase: phase, HealthStatus: health, Error: errMsg,
+		})
+	}
+	return ringResults
 }
 
 func applyFilterAllowlist(filter contracts.FilterCriteria) contracts.FilterCriteria {

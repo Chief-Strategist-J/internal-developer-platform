@@ -66,17 +66,7 @@ type GitOpsModule struct {
 
 func BuildModule(deps ModuleDeps) *GitOpsModule {
 	store := adapters.NewPostgresGitOpsRepositoryAdapter(deps.DB)
-	var argoClient ports.ArgoCDClientPort
-	if deps.Config.ArgoCD.Endpoint != "" && deps.Config.ArgoCD.Token != "" {
-		liveArgo := argocdClientPkg.NewArgoCDClient(argocdClientPkg.ArgoCDClientConfig{
-			BaseURL:   deps.Config.ArgoCD.Endpoint,
-			AuthToken: deps.Config.ArgoCD.Token,
-			Timeout:   15 * time.Second,
-		}, deps.ResilienceCfg)
-		argoClient = adapters.NewLiveArgoCDClientAdapter(liveArgo)
-	} else {
-		argoClient = adapters.NewArgoCDClientAdapter(deps.Config.ArgoCD.Endpoint, deps.Config.ArgoCD.Token)
-	}
+	argoClient := wireArgoCDClient(deps)
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapterWithDB(deps.DB))
 	svc.SetOutboxPort(adapters.NewPostgresOutboxAdapter(deps.DB))
@@ -89,12 +79,17 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	if deps.DB != nil {
 		lcs = append(lcs, gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second))
 	}
-	return &GitOpsModule{
-		svc:        svc,
-		handler:    handler,
-		router:     router,
-		lifecycles: lcs,
+	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: lcs}
+}
+
+func wireArgoCDClient(deps ModuleDeps) ports.ArgoCDClientPort {
+	if deps.Config.ArgoCD.Endpoint != "" && deps.Config.ArgoCD.Token != "" {
+		liveArgo := argocdClientPkg.NewArgoCDClient(argocdClientPkg.ArgoCDClientConfig{
+			BaseURL: deps.Config.ArgoCD.Endpoint, AuthToken: deps.Config.ArgoCD.Token, Timeout: 15 * time.Second,
+		}, deps.ResilienceCfg)
+		return adapters.NewLiveArgoCDClientAdapter(liveArgo)
 	}
+	return adapters.NewArgoCDClientAdapter(deps.Config.ArgoCD.Endpoint, deps.Config.ArgoCD.Token)
 }
 
 func (m *GitOpsModule) Name() string                         { return "gitops-reconciliation" }
