@@ -46,7 +46,7 @@ func defaultAPIConfig() config.APIConfig {
 	root.API.Timestamp = config.APITimestampConfig{Precision: "millisecond"}
 	root.API.Limits = config.APILimitsConfig{MaxBodyBytes: 1048576, MaxHeaderBytes: 65536, MaxJSONDepth: 32, MaxArrayItems: 1000}
 	root.API.RateLimit = config.APIRateLimitConfig{PreAuthRPS: 200, PreAuthBurst: 400, PrincipalRPS: 100, PrincipalBurst: 200, AgentRPS: 60, AgentBurst: 120, RetryAfterSeconds: 1}
-	root.API.Page = config.APIPageConfig{DefaultLimit: 50, MaxLimit: 200}
+	root.API.Page = config.APIPageConfig{DefaultLimit: 50, MaxLimit: 200, CursorSecret: "idp-dev-cursor-hmac-secret-override-in-prod"}
 	root.API.Batch = config.APIBatchConfig{MaxItems: 100}
 	root.API.CORS = config.APICORSConfig{AllowedOrigins: []string{"https://idp.internal"}}
 	root.API.Errors = config.APIErrorsConfig{MaxItems: 50}
@@ -81,16 +81,18 @@ func setContractHeaders(w http.ResponseWriter, meta utils.IngressMetadata) {
 	}
 }
 
+type emptyObject struct{}
+
 func nonNullData(data any) any {
 	if data == nil {
-		return map[string]any{}
+		return emptyObject{}
 	}
 	rv := reflect.ValueOf(data)
 	if rv.Kind() == reflect.Slice && rv.IsNil() {
-		return []any{}
+		return []emptyObject{}
 	}
 	if rv.Kind() == reflect.Map && rv.IsNil() {
-		return map[string]any{}
+		return emptyObject{}
 	}
 	return data
 }
