@@ -57,12 +57,11 @@ func NewGCPHTTPProvisionerAdapter(rmBase, suBase, cbBase, bearerToken string, ti
 		cloudBillingBaseURL:    strings.TrimRight(strings.TrimSpace(cbBase), "/"),
 		bearerToken:            strings.TrimSpace(bearerToken),
 		executor:               resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig()),
-		client: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return errors.NewDownstreamUnavailableError("GCP HTTP redirect blocked per I-146")
-			},
-		},
+		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:            timeout,
+			BlockRedirects:     true,
+			RedirectErrMessage: "GCP HTTP redirect blocked per I-146",
+		}),
 	}
 }
 

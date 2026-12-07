@@ -63,12 +63,11 @@ func NewControlPlaneHTTPAdapter(cfg ControlPlaneHTTPConfig) *ControlPlaneHTTPAda
 	return &ControlPlaneHTTPAdapter{
 		cfg:      cfg,
 		executor: resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig()),
-		client: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return errors.NewDownstreamUnavailableError("control-plane HTTP redirect blocked per I-146")
-			},
-		},
+		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:            timeout,
+			BlockRedirects:     true,
+			RedirectErrMessage: "control-plane HTTP redirect blocked per I-146",
+		}),
 	}
 }
 

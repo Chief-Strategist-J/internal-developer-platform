@@ -64,12 +64,11 @@ func NewHTTPIdentityClientsAdapter(directoryBaseURL, wifBaseURL, bearerToken str
 		directoryBaseURL: strings.TrimRight(strings.TrimSpace(directoryBaseURL), "/"),
 		wifBaseURL:       strings.TrimRight(strings.TrimSpace(wifBaseURL), "/"),
 		bearerToken:      strings.TrimSpace(bearerToken),
-		client: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return errors.NewDownstreamUnavailableError("identity HTTP redirect blocked per I-146")
-			},
-		},
+		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:            timeout,
+			BlockRedirects:     true,
+			RedirectErrMessage: "identity HTTP redirect blocked per I-146",
+		}),
 		tokens:     20,
 		lastRefill: time.Now(),
 	}

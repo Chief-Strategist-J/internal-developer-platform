@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 )
 
@@ -345,7 +346,7 @@ func stopPortForwards() {
 }
 
 func ensureAPIReachable() error {
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 2 * time.Second})
 	if resp, err := client.Get(apiURL() + "/healthz"); err == nil {
 		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
@@ -579,7 +580,7 @@ func fetchAuthToken(tenantID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 10 * time.Second})
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -594,7 +595,7 @@ func fetchAuthToken(tenantID string) (string, error) {
 
 func submitDeployment(token string, payload deployRequest) (deployRun, error) {
 	bodyBytes, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Minute})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL()+"/api/v1/deployments", bytes.NewReader(bodyBytes))
 	if err != nil {
 		return deployRun{}, err
