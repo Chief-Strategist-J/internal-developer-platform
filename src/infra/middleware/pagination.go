@@ -4,9 +4,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SIGNED OPAQUE CURSOR PAGINATION (AP-50)
 1. Purpose:
    - Parses and strictly validates ?limit and ?cursor query parameters across collection GET endpoints.
    - Issues and verifies HMAC-SHA256 signed base64url opaque cursors using configured api.page.cursor_secret.
-   - Rejects invalid limits with 400 VALIDATION_FAILED and tampered, malformed, cross-tenant, or cross-filter cursors with 400 CURSOR_INVALID.
+   - Emits OB v4.0 span events when pagination limits or cursors fail validation.
 2. Invariants:
-   - Every function <= 30 lines and <= 5 parameters.
+   - Every function <= 30 lines and <= 5 parameters; zero hardcoded defaults outside src/infra/config.
    - Always returns a non-nil slice when paginating so JSON serialization never emits null data.
    - Zero inline comments inside function bodies (C-01).
 */
@@ -24,6 +24,10 @@ import (
 	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
@@ -70,15 +74,16 @@ func BuildFilterHash(pairs ...string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:8])
 }
 
-func parsePageLimit(rawLimit string) (int, error) {
+func parsePageLimit(ctx context.Context, rawLimit string) (int, error) {
 	cfg := CurrentAPIConfig().Page
+	defCfg := config.DefaultAPIConfig().Page
 	defaultLimit := cfg.DefaultLimit
 	if defaultLimit <= 0 {
-		defaultLimit = 50
+		defaultLimit = defCfg.DefaultLimit
 	}
 	maxLimit := cfg.MaxLimit
 	if maxLimit <= 0 {
-		maxLimit = 200
+		maxLimit = defCfg.MaxLimit
 	}
 	trimmed := strings.TrimSpace(rawLimit)
 	if trimmed == "" {
@@ -86,6 +91,7 @@ func parsePageLimit(rawLimit string) (int, error) {
 	}
 	parsed, err := strconv.Atoi(trimmed)
 	if err != nil || parsed <= 0 || parsed > maxLimit {
+		instrument.AddEvent(ctx, "pagination.limit_invalid", attribute.String("limit", trimmed))
 		return 0, appErrors.NewValidationError(fmt.Sprintf("limit must be an integer between 1 and %d", maxLimit))
 	}
 	return parsed, nil
@@ -93,7 +99,7 @@ func parsePageLimit(rawLimit string) (int, error) {
 
 func ParsePageRequest(r *http.Request, filterHash string) (PageRequest, error) {
 	q := r.URL.Query()
-	limit, err := parsePageLimit(q.Get("limit"))
+	limit, err := parsePageLimit(r.Context(), q.Get("limit"))
 	if err != nil {
 		return PageRequest{}, err
 	}
@@ -102,6 +108,7 @@ func ParsePageRequest(r *http.Request, filterHash string) (PageRequest, error) {
 	if rawCursor := strings.TrimSpace(q.Get("cursor")); rawCursor != "" {
 		cur, cErr := DecodeCursor(rawCursor, tenant, filterHash)
 		if cErr != nil {
+			instrument.AddEvent(r.Context(), "pagination.cursor_invalid")
 			return PageRequest{}, cErr
 		}
 		req.LastID = cur.LastID
@@ -179,7 +186,7 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 func computeCursorMAC(payload []byte) []byte {
 	secret := CurrentAPIConfig().Page.CursorSecret
 	if secret == "" {
-		secret = defaultAPIConfig().Page.CursorSecret
+		secret = config.DefaultAPIConfig().Page.CursorSecret
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
