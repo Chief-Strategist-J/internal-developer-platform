@@ -41,3 +41,58 @@ tiers: [rules]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: platform_regime_policies
+    owner_feature: platform-regime
+    criticality: critical
+    nature: entity
+    schema: platform_regime
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: platform_regime_policies
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: "gen_random_uuid()"
+        normalize: none
+        constraints: [platform_regime_policies_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [platform_regime_policies_pk]
+        mutability: immutable
+        data_class: internal
+      - name: jurisdiction
+        type: text
+        null: no
+        default: none
+        normalize: upper_trim
+        constraints: [platform_regime_jurisdiction_ck]
+        mutability: immutable
+        data_class: internal
+      - name: kms_key_custody_mode
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [platform_regime_kms_fk]
+        mutability: mutable
+        data_class: internal
+      - name: rto_minutes_tier0
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [platform_regime_rto_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Regime policies bind tenant workloads fail-closed to jurisdictional residency regions, custody modes, and tier-0 RTO/RPO ceilings (PR-01)"
+        enforced_by: EvaluateWorkloadCompliance

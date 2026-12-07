@@ -41,3 +41,132 @@ tiers: [rules, machine, workflow]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: policies
+    owner_feature: policy-as-code
+    criticality: critical
+    nature: entity
+    schema: policy_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: policies
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policies_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policies_pk]
+        mutability: immutable
+        data_class: internal
+      - name: enforcement_point
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [policies_enforcement_ck]
+        mutability: immutable
+        data_class: internal
+      - name: lifecycle_state
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [policies_lifecycle_fk]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Policy lifecycle transitions follow registered policy_state_transitions and never bypass active enforcement points (PC-01)"
+        enforced_by: policy_state_transitions
+  - entity: policy_exceptions
+    owner_feature: policy-as-code
+    criticality: critical
+    nature: entity
+    schema: policy_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: policy_exceptions
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policy_exceptions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policy_exceptions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: policy_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policy_exceptions_policy_fk]
+        mutability: immutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [policy_exceptions_expiry_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Temporary policy exceptions require non-empty approver_id, justification, and bounded expires_at timestamp (PC-02)"
+        enforced_by: GetActiveExceptionForWorkload
+  - entity: policy_violations
+    owner_feature: policy-as-code
+    criticality: standard
+    nature: ledger
+    schema: policy_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: policy_violations
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: "gen_random_uuid()"
+        normalize: none
+        constraints: [policy_violations_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [policy_violations_pk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: text
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [policy_violations_status_fk]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Recorded policy violations remain immutable in origin identity and reference an active policy_id per tenant (PC-03)"
+        enforced_by: policy_violations_pk
