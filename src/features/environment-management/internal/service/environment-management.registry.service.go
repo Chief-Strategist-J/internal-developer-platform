@@ -1440,3 +1440,15 @@ func (s *EnvironmentRegistryService) RelayOutboxEvents(ctx context.Context, limi
 	}
 	return relayed, nil
 }
+
+func (s *EnvironmentRegistryService) BootstrapGCPControlPlane(ctx context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error) {
+	return instrument.SpanResult(ctx, "environment-management.service.bootstrap_gcp", func(ctx context.Context) (contracts.BootstrapGCPResult, error) {
+		if err := contracts.ValidateBootstrapGCPRequest(req); err != nil {
+			return contracts.BootstrapGCPResult{}, err
+		}
+		if s.controlPlane == nil {
+			return contracts.BootstrapGCPResult{}, sharedErrors.NewDownstreamUnavailableError("control-plane gcp bootstrapper unavailable")
+		}
+		return s.controlPlane.BootstrapGCPControlPlane(ctx, req)
+	})
+}
