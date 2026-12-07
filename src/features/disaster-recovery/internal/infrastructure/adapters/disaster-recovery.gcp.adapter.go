@@ -51,43 +51,24 @@ func NewGoogleCloudDRAdapter(projectID string) *GoogleCloudDRAdapter {
 	return NewGoogleCloudDRAdapterWithConfig(GoogleCloudDRConfig{ProjectID: projectID})
 }
 
+func defaultStrDR(val, fallback string) string {
+	if val == "" {
+		return fallback
+	}
+	return val
+}
+
 func NewGoogleCloudDRAdapterWithConfig(cfg GoogleCloudDRConfig) *GoogleCloudDRAdapter {
-	sqlBase := cfg.SQLAdminBaseURL
-	if sqlBase == "" {
-		sqlBase = constants.DefaultCloudSQLAdminBaseURL
-	}
-	dnsBase := cfg.DNSBaseURL
-	if dnsBase == "" {
-		dnsBase = constants.DefaultCloudDNSBaseURL
-	}
-	zone := cfg.CloudDNSZone
-	if zone == "" {
-		zone = "prod-dr-zone"
-	}
-	record := cfg.CloudDNSRecordName
-	if record == "" {
-		record = "api.prod.domain.internal."
-	}
-	standbyIP := cfg.StandbyLBIP
-	if standbyIP == "" {
-		standbyIP = "10.200.0.50"
-	}
-	primaryIP := cfg.PrimaryLBIP
-	if primaryIP == "" {
-		primaryIP = "10.100.0.50"
-	}
 	return &GoogleCloudDRAdapter{
 		projectID:          cfg.ProjectID,
-		sqlAdminBaseURL:    strings.TrimRight(sqlBase, "/"),
-		dnsBaseURL:         strings.TrimRight(dnsBase, "/"),
+		sqlAdminBaseURL:    strings.TrimRight(defaultStrDR(cfg.SQLAdminBaseURL, constants.DefaultCloudSQLAdminBaseURL), "/"),
+		dnsBaseURL:         strings.TrimRight(defaultStrDR(cfg.DNSBaseURL, constants.DefaultCloudDNSBaseURL), "/"),
 		oauthAccessToken:   cfg.OAuthAccessToken,
-		cloudDNSZone:       zone,
-		cloudDNSRecordName: record,
-		standbyLBIP:        standbyIP,
-		primaryLBIP:        primaryIP,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		cloudDNSZone:       defaultStrDR(cfg.CloudDNSZone, "prod-dr-zone"),
+		cloudDNSRecordName: defaultStrDR(cfg.CloudDNSRecordName, "api.prod.domain.internal."),
+		standbyLBIP:        defaultStrDR(cfg.StandbyLBIP, "10.200.0.50"),
+		primaryLBIP:        defaultStrDR(cfg.PrimaryLBIP, "10.100.0.50"),
+		httpClient:         &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -109,34 +90,38 @@ func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, method, url
 	if err != nil {
 		return 0, nil, err
 	}
-
-	var bodyReader *bytes.Reader
-	if bodyData != nil {
-		buf, err := json.Marshal(bodyData)
-		if err != nil {
-			return 0, nil, err
-		}
-		bodyReader = bytes.NewReader(buf)
-	} else {
-		bodyReader = bytes.NewReader([]byte{})
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, urlStr, bodyReader)
+	req, err := buildGoogleAPIRequest(ctx, method, urlStr, token, bodyData)
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set(constants.HeaderAuthorization, fmt.Sprintf("Bearer %s", token))
-	req.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(resp.Body)
 	return resp.StatusCode, buf.Bytes(), nil
+}
+
+func buildGoogleAPIRequest(ctx context.Context, method, urlStr, token string, bodyData interface{}) (*http.Request, error) {
+	var bodyReader *bytes.Reader
+	if bodyData != nil {
+		buf, err := json.Marshal(bodyData)
+		if err != nil {
+			return nil, err
+		}
+		bodyReader = bytes.NewReader(buf)
+	} else {
+		bodyReader = bytes.NewReader([]byte{})
+	}
+	req, err := http.NewRequestWithContext(ctx, method, urlStr, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(constants.HeaderAuthorization, fmt.Sprintf("Bearer %s", token))
+	req.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
+	return req, nil
 }
 
 func (g *GoogleCloudDRAdapter) GetReplicationLag(ctx context.Context, storeType contracts.DRDataStoreType, primaryRegion, drRegion, dbInstance string) (int, error) {

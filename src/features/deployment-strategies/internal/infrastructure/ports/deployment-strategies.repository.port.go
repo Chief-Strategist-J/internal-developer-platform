@@ -20,6 +20,6 @@ type RepositoryPort interface {
 	CreateExecution(ctx context.Context, execution contracts.RolloutExecution) error
 	GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error)
 	GetActiveExecutionForWorkload(ctx context.Context, tenantID, workloadID string) (*contracts.RolloutExecution, error)
-	UpdateExecutionStatus(ctx context.Context, tenantID, executionID string, status contracts.RolloutStatus, stepIndex, weightPct int, errorMsg string, expectedVersion int64) error
+	UpdateExecutionStatus(ctx context.Context, upd contracts.ExecutionStatusUpdate) error
 	RecordAnalysisRun(ctx context.Context, run contracts.RolloutAnalysisRun) error
 }

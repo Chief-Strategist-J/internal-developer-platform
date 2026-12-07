@@ -47,6 +47,27 @@ type cedarResponse struct {
 }
 
 func (a *HTTPSidecarPDPAdapter) EvaluateSidecar(ctx context.Context, req rbacContracts.SidecarDecisionRequest) (rbacContracts.SidecarDecisionResult, error) {
+	body, err := a.marshalSidecarBody(req)
+	if err != nil {
+		return rbacContracts.SidecarDecisionResult{}, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.sidecarURL(), bytes.NewReader(body))
+	if err != nil {
+		return rbacContracts.SidecarDecisionResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := a.httpClient.Do(httpReq)
+	if err != nil {
+		return rbacContracts.SidecarDecisionResult{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return rbacContracts.SidecarDecisionResult{}, fmt.Errorf("sidecar PDP returned status %d", resp.StatusCode)
+	}
+	return a.decodeSidecarResponse(resp)
+}
+
+func (a *HTTPSidecarPDPAdapter) sidecarURL() string {
 	base := strings.TrimRight(a.config.Endpoint, "/")
 	path := strings.TrimLeft(a.config.PolicyPath, "/")
 	if path == "" {
@@ -56,48 +77,28 @@ func (a *HTTPSidecarPDPAdapter) EvaluateSidecar(ctx context.Context, req rbacCon
 			path = "v1/data/rbac/allow"
 		}
 	}
-	url := base + "/" + path
+	return base + "/" + path
+}
 
-	var body []byte
-	var err error
+func (a *HTTPSidecarPDPAdapter) marshalSidecarBody(req rbacContracts.SidecarDecisionRequest) ([]byte, error) {
 	if a.config.Engine == rbacContracts.SidecarEngineCedar {
-		body, err = json.Marshal(req)
-	} else {
-		body, err = json.Marshal(opaInputWrapper{Input: req})
+		return json.Marshal(req)
 	}
-	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
-	}
+	return json.Marshal(opaInputWrapper{Input: req})
+}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := a.httpClient.Do(httpReq)
-	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return rbacContracts.SidecarDecisionResult{}, fmt.Errorf("sidecar PDP returned status %d", resp.StatusCode)
-	}
-
+func (a *HTTPSidecarPDPAdapter) decodeSidecarResponse(resp *http.Response) (rbacContracts.SidecarDecisionResult, error) {
 	if a.config.Engine == rbacContracts.SidecarEngineCedar {
 		var cr cedarResponse
 		if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
 			return rbacContracts.SidecarDecisionResult{}, err
 		}
-		allowed := strings.EqualFold(cr.Decision, "Allow")
 		return rbacContracts.SidecarDecisionResult{
-			Allowed: allowed,
+			Allowed: strings.EqualFold(cr.Decision, "Allow"),
 			Engine:  rbacContracts.SidecarEngineCedar,
 			Reason:  "cedar sidecar decision: " + cr.Decision,
 		}, nil
 	}
-
 	var or opaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&or); err != nil {
 		return rbacContracts.SidecarDecisionResult{}, err

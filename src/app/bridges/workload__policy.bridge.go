@@ -21,9 +21,6 @@ import (
 
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -49,42 +46,17 @@ func (b *WorkloadPolicyBridge) SetDisabled(disabled bool) {
 }
 
 func (b *WorkloadPolicyBridge) GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*kubernetesworkloadprovisioning.ActivePolicyException, error) {
-	start := time.Now()
-	var mapped *kubernetesworkloadprovisioning.ActivePolicyException
-	err := observability.WithClientSpan(ctx, "bridge.workload_policy.get_active_exception", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("workload policy bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.policy == nil {
-			return errors.NewDownstreamUnavailableError("policy bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
+	spec := bridgeCallSpec{
+		spanName: "bridge.workload_policy.get_active_exception", integrationID: workloadPolicyBridgeIntegrationID,
+		operation: "get_active_exception", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.policy == nil, providerName: "policy",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("workload.name", workloadName)},
+	}
+	return runBridgeCall(ctx, spec, (*kubernetesworkloadprovisioning.ActivePolicyException)(nil), func(callCtx context.Context) (*kubernetesworkloadprovisioning.ActivePolicyException, error) {
 		exc, callErr := b.policy.GetActiveExceptionForWorkload(callCtx, tenantID, namespace, workloadName)
 		if callErr != nil || exc == nil {
-			return callErr
+			return nil, callErr
 		}
-		mapped = &kubernetesworkloadprovisioning.ActivePolicyException{
-			PublicID:   exc.PublicID,
-			ApproverID: exc.ApproverID,
-		}
-		return nil
-	},
-		attribute.String("integration.id", workloadPolicyBridgeIntegrationID),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("workload.name", workloadName),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(workloadPolicyBridgeIntegrationID, "get_active_exception", "error", "unavailable", time.Since(start))
-		return nil, err
-	}
-	observability.RecordIntegrationCall(workloadPolicyBridgeIntegrationID, "get_active_exception", "success", "", time.Since(start))
-	return mapped, nil
+		return &kubernetesworkloadprovisioning.ActivePolicyException{PublicID: exc.PublicID, ApproverID: exc.ApproverID}, nil
+	})
 }

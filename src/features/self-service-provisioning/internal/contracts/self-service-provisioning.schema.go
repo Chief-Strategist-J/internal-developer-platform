@@ -20,7 +20,7 @@ import (
 	"internal-developer-platform/src/shared/types"
 )
 
-func decodeClosedJSON(body io.Reader, dst interface{}) error {
+func decodeClosedJSON[T any](body io.Reader, dst *T) error {
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
@@ -63,21 +63,21 @@ func WriteErrorEnvelope(w http.ResponseWriter, status int, code string, msg stri
 	_ = json.NewEncoder(w).Encode(appErr.ToProblemDetails("", "", ""))
 }
 
-func WriteSuccessEnvelope(w http.ResponseWriter, status int, traceparent string, reqID string, corrID string, startedAt time.Time, data interface{}) error {
+func WriteSuccessEnvelope[T any](w http.ResponseWriter, params EnvelopeParams[T]) error {
 	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	if traceparent != "" {
-		w.Header().Set(constants.HeaderTraceparent, traceparent)
+	if params.Traceparent != "" {
+		w.Header().Set(constants.HeaderTraceparent, params.Traceparent)
 	}
-	w.WriteHeader(status)
+	w.WriteHeader(params.Status)
 	return json.NewEncoder(w).Encode(types.ApiResponse{
 		Success:    true,
-		StatusCode: status,
-		Data:       data,
+		StatusCode: params.Status,
+		Data:       params.Data,
 		Meta: types.ResponseMeta{
-			RequestID:       reqID,
-			CorrelationID:   corrID,
+			RequestID:       params.RequestID,
+			CorrelationID:   params.CorrID,
 			Timestamp:       time.Now().UTC().Format(time.RFC3339),
-			ExecutionTimeMs: time.Since(startedAt).Milliseconds(),
+			ExecutionTimeMs: time.Since(params.StartedAt).Milliseconds(),
 			APIVersion:      "v1",
 		},
 	})

@@ -40,10 +40,12 @@ const (
 	CORSAllowHeadersValue = "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, X-Request-Id, X-Correlation-Id"
 	CORSAllowMethodsValue = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
-	EndpointHealthz     = "/healthz"
-	EndpointReadyz      = "/readyz"
-	EndpointHealthLive  = "/health/live"
-	EndpointHealthReady = "/health/ready"
+	EndpointHealthz      = "/healthz"
+	EndpointLivez        = "/livez"
+	EndpointReadyz       = "/readyz"
+	EndpointHealthLive   = "/health/live"
+	EndpointHealthReady  = "/health/ready"
+	EndpointHealthSystem = "/api/v1/health"
 
 	IdempotencyStateInProgress          = "in_progress"
 	IdempotencyStateCompleted           = "completed"
@@ -184,8 +186,12 @@ const (
 	EndpointPostureSuffix      = ":verify"
 	EndpointConfigRenderSuffix = ":render-config"
 
-	EndpointDeployments       = "/api/v1/deployments"
-	EndpointDeploymentsPrefix = "/api/v1/deployments/"
+	EndpointDeployments                  = "/api/v1/deployments"
+	EndpointDeploymentsPrefix            = "/api/v1/deployments/"
+	EndpointDeploymentStrategiesPlans    = "/api/v1/deployment-strategies/plans"
+	EndpointDeploymentStrategiesRollouts = "/api/v1/deployment-strategies/rollouts"
+	EndpointDeploymentStrategiesPrefix   = "/api/v1/deployment-strategies/rollouts/"
+	EndpointDeploymentStrategiesRollout  = "/api/v1/deployment-strategies/rollouts/{id}"
 
 	EndpointIdentityOIDCAuthorize         = "/api/v1/identity/oidc/authorize"
 	EndpointIdentityOIDCCallback          = "/api/v1/identity/oidc/callback"

@@ -44,42 +44,41 @@ type SelfServiceProvisioningModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
-	clusterClient := cluster.NewGKEClusterClient(deps.ResilienceCfg)
-	cloudResourceClient := cloudresource.NewCloudResourceClient(deps.ResilienceCfg)
-	clusterAdapter := adapters.NewGKEClusterClientAdapter(clusterClient)
-	cloudResourceAdapter := adapters.NewCloudResourceClientAdapter(cloudResourceClient)
-	svc := service.NewSelfServiceProvisioningService(clusterAdapter, cloudResourceAdapter)
-	if deps.DB != nil {
-		svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(deps.DB))
-		svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(deps.DB))
-		svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(deps.DB))
-		svc.SetGovernancePort(adapters.NewPostgresProvisioningGovernanceAdapter(deps.DB))
-	} else {
-		svc.SetLedgerPort(adapters.NewMemoryProvisioningLedgerAdapter())
-		svc.SetReservationPort(adapters.NewMemoryProvisioningReservationAdapter())
-		svc.SetApprovalPort(adapters.NewMemoryProvisioningApprovalAdapter())
-		svc.SetGovernancePort(adapters.NewMemoryProvisioningGovernanceAdapter())
-	}
-	handler := restv1.NewSelfServiceProvisioningHandler(svc)
-	router := restv1.NewSelfServiceProvisioningRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-
-	var lcs []kernel.Lifecycle
-	var redisClient *redis.Client
-	if deps.RedisAddr != "" {
-		redisClient = redis.NewClient(&redis.Options{
-			Addr:        deps.RedisAddr,
-			DialTimeout: 2 * time.Second,
-		})
-	}
-	if deps.DB != nil {
-		lcs = append(lcs, lifecycle.NewSelfServiceSweeperLifecycle(svc, redisClient, 24*time.Hour))
-	}
-
+	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(deps.ResilienceCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg))
+	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
+	wireProvisioningPorts(svc, deps.DB)
+	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &SelfServiceProvisioningModule{
 		svc:        svc,
 		router:     router,
-		lifecycles: lcs,
+		lifecycles: buildProvisioningLifecycles(svc, deps),
 	}
+}
+
+func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB) {
+	if db != nil {
+		svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(db))
+		svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(db))
+		svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(db))
+		svc.SetGovernancePort(adapters.NewPostgresProvisioningGovernanceAdapter(db))
+		return
+	}
+	svc.SetLedgerPort(adapters.NewMemoryProvisioningLedgerAdapter())
+	svc.SetReservationPort(adapters.NewMemoryProvisioningReservationAdapter())
+	svc.SetApprovalPort(adapters.NewMemoryProvisioningApprovalAdapter())
+	svc.SetGovernancePort(adapters.NewMemoryProvisioningGovernanceAdapter())
+}
+
+func buildProvisioningLifecycles(svc *service.SelfServiceProvisioningService, deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil {
+		return nil
+	}
+	var redisClient *redis.Client
+	if deps.RedisAddr != "" {
+		redisClient = redis.NewClient(&redis.Options{Addr: deps.RedisAddr, DialTimeout: 2 * time.Second})
+	}
+	return []kernel.Lifecycle{lifecycle.NewSelfServiceSweeperLifecycle(svc, redisClient, 24*time.Hour)}
 }
 
 func (m *SelfServiceProvisioningModule) BridgeProvider() ProvisioningBridgeProvider {

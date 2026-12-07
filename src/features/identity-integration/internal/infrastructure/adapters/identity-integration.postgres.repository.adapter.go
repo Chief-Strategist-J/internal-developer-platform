@@ -209,28 +209,31 @@ func (a *PostgresRepositoryAdapter) GetUserByID(ctx context.Context, tenantID, u
 	return &u, nil
 }
 
+func (a *PostgresRepositoryAdapter) execSaveUser(ctx context.Context, tx *sql.Tx, user contracts.IdentityUser, expectedVersion int64) error {
+	if expectedVersion == 0 {
+		_, err := tx.ExecContext(ctx, queries.InsertUser,
+			user.TenantID, user.ID, user.PublicID, user.Issuer, user.Subject, user.Email, user.DisplayName,
+			user.Status, strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, user.IdempotencyKey,
+		)
+		return mapPGError(err)
+	}
+	res, err := tx.ExecContext(ctx, queries.UpdateUserOptimistic,
+		user.TenantID, user.ID, user.Email, user.DisplayName, user.Status,
+		strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, expectedVersion,
+	)
+	if err != nil {
+		return mapPGError(err)
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return sharedErrors.NewValidationError("412 precondition failed: user version conflict")
+	}
+	return nil
+}
+
 func (a *PostgresRepositoryAdapter) SaveUser(ctx context.Context, user contracts.IdentityUser, expectedVersion int64, eventTopic, eventPayload string) error {
 	return a.withTenantTx(ctx, user.TenantID, func(tx *sql.Tx) error {
-		if expectedVersion == 0 {
-			_, err := tx.ExecContext(ctx, queries.InsertUser,
-				user.TenantID, user.ID, user.PublicID, user.Issuer, user.Subject, user.Email, user.DisplayName,
-				user.Status, strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, user.IdempotencyKey,
-			)
-			if err != nil {
-				return mapPGError(err)
-			}
-		} else {
-			res, err := tx.ExecContext(ctx, queries.UpdateUserOptimistic,
-				user.TenantID, user.ID, user.Email, user.DisplayName, user.Status,
-				strings.Join(user.Groups, ","), strings.Join(user.Roles, ","), user.ApprovedBy, expectedVersion,
-			)
-			if err != nil {
-				return mapPGError(err)
-			}
-			affected, _ := res.RowsAffected()
-			if affected == 0 {
-				return sharedErrors.NewValidationError("412 precondition failed: user version conflict")
-			}
+		if err := a.execSaveUser(ctx, tx, user, expectedVersion); err != nil {
+			return err
 		}
 		if eventTopic != "" {
 			if _, oErr := tx.ExecContext(ctx, queries.InsertOutboxEvent, user.TenantID, newPGID("out"), eventTopic, eventPayload); oErr != nil {
@@ -336,9 +339,9 @@ func (a *PostgresRepositoryAdapter) RevokeSession(ctx context.Context, tenantID,
 	})
 }
 
-func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, tenantID, issuer, subject, reason string, revokedAt time.Time) error {
-	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.RevokeSubjectSessions, tenantID, issuer, subject, revokedAt, reason)
+func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) error {
+	return a.withTenantTx(ctx, req.TenantID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.RevokeSubjectSessions, req.TenantID, req.Issuer, req.Subject, req.RevokedAt, req.Reason)
 		if err != nil {
 			return mapPGError(err)
 		}

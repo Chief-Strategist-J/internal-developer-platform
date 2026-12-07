@@ -35,84 +35,41 @@ const (
 	EventCompleteFailback  DREvent = "COMPLETE_FAILBACK"
 )
 
-func TransitionDRState(current contracts.DRPlanStatus, event DREvent) (contracts.DRPlanStatus, error) {
-	switch current {
-	case contracts.StatusNotReady:
-		if event == EventMarkReady {
-			return contracts.StatusReady, nil
-		}
-	case contracts.StatusReady:
-		switch event {
-		case EventMarkDegraded:
-			return contracts.StatusDegraded, nil
-		case EventDeclare:
-			return contracts.StatusDeclared, nil
-		case EventStartFencing:
-			return contracts.StatusFencing, nil
-		}
-	case contracts.StatusDegraded:
-		switch event {
-		case EventMarkReady:
-			return contracts.StatusReady, nil
-		case EventDeclare:
-			return contracts.StatusDeclared, nil
-		}
-	case contracts.StatusDeclared:
-		switch event {
-		case EventStartFencing:
-			return contracts.StatusFencing, nil
-		case EventAbort:
-			return contracts.StatusAborted, nil
-		}
-	case contracts.StatusFencing:
-		switch event {
-		case EventStartPromoting:
-			return contracts.StatusPromoting, nil
-		case EventAbort:
-			return contracts.StatusAborted, nil
-		}
-	case contracts.StatusPromoting:
-		if event == EventStartScaling {
-			return contracts.StatusScaling, nil
-		}
-	case contracts.StatusScaling:
-		if event == EventStartValidating {
-			return contracts.StatusValidating, nil
-		}
-	case contracts.StatusValidating:
-		if event == EventStartRouting {
-			return contracts.StatusRouting, nil
-		}
-	case contracts.StatusRouting:
-		if event == EventCompleteFailover {
-			return contracts.StatusFailedOver, nil
-		}
-	case contracts.StatusFailedOver:
-		if event == EventStartReconcile {
-			return contracts.StatusReconciling, nil
-		}
-	case contracts.StatusReconciling:
-		if event == EventMarkFailbackReady {
-			return contracts.StatusFailbackReady, nil
-		}
-	case contracts.StatusFailbackReady:
-		if event == EventStartFailback {
-			return contracts.StatusFailingBack, nil
-		}
-	case contracts.StatusFailingBack:
-		if event == EventCompleteFailback {
-			return contracts.StatusNormal, nil
-		}
-	case contracts.StatusNormal:
-		if event == EventMarkReady {
-			return contracts.StatusReady, nil
-		}
-	case contracts.StatusAborted:
-		if event == EventMarkReady {
-			return contracts.StatusReady, nil
-		}
-	}
+var drTransitionTable = map[contracts.DRPlanStatus]map[DREvent]contracts.DRPlanStatus{
+	contracts.StatusNotReady: {EventMarkReady: contracts.StatusReady},
+	contracts.StatusReady: {
+		EventMarkDegraded: contracts.StatusDegraded,
+		EventDeclare:      contracts.StatusDeclared,
+		EventStartFencing: contracts.StatusFencing,
+	},
+	contracts.StatusDegraded: {
+		EventMarkReady: contracts.StatusReady,
+		EventDeclare:   contracts.StatusDeclared,
+	},
+	contracts.StatusDeclared: {
+		EventStartFencing: contracts.StatusFencing,
+		EventAbort:        contracts.StatusAborted,
+	},
+	contracts.StatusFencing: {
+		EventStartPromoting: contracts.StatusPromoting,
+		EventAbort:          contracts.StatusAborted,
+	},
+	contracts.StatusPromoting:     {EventStartScaling: contracts.StatusScaling},
+	contracts.StatusScaling:       {EventStartValidating: contracts.StatusValidating},
+	contracts.StatusValidating:    {EventStartRouting: contracts.StatusRouting},
+	contracts.StatusRouting:       {EventCompleteFailover: contracts.StatusFailedOver},
+	contracts.StatusFailedOver:    {EventStartReconcile: contracts.StatusReconciling},
+	contracts.StatusReconciling:   {EventMarkFailbackReady: contracts.StatusFailbackReady},
+	contracts.StatusFailbackReady: {EventStartFailback: contracts.StatusFailingBack},
+	contracts.StatusFailingBack:   {EventCompleteFailback: contracts.StatusNormal},
+	contracts.StatusNormal:        {EventMarkReady: contracts.StatusReady},
+	contracts.StatusAborted:       {EventMarkReady: contracts.StatusReady},
+}
 
+func TransitionDRState(current contracts.DRPlanStatus, event DREvent) (contracts.DRPlanStatus, error) {
+	if next, ok := drTransitionTable[current][event]; ok {
+		return next, nil
+	}
 	return current, errors.NewConflictError(
 		fmt.Sprintf("illegal DR state transition from '%s' via event '%s'", current, event),
 	)

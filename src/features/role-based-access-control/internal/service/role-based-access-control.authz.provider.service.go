@@ -28,33 +28,11 @@ func NewRBACAuthorizerProvider(svc *RBACService) *RBACAuthorizerProvider {
 
 func (p *RBACAuthorizerProvider) Check(ctx context.Context, req authz.CheckRequest) (authz.Decision, *kernel.PortError) {
 	if p.svc == nil {
-		return authz.DecisionDeny, &kernel.PortError{
-			Kind:      kernel.PortErrorUnavailable,
-			Message:   "rbac authorizer unavailable",
-			Retryable: true,
-		}
+		return authz.DecisionDeny, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "rbac authorizer unavailable", Retryable: true}
 	}
-	roles := make([]rbacContracts.RoleName, 0, len(req.Principal.Roles))
-	for _, r := range req.Principal.Roles {
-		roles = append(roles, rbacContracts.RoleName(r))
-	}
-	evalReq := rbacContracts.EvaluationRequest{
-		Subject: rbacContracts.Subject{
-			ID:       req.Principal.Subject,
-			TenantID: req.Principal.TenantID,
-			Roles:    roles,
-		},
-		TargetTenantID: req.TenantID,
-		Resource:       rbacContracts.Resource(req.Resource),
-		Action:         rbacContracts.Action(req.Action),
-	}
-	res, err := p.svc.AuthorizeWithContext(ctx, evalReq)
+	res, err := p.svc.AuthorizeWithContext(ctx, buildCheckEvalRequest(req))
 	if err != nil {
-		return authz.DecisionDeny, &kernel.PortError{
-			Kind:    kernel.PortErrorRejected,
-			Message: err.Error(),
-			Cause:   err,
-		}
+		return authz.DecisionDeny, &kernel.PortError{Kind: kernel.PortErrorRejected, Message: err.Error(), Cause: err}
 	}
 	if res.ElevatedPermit {
 		return authz.DecisionElevatedPermit, nil
@@ -62,37 +40,46 @@ func (p *RBACAuthorizerProvider) Check(ctx context.Context, req authz.CheckReque
 	return authz.DecisionPermit, nil
 }
 
+func buildCheckEvalRequest(req authz.CheckRequest) rbacContracts.EvaluationRequest {
+	roles := make([]rbacContracts.RoleName, 0, len(req.Principal.Roles))
+	for _, r := range req.Principal.Roles {
+		roles = append(roles, rbacContracts.RoleName(r))
+	}
+	return rbacContracts.EvaluationRequest{
+		Subject:        rbacContracts.Subject{ID: req.Principal.Subject, TenantID: req.Principal.TenantID, Roles: roles},
+		TargetTenantID: req.TenantID,
+		Resource:       rbacContracts.Resource(req.Resource),
+		Action:         rbacContracts.Action(req.Action),
+	}
+}
+
 func (p *RBACAuthorizerProvider) AuthenticateAndAuthorizeHTTP(ctx context.Context, rawToken string, req authz.RouteCheckRequest) (*authz.SubjectContext, error) {
 	if p.svc == nil {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "rbac service unavailable", Retryable: true}
 	}
-	var bg *rbacContracts.BreakGlassContext
-	if req.BreakGlassTicketID != "" {
-		bg = &rbacContracts.BreakGlassContext{
-			TicketID:            req.BreakGlassTicketID,
-			TicketApproved:      req.BreakGlassApproved,
-			Tier0Prod:           req.BreakGlassTier0Prod,
-			DualApprovalGranted: req.BreakGlassDualAuth,
-			TTLSeconds:          req.BreakGlassTTLSeconds,
-		}
-	}
-	evalReq := rbacContracts.EvaluationRequest{
-		TargetTenantID:         req.TargetTenantID,
-		Resource:               rbacContracts.Resource(req.Resource),
-		Action:                 rbacContracts.Action(req.Action),
-		TargetEnvironment:      req.TargetEnvironment,
-		ResourceClassification: req.ResourceClassification,
-		ChangeFreezeActive:     req.ChangeFreezeActive,
-		RequireStepUpMFA:       req.RequireStepUpMFA,
-		GlobalAuthorityDown:    req.GlobalAuthorityDown,
-		PolicySnapshotAgeSec:   req.PolicySnapshotAgeSec,
-		BreakGlass:             bg,
-	}
-	sub, err := p.svc.AuthenticateAndAuthorizeWithContext(ctx, rawToken, evalReq)
+	sub, err := p.svc.AuthenticateAndAuthorizeWithContext(ctx, rawToken, buildRouteEvalRequest(req))
 	if err != nil {
 		return nil, err
 	}
 	return subjectToAuthzContext(sub), nil
+}
+
+func buildRouteEvalRequest(req authz.RouteCheckRequest) rbacContracts.EvaluationRequest {
+	var bg *rbacContracts.BreakGlassContext
+	if req.BreakGlassTicketID != "" {
+		bg = &rbacContracts.BreakGlassContext{
+			TicketID: req.BreakGlassTicketID, TicketApproved: req.BreakGlassApproved,
+			Tier0Prod: req.BreakGlassTier0Prod, DualApprovalGranted: req.BreakGlassDualAuth,
+			TTLSeconds: req.BreakGlassTTLSeconds,
+		}
+	}
+	return rbacContracts.EvaluationRequest{
+		TargetTenantID: req.TargetTenantID, Resource: rbacContracts.Resource(req.Resource),
+		Action: rbacContracts.Action(req.Action), TargetEnvironment: req.TargetEnvironment,
+		ResourceClassification: req.ResourceClassification, ChangeFreezeActive: req.ChangeFreezeActive,
+		RequireStepUpMFA: req.RequireStepUpMFA, GlobalAuthorityDown: req.GlobalAuthorityDown,
+		PolicySnapshotAgeSec: req.PolicySnapshotAgeSec, BreakGlass: bg,
+	}
 }
 
 func (p *RBACAuthorizerProvider) VerifyImpersonation(ctx context.Context, callerMTLS bool, hasImpersonateGrant bool, targetProtectedAdmin bool) error {

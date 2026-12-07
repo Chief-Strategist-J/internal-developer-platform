@@ -20,9 +20,6 @@ import (
 
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -48,40 +45,18 @@ func (b *WorkloadRBACBridge) SetDisabled(disabled bool) {
 }
 
 func (b *WorkloadRBACBridge) EvaluateAsyncJobDrift(ctx context.Context, req kubernetesworkloadprovisioning.AsyncJobDriftRequest) (kubernetesworkloadprovisioning.AsyncJobDriftResult, error) {
-	start := time.Now()
-	out := kubernetesworkloadprovisioning.AsyncJobDriftResult{Revoked: true, Granted: false, Reason: "rbac bridge unavailable", Directive: "DISCARD"}
-	err := observability.WithClientSpan(ctx, "bridge.workload_rbac.evaluate_async_job_drift", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("workload rbac bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.rbac == nil {
-			return errors.NewDownstreamUnavailableError("rbac bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		result, callErr := b.rbac.EvaluateAsyncJobDrift(callCtx, req.SubjectID, req.JTI, req.QueueLatency)
-		out = kubernetesworkloadprovisioning.AsyncJobDriftResult{
-			Revoked:   callErr != nil || !result.Granted,
-			Granted:   callErr == nil && result.Granted,
-			Reason:    result.Reason,
-			Directive: result.Directive,
-		}
-		return callErr
-	},
-		attribute.String("integration.id", workloadRBACBridgeIntegrationID),
-		attribute.String("subject.id", req.SubjectID),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(workloadRBACBridgeIntegrationID, "evaluate_async_job_drift", "error", "unavailable", time.Since(start))
-		return out, err
+	fallback := kubernetesworkloadprovisioning.AsyncJobDriftResult{Revoked: true, Granted: false, Reason: "rbac bridge unavailable", Directive: "DISCARD"}
+	spec := bridgeCallSpec{
+		spanName: "bridge.workload_rbac.evaluate_async_job_drift", integrationID: workloadRBACBridgeIntegrationID,
+		operation: "evaluate_async_job_drift", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.rbac == nil, providerName: "rbac",
+		attrs: []attribute.KeyValue{attribute.String("subject.id", req.SubjectID)},
 	}
-	observability.RecordIntegrationCall(workloadRBACBridgeIntegrationID, "evaluate_async_job_drift", "success", "", time.Since(start))
-	return out, nil
+	return runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (kubernetesworkloadprovisioning.AsyncJobDriftResult, error) {
+		result, callErr := b.rbac.EvaluateAsyncJobDrift(callCtx, req.SubjectID, req.JTI, req.QueueLatency)
+		return kubernetesworkloadprovisioning.AsyncJobDriftResult{
+			Revoked: callErr != nil || !result.Granted, Granted: callErr == nil && result.Granted,
+			Reason: result.Reason, Directive: result.Directive,
+		}, callErr
+	})
 }

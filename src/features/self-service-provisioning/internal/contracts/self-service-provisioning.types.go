@@ -118,9 +118,34 @@ type SweeperReport struct {
 }
 
 type SagaStepSpec struct {
-	StepID          string `json:"stepId"`
-	Name            string `json:"name"`
-	IdempotencyMode string `json:"idempotencyMode"`
-	Compensation    string `json:"compensation"`
-	PastPointOfNoReturn bool `json:"pastPointOfNoReturn"`
+	StepID              string `json:"stepId"`
+	Name                string `json:"name"`
+	IdempotencyMode     string `json:"idempotencyMode"`
+	Compensation        string `json:"compensation"`
+	PastPointOfNoReturn bool   `json:"pastPointOfNoReturn"`
+}
+
+type OutcomeRecordSpec struct {
+	IntentID  string
+	Attempt   int
+	Status    string
+	OutcomeID string
+	ErrMsg    string
+}
+
+type EnvelopeParams[T any] struct {
+	Status      int
+	Traceparent string
+	RequestID   string
+	CorrID      string
+	StartedAt   time.Time
+	Data        T
+}
+
+type ReservationSpec struct {
+	FallbackTenant string
+	ResourceKind   string
+	RawName        string
+	QuotaUnits     int
+	IPBlocks       int
 }

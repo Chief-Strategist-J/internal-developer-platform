@@ -125,226 +125,146 @@ func resolveHighestPriority(p0, p1, p2, pU int) contracts.PriorityClass {
 	return contracts.PriorityPrio3
 }
 
+type imageVulnSummary struct {
+	criticalWithFix int
+	criticalZeroDay int
+	highOldFix      int
+	highCount       int
+	p0Count         int
+	p1Count         int
+	p2Count         int
+	pUCount         int
+	pUBreached      int
+	vexBlockReason  string
+}
+
 func EvaluateImageSecurityPolicy(cmd contracts.ImageScanCommand, now time.Time) contracts.ImageAdmissionVerdict {
+	if verdict, blocked := checkPreScanPolicyBlocks(cmd); blocked {
+		return verdict
+	}
+	summary := summarizeCommandVulnerabilities(cmd, now)
+	if summary.vexBlockReason != "" {
+		return contracts.ImageAdmissionVerdict{Admitted: false, ScanStatus: contracts.ScanStatusBlocked, BlockReason: summary.vexBlockReason, HasValidSBOM: cmd.SBOM != nil, HighestPriority: contracts.PriorityPrio0}
+	}
+	return verdictFromVulnSummary(cmd, summary, now)
+}
+
+func checkPreScanPolicyBlocks(cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, bool) {
 	if len(cmd.SecretsFound) > 0 {
 		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("CRITICAL security violation: %d embedded secrets or private keys detected in image", len(cmd.SecretsFound)),
-			SecretsCount:     len(cmd.SecretsFound),
-			CriticalCVECount: 0,
-			HighCVECount:     0,
-			HasValidSBOM:     cmd.SBOM != nil,
-			WaiverApplied:    false,
-			HighestPriority:  contracts.PriorityPrio0,
-			Prio0Count:       len(cmd.SecretsFound),
-		}
+			ScanStatus: contracts.ScanStatusBlocked, BlockReason: fmt.Sprintf("CRITICAL security violation: %d embedded secrets or private keys detected in image", len(cmd.SecretsFound)),
+			SecretsCount: len(cmd.SecretsFound), HasValidSBOM: cmd.SBOM != nil, HighestPriority: contracts.PriorityPrio0, Prio0Count: len(cmd.SecretsFound),
+		}, true
 	}
-
 	isProd := strings.Contains(strings.ToLower(cmd.Namespace), "prod")
 	if isProd && (cmd.SBOM == nil || strings.TrimSpace(cmd.SBOM.Signature) == "") {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      "P0-02 violation: production workloads require cryptographically signed SBOM attestation",
-			SecretsCount:     0,
-			CriticalCVECount: 0,
-			HighCVECount:     0,
-			HasValidSBOM:     false,
-			WaiverApplied:    false,
-			HighestPriority:  contracts.PriorityPrio0,
-		}
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "P0-02 violation: production workloads require cryptographically signed SBOM attestation", HighestPriority: contracts.PriorityPrio0}, true
 	}
-
 	if guardOk, guardMsg, slotViolations := evaluateSlotAndProvenanceGuards(cmd, isProd); !guardOk {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:        false,
-			ScanStatus:      contracts.ScanStatusBlocked,
-			BlockReason:     guardMsg,
-			SlotViolations:  slotViolations,
-			HasValidSBOM:    cmd.SBOM != nil,
-			HighestPriority: contracts.PriorityPrio0,
-		}
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: guardMsg, SlotViolations: slotViolations, HasValidSBOM: cmd.SBOM != nil, HighestPriority: contracts.PriorityPrio0}, true
 	}
+	return contracts.ImageAdmissionVerdict{}, false
+}
 
-	criticalWithFix := 0
-	criticalZeroDay := 0
-	highOldFix := 0
-	highCount := 0
-	p0Count := 0
-	p1Count := 0
-	p2Count := 0
-	pUCount := 0
-	pUBreached := 0
-	unknownSLA := 48 * time.Hour
+type vulnEvalClock struct {
+	exposure   contracts.WorkloadExposure
+	unknownSLA time.Duration
+	highSLA    time.Duration
+	now        time.Time
+}
+
+func summarizeCommandVulnerabilities(cmd contracts.ImageScanCommand, now time.Time) imageVulnSummary {
+	var s imageVulnSummary
+	clock := vulnEvalClock{exposure: cmd.Exposure, unknownSLA: 48 * time.Hour, highSLA: 30 * 24 * time.Hour, now: now}
 	if cmd.UnknownTriageSLAHours > 0 {
-		unknownSLA = time.Duration(cmd.UnknownTriageSLAHours) * time.Hour
+		clock.unknownSLA = time.Duration(cmd.UnknownTriageSLAHours) * time.Hour
 	}
-
+	if cmd.HighFixSLADays > 0 {
+		clock.highSLA = time.Duration(cmd.HighFixSLADays) * 24 * time.Hour
+	}
 	for _, v := range cmd.Vulnerabilities {
-		if len(cmd.VEXStatements) > 0 {
-			vexOk, vexMsg := ValidateDigestVEX(cmd.VEXStatements, cmd.ImageDigest, v.CVEID, now)
-			if strings.Contains(vexMsg, "D05 violation") {
-				return contracts.ImageAdmissionVerdict{
-					Admitted:        false,
-					ScanStatus:      contracts.ScanStatusBlocked,
-					BlockReason:     vexMsg,
-					HasValidSBOM:    cmd.SBOM != nil,
-					HighestPriority: contracts.PriorityPrio0,
-				}
-			}
-			if vexOk {
-				continue
-			}
+		if vexOk, vexMsg := checkVulnVEX(cmd, v, now); vexMsg != "" {
+			s.vexBlockReason = vexMsg
+			return s
+		} else if vexOk {
+			continue
 		}
-		prio := ClassifyVulnerabilityPriority(v, cmd.Exposure)
-		switch prio {
-		case contracts.PriorityPrio0:
-			p0Count++
-		case contracts.PriorityPrio1:
-			p1Count++
-		case contracts.PriorityPrio2:
-			p2Count++
-		case contracts.PriorityPrioU:
-			pUCount++
-			if !v.DetectedAt.IsZero() && now.Sub(v.DetectedAt) > unknownSLA {
-				pUBreached++
-			}
-		}
+		recordVulnMetrics(&s, v, clock)
+	}
+	return s
+}
 
-		if v.Severity == contracts.SeverityCritical {
-			if v.HasFix || strings.TrimSpace(v.FixedVersion) != "" {
-				criticalWithFix++
-			} else {
-				criticalZeroDay++
-			}
-		} else if v.Severity == contracts.SeverityHigh {
-			highCount++
-			highSLA := 30 * 24 * time.Hour
-			if cmd.HighFixSLADays > 0 {
-				highSLA = time.Duration(cmd.HighFixSLADays) * 24 * time.Hour
-			}
-			if v.HasFix && now.Sub(v.PublishedDate) > highSLA {
-				highOldFix++
-			}
+func checkVulnVEX(cmd contracts.ImageScanCommand, v contracts.VulnerabilityItem, now time.Time) (bool, string) {
+	if len(cmd.VEXStatements) == 0 {
+		return false, ""
+	}
+	vexOk, vexMsg := ValidateDigestVEX(cmd.VEXStatements, cmd.ImageDigest, v.CVEID, now)
+	if strings.Contains(vexMsg, "D05 violation") {
+		return false, vexMsg
+	}
+	return vexOk, ""
+}
+
+func recordVulnMetrics(s *imageVulnSummary, v contracts.VulnerabilityItem, cfg vulnEvalClock) {
+	switch ClassifyVulnerabilityPriority(v, cfg.exposure) {
+	case contracts.PriorityPrio0:
+		s.p0Count++
+	case contracts.PriorityPrio1:
+		s.p1Count++
+	case contracts.PriorityPrio2:
+		s.p2Count++
+	case contracts.PriorityPrioU:
+		s.pUCount++
+		if !v.DetectedAt.IsZero() && cfg.now.Sub(v.DetectedAt) > cfg.unknownSLA {
+			s.pUBreached++
 		}
 	}
-
-	highestPrio := resolveHighestPriority(p0Count, p1Count, p2Count, pUCount)
-
-	if p0Count > 0 {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("PRIO-0 breach: %d critical active exploit or malicious package detected; waivers strictly forbidden", p0Count),
-			SecretsCount:     0,
-			CriticalCVECount: criticalWithFix + criticalZeroDay,
-			HighCVECount:     highCount,
-			HasValidSBOM:     cmd.SBOM != nil,
-			WaiverApplied:    false,
-			HighestPriority:  highestPrio,
-			Prio0Count:       p0Count,
-			Prio1Count:       p1Count,
-			Prio2Count:       p2Count,
-			PrioUCount:       pUCount,
+	if v.Severity == contracts.SeverityCritical {
+		if v.HasFix || strings.TrimSpace(v.FixedVersion) != "" {
+			s.criticalWithFix++
+		} else {
+			s.criticalZeroDay++
+		}
+	} else if v.Severity == contracts.SeverityHigh {
+		s.highCount++
+		if v.HasFix && cfg.now.Sub(v.PublishedDate) > cfg.highSLA {
+			s.highOldFix++
 		}
 	}
+}
 
-	if criticalWithFix > 0 {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("P0-01 violation: %d CRITICAL CVE(s) with available fixes detected in image", criticalWithFix),
-			SecretsCount:     0,
-			CriticalCVECount: criticalWithFix + criticalZeroDay,
-			HighCVECount:     highCount,
-			HasValidSBOM:     cmd.SBOM != nil,
-			WaiverApplied:    false,
-			HighestPriority:  highestPrio,
-			Prio0Count:       p0Count,
-			Prio1Count:       p1Count,
-			Prio2Count:       p2Count,
-			PrioUCount:       pUCount,
-		}
+func verdictFromVulnSummary(cmd contracts.ImageScanCommand, s imageVulnSummary, now time.Time) contracts.ImageAdmissionVerdict {
+	highestPrio := resolveHighestPriority(s.p0Count, s.p1Count, s.p2Count, s.pUCount)
+	base := contracts.ImageAdmissionVerdict{
+		ScanStatus: contracts.ScanStatusBlocked, HighCVECount: s.highCount, HasValidSBOM: cmd.SBOM != nil,
+		HighestPriority: highestPrio, Prio0Count: s.p0Count, Prio1Count: s.p1Count, Prio2Count: s.p2Count, PrioUCount: s.pUCount,
 	}
-
-	if highOldFix > 0 {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("Rule 2 violation: %d HIGH CVE(s) with available fixes exceeded remediation SLA", highOldFix),
-			SecretsCount:     0,
-			CriticalCVECount: criticalZeroDay,
-			HighCVECount:     highCount,
-			HasValidSBOM:     cmd.SBOM != nil,
-			WaiverApplied:    false,
-			HighestPriority:  highestPrio,
-			Prio0Count:       p0Count,
-			Prio1Count:       p1Count,
-			Prio2Count:       p2Count,
-			PrioUCount:       pUCount,
-		}
+	switch {
+	case s.p0Count > 0:
+		base.CriticalCVECount, base.BlockReason = s.criticalWithFix+s.criticalZeroDay, fmt.Sprintf("PRIO-0 breach: %d critical active exploit or malicious package detected; waivers strictly forbidden", s.p0Count)
+		return base
+	case s.criticalWithFix > 0:
+		base.CriticalCVECount, base.BlockReason = s.criticalWithFix+s.criticalZeroDay, fmt.Sprintf("P0-01 violation: %d CRITICAL CVE(s) with available fixes detected in image", s.criticalWithFix)
+		return base
+	case s.highOldFix > 0:
+		base.CriticalCVECount, base.BlockReason = s.criticalZeroDay, fmt.Sprintf("Rule 2 violation: %d HIGH CVE(s) with available fixes exceeded remediation SLA", s.highOldFix)
+		return base
+	case s.pUBreached > 0:
+		base.BlockReason = fmt.Sprintf("D04 violation: %d PRIO-U vulnerability exceeded triage SLA", s.pUBreached)
+		return base
+	case s.criticalZeroDay > 0:
+		return evaluateZeroDayWaiver(cmd, s, base, now)
 	}
+	base.Admitted, base.ScanStatus = true, contracts.ScanStatusPassed
+	return base
+}
 
-	if pUBreached > 0 {
-		return contracts.ImageAdmissionVerdict{
-			Admitted:        false,
-			ScanStatus:      contracts.ScanStatusBlocked,
-			BlockReason:     fmt.Sprintf("D04 violation: %d PRIO-U vulnerability exceeded triage SLA", pUBreached),
-			HasValidSBOM:    cmd.SBOM != nil,
-			HighestPriority: highestPrio,
-			PrioUCount:      pUCount,
-		}
+func evaluateZeroDayWaiver(cmd contracts.ImageScanCommand, s imageVulnSummary, base contracts.ImageAdmissionVerdict, now time.Time) contracts.ImageAdmissionVerdict {
+	base.CriticalCVECount = s.criticalZeroDay
+	if cmd.ActiveWaiver != nil && cmd.ActiveWaiver.ExpiresAt.After(now) && strings.TrimSpace(cmd.ActiveWaiver.ApprovedBy) != "" {
+		base.Admitted, base.ScanStatus, base.WaiverApplied = true, contracts.ScanStatusException, true
+		return base
 	}
-
-	if criticalZeroDay > 0 {
-		if cmd.ActiveWaiver != nil && cmd.ActiveWaiver.ExpiresAt.After(now) && strings.TrimSpace(cmd.ActiveWaiver.ApprovedBy) != "" {
-			return contracts.ImageAdmissionVerdict{
-				Admitted:         true,
-				ScanStatus:       contracts.ScanStatusException,
-				BlockReason:      "",
-				CriticalCVECount: criticalZeroDay,
-				HighCVECount:     highCount,
-				HasValidSBOM:     cmd.SBOM != nil,
-				WaiverApplied:    true,
-				HighestPriority:  highestPrio,
-				Prio0Count:       p0Count,
-				Prio1Count:       p1Count,
-				Prio2Count:       p2Count,
-				PrioUCount:       pUCount,
-			}
-		}
-
-		return contracts.ImageAdmissionVerdict{
-			Admitted:         false,
-			ScanStatus:       contracts.ScanStatusBlocked,
-			BlockReason:      fmt.Sprintf("Tier 3 violation: %d unpatched zero-day CRITICAL CVE(s) without valid active SecOps waiver", criticalZeroDay),
-			SecretsCount:     0,
-			CriticalCVECount: criticalZeroDay,
-			HighCVECount:     highCount,
-			HasValidSBOM:     cmd.SBOM != nil,
-			WaiverApplied:    false,
-			HighestPriority:  highestPrio,
-			Prio0Count:       p0Count,
-			Prio1Count:       p1Count,
-			Prio2Count:       p2Count,
-			PrioUCount:       pUCount,
-		}
-	}
-
-	return contracts.ImageAdmissionVerdict{
-		Admitted:         true,
-		ScanStatus:       contracts.ScanStatusPassed,
-		BlockReason:      "",
-		SecretsCount:     0,
-		CriticalCVECount: 0,
-		HighCVECount:     highCount,
-		HasValidSBOM:     cmd.SBOM != nil,
-		WaiverApplied:    false,
-		HighestPriority:  highestPrio,
-		Prio0Count:       p0Count,
-		Prio1Count:       p1Count,
-		Prio2Count:       p2Count,
-		PrioUCount:       pUCount,
-	}
+	base.BlockReason = fmt.Sprintf("Tier 3 violation: %d unpatched zero-day CRITICAL CVE(s) without valid active SecOps waiver", s.criticalZeroDay)
+	return base
 }

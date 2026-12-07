@@ -47,121 +47,109 @@ type DeploymentOrchestratorModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
-	var repo ports.OrchestratorRepositoryPort
-	if deps.DB != nil {
-		repo = adapters.NewPostgresOrchestratorRepository(deps.DB)
-	} else {
-		repo = adapters.NewMemoryOrchestratorRepository()
-	}
-
-	var secFn adapters.SecurityCheckFunc
-	if deps.SecurityGate != nil {
-		secFn = func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
-			res, err := deps.SecurityGate.AssessWorkloadImage(ctx, SecurityGateRequest{
-				TenantID:        req.TenantID,
-				Namespace:       req.Namespace,
-				ImageRepository: req.ImageRepository,
-				ImageDigest:     req.ImageDigest,
-			})
-			return res.Admitted, res.BlockReason, err
-		}
-	}
-
-	var polFn adapters.PolicyCheckFunc
-	if deps.PolicyGate != nil {
-		polFn = func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
-			res, err := deps.PolicyGate.CheckWorkloadPolicy(ctx, PolicyGateRequest{
-				TenantID:     req.TenantID,
-				Namespace:    req.Namespace,
-				WorkloadName: req.ServiceName,
-			})
-			return res.Allowed, res.BlockReason, err
-		}
-	}
-
-	rollout := deps.RolloutExecutor
-	if rollout == nil {
-		kubeClient := deps.KubeClient
-		if kubeClient == nil && deps.Config != nil {
-			masterURL := deps.Config.Kubernetes.Endpoint
-			if deps.Config.Kubernetes.KubeconfigPath != "" ||
-				masterURL == "https://k8s-api.internal:6443" ||
-				masterURL == "https://kubernetes.default.svc:443" {
-				masterURL = ""
-			}
-			if realClient, err := k8sclient.NewKubernetesClientFromConfig(
-				deps.Config.Kubernetes.KubeconfigPath,
-				masterURL,
-				deps.ResilienceCfg,
-			); err == nil {
-				kubeClient = realClient
-			}
-		}
-		rollout = adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
-	}
-
-	var preFn adapters.PreDeployHookFunc
-	var postFn adapters.PostDeployHookFunc
-	if deps.Ecosystem != nil {
-		preFn = func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
-			reports, reason, err := deps.Ecosystem.EvaluatePreDeployGovernance(ctx, EcosystemRequest{
-				TenantID:    req.TenantID,
-				Namespace:   req.Namespace,
-				ServiceName: req.ServiceName,
-				Environment: req.Environment,
-				Replicas:    int32(req.Replicas),
-				RunID:       runID,
-			})
-			return mapReportsToStages(reports), reason, err
-		}
-		postFn = func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error) {
-			reports, err := deps.Ecosystem.EvaluatePostDeployGovernance(ctx, EcosystemRequest{
-				TenantID:    req.TenantID,
-				Namespace:   req.Namespace,
-				ServiceName: req.ServiceName,
-				Environment: req.Environment,
-				Replicas:    int32(req.Replicas),
-				RunID:       runID,
-			})
-			return mapReportsToStages(reports), err
-		}
-	}
-
+	repo := resolveOrchestratorRepo(deps)
+	secFn := buildSecurityGateFn(deps.SecurityGate)
+	polFn := buildPolicyGateFn(deps.PolicyGate)
+	rollout := resolveRolloutExecutor(deps)
+	preFn, postFn := buildEcosystemHookFns(deps.Ecosystem)
 	ecoAdapter := adapters.NewEcosystemBridgeAdapter(preFn, postFn)
 	gateRunner := adapters.NewParallelGateRunnerAdapter(
 		adapters.NewSecurityGateBridgeAdapter(secFn),
 		adapters.NewPolicyGateBridgeAdapter(polFn),
 		ecoAdapter,
 	)
-	if deps.IdentityGate != nil {
-		idFn := func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
-			res, err := deps.IdentityGate.VerifyCallerAuthorization(ctx, IdentityGateRequest{
-				TenantID:          req.TenantID,
-				SessionID:         req.SessionID,
-				Environment:       req.Environment,
-				ServiceName:       req.ServiceName,
-				RepositoryID:      req.RepositoryID,
-				Ref:               req.Ref,
-				AgentID:           req.AgentID,
-				DelegatingSubject: req.DelegatingSubject,
-			})
-			return res.Allowed, res.DenyReason, err
-		}
+	if idFn := buildIdentityGateFn(deps.IdentityGate); idFn != nil {
 		gateRunner.WithIdentityGate(adapters.NewIdentityGateBridgeAdapter(idFn))
 	}
+	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout)
+	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes()}
+}
 
-	svc := service.NewDeploymentOrchestratorService(
-		repo,
-		gateRunner,
-		ecoAdapter,
-		rollout,
-	)
-	handler := restv1.NewDeploymentOrchestratorHandler(svc)
-	router := restv1.NewDeploymentOrchestratorRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{
-		svc:    svc,
-		router: router,
-		routes: router.KernelRoutes(),
+func resolveOrchestratorRepo(deps ModuleDeps) ports.OrchestratorRepositoryPort {
+	if deps.DB != nil {
+		return adapters.NewPostgresOrchestratorRepository(deps.DB)
+	}
+	return adapters.NewMemoryOrchestratorRepository()
+}
+
+func buildSecurityGateFn(gate SecurityGateBridge) adapters.SecurityCheckFunc {
+	if gate == nil {
+		return nil
+	}
+	return func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+		res, err := gate.AssessWorkloadImage(ctx, SecurityGateRequest{
+			TenantID: req.TenantID, Namespace: req.Namespace,
+			ImageRepository: req.ImageRepository, ImageDigest: req.ImageDigest,
+		})
+		return res.Admitted, res.BlockReason, err
+	}
+}
+
+func buildPolicyGateFn(gate PolicyGateBridge) adapters.PolicyCheckFunc {
+	if gate == nil {
+		return nil
+	}
+	return func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+		res, err := gate.CheckWorkloadPolicy(ctx, PolicyGateRequest{
+			TenantID: req.TenantID, Namespace: req.Namespace, WorkloadName: req.ServiceName,
+		})
+		return res.Allowed, res.BlockReason, err
+	}
+}
+
+func resolveRolloutExecutor(deps ModuleDeps) ports.RolloutExecutorPort {
+	if deps.RolloutExecutor != nil {
+		return deps.RolloutExecutor
+	}
+	kubeClient := deps.KubeClient
+	if kubeClient == nil && deps.Config != nil {
+		masterURL := deps.Config.Kubernetes.Endpoint
+		if deps.Config.Kubernetes.KubeconfigPath != "" ||
+			masterURL == "https://k8s-api.internal:6443" ||
+			masterURL == "https://kubernetes.default.svc:443" {
+			masterURL = ""
+		}
+		if realClient, err := k8sclient.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, masterURL, deps.ResilienceCfg); err == nil {
+			kubeClient = realClient
+		}
+	}
+	return adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
+}
+
+func buildEcosystemHookFns(eco EcosystemBridge) (adapters.PreDeployHookFunc, adapters.PostDeployHookFunc) {
+	if eco == nil {
+		return nil, nil
+	}
+	pre := func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+		reports, reason, err := eco.EvaluatePreDeployGovernance(ctx, toEcosystemReq(runID, req))
+		return mapReportsToStages(reports), reason, err
+	}
+	post := func(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error) {
+		reports, err := eco.EvaluatePostDeployGovernance(ctx, toEcosystemReq(runID, req))
+		return mapReportsToStages(reports), err
+	}
+	return pre, post
+}
+
+func toEcosystemReq(runID string, req contracts.DeployRequest) EcosystemRequest {
+	return EcosystemRequest{
+		TenantID: req.TenantID, Namespace: req.Namespace, ServiceName: req.ServiceName,
+		Environment: req.Environment, Replicas: int32(req.Replicas), RunID: runID,
+	}
+}
+
+func buildIdentityGateFn(gate IdentityGateBridge) adapters.IdentityCheckFunc {
+	if gate == nil {
+		return nil
+	}
+	return func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+		res, err := gate.VerifyCallerAuthorization(ctx, IdentityGateRequest{
+			TenantID: req.TenantID, SessionID: req.SessionID, Environment: req.Environment,
+			ServiceName: req.ServiceName, RepositoryID: req.RepositoryID, Ref: req.Ref,
+			AgentID: req.AgentID, DelegatingSubject: req.DelegatingSubject,
+		})
+		return res.Allowed, res.DenyReason, err
 	}
 }
 

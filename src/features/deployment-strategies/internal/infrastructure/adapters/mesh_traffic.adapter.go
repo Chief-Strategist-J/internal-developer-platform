@@ -23,6 +23,7 @@ import (
 	"golang.org/x/time/rate"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
@@ -73,31 +74,27 @@ func (a *MeshTrafficAdapter) SetDisabled(disabled bool) {
 	a.disabled.Store(disabled)
 }
 
+func (a *MeshTrafficAdapter) preflight(errKind *string, disabledErr error) error {
+	if a.disabled.Load() {
+		*errKind = "disabled"
+		return disabledErr
+	}
+	if !a.limiter.Allow() {
+		*errKind = "throttled"
+		return errors.NewDownstreamRateLimitedError("mesh k8s client rate limit exceeded")
+	}
+	return nil
+}
+
 func (a *MeshTrafficAdapter) CheckMeshHealth(ctx context.Context, tenantID, workloadID string) error {
 	startTime := time.Now()
 	errKind := ""
-
 	err := observability.WithClientSpan(ctx, "deployment_strategies.mesh.check_health", func(spanCtx context.Context) error {
-		if a.disabled.Load() {
-			errKind = "disabled"
-			return errors.NewConflictError("cloud service mesh routing disabled: no fallback")
+		if preErr := a.preflight(&errKind, errors.NewConflictError("cloud service mesh routing disabled: no fallback")); preErr != nil {
+			return preErr
 		}
-		if !a.limiter.Allow() {
-			errKind = "throttled"
-			return errors.NewDownstreamRateLimitedError("mesh health k8s client rate limit exceeded")
-		}
-		ns := a.resolveNamespace(tenantID)
 		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
-			_, getErr := a.dynClient.Resource(virtualServiceGVR).Namespace(ns).Get(opCtx, workloadID, metav1.GetOptions{})
-			if getErr != nil {
-				mappedErr, kind := mapK8sTrafficError(getErr)
-				errKind = kind
-				if k8serrors.IsNotFound(getErr) {
-					return errors.NewConflictError("cloud service mesh virtualservice missing: no fallback")
-				}
-				return mappedErr
-			}
-			return nil
+			return a.getVirtualServiceHealth(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind)
 		})
 	},
 		attribute.String("integration.id", meshIntegrationID),
@@ -105,84 +102,37 @@ func (a *MeshTrafficAdapter) CheckMeshHealth(ctx context.Context, tenantID, work
 		attribute.String("tenant.id", tenantID),
 		attribute.String("workload.id", workloadID),
 	)
+	recordMeshResult("check_mesh_health", err, errKind, startTime)
+	return err
+}
 
-	if err != nil {
-		if errKind == "" {
-			errKind = "unavailable"
+func (a *MeshTrafficAdapter) getVirtualServiceHealth(ctx context.Context, ns, workloadID string, errKind *string) error {
+	_, getErr := a.dynClient.Resource(virtualServiceGVR).Namespace(ns).Get(ctx, workloadID, metav1.GetOptions{})
+	if getErr != nil {
+		mappedErr, kind := mapK8sTrafficError(getErr)
+		*errKind = kind
+		if k8serrors.IsNotFound(getErr) {
+			return errors.NewConflictError("cloud service mesh virtualservice missing: no fallback")
 		}
-		observability.RecordIntegrationCall(meshIntegrationID, "check_mesh_health", "error", errKind, time.Since(startTime))
-		return err
+		return mappedErr
 	}
-	observability.RecordIntegrationCall(meshIntegrationID, "check_mesh_health", "success", "", time.Since(startTime))
 	return nil
 }
 
 func (a *MeshTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, workloadID string, weightPct int) error {
 	startTime := time.Now()
 	errKind := ""
-
 	err := observability.WithClientSpan(ctx, "deployment_strategies.mesh.set_traffic_weight", func(spanCtx context.Context) error {
-		if a.disabled.Load() {
-			errKind = "disabled"
-			return errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")
-		}
 		if weightPct < 0 || weightPct > 100 {
 			errKind = "rejected"
 			return errors.NewValidationError(fmt.Sprintf("invalid mesh weight %d: must be between 0 and 100", weightPct))
 		}
-		if !a.limiter.Allow() {
-			errKind = "throttled"
-			return errors.NewDownstreamRateLimitedError("mesh traffic k8s client rate limit exceeded")
+		if preErr := a.preflight(&errKind, errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")); preErr != nil {
+			return preErr
 		}
-		ns := a.resolveNamespace(tenantID)
 		observability.GetSSPMetrics().MeshTrafficWeightTarget.WithLabelValues(workloadID).Set(float64(weightPct))
-
 		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
-			resClient := a.dynClient.Resource(virtualServiceGVR).Namespace(ns)
-			vsObj, getErr := resClient.Get(opCtx, workloadID, metav1.GetOptions{})
-			if getErr != nil {
-				mappedErr, kind := mapK8sTrafficError(getErr)
-				errKind = kind
-				return mappedErr
-			}
-
-			spec, ok := vsObj.Object["spec"].(map[string]interface{})
-			if !ok {
-				errKind = "rejected"
-				return errors.NewValidationError("virtualservice spec invalid or missing")
-			}
-			httpRoutes, ok := spec["http"].([]interface{})
-			if !ok || len(httpRoutes) == 0 {
-				errKind = "rejected"
-				return errors.NewValidationError("virtualservice spec.http routes missing")
-			}
-			firstRoute, ok := httpRoutes[0].(map[string]interface{})
-			if !ok {
-				errKind = "rejected"
-				return errors.NewValidationError("virtualservice route entry malformed")
-			}
-			destinations, ok := firstRoute["route"].([]interface{})
-			if !ok {
-				errKind = "rejected"
-				return errors.NewValidationError("virtualservice destination weights missing")
-			}
-
-			updatedDests, applyErr := applySubsetWeights(destinations, weightPct)
-			if applyErr != nil {
-				errKind = "rejected"
-				return applyErr
-			}
-			firstRoute["route"] = updatedDests
-
-			_, updErr := resClient.Update(opCtx, vsObj, metav1.UpdateOptions{FieldManager: meshFieldManager})
-			if updErr != nil {
-				mappedErr, kind := mapK8sTrafficError(updErr)
-				errKind = kind
-				return mappedErr
-			}
-
-			observability.GetSSPMetrics().MeshTrafficWeightActual.WithLabelValues(workloadID).Set(float64(weightPct))
-			return nil
+			return a.applyMeshTrafficWeight(opCtx, a.resolveNamespace(tenantID), workloadID, weightPct, &errKind)
 		})
 	},
 		attribute.String("integration.id", meshIntegrationID),
@@ -191,47 +141,64 @@ func (a *MeshTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, wor
 		attribute.String("workload.id", workloadID),
 		attribute.Int("traffic.weight", weightPct),
 	)
+	recordMeshResult("set_traffic_weight", err, errKind, startTime)
+	return err
+}
 
-	if err != nil {
-		if errKind == "" {
-			errKind = "unavailable"
-		}
-		observability.RecordIntegrationCall(meshIntegrationID, "set_traffic_weight", "error", errKind, time.Since(startTime))
-		return err
+func (a *MeshTrafficAdapter) applyMeshTrafficWeight(ctx context.Context, ns, workloadID string, weightPct int, errKind *string) error {
+	resClient := a.dynClient.Resource(virtualServiceGVR).Namespace(ns)
+	vsObj, getErr := resClient.Get(ctx, workloadID, metav1.GetOptions{})
+	if getErr != nil {
+		mappedErr, kind := mapK8sTrafficError(getErr)
+		*errKind = kind
+		return mappedErr
 	}
-	observability.RecordIntegrationCall(meshIntegrationID, "set_traffic_weight", "success", "", time.Since(startTime))
+	if setErr := updateVirtualServiceWeight(vsObj.Object, weightPct); setErr != nil {
+		*errKind = "rejected"
+		return setErr
+	}
+	if _, updErr := resClient.Update(ctx, vsObj, metav1.UpdateOptions{FieldManager: meshFieldManager}); updErr != nil {
+		mappedErr, kind := mapK8sTrafficError(updErr)
+		*errKind = kind
+		return mappedErr
+	}
+	observability.GetSSPMetrics().MeshTrafficWeightActual.WithLabelValues(workloadID).Set(float64(weightPct))
 	return nil
+}
+
+func updateVirtualServiceWeight(obj map[string]interface{}, weightPct int) error {
+	httpRoutes, found, err := unstructured.NestedSlice(obj, "spec", "http")
+	if err != nil || !found || len(httpRoutes) == 0 {
+		return errors.NewValidationError("virtualservice spec.http routes missing")
+	}
+	firstRoute, ok := httpRoutes[0].(map[string]interface{})
+	if !ok {
+		return errors.NewValidationError("virtualservice route entry malformed")
+	}
+	destinations, found, err := unstructured.NestedSlice(firstRoute, "route")
+	if err != nil || !found {
+		return errors.NewValidationError("virtualservice destination weights missing")
+	}
+	updatedDests, applyErr := applySubsetWeights(destinations, weightPct)
+	if applyErr != nil {
+		return applyErr
+	}
+	firstRoute["route"] = updatedDests
+	return unstructured.SetNestedSlice(obj, httpRoutes, "spec", "http")
 }
 
 func (a *MeshTrafficAdapter) GetTrafficWeight(ctx context.Context, tenantID, workloadID string) (int, error) {
 	startTime := time.Now()
 	errKind := ""
 	var weight int
-
 	err := observability.WithClientSpan(ctx, "deployment_strategies.mesh.get_traffic_weight", func(spanCtx context.Context) error {
-		if a.disabled.Load() {
-			errKind = "disabled"
-			return errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")
+		if preErr := a.preflight(&errKind, errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")); preErr != nil {
+			return preErr
 		}
-		if !a.limiter.Allow() {
-			errKind = "throttled"
-			return errors.NewDownstreamRateLimitedError("mesh traffic k8s client rate limit exceeded")
-		}
-		ns := a.resolveNamespace(tenantID)
 		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
-			vsObj, getErr := a.dynClient.Resource(virtualServiceGVR).Namespace(ns).Get(opCtx, workloadID, metav1.GetOptions{})
-			if getErr != nil {
-				mappedErr, kind := mapK8sTrafficError(getErr)
-				errKind = kind
-				return mappedErr
-			}
-			extracted, extractErr := extractCanaryWeight(vsObj.Object)
-			if extractErr != nil {
-				errKind = "rejected"
-				return extractErr
-			}
-			weight = extracted
-			return nil
+			var execErr error
+			weight, execErr = a.fetchVirtualServiceWeight(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind)
+			return execErr
 		})
 	},
 		attribute.String("integration.id", meshIntegrationID),
@@ -239,16 +206,37 @@ func (a *MeshTrafficAdapter) GetTrafficWeight(ctx context.Context, tenantID, wor
 		attribute.String("tenant.id", tenantID),
 		attribute.String("workload.id", workloadID),
 	)
+	recordMeshResult("get_traffic_weight", err, errKind, startTime)
+	if err != nil {
+		return 0, err
+	}
+	return weight, nil
+}
 
+func (a *MeshTrafficAdapter) fetchVirtualServiceWeight(ctx context.Context, ns, workloadID string, errKind *string) (int, error) {
+	vsObj, getErr := a.dynClient.Resource(virtualServiceGVR).Namespace(ns).Get(ctx, workloadID, metav1.GetOptions{})
+	if getErr != nil {
+		mappedErr, kind := mapK8sTrafficError(getErr)
+		*errKind = kind
+		return 0, mappedErr
+	}
+	extracted, extractErr := extractCanaryWeight(vsObj.Object)
+	if extractErr != nil {
+		*errKind = "rejected"
+		return 0, extractErr
+	}
+	return extracted, nil
+}
+
+func recordMeshResult(op string, err error, errKind string, start time.Time) {
 	if err != nil {
 		if errKind == "" {
 			errKind = "unavailable"
 		}
-		observability.RecordIntegrationCall(meshIntegrationID, "get_traffic_weight", "error", errKind, time.Since(startTime))
-		return 0, err
+		observability.RecordIntegrationCall(meshIntegrationID, op, "error", errKind, time.Since(start))
+		return
 	}
-	observability.RecordIntegrationCall(meshIntegrationID, "get_traffic_weight", "success", "", time.Since(startTime))
-	return weight, nil
+	observability.RecordIntegrationCall(meshIntegrationID, op, "success", "", time.Since(start))
 }
 
 func (a *MeshTrafficAdapter) resolveNamespace(tenantID string) string {
@@ -267,11 +255,7 @@ func applySubsetWeights(destinations []interface{}, canaryWeight int) ([]interfa
 		if !ok {
 			continue
 		}
-		destSpec, ok := destMap["destination"].(map[string]interface{})
-		if !ok {
-			continue
-		}
-		subset, _ := destSpec["subset"].(string)
+		subset, _, _ := unstructured.NestedString(destMap, "destination", "subset")
 		switch subset {
 		case "canary":
 			destMap["weight"] = int64(canaryWeight)
@@ -287,43 +271,47 @@ func applySubsetWeights(destinations []interface{}, canaryWeight int) ([]interfa
 }
 
 func extractCanaryWeight(obj map[string]interface{}) (int, error) {
-	spec, ok := obj["spec"].(map[string]interface{})
-	if !ok {
-		return 0, errors.NewValidationError("virtualservice spec invalid")
-	}
-	httpRoutes, ok := spec["http"].([]interface{})
-	if !ok || len(httpRoutes) == 0 {
+	httpRoutes, found, err := unstructured.NestedSlice(obj, "spec", "http")
+	if err != nil || !found || len(httpRoutes) == 0 {
 		return 0, errors.NewValidationError("virtualservice http routes missing")
 	}
 	firstRoute, ok := httpRoutes[0].(map[string]interface{})
 	if !ok {
 		return 0, errors.NewValidationError("virtualservice route entry malformed")
 	}
-	destinations, ok := firstRoute["route"].([]interface{})
-	if !ok {
+	destinations, found, err := unstructured.NestedSlice(firstRoute, "route")
+	if err != nil || !found {
 		return 0, errors.NewValidationError("virtualservice destination weights missing")
 	}
+	return findCanarySubsetWeight(destinations)
+}
+
+func findCanarySubsetWeight(destinations []interface{}) (int, error) {
 	for _, rawDest := range destinations {
 		destMap, ok := rawDest.(map[string]interface{})
 		if !ok {
 			continue
 		}
-		destSpec, ok := destMap["destination"].(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if subset, _ := destSpec["subset"].(string); subset == "canary" {
-			switch w := destMap["weight"].(type) {
-			case int64:
-				return int(w), nil
-			case int:
+		if subset, _, _ := unstructured.NestedString(destMap, "destination", "subset"); subset == "canary" {
+			if w, ok := parseNumericWeight(destMap["weight"]); ok {
 				return w, nil
-			case float64:
-				return int(w), nil
 			}
 		}
 	}
 	return 0, errors.NewNotFoundError("canary subset weight not found in virtualservice")
+}
+
+func parseNumericWeight(raw interface{}) (int, bool) {
+	switch w := raw.(type) {
+	case int64:
+		return int(w), true
+	case int:
+		return w, true
+	case float64:
+		return int(w), true
+	default:
+		return 0, false
+	}
 }
 
 func mapK8sTrafficError(err error) (error, string) {

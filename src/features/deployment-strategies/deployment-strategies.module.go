@@ -54,43 +54,41 @@ type DeploymentStrategiesModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
-	var repo ports.RepositoryPort
-	if deps.DB != nil {
-		repo = adapters.NewPostgresRepositoryAdapter(deps.DB)
-	} else {
-		repo = adapters.NewMemoryRepositoryAdapter()
-	}
-
+	repo := resolveRepository(deps)
 	resCfg := deps.ResilienceCfg
 	if resCfg.MaxRetries == 0 && resCfg.ConnectTimeout == 0 {
 		resCfg = resilience.DefaultResilienceConfig()
 	}
-
 	isProd := deps.Config != nil && strings.EqualFold(deps.Config.Environment, "production")
 	traffic, orchestrator := wireControlPlaneAdapters(deps.Config, resCfg, isProd)
 	analysis := wireAnalysisAdapter(deps.Config, resCfg, isProd)
 
-	policy := contracts.CanaryPolicyConfig{
-		MinSamples: 1,
-	}
-	if deps.Config != nil {
-		if deps.Config.Server.DrainDeadlineSeconds > 0 {
-			policy.AbortDrain = time.Duration(deps.Config.Server.DrainDeadlineSeconds) * time.Second
-		}
-		if deps.Config.Server.ShutdownDeadlineSeconds > 0 {
-			policy.AbortMax = time.Duration(deps.Config.Server.ShutdownDeadlineSeconds) * time.Second
-		}
-	}
-
-	svc := service.NewDeploymentStrategiesServiceWithPolicy(repo, traffic, orchestrator, analysis, deps.DRGuard, policy)
+	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, deps.DRGuard)
+	svc.SetCanaryPolicy(resolveCanaryPolicy(deps.Config))
 	handler := restv1.NewDeploymentStrategiesHandler(svc)
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return &DeploymentStrategiesModule{svc: svc, router: router, routes: router.KernelRoutes()}
+}
 
-	return &DeploymentStrategiesModule{
-		svc:    svc,
-		router: router,
-		routes: router.KernelRoutes(),
+func resolveRepository(deps ModuleDeps) ports.RepositoryPort {
+	if deps.DB != nil {
+		return adapters.NewPostgresRepositoryAdapter(deps.DB)
 	}
+	return adapters.NewMemoryRepositoryAdapter()
+}
+
+func resolveCanaryPolicy(cfg *config.AppConfig) contracts.CanaryPolicyConfig {
+	policy := contracts.CanaryPolicyConfig{MinSamples: 1}
+	if cfg == nil {
+		return policy
+	}
+	if cfg.Server.DrainDeadlineSeconds > 0 {
+		policy.AbortDrain = time.Duration(cfg.Server.DrainDeadlineSeconds) * time.Second
+	}
+	if cfg.Server.ShutdownDeadlineSeconds > 0 {
+		policy.AbortMax = time.Duration(cfg.Server.ShutdownDeadlineSeconds) * time.Second
+	}
+	return policy
 }
 
 func wireControlPlaneAdapters(cfg *config.AppConfig, resCfg resilience.ResilienceConfig, isProd bool) (ports.TrafficPort, ports.OrchestratorPort) {

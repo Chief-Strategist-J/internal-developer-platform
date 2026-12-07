@@ -31,32 +31,7 @@ func NewKubernetesClient(clientset kubernetes.Interface, config resilience.Resil
 }
 
 func NewKubernetesClientFromConfig(kubeconfigPath string, masterURL string, config resilience.ResilienceConfig) (*KubernetesClient, error) {
-	var restConfig *rest.Config
-	var err error
-
-	if kubeconfigPath == "" && masterURL == "" {
-		restConfig, err = rest.InClusterConfig()
-		if err != nil {
-			if home := homedir.HomeDir(); home != "" {
-				defaultPath := filepath.Join(home, ".kube", "config")
-				restConfig, err = clientcmd.BuildConfigFromFlags("", defaultPath)
-			}
-		}
-	} else if kubeconfigPath != "" {
-		restConfig, err = clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
-	} else {
-		restConfig, err = clientcmd.BuildConfigFromFlags(masterURL, "")
-		if err != nil || restConfig != nil {
-			if home := homedir.HomeDir(); home != "" {
-				defaultPath := filepath.Join(home, ".kube", "config")
-				if fallbackConfig, fallbackErr := clientcmd.BuildConfigFromFlags(masterURL, defaultPath); fallbackErr == nil {
-					restConfig = fallbackConfig
-					err = nil
-				}
-			}
-		}
-	}
-
+	restConfig, err := resolveRestConfig(kubeconfigPath, masterURL)
 	if err != nil {
 		return nil, apperrors.NewDownstreamUnavailableError("failed to construct kubernetes rest configuration: " + err.Error())
 	}
@@ -67,6 +42,31 @@ func NewKubernetesClientFromConfig(kubeconfigPath string, masterURL string, conf
 	}
 
 	return NewKubernetesClient(clientset, config), nil
+}
+
+func resolveRestConfig(kubeconfigPath string, masterURL string) (*rest.Config, error) {
+	if kubeconfigPath != "" {
+		return clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
+	}
+	if masterURL == "" {
+		restConfig, err := rest.InClusterConfig()
+		if err == nil {
+			return restConfig, nil
+		}
+		if home := homedir.HomeDir(); home != "" {
+			return clientcmd.BuildConfigFromFlags("", filepath.Join(home, ".kube", "config"))
+		}
+		return nil, err
+	}
+	restConfig, err := clientcmd.BuildConfigFromFlags(masterURL, "")
+	if err != nil || restConfig != nil {
+		if home := homedir.HomeDir(); home != "" {
+			if fallbackConfig, fallbackErr := clientcmd.BuildConfigFromFlags(masterURL, filepath.Join(home, ".kube", "config")); fallbackErr == nil {
+				return fallbackConfig, nil
+			}
+		}
+	}
+	return restConfig, err
 }
 
 func (c *KubernetesClient) Clientset() kubernetes.Interface {
@@ -80,40 +80,53 @@ func (c *KubernetesClient) Resilience() *resilience.ResilienceExecutor {
 func (c *KubernetesClient) CreateOrUpdateNamespace(ctx context.Context, name string, labels map[string]string) (*corev1.Namespace, error) {
 	var result *corev1.Namespace
 	err := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		existing, getErr := c.clientset.CoreV1().Namespaces().Get(opCtx, name, metav1.GetOptions{})
-		if getErr != nil {
-			if k8serrors.IsNotFound(getErr) {
-				ns := &corev1.Namespace{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:   name,
-						Labels: labels,
-					},
-				}
-				created, createErr := c.clientset.CoreV1().Namespaces().Create(opCtx, ns, metav1.CreateOptions{})
-				if createErr != nil {
-					return c.mapKubernetesError(createErr)
-				}
-				result = created
-				return nil
-			}
-			return c.mapKubernetesError(getErr)
+		ns, opErr := c.upsertNamespace(opCtx, name, labels)
+		if opErr != nil {
+			return opErr
 		}
-
-		if existing.Labels == nil {
-			existing.Labels = make(map[string]string)
-		}
-		for k, v := range labels {
-			existing.Labels[k] = v
-		}
-
-		updated, updateErr := c.clientset.CoreV1().Namespaces().Update(opCtx, existing, metav1.UpdateOptions{})
-		if updateErr != nil {
-			return c.mapKubernetesError(updateErr)
-		}
-		result = updated
+		result = ns
 		return nil
 	})
 	return result, err
+}
+
+func (c *KubernetesClient) upsertNamespace(opCtx context.Context, name string, labels map[string]string) (*corev1.Namespace, error) {
+	existing, getErr := c.clientset.CoreV1().Namespaces().Get(opCtx, name, metav1.GetOptions{})
+	if getErr != nil {
+		if k8serrors.IsNotFound(getErr) {
+			return c.createNamespace(opCtx, name, labels)
+		}
+		return nil, c.mapKubernetesError(getErr)
+	}
+	return c.updateNamespaceLabels(opCtx, existing, labels)
+}
+
+func (c *KubernetesClient) createNamespace(opCtx context.Context, name string, labels map[string]string) (*corev1.Namespace, error) {
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   name,
+			Labels: labels,
+		},
+	}
+	created, createErr := c.clientset.CoreV1().Namespaces().Create(opCtx, ns, metav1.CreateOptions{})
+	if createErr != nil {
+		return nil, c.mapKubernetesError(createErr)
+	}
+	return created, nil
+}
+
+func (c *KubernetesClient) updateNamespaceLabels(opCtx context.Context, existing *corev1.Namespace, labels map[string]string) (*corev1.Namespace, error) {
+	if existing.Labels == nil {
+		existing.Labels = make(map[string]string)
+	}
+	for k, v := range labels {
+		existing.Labels[k] = v
+	}
+	updated, updateErr := c.clientset.CoreV1().Namespaces().Update(opCtx, existing, metav1.UpdateOptions{})
+	if updateErr != nil {
+		return nil, c.mapKubernetesError(updateErr)
+	}
+	return updated, nil
 }
 
 func (c *KubernetesClient) GetResourceQuota(ctx context.Context, namespace string, name string) (*corev1.ResourceQuota, error) {

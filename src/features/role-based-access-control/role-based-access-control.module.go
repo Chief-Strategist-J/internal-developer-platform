@@ -80,48 +80,53 @@ type RBACModule struct {
 
 func BuildModule(deps ModuleDeps) *RBACModule {
 	cfg := deps.Config
-	var revocationRepo *adapters.RedisRevocationAdapter
-	if len(cfg.Redis.SentinelAddrs) > 0 && cfg.Redis.SentinelMaster != "" {
-		revocationRepo = adapters.NewRedisSentinelRevocationAdapter(
-			cfg.Redis.SentinelAddrs,
-			cfg.Redis.SentinelMaster,
-			time.Duration(cfg.Redis.TimeoutSeconds)*time.Second,
-		)
-	} else {
-		revocationRepo = adapters.NewRedisRevocationAdapter(
-			cfg.Redis.Address,
-			time.Duration(cfg.Redis.TimeoutSeconds)*time.Second,
-		)
-	}
-	tokenVerifier := adapters.NewJWTTokenVerifierAdapter(cfg.Auth.JWTSecret, cfg.Auth.Issuer)
-	rbacPostgres := adapters.NewPostgresRBACAdapter(deps.DB)
+	revocationRepo := buildRevocationRepo(cfg)
 	rbacAuditOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(deps.DB)
-	ticketVerifier := adapters.NewHTTPBreakGlassTicketAdapter(
-		cfg.RBAC.PagerDutyEndpoint,
-		cfg.RBAC.PagerDutyAPIToken,
-		cfg.RBAC.JiraEndpoint,
-		cfg.RBAC.JiraAPIToken,
-	)
-	siemEmitter := adapters.NewHTTPSIEMAlertAdapter(
-		cfg.RBAC.SIEMWebhookURL,
-		cfg.RBAC.SIEMAPIToken,
-	)
-	oidcIntrospector := adapters.NewHTTPOIDCIntrospectorAdapter(
-		cfg.RBAC.OIDCIntrospectEndpoint,
-		cfg.RBAC.OIDCClientID,
-		cfg.RBAC.OIDCClientSecret,
-	)
-	svc := service.NewRBACServiceWithDeps(service.RBACServiceDeps{
-		TokenVerifier:        tokenVerifier,
+	siemEmitter := adapters.NewHTTPSIEMAlertAdapter(cfg.RBAC.SIEMWebhookURL, cfg.RBAC.SIEMAPIToken)
+	svc := buildRBACService(deps, revocationRepo, rbacAuditOutbox, siemEmitter)
+	attachSidecarPDP(svc, cfg)
+	authorizer := service.NewRBACAuthorizerProvider(svc)
+	mw := middleware.NewRBACMiddleware(authorizer)
+	handler := restv1.NewRBACHandler(svc)
+	router := restv1.NewRBACRouterWithIdempotency(handler, mw, deps.IdempotencyMiddleware)
+	lifecycles := buildModuleLifecycles(svc, revocationRepo, rbacAuditOutbox, siemEmitter)
+	return &RBACModule{
+		svc:        svc,
+		authorizer: authorizer,
+		bridge:     &rbacBridgeAdapter{svc: svc},
+		handler:    handler,
+		router:     router,
+		lifecycles: lifecycles,
+	}
+}
+
+func buildRevocationRepo(cfg *config.AppConfig) *adapters.RedisRevocationAdapter {
+	timeout := time.Duration(cfg.Redis.TimeoutSeconds) * time.Second
+	if len(cfg.Redis.SentinelAddrs) > 0 && cfg.Redis.SentinelMaster != "" {
+		return adapters.NewRedisSentinelRevocationAdapter(cfg.Redis.SentinelAddrs, cfg.Redis.SentinelMaster, timeout)
+	}
+	return adapters.NewRedisRevocationAdapter(cfg.Redis.Address, timeout)
+}
+
+func buildRBACService(
+	deps ModuleDeps,
+	revocationRepo *adapters.RedisRevocationAdapter,
+	outbox *adapters.PostgresRBACAuditOutboxAdapter,
+	siemEmitter *adapters.HTTPSIEMAlertAdapter,
+) *service.RBACService {
+	cfg := deps.Config
+	rbacPostgres := adapters.NewPostgresRBACAdapter(deps.DB)
+	return service.NewRBACServiceWithDeps(service.RBACServiceDeps{
+		TokenVerifier:        adapters.NewJWTTokenVerifierAdapter(cfg.Auth.JWTSecret, cfg.Auth.Issuer),
 		RevocationStore:      revocationRepo,
 		GrantRepo:            rbacPostgres,
 		BindingRepo:          rbacPostgres,
-		AuditOutbox:          rbacAuditOutbox,
+		AuditOutbox:          outbox,
 		UnitOfWork:           rbacPostgres,
-		TicketVerifier:       ticketVerifier,
+		TicketVerifier:       adapters.NewHTTPBreakGlassTicketAdapter(cfg.RBAC.PagerDutyEndpoint, cfg.RBAC.PagerDutyAPIToken, cfg.RBAC.JiraEndpoint, cfg.RBAC.JiraAPIToken),
 		SIEMAlertEmitter:     siemEmitter,
 		RoleDefRepo:          rbacPostgres,
-		OIDCIntrospector:     oidcIntrospector,
+		OIDCIntrospector:     adapters.NewHTTPOIDCIntrospectorAdapter(cfg.RBAC.OIDCIntrospectEndpoint, cfg.RBAC.OIDCClientID, cfg.RBAC.OIDCClientSecret),
 		ExclusiveClaimRepo:   rbacPostgres,
 		FederationHMACSecret: cfg.RBAC.FederationHMACSecret,
 		TaskLeaseHMACSecret:  cfg.RBAC.TaskLeaseHMACSecret,
@@ -131,31 +136,31 @@ func BuildModule(deps ModuleDeps) *RBACModule {
 		AllowedStartHourUTC:  cfg.RBAC.ABACAllowedStartHour,
 		AllowedEndHourUTC:    cfg.RBAC.ABACAllowedEndHour,
 	})
-	if cfg.RBAC.SidecarPDPEndpoint != "" {
-		sidecarAdapter := adapters.NewHTTPSidecarPDPAdapter(rbacContracts.SidecarPDPConfig{
-			Engine:    rbacContracts.SidecarPDPEngine(cfg.RBAC.SidecarPDPEngine),
-			Endpoint:  cfg.RBAC.SidecarPDPEndpoint,
-			TimeoutMs: cfg.RBAC.SidecarPDPTimeoutMs,
-		})
-		svc.SetSidecarPDP(sidecarAdapter)
+}
+
+func attachSidecarPDP(svc *service.RBACService, cfg *config.AppConfig) {
+	if cfg.RBAC.SidecarPDPEndpoint == "" {
+		return
 	}
-	authorizer := service.NewRBACAuthorizerProvider(svc)
-	mw := middleware.NewRBACMiddleware(authorizer)
-	handler := restv1.NewRBACHandler(svc)
-	router := restv1.NewRBACRouterWithIdempotency(handler, mw, deps.IdempotencyMiddleware)
-	lifecycles := []kernel.Lifecycle{
+	sidecarAdapter := adapters.NewHTTPSidecarPDPAdapter(rbacContracts.SidecarPDPConfig{
+		Engine:    rbacContracts.SidecarPDPEngine(cfg.RBAC.SidecarPDPEngine),
+		Endpoint:  cfg.RBAC.SidecarPDPEndpoint,
+		TimeoutMs: cfg.RBAC.SidecarPDPTimeoutMs,
+	})
+	svc.SetSidecarPDP(sidecarAdapter)
+}
+
+func buildModuleLifecycles(
+	svc *service.RBACService,
+	revocationRepo *adapters.RedisRevocationAdapter,
+	outbox *adapters.PostgresRBACAuditOutboxAdapter,
+	siemEmitter *adapters.HTTPSIEMAlertAdapter,
+) []kernel.Lifecycle {
+	return []kernel.Lifecycle{
 		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.InvalidateLocalCache),
 		rbacLifecycle.NewPruneSchedulerLifecycle(svc, revocationRepo, 24*time.Hour),
 		rbacLifecycle.NewStreamingReaperLifecycle(svc, 60*time.Second),
-		rbacLifecycle.NewAuditOutboxRelayLifecycle(rbacAuditOutbox, siemEmitter, 5*time.Second),
-	}
-	return &RBACModule{
-		svc:        svc,
-		authorizer: authorizer,
-		bridge:     &rbacBridgeAdapter{svc: svc},
-		handler:    handler,
-		router:     router,
-		lifecycles: lifecycles,
+		rbacLifecycle.NewAuditOutboxRelayLifecycle(outbox, siemEmitter, 5*time.Second),
 	}
 }
 

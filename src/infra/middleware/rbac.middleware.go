@@ -40,83 +40,96 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 		var authSubject *authz.SubjectContext
 		var allowed bool
 		_ = instrument.Span(r.Context(), "middleware.authorize", func(ctx context.Context) error {
-			instrument.SetAttrs(ctx,
-				attribute.String("app.role", "middleware"),
-				attribute.String("authz.resource", string(resource)),
-				attribute.String("authz.action", string(action)),
-			)
-			if m.authorizer == nil {
-				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
-				WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", "authorization capability unavailable")
-				return nil
-			}
-			authHeader := r.Header.Get(constants.HeaderAuthorization)
-			if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
-				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "missing_token"))
-				WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or invalid authorization header")
-				return nil
-			}
-
-			rawToken := strings.TrimPrefix(authHeader, constants.BearerPrefix)
-			targetTenant := r.Header.Get(constants.HeaderXTenantID)
-			evalReq := buildRouteCheckRequestFromHTTP(r, targetTenant, resource, action)
-
-			subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, rawToken, evalReq)
-			if err != nil {
-				status, code := http.StatusForbidden, "FORBIDDEN"
-				if sharedErrors.IsUnauthorizedError(err) {
-					status, code = http.StatusUnauthorized, "UNAUTHENTICATED"
-				}
-				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", status))
-				WriteProblem(w, r, status, code, err.Error())
-				return err
-			}
-
-			if impersonateUser := r.Header.Get(constants.HeaderXImpersonateUser); impersonateUser != "" {
-				callerMTLS := r.TLS != nil && len(r.TLS.PeerCertificates) > 0
-				hasGrant := subjectHasImpersonateGrant(*subject)
-				targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
-				if err := m.authorizer.VerifyImpersonation(ctx, callerMTLS, hasGrant, targetProtected); err != nil {
-					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "impersonation_denied"))
-					WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
-					return err
-				}
-			}
-
-			if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
-				if err := m.authorizer.VerifyDelegationScope(ctx, true, subject.TenantID, delegationTenant); err != nil {
-					instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "delegation_denied"))
-					WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
-					return err
-				}
-			}
-
-			instrument.SetAttrs(ctx,
-				attribute.String("tenant.id", subject.TenantID),
-				attribute.String("principal.id", subject.ID),
-			)
-			authSubject = subject
-			ctxWithSub := context.WithValue(ctx, SubjectContextKey, subject)
-			if matchErr := VerifyPrincipalMatch(r.WithContext(ctxWithSub), ""); matchErr != nil {
-				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "tenant_mismatch"))
-				WriteApplicationProblem(w, r, matchErr.(*sharedErrors.ApplicationError))
-				return matchErr
-			}
-			if !AllowPrincipalRequest(subject.ID, subject.TenantID, subject.ClientType) {
-				instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "rate_limited"))
-				WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "principal rate limit exceeded")
-				return nil
-			}
-			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "allowed"))
-			allowed = true
+			authSubject, allowed = m.evaluateAuthorization(ctx, w, r, resource, action)
 			return nil
 		})
 		if !allowed {
 			return
 		}
-		ctx := context.WithValue(r.Context(), SubjectContextKey, authSubject)
-		next(w, r.WithContext(ctx))
+		next(w, r.WithContext(context.WithValue(r.Context(), SubjectContextKey, authSubject)))
 	}
+}
+
+func (m *RBACMiddleware) evaluateAuthorization(ctx context.Context, w http.ResponseWriter, r *http.Request, resource authz.Resource, action authz.Action) (*authz.SubjectContext, bool) {
+	instrument.SetAttrs(ctx,
+		attribute.String("app.role", "middleware"),
+		attribute.String("authz.resource", string(resource)),
+		attribute.String("authz.action", string(action)),
+	)
+	subject, ok := m.authenticateSubject(ctx, w, r, resource, action)
+	if !ok {
+		return nil, false
+	}
+	if !m.verifyOverrides(ctx, w, r, subject) {
+		return nil, false
+	}
+	if !enforcePrincipalMatchAndRate(ctx, w, r, subject) {
+		return nil, false
+	}
+	instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "allowed"))
+	return subject, true
+}
+
+func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.ResponseWriter, r *http.Request, resource authz.Resource, action authz.Action) (*authz.SubjectContext, bool) {
+	if m.authorizer == nil {
+		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
+		WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", "authorization capability unavailable")
+		return nil, false
+	}
+	authHeader := r.Header.Get(constants.HeaderAuthorization)
+	if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
+		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "missing_token"))
+		WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or invalid authorization header")
+		return nil, false
+	}
+	evalReq := buildRouteCheckRequestFromHTTP(r, r.Header.Get(constants.HeaderXTenantID), resource, action)
+	subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, strings.TrimPrefix(authHeader, constants.BearerPrefix), evalReq)
+	if err != nil {
+		status, code := http.StatusForbidden, "FORBIDDEN"
+		if sharedErrors.IsUnauthorizedError(err) {
+			status, code = http.StatusUnauthorized, "UNAUTHENTICATED"
+		}
+		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", status))
+		WriteProblem(w, r, status, code, err.Error())
+		return nil, false
+	}
+	return subject, true
+}
+
+func (m *RBACMiddleware) verifyOverrides(ctx context.Context, w http.ResponseWriter, r *http.Request, subject *authz.SubjectContext) bool {
+	if impersonateUser := r.Header.Get(constants.HeaderXImpersonateUser); impersonateUser != "" {
+		callerMTLS := r.TLS != nil && len(r.TLS.PeerCertificates) > 0
+		targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
+		if err := m.authorizer.VerifyImpersonation(ctx, callerMTLS, subjectHasImpersonateGrant(*subject), targetProtected); err != nil {
+			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "impersonation_denied"))
+			WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return false
+		}
+	}
+	if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
+		if err := m.authorizer.VerifyDelegationScope(ctx, true, subject.TenantID, delegationTenant); err != nil {
+			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "delegation_denied"))
+			WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return false
+		}
+	}
+	return true
+}
+
+func enforcePrincipalMatchAndRate(ctx context.Context, w http.ResponseWriter, r *http.Request, subject *authz.SubjectContext) bool {
+	instrument.SetAttrs(ctx, attribute.String("tenant.id", subject.TenantID), attribute.String("principal.id", subject.ID))
+	ctxWithSub := context.WithValue(ctx, SubjectContextKey, subject)
+	if matchErr := VerifyPrincipalMatch(r.WithContext(ctxWithSub), ""); matchErr != nil {
+		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "tenant_mismatch"))
+		WriteApplicationProblem(w, r, matchErr.(*sharedErrors.ApplicationError))
+		return false
+	}
+	if !AllowPrincipalRequest(subject.ID, subject.TenantID, subject.ClientType) {
+		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "rate_limited"))
+		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "principal rate limit exceeded")
+		return false
+	}
+	return true
 }
 
 func GetSubjectFromContext(ctx context.Context) *authz.SubjectContext {

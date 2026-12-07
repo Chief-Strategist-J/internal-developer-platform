@@ -29,27 +29,10 @@ func (c *GKEClusterClient) ProvisionCluster(ctx context.Context, spec GKECluster
 
 	var record GKEClusterRecord
 	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		posture := ValidateClusterPosture(spec)
-
-		status := ClusterStatusReady
-		if !posture.Compliant {
-			status = ClusterStatusNonCompliant
-		}
-
-		now := time.Now().UTC()
-		record = GKEClusterRecord{
-			Spec:      spec,
-			Status:    status,
-			Posture:   posture,
-			Version:   1,
-			CreatedAt: now,
-			UpdatedAt: now,
-		}
-
+		record = buildClusterRecord(spec)
 		c.mu.Lock()
 		c.clusters[spec.ClusterID] = record
 		c.mu.Unlock()
-
 		return nil
 	})
 
@@ -58,6 +41,24 @@ func (c *GKEClusterClient) ProvisionCluster(ctx context.Context, spec GKECluster
 	}
 
 	return &record, nil
+}
+
+func buildClusterRecord(spec GKEClusterSpec) GKEClusterRecord {
+	posture := ValidateClusterPosture(spec)
+	status := ClusterStatusReady
+	if !posture.Compliant {
+		status = ClusterStatusNonCompliant
+	}
+
+	now := time.Now().UTC()
+	return GKEClusterRecord{
+		Spec:      spec,
+		Status:    status,
+		Posture:   posture,
+		Version:   1,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
 }
 
 func (c *GKEClusterClient) GetCluster(ctx context.Context, clusterID string) (*GKEClusterRecord, error) {

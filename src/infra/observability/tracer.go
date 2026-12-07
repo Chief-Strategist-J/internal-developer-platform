@@ -28,60 +28,55 @@ var defaultTracer *Tracer
 
 func InitTracer(serviceName string, otlpEndpoint ...string) (*sdktrace.TracerProvider, func(context.Context) error, error) {
 	ctx := context.Background()
-
-	endpoint := ""
-	if len(otlpEndpoint) > 0 {
-		endpoint = otlpEndpoint[0]
-	}
-	if endpoint == "" {
-		endpoint = "127.0.0.1:4318"
-	}
-	endpoint = strings.TrimPrefix(endpoint, "http://")
-	endpoint = strings.TrimPrefix(endpoint, "https://")
-
-	opts := []otlptracehttp.Option{
-		otlptracehttp.WithEndpoint(endpoint),
-		otlptracehttp.WithInsecure(),
-		otlptracehttp.WithTimeout(2 * time.Second),
-	}
-
-	exporter, err := otlptracehttp.New(ctx, opts...)
+	exporter, err := buildOTLPExporter(ctx, otlpEndpoint...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create otlp trace exporter: %w", err)
+		return nil, nil, err
 	}
-
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceNameKey.String(serviceName),
-			semconv.DeploymentEnvironmentKey.String("dev"),
-		),
-	)
-	if err != nil {
-		res = resource.Default()
-	}
-
+	res := buildTracerResource(ctx, serviceName)
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter, sdktrace.WithBatchTimeout(500*time.Millisecond)),
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithResource(res),
 	)
-
-	otel.SetTracerProvider(tp)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
-
-	defaultTracer = &Tracer{
-		tracer: tp.Tracer(serviceName),
-	}
-
-	shutdown := func(shutdownCtx context.Context) error {
+	configureGlobalTracer(tp, serviceName)
+	return tp, func(shutdownCtx context.Context) error {
 		_ = tp.ForceFlush(shutdownCtx)
 		return tp.Shutdown(shutdownCtx)
-	}
+	}, nil
+}
 
-	return tp, shutdown, nil
+func buildOTLPExporter(ctx context.Context, otlpEndpoint ...string) (sdktrace.SpanExporter, error) {
+	endpoint := "127.0.0.1:4318"
+	if len(otlpEndpoint) > 0 && otlpEndpoint[0] != "" {
+		endpoint = otlpEndpoint[0]
+	}
+	endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
+	exporter, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpoint(endpoint),
+		otlptracehttp.WithInsecure(),
+		otlptracehttp.WithTimeout(2*time.Second),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create otlp trace exporter: %w", err)
+	}
+	return exporter, nil
+}
+
+func buildTracerResource(ctx context.Context, serviceName string) *resource.Resource {
+	res, err := resource.New(ctx, resource.WithAttributes(
+		semconv.ServiceNameKey.String(serviceName),
+		semconv.DeploymentEnvironmentKey.String("dev"),
+	))
+	if err != nil {
+		return resource.Default()
+	}
+	return res
+}
+
+func configureGlobalTracer(tp *sdktrace.TracerProvider, serviceName string) {
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	defaultTracer = &Tracer{tracer: tp.Tracer(serviceName)}
 }
 
 func GetTracer() *Tracer {

@@ -21,6 +21,7 @@ import (
 	"github.com/lib/pq"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -60,7 +61,7 @@ func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID s
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant', $1, true)", tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, queries.QuerySetCurrentTenant, tenantID); err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	if err := fn(tx); err != nil {
@@ -86,24 +87,13 @@ func upsertProjectAndTransition(ctx context.Context, tx *sql.Tx, rec contracts.T
 	if err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
-	_, execErr := tx.ExecContext(ctx, `
-		INSERT INTO environment_management.tenant_projects (
-			id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
-			onboarding_mode, status, enabled_apis, error_message
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
-		ON CONFLICT (tenant_id, gcp_project_id)
-		DO UPDATE SET status = EXCLUDED.status, enabled_apis = EXCLUDED.enabled_apis,
-		              error_message = EXCLUDED.error_message,
-		              version = environment_management.tenant_projects.version + 1, updated_at = NOW()`,
+	_, execErr := tx.ExecContext(ctx, queries.QueryUpsertTenantProject,
 		rec.ID, rec.PublicID, rec.TenantID, rec.GCPProjectID, rec.ParentResource, rec.BillingAccountID,
 		string(rec.Mode), string(rec.Status), string(apisJSON), rec.ErrorMessage)
 	if execErr != nil {
 		return mapPGError(execErr)
 	}
-	_, transErr := tx.ExecContext(ctx, `
-		INSERT INTO environment_management.project_onboarding_transitions (
-			id, tenant_id, project_record_id, from_status, to_status, reason
-		) VALUES ($1,$2,$3,$4,$5,$6)`,
+	_, transErr := tx.ExecContext(ctx, queries.QueryInsertOnboardingTransition,
 		generatePublicID("etran"), rec.TenantID, rec.ID, string(fromStatus), string(rec.Status), reason)
 	return mapPGError(transErr)
 }
@@ -111,11 +101,7 @@ func upsertProjectAndTransition(ctx context.Context, tx *sql.Tx, rec contracts.T
 func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID string, gcpProjectID string) (*contracts.TenantProjectRecord, error) {
 	var rec contracts.TenantProjectRecord
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, `
-			SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
-			       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
-			FROM environment_management.tenant_projects
-			WHERE tenant_id = $1 AND gcp_project_id = $2 LIMIT 1`, tenantID, gcpProjectID)
+		row := tx.QueryRowContext(ctx, queries.QueryGetTenantProject, tenantID, gcpProjectID)
 		scanned, scanErr := scanTenantProject(row)
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil
@@ -135,10 +121,7 @@ func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID str
 func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
 	out := make([]contracts.TenantProjectRecord, 0)
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, queryErr := tx.QueryContext(ctx, `
-			SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
-			       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
-			FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`, tenantID)
+		rows, queryErr := tx.QueryContext(ctx, queries.QueryListTenantProjects, tenantID)
 		if queryErr != nil {
 			return mapPGError(queryErr)
 		}

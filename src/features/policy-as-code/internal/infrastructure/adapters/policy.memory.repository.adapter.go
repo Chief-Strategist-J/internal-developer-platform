@@ -26,31 +26,6 @@ type MemoryPolicyRepositoryAdapter struct {
 var _ ports.PolicyRepositoryPort = (*MemoryPolicyRepositoryAdapter)(nil)
 
 func NewMemoryPolicyRepositoryAdapter() *MemoryPolicyRepositoryAdapter {
-	fsm := make(map[contracts.PolicyLifecycleState]map[contracts.PolicyLifecycleState]bool)
-	fsm[contracts.LifecycleDraft] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleCIOnly:     true,
-		contracts.LifecycleRolledBack: true,
-	}
-	fsm[contracts.LifecycleCIOnly] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleAudit:      true,
-		contracts.LifecycleRolledBack: true,
-	}
-	fsm[contracts.LifecycleAudit] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleWarn:       true,
-		contracts.LifecycleRolledBack: true,
-	}
-	fsm[contracts.LifecycleWarn] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleDeny:       true,
-		contracts.LifecycleRolledBack: true,
-	}
-	fsm[contracts.LifecycleDeny] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleRolledBack: true,
-		contracts.LifecycleRetired:    true,
-	}
-	fsm[contracts.LifecycleRolledBack] = map[contracts.PolicyLifecycleState]bool{
-		contracts.LifecycleDraft: true,
-	}
-
 	return &MemoryPolicyRepositoryAdapter{
 		policies:     make(map[string]contracts.PolicyRecord),
 		byPublicID:   make(map[string]string),
@@ -58,7 +33,35 @@ func NewMemoryPolicyRepositoryAdapter() *MemoryPolicyRepositoryAdapter {
 		exceptions:   make(map[string]contracts.PolicyExceptionRecord),
 		excByPublic:  make(map[string]string),
 		violations:   make(map[string]contracts.PolicyViolationRecord),
-		validFSMFrom: fsm,
+		validFSMFrom: buildMemoryFSMTransitions(),
+	}
+}
+
+func buildMemoryFSMTransitions() map[contracts.PolicyLifecycleState]map[contracts.PolicyLifecycleState]bool {
+	return map[contracts.PolicyLifecycleState]map[contracts.PolicyLifecycleState]bool{
+		contracts.LifecycleDraft: {
+			contracts.LifecycleCIOnly:     true,
+			contracts.LifecycleRolledBack: true,
+		},
+		contracts.LifecycleCIOnly: {
+			contracts.LifecycleAudit:      true,
+			contracts.LifecycleRolledBack: true,
+		},
+		contracts.LifecycleAudit: {
+			contracts.LifecycleWarn:       true,
+			contracts.LifecycleRolledBack: true,
+		},
+		contracts.LifecycleWarn: {
+			contracts.LifecycleDeny:       true,
+			contracts.LifecycleRolledBack: true,
+		},
+		contracts.LifecycleDeny: {
+			contracts.LifecycleRolledBack: true,
+			contracts.LifecycleRetired:    true,
+		},
+		contracts.LifecycleRolledBack: {
+			contracts.LifecycleDraft: true,
+		},
 	}
 }
 
@@ -142,13 +145,7 @@ func (a *MemoryPolicyRepositoryAdapter) ListPoliciesKeyset(ctx context.Context, 
 
 	var matching []contracts.PolicyRecord
 	for _, p := range a.policies {
-		if p.TenantID == filter.TenantID && p.DeletedAt == nil && p.ID > filter.CursorID {
-			if filter.LifecycleState != "" && p.LifecycleState != filter.LifecycleState {
-				continue
-			}
-			if filter.EnforcementPoint != "" && p.EnforcementPoint != filter.EnforcementPoint {
-				continue
-			}
+		if matchesPolicyKeysetFilter(p, filter) {
 			matching = append(matching, p)
 		}
 	}
@@ -157,18 +154,34 @@ func (a *MemoryPolicyRepositoryAdapter) ListPoliciesKeyset(ctx context.Context, 
 		return matching[i].ID < matching[j].ID
 	})
 
-	limit := filter.PageSize
-	if limit <= 0 {
-		limit = contracts.DefaultPageSize
-	}
-	if limit > contracts.MaxPageSize {
-		limit = contracts.MaxPageSize
-	}
-
+	limit := normalizePageLimit(filter.PageSize)
 	if len(matching) > limit {
 		matching = matching[:limit]
 	}
 	return matching, nil
+}
+
+func matchesPolicyKeysetFilter(p contracts.PolicyRecord, filter contracts.KeysetFilterCriteria) bool {
+	if p.TenantID != filter.TenantID || p.DeletedAt != nil || p.ID <= filter.CursorID {
+		return false
+	}
+	if filter.LifecycleState != "" && p.LifecycleState != filter.LifecycleState {
+		return false
+	}
+	if filter.EnforcementPoint != "" && p.EnforcementPoint != filter.EnforcementPoint {
+		return false
+	}
+	return true
+}
+
+func normalizePageLimit(pageSize int) int {
+	if pageSize <= 0 {
+		return contracts.DefaultPageSize
+	}
+	if pageSize > contracts.MaxPageSize {
+		return contracts.MaxPageSize
+	}
+	return pageSize
 }
 
 func (a *MemoryPolicyRepositoryAdapter) ListActiveCELPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {

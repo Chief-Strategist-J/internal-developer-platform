@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP ZERO-CLONE CLUSTER INSTALLER
 
  1. Role:
     - Provisions Kind cluster, addons, prebuilt platform images, embedded Kustomize dev
-      overlay, and embedded per-feature PostgreSQL migrations from a standalone binary.
+    overlay, and embedded per-feature PostgreSQL migrations from a standalone binary.
  2. Invariants:
     - Zero repository clone or local build fallback required; zero inline comments below header.
 */
@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	idpassets "internal-developer-platform"
 )
@@ -47,30 +46,20 @@ func installClusterStack() error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmpRoot) }()
-
-	if err := ensureKindCluster(); err != nil {
-		return err
+	steps := []func() error{
+		ensureKindCluster,
+		installClusterAddons,
+		pullAndLoadPlatformImages,
+		func() error { return applyPlatformManifests(tmpRoot) },
+		func() error { return ensurePostgresHealthy(tmpRoot) },
+		waitForPlatformServices,
+		startPortForwards,
+		applyDatabaseMigrations,
 	}
-	if err := installClusterAddons(); err != nil {
-		return err
-	}
-	if err := pullAndLoadPlatformImages(); err != nil {
-		return err
-	}
-	if err := applyPlatformManifests(tmpRoot); err != nil {
-		return err
-	}
-	if err := ensurePostgresHealthy(tmpRoot); err != nil {
-		return err
-	}
-	if err := waitForPlatformServices(); err != nil {
-		return err
-	}
-	if err := startPortForwards(); err != nil {
-		return err
-	}
-	if err := applyDatabaseMigrations(); err != nil {
-		return err
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
 	}
 	printInstallSummary()
 	return nil
@@ -104,46 +93,52 @@ func extractEmbeddedDeployTree() (string, error) {
 
 func ensureKindCluster() error {
 	name := clusterName()
+	if kindClusterExists(name) {
+		startExistingKindCluster(name)
+	} else if err := createKindCluster(name); err != nil {
+		return err
+	}
+	_ = runStreamed("kubectl", "cluster-info", "--context", "kind-"+name)
+	patchCoreDNSForwarder()
+	return nil
+}
+
+func kindClusterExists(name string) bool {
 	out, _ := exec.Command("kind", "get", "clusters").Output()
-	exists := false
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.TrimSpace(line) == name {
-			exists = true
-			break
+			return true
 		}
 	}
+	return false
+}
 
-	if exists {
-		fmt.Printf("[INFO] Kind cluster '%s' exists; ensuring control-plane is running...\n", name)
-		_ = exec.Command("docker", "start", name+"-control-plane").Run()
-		_ = exec.Command("kind", "export", "kubeconfig", "--name", name).Run()
-		for i := 0; i < 30; i++ {
-			if exec.Command("kubectl", "cluster-info", "--context", "kind-"+name).Run() == nil {
-				break
-			}
-			time.Sleep(2 * time.Second)
-		}
-	} else {
-		fmt.Printf("[INFO] Creating Kind cluster '%s'...\n", name)
-		cmd := exec.Command("kind", "create", "cluster", "--name", name, "--config=-")
-		cmd.Stdin = strings.NewReader(kindClusterManifest)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return err
-		}
-	}
+func startExistingKindCluster(name string) {
+	fmt.Printf("[INFO] Kind cluster '%s' exists; ensuring control-plane is running...\n", name)
+	_ = exec.Command("docker", "start", name+"-control-plane").Run()
+	_ = exec.Command("kind", "export", "kubeconfig", "--name", name).Run()
+	_ = waitForClusterControlPlane("kind-" + name)
+}
 
-	_ = runStreamed("kubectl", "cluster-info", "--context", "kind-"+name)
+func createKindCluster(name string) error {
+	fmt.Printf("[INFO] Creating Kind cluster '%s'...\n", name)
+	cmd := exec.Command("kind", "create", "cluster", "--name", name, "--config=-")
+	cmd.Stdin = strings.NewReader(kindClusterManifest)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func patchCoreDNSForwarder() {
 	cmOut, err := exec.Command("kubectl", "get", "configmap", "coredns", "-n", "kube-system", "-o", "yaml").Output()
-	if err == nil && strings.Contains(string(cmOut), "forward . /etc/resolv.conf") {
-		patched := strings.ReplaceAll(string(cmOut), "forward . /etc/resolv.conf", "forward . 1.1.1.1 8.8.8.8")
-		applyCmd := exec.Command("kubectl", "apply", "-f", "-")
-		applyCmd.Stdin = strings.NewReader(patched)
-		_ = applyCmd.Run()
-		_ = exec.Command("kubectl", "rollout", "restart", "-n", "kube-system", "deployment/coredns").Run()
+	if err != nil || !strings.Contains(string(cmOut), "forward . /etc/resolv.conf") {
+		return
 	}
-	return nil
+	patched := strings.ReplaceAll(string(cmOut), "forward . /etc/resolv.conf", "forward . 1.1.1.1 8.8.8.8")
+	applyCmd := exec.Command("kubectl", "apply", "-f", "-")
+	applyCmd.Stdin = strings.NewReader(patched)
+	_ = applyCmd.Run()
+	_ = exec.Command("kubectl", "rollout", "restart", "-n", "kube-system", "deployment/coredns").Run()
 }
 
 func installClusterAddons() error {
@@ -226,10 +221,10 @@ func ensurePostgresHealthy(tmpRoot string) error {
 }
 
 func ensureDatabaseExists() error {
-	out, err := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-tAc", "SELECT 1 FROM pg_database WHERE datname='idp_db'").Output()
+	out, err := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-tAc", queryDatabaseExists).Output()
 	if err != nil || strings.TrimSpace(string(out)) != "1" {
 		fmt.Println("[WARN] Database 'idp_db' missing in postgres-0; creating...")
-		if createErr := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-c", "CREATE DATABASE idp_db;").Run(); createErr != nil {
+		if createErr := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-c", queryCreateDatabase).Run(); createErr != nil {
 			return fmt.Errorf("failed to create idp_db: %w", createErr)
 		}
 	}
@@ -260,8 +255,16 @@ func applyDatabaseMigrations() error {
 	if rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql"); err == nil {
 		_ = execSQLInPod(string(rolesSQL))
 	}
-	_ = execSQLInPod("CREATE SCHEMA IF NOT EXISTS platform; CREATE TABLE IF NOT EXISTS platform.schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")
+	_ = execSQLInPod(queryCreateSchema)
+	for _, file := range collectEmbeddedMigrations() {
+		if err := applySingleMigration(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
+func collectEmbeddedMigrations() []string {
 	var migrations []string
 	_ = fs.WalkDir(idpassets.Assets, "src/features", func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".up.sql") {
@@ -272,22 +275,28 @@ func applyDatabaseMigrations() error {
 	sort.Slice(migrations, func(i, j int) bool {
 		return filepath.Base(migrations[i]) < filepath.Base(migrations[j])
 	})
+	return migrations
+}
 
-	for _, file := range migrations {
-		checkOut, _ := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", fmt.Sprintf("SELECT 1 FROM platform.schema_migrations WHERE filename = '%s' LIMIT 1;", file), "-U", "postgres", "-d", "idp_db").Output()
-		if strings.TrimSpace(string(checkOut)) == "1" {
-			continue
-		}
-		fmt.Printf("[MIGRATE] Applying %s...\n", file)
-		sqlBytes, readErr := idpassets.Assets.ReadFile(file)
-		if readErr != nil {
-			return readErr
-		}
-		if err := execSQLInPod(string(sqlBytes)); err != nil {
-			return err
-		}
-		_ = execSQLInPod(fmt.Sprintf("INSERT INTO platform.schema_migrations (filename) VALUES ('%s') ON CONFLICT (filename) DO NOTHING;", file))
+func isMigrationApplied(file string) bool {
+	query := fmt.Sprintf(queryMigrationCheck, file)
+	checkOut, _ := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", query, "-U", "postgres", "-d", "idp_db").Output()
+	return strings.TrimSpace(string(checkOut)) == "1"
+}
+
+func applySingleMigration(file string) error {
+	if isMigrationApplied(file) {
+		return nil
 	}
+	fmt.Printf("[MIGRATE] Applying %s...\n", file)
+	sqlBytes, readErr := idpassets.Assets.ReadFile(file)
+	if readErr != nil {
+		return readErr
+	}
+	if err := execSQLInPod(string(sqlBytes)); err != nil {
+		return err
+	}
+	_ = execSQLInPod(fmt.Sprintf(queryMigrationMark, file))
 	return nil
 }
 

@@ -36,57 +36,63 @@ func TransitionPolicyLifecycle(
 	activeViolations int,
 ) (contracts.PolicyLifecycleState, error) {
 	if event == EventRollback {
-		if currentState == contracts.LifecycleRetired {
-			return currentState, errors.NewConflictError("retired policies cannot be rolled back")
-		}
-		if currentState == contracts.LifecycleRolledBack {
-			return currentState, errors.NewConflictError("policy is already rolled back")
-		}
-		return contracts.LifecycleRolledBack, nil
+		return transitionRollback(currentState)
 	}
-
 	if event == EventRetire {
-		if (currentState == contracts.LifecycleDeny) || (currentState == contracts.LifecycleRolledBack) {
-			return contracts.LifecycleRetired, nil
-		}
-		return currentState, errors.NewConflictError(
-			fmt.Sprintf("cannot retire policy in state %s; retirement requires DENY or ROLLED_BACK", currentState),
-		)
+		return transitionRetire(currentState)
 	}
+	return transitionLifecyclePromotion(currentState, event, activeViolations)
+}
 
-	switch currentState {
-	case contracts.LifecycleDraft:
-		if event == EventPromoteToCIOnly {
-			return contracts.LifecycleCIOnly, nil
-		}
-	case contracts.LifecycleCIOnly:
-		if event == EventPromoteToAudit {
-			return contracts.LifecycleAudit, nil
-		}
-	case contracts.LifecycleAudit:
-		if event == EventPromoteToWarn {
-			return contracts.LifecycleWarn, nil
-		}
-	case contracts.LifecycleWarn:
-		if event == EventPromoteToDeny {
-			if activeViolations > 0 {
-				return currentState, errors.NewConflictError(
-					fmt.Sprintf("cannot promote policy to DENY: %d active violations must reach 0 first", activeViolations),
-				)
-			}
-			return contracts.LifecycleDeny, nil
-		}
-	case contracts.LifecycleRolledBack:
-		if event == EventReopenDraft {
-			return contracts.LifecycleDraft, nil
-		}
-	case contracts.LifecycleDeny, contracts.LifecycleRetired:
-		return currentState, errors.NewConflictError(
-			fmt.Sprintf("no promotion events permitted from state %s", currentState),
-		)
+func transitionRollback(currentState contracts.PolicyLifecycleState) (contracts.PolicyLifecycleState, error) {
+	if currentState == contracts.LifecycleRetired {
+		return currentState, errors.NewConflictError("retired policies cannot be rolled back")
 	}
+	if currentState == contracts.LifecycleRolledBack {
+		return currentState, errors.NewConflictError("policy is already rolled back")
+	}
+	return contracts.LifecycleRolledBack, nil
+}
 
-	return currentState, errors.NewValidationError(
-		fmt.Sprintf("illegal policy lifecycle transition from %s via %s", currentState, event),
+func transitionRetire(currentState contracts.PolicyLifecycleState) (contracts.PolicyLifecycleState, error) {
+	if (currentState == contracts.LifecycleDeny) || (currentState == contracts.LifecycleRolledBack) {
+		return contracts.LifecycleRetired, nil
+	}
+	return currentState, errors.NewConflictError(
+		fmt.Sprintf("cannot retire policy in state %s; retirement requires DENY or ROLLED_BACK", currentState),
 	)
+}
+
+func transitionLifecyclePromotion(currentState contracts.PolicyLifecycleState, event PolicyLifecycleEvent, activeViolations int) (contracts.PolicyLifecycleState, error) {
+	if (currentState == contracts.LifecycleDeny) || (currentState == contracts.LifecycleRetired) {
+		return currentState, errors.NewConflictError(fmt.Sprintf("no promotion events permitted from state %s", currentState))
+	}
+	if (currentState == contracts.LifecycleWarn) && (event == EventPromoteToDeny) {
+		return transitionFromWarn(event, activeViolations)
+	}
+	if next, ok := singleStepPromotions[promotionKey{state: currentState, event: event}]; ok {
+		return next, nil
+	}
+	return currentState, errors.NewValidationError(fmt.Sprintf("illegal policy lifecycle transition from %s via %s", currentState, event))
+}
+
+type promotionKey struct {
+	state contracts.PolicyLifecycleState
+	event PolicyLifecycleEvent
+}
+
+var singleStepPromotions = map[promotionKey]contracts.PolicyLifecycleState{
+	{contracts.LifecycleDraft, EventPromoteToCIOnly}:  contracts.LifecycleCIOnly,
+	{contracts.LifecycleCIOnly, EventPromoteToAudit}:  contracts.LifecycleAudit,
+	{contracts.LifecycleAudit, EventPromoteToWarn}:    contracts.LifecycleWarn,
+	{contracts.LifecycleRolledBack, EventReopenDraft}: contracts.LifecycleDraft,
+}
+
+func transitionFromWarn(_ PolicyLifecycleEvent, activeViolations int) (contracts.PolicyLifecycleState, error) {
+	if activeViolations > 0 {
+		return contracts.LifecycleWarn, errors.NewConflictError(
+			fmt.Sprintf("cannot promote policy to DENY: %d active violations must reach 0 first", activeViolations),
+		)
+	}
+	return contracts.LifecycleDeny, nil
 }

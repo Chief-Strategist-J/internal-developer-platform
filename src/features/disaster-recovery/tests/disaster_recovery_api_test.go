@@ -33,7 +33,9 @@ import (
 func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	store := adapters.NewMemoryDRStoreAdapter()
 	cloud := adapters.NewCloudProviderDRAdapter()
-	svc := service.NewDisasterRecoveryService(store, cloud, cloud, cloud, cloud, cloud)
+	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
+		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
+	})
 	h := restv1.NewDisasterRecoveryHandler(svc)
 	router := restv1.NewDisasterRecoveryRouter(h, nil)
 
@@ -219,7 +221,9 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	pgStore := adapters.NewPostgresDRRepositoryAdapter(nil)
 	cloud := adapters.NewCloudProviderDRAdapter()
-	svc := service.NewDisasterRecoveryService(pgStore, cloud, cloud, cloud, cloud, cloud)
+	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
+		Store: pgStore, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
+	})
 	h := restv1.NewDisasterRecoveryHandler(svc)
 	router := restv1.NewDisasterRecoveryRouter(h, nil)
 

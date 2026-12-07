@@ -111,20 +111,29 @@ func NewLogger(writer io.Writer, service string) *Logger {
 }
 
 func (l *Logger) emit(ctx context.Context, level LogLevel, msg string, fields ...Field) {
+	entry := buildCanonicalEntry(ctx, l.service, level, msg, fields)
+	payload, err := json.Marshal(entry)
+	if err != nil {
+		return
+	}
+	payload = append(payload, '\n')
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, _ = l.writer.Write(payload)
+}
+
+func buildCanonicalEntry(ctx context.Context, service string, level LogLevel, msg string, fields []Field) CanonicalLogEntry {
 	entry := CanonicalLogEntry{
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		Level:     string(level),
-		Service:   l.service,
+		Service:   service,
 		Message:   msg,
 		TenantID:  ExtractTenantID(ctx),
 	}
-
-	span := trace.SpanFromContext(ctx)
-	if span != nil && span.SpanContext().IsValid() {
+	if span := trace.SpanFromContext(ctx); span != nil && span.SpanContext().IsValid() {
 		entry.TraceID = span.SpanContext().TraceID().String()
 		entry.SpanID = span.SpanContext().SpanID().String()
 	}
-
 	if len(fields) > 0 {
 		attrs := make(map[string]interface{}, len(fields))
 		for _, f := range fields {
@@ -132,17 +141,7 @@ func (l *Logger) emit(ctx context.Context, level LogLevel, msg string, fields ..
 		}
 		entry.Attributes = attrs
 	}
-
-	payload, err := json.Marshal(entry)
-	if err != nil {
-		return
-	}
-
-	payload = append(payload, '\n')
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	_, _ = l.writer.Write(payload)
+	return entry
 }
 
 func (l *Logger) Debug(ctx context.Context, msg string, fields ...Field) {

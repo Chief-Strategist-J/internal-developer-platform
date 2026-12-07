@@ -114,13 +114,22 @@ type WorkloadModule struct {
 
 func BuildModule(deps ModuleDeps) *WorkloadModule {
 	store := adapters.NewPostgresWorkloadRepositoryAdapter(deps.DB)
-	var k8sClient ports.K8sClientPort
-	if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, deps.ResilienceCfg); err == nil && realK8s != nil {
-		k8sClient = adapters.NewLiveKubernetesClientAdapter(realK8s)
-	} else {
-		k8sClient = adapters.NewKubernetesClientAdapter(deps.Config.Kubernetes.Endpoint)
-	}
+	k8sClient := wireK8sClientAdapter(deps)
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
+	wireServiceGuards(svc, deps)
+	handler := restv1.NewKubernetesWorkloadHandler(svc)
+	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return &WorkloadModule{svc: svc, handler: handler, router: router}
+}
+
+func wireK8sClientAdapter(deps ModuleDeps) ports.K8sClientPort {
+	if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, deps.ResilienceCfg); err == nil && realK8s != nil {
+		return adapters.NewLiveKubernetesClientAdapter(realK8s)
+	}
+	return adapters.NewKubernetesClientAdapter(deps.Config.Kubernetes.Endpoint)
+}
+
+func wireServiceGuards(svc *service.WorkloadProvisioningService, deps ModuleDeps) {
 	if deps.AsyncDriftPort != nil {
 		svc.WithAsyncDriftPort(&asyncDriftPortAdapter{bridge: deps.AsyncDriftPort})
 	}
@@ -135,13 +144,6 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	}
 	if deps.IdentityGuard != nil {
 		svc.WithIdentityGuard(deps.IdentityGuard)
-	}
-	handler := restv1.NewKubernetesWorkloadHandler(svc)
-	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &WorkloadModule{
-		svc:     svc,
-		handler: handler,
-		router:  router,
 	}
 }
 

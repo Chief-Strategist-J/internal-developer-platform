@@ -33,6 +33,10 @@ func (h *ServiceCatalogHandler) RegisterService(w http.ResponseWriter, r *http.R
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
+		if matchErr := middleware.VerifyPrincipalMatch(r, input.TenantID); matchErr != nil {
+			middleware.WriteDomainError(w, r, matchErr, http.StatusForbidden)
+			return matchErr
+		}
 
 		result, err := h.service.RegisterService(ctx, input)
 		if err != nil {

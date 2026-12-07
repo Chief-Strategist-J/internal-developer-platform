@@ -22,6 +22,23 @@ var (
 )
 
 func NormalizeAndValidate(req contracts.DeployRequest) (contracts.DeployRequest, error) {
+	req = applyDeployDefaults(normalizeDeployFields(req))
+	if !serviceNamePattern.MatchString(req.ServiceName) {
+		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
+	}
+	if req.ImageRepository == "" {
+		return req, sharedErrors.NewValidationError("image_repository is required")
+	}
+	if !sha256Pattern.MatchString(req.ImageDigest) {
+		return req, sharedErrors.NewValidationError("image_digest must match sha256:<64-hex>")
+	}
+	if req.Port > 65535 {
+		return req, sharedErrors.NewValidationError("port must be between 1 and 65535")
+	}
+	return req, nil
+}
+
+func normalizeDeployFields(req contracts.DeployRequest) contracts.DeployRequest {
 	req.TenantID = strings.TrimSpace(req.TenantID)
 	req.ServiceName = strings.TrimSpace(strings.ToLower(req.ServiceName))
 	req.Environment = strings.TrimSpace(strings.ToLower(req.Environment))
@@ -29,7 +46,10 @@ func NormalizeAndValidate(req contracts.DeployRequest) (contracts.DeployRequest,
 	req.ImageRepository = strings.TrimSpace(req.ImageRepository)
 	req.ImageDigest = strings.TrimSpace(strings.ToLower(req.ImageDigest))
 	req.Strategy = strings.TrimSpace(strings.ToLower(req.Strategy))
+	return req
+}
 
+func applyDeployDefaults(req contracts.DeployRequest) contracts.DeployRequest {
 	if req.TenantID == "" {
 		req.TenantID = "default"
 	}
@@ -48,18 +68,5 @@ func NormalizeAndValidate(req contracts.DeployRequest) (contracts.DeployRequest,
 	if req.Strategy == "" {
 		req.Strategy = "rolling"
 	}
-
-	if !serviceNamePattern.MatchString(req.ServiceName) {
-		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
-	}
-	if req.ImageRepository == "" {
-		return req, sharedErrors.NewValidationError("image_repository is required")
-	}
-	if !sha256Pattern.MatchString(req.ImageDigest) {
-		return req, sharedErrors.NewValidationError("image_digest must match sha256:<64-hex>")
-	}
-	if req.Port > 65535 {
-		return req, sharedErrors.NewValidationError("port must be between 1 and 65535")
-	}
-	return req, nil
+	return req
 }

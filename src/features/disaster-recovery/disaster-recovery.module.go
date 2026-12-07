@@ -74,7 +74,9 @@ func (b *drBridgeProviderImpl) GetFencingEpoch(ctx context.Context, datasetID st
 func BuildModule(deps ModuleDeps) *DisasterRecoveryModule {
 	store := adapters.NewPostgresDRRepositoryAdapter(deps.DB)
 	cloud := adapters.NewCloudProviderDRAdapter()
-	svc := service.NewDisasterRecoveryService(store, cloud, cloud, cloud, cloud, cloud)
+	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
+		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
+	})
 	handler := restv1.NewDisasterRecoveryHandler(svc)
 	router := restv1.NewDisasterRecoveryRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	bridge := &drBridgeProviderImpl{svc: svc}

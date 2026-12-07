@@ -54,28 +54,13 @@ func ExecuteReconciliationPlan(ctx context.Context, manifests []rules.ResourceMa
 	_ = observability.WithSpan(ctx, "gitops.workflow.apply_sync_waves", func(stepCtx context.Context) error {
 		return nil
 	}, attribute.Int("wave.batch_count", len(batches)))
+	_ = observability.WithSpan(ctx, "gitops.workflow.verify_health", func(stepCtx context.Context) error { return nil })
 
-	_ = observability.WithSpan(ctx, "gitops.workflow.verify_health", func(stepCtx context.Context) error {
-		return nil
-	})
-
-	steps := make([]ReconciliationStep, 0, 4)
-	steps = append(steps, ReconciliationStep{
-		Name:   StepFetchManifests,
-		Passed: true,
-		Error:  nil,
-	})
-	steps = append(steps, ReconciliationStep{
-		Name:   StepApplySyncWaves,
-		Passed: true,
-		Error:  nil,
-	})
-	steps = append(steps, ReconciliationStep{
-		Name:   StepVerifyHealth,
-		Passed: true,
-		Error:  nil,
-	})
-	return WorkflowExecution{Steps: steps}
+	return WorkflowExecution{Steps: []ReconciliationStep{
+		{Name: StepFetchManifests, Passed: true},
+		{Name: StepApplySyncWaves, Passed: true},
+		{Name: StepVerifyHealth, Passed: true},
+	}}
 }
 
 func DetermineFinalHealth(hasFailures bool) contracts.HealthStatus {

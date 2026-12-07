@@ -129,3 +129,13 @@ type PodHealthReport struct {
 	SidecarInjected bool `json:"sidecarInjected"`
 	SidecarHealthy  bool `json:"sidecarHealthy"`
 }
+
+type ExecutionStatusUpdate struct {
+	TenantID        string
+	ExecutionID     string
+	Status          RolloutStatus
+	StepIndex       int
+	WeightPct       int
+	ErrorMsg        string
+	ExpectedVersion int64
+}

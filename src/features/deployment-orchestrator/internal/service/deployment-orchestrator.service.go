@@ -46,106 +46,87 @@ func NewDeploymentOrchestratorService(
 	}
 }
 
+func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
+	now := time.Now().UTC()
+	return contracts.DeploymentRun{
+		ID: generateRunID(), TenantID: req.TenantID, ServiceName: req.ServiceName,
+		Namespace: req.Namespace, Environment: req.Environment,
+		ImageRepository: req.ImageRepository, ImageDigest: req.ImageDigest,
+		Port: req.Port, Replicas: req.Replicas, Strategy: req.Strategy,
+		Status: contracts.RunStatusPending, Stages: make([]contracts.StageResult, 0, 14),
+		CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contracts.DeploymentRun, status contracts.RunStatus, reason string, err error) (contracts.DeploymentRun, error) {
+	_ = machines.Transition(run, status)
+	run.FailureReason = reason
+	run.UpdatedAt = time.Now().UTC()
+	_ = s.repo.UpdateRun(ctx, *run)
+	return *run, err
+}
+
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
 		req, err := rules.NormalizeAndValidate(rawReq)
 		if err != nil {
 			return contracts.DeploymentRun{}, err
 		}
-
-		now := time.Now().UTC()
-		run := contracts.DeploymentRun{
-			ID:              generateRunID(),
-			TenantID:        req.TenantID,
-			ServiceName:     req.ServiceName,
-			Namespace:       req.Namespace,
-			Environment:     req.Environment,
-			ImageRepository: req.ImageRepository,
-			ImageDigest:     req.ImageDigest,
-			Port:            req.Port,
-			Replicas:        req.Replicas,
-			Strategy:        req.Strategy,
-			Status:          contracts.RunStatusPending,
-			Stages:          make([]contracts.StageResult, 0, 14),
-			CreatedAt:       now,
-			UpdatedAt:       now,
-		}
-
+		run := newInitialRun(req)
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", run.TenantID),
 			attribute.String("service.name", run.ServiceName),
 			attribute.String("deployment.run_id", run.ID),
 		)
-
 		if err := s.repo.SaveRun(ctx, run); err != nil {
 			return contracts.DeploymentRun{}, err
 		}
-
-		if err := machines.Transition(&run, contracts.RunStatusCheckingGates); err != nil {
-			return contracts.DeploymentRun{}, err
-		}
-
-		gateStages, blockedReason, gateErr := s.gates.RunPreDeployGates(ctx, run.ID, req)
-		run.Stages = append(run.Stages, gateStages...)
-		if gateErr != nil {
-			_ = machines.Transition(&run, contracts.RunStatusFailed)
-			run.FailureReason = gateErr.Error()
-			run.UpdatedAt = time.Now().UTC()
-			_ = s.repo.UpdateRun(ctx, run)
-			return run, gateErr
-		}
-		if blockedReason != "" {
-			_ = machines.Transition(&run, contracts.RunStatusBlocked)
-			run.FailureReason = blockedReason
-			run.UpdatedAt = time.Now().UTC()
-			_ = s.repo.UpdateRun(ctx, run)
-			return run, sharedErrors.NewForbiddenError(blockedReason)
-		}
-
-		if err := machines.Transition(&run, contracts.RunStatusProvisioning); err != nil {
-			return run, err
-		}
-		if err := machines.Transition(&run, contracts.RunStatusDeploying); err != nil {
-			return run, err
-		}
-
-		rolloutStart := time.Now()
-		endpointURL, deployErr := s.rollout.ProvisionAndDeploy(ctx, req)
-		rolloutDuration := time.Since(rolloutStart).Milliseconds()
-		if deployErr != nil {
-			run.Stages = append(run.Stages, contracts.StageResult{
-				Stage:      "provision-and-rollout",
-				Status:     contracts.StageStatusFailed,
-				Message:    deployErr.Error(),
-				DurationMs: rolloutDuration,
-			})
-			_ = machines.Transition(&run, contracts.RunStatusFailed)
-			run.FailureReason = deployErr.Error()
-			run.UpdatedAt = time.Now().UTC()
-			_ = s.repo.UpdateRun(ctx, run)
-			return run, deployErr
-		}
-
-		run.Stages = append(run.Stages, contracts.StageResult{
-			Stage:      "provision-and-rollout",
-			Status:     contracts.StageStatusPassed,
-			Message:    "kubernetes namespace, deployment, and service reconciled",
-			DurationMs: rolloutDuration,
-		})
-
-		if s.ecosystem != nil {
-			postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
-			run.Stages = append(run.Stages, postStages...)
-		}
-
-		_ = machines.Transition(&run, contracts.RunStatusReady)
-		run.EndpointURL = endpointURL
-		run.UpdatedAt = time.Now().UTC()
-		if err := s.repo.UpdateRun(ctx, run); err != nil {
-			return run, err
-		}
-		return run, nil
+		return s.executeDeploymentPipeline(ctx, run, req)
 	})
+}
+
+func (s *DeploymentOrchestratorService) executeDeploymentPipeline(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	if err := machines.Transition(&run, contracts.RunStatusCheckingGates); err != nil {
+		return contracts.DeploymentRun{}, err
+	}
+	gateStages, blockedReason, gateErr := s.gates.RunPreDeployGates(ctx, run.ID, req)
+	run.Stages = append(run.Stages, gateStages...)
+	if gateErr != nil {
+		return s.failRun(ctx, &run, contracts.RunStatusFailed, gateErr.Error(), gateErr)
+	}
+	if blockedReason != "" {
+		return s.failRun(ctx, &run, contracts.RunStatusBlocked, blockedReason, sharedErrors.NewForbiddenError(blockedReason))
+	}
+	if err := transitionToDeploying(&run); err != nil {
+		return run, err
+	}
+	return s.executeRolloutAndFinalize(ctx, run, req)
+}
+
+func transitionToDeploying(run *contracts.DeploymentRun) error {
+	if err := machines.Transition(run, contracts.RunStatusProvisioning); err != nil {
+		return err
+	}
+	return machines.Transition(run, contracts.RunStatusDeploying)
+}
+
+func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	rolloutStart := time.Now()
+	endpointURL, deployErr := s.rollout.ProvisionAndDeploy(ctx, req)
+	rolloutDuration := time.Since(rolloutStart).Milliseconds()
+	if deployErr != nil {
+		run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusFailed, Message: deployErr.Error(), DurationMs: rolloutDuration})
+		return s.failRun(ctx, &run, contracts.RunStatusFailed, deployErr.Error(), deployErr)
+	}
+	run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: rolloutDuration})
+	if s.ecosystem != nil {
+		postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
+		run.Stages = append(run.Stages, postStages...)
+	}
+	_ = machines.Transition(&run, contracts.RunStatusReady)
+	run.EndpointURL = endpointURL
+	run.UpdatedAt = time.Now().UTC()
+	return run, s.repo.UpdateRun(ctx, run)
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {
