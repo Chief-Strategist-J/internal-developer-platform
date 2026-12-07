@@ -100,6 +100,7 @@ echo "--------------------------------------------------------------------------
 CREATE_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/deployment-strategies/plans" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ds-plan-${TEST_PLAN_ID}" \
   -H "X-Tenant-Id: ${TEST_TENANT}" \
   -H "X-Correlation-Id: ${TEST_CORR_ID}" \
   -H "traceparent: ${TEST_TRACE_ID}" \
@@ -146,6 +147,7 @@ echo "--------------------------------------------------------------------------
 START_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/deployment-strategies/rollouts" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ds-rollout-${TEST_PLAN_ID}" \
   -H "X-Tenant-Id: ${TEST_TENANT}" \
   -H "X-Correlation-Id: ${TEST_CORR_ID}" \
   -H "traceparent: ${TEST_TRACE_ID}" \
@@ -241,6 +243,7 @@ FENCED_WORKLOAD="payments-fenced-$(date +%s)"
 FENCE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/dr/datasets/${FENCED_WORKLOAD}:fence" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ds-fence-${FENCED_WORKLOAD}" \
   -H "X-Tenant-Id: ${TEST_TENANT}" \
   -d '{"authority":"DR_REPLICA"}')
 
@@ -255,6 +258,7 @@ fi
 FENCED_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/deployment-strategies/rollouts" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ds-rollout-fenced-${FENCED_WORKLOAD}" \
   -H "X-Tenant-Id: ${TEST_TENANT}" \
   -d "{
     \"planId\": \"${TEST_PLAN_ID}\",
