@@ -37,15 +37,15 @@ func ExecuteImageSecurityWorkflow(ctx context.Context, cmd contracts.ImageScanCo
 
 		if err := runSecretsCheckStep(ctx, cmd); err != nil {
 			return verdictBlocked(cmd, fmt.Sprintf("CRITICAL security violation: %d embedded secrets detected", len(cmd.SecretsFound)),
-				contracts.PriorityPrio0, len(cmd.SecretsFound), 0, 0, 0, 0), nil
+				contracts.PriorityPrio0, len(cmd.SecretsFound)), nil
 		}
 
 		if err := runSBOMGuardStep(ctx, cmd); err != nil {
-			return verdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0, 0, 0, 0, 0), nil
+			return verdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0), nil
 		}
 
 		if err := runSlotProvenanceStep(ctx, cmd); err != nil {
-			return verdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0, 0, 0, 0, 0), nil
+			return verdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0), nil
 		}
 
 		return runCVEPolicyStep(ctx, cmd, now)
@@ -91,43 +91,48 @@ func runSBOMGuardStep(ctx context.Context, cmd contracts.ImageScanCommand) error
 func runSlotProvenanceStep(ctx context.Context, cmd contracts.ImageScanCommand) error {
 	return instrument.Span(ctx, "image-security.workflow.step.slot_provenance", func(ctx context.Context) error {
 		isProd := strings.Contains(strings.ToLower(cmd.Namespace), "prod")
-		instrument.AddEvent(ctx, "workflow.step",
-			attribute.String("step.id", "slot_provenance"),
-			attribute.Int("slot.count", len(cmd.PodSlots)),
-			attribute.Bool("provenance.present", cmd.Provenance != nil),
-		)
-		if len(cmd.PodSlots) > 0 {
-			ok, violations := rules.ValidatePodSlotsAdmission(cmd.PodSlots, isProd)
-			if !ok {
-				instrument.AddEvent(ctx, "workflow.step",
-					attribute.String("step.id", "slot_provenance"),
-					attribute.String("outcome", "blocked"),
-					attribute.String("violations", strings.Join(violations, "; ")),
-				)
-				return errors.NewValidationError(strings.Join(violations, "; "))
-			}
+		instrument.AddEvent(ctx, "workflow.step", attribute.String("step.id", "slot_provenance"), attribute.Int("slot.count", len(cmd.PodSlots)), attribute.Bool("provenance.present", cmd.Provenance != nil))
+		if err := validateSlotAdmissionStep(ctx, cmd.PodSlots, isProd); err != nil {
+			return err
 		}
-		if isProd && cmd.Provenance != nil {
-			trusted := cmd.TrustedBuilders
-			if len(trusted) == 0 {
-				trusted = []string{"cloud-build", "github-actions-idp"}
-			}
-			allowed := cmd.RepoAllowlist
-			if len(allowed) == 0 {
-				allowed = []string{cmd.ImageRepository}
-			}
-			if ok, reason := rules.ValidateImageProvenance(cmd.Provenance, trusted, allowed); !ok {
-				instrument.AddEvent(ctx, "workflow.step",
-					attribute.String("step.id", "slot_provenance"),
-					attribute.String("outcome", "blocked"),
-					attribute.String("provenance.reason", reason),
-				)
-				return errors.NewValidationError(reason)
-			}
+		if err := validateProvenanceStep(ctx, cmd, isProd); err != nil {
+			return err
 		}
 		instrument.AddEvent(ctx, "workflow.step", attribute.String("step.id", "slot_provenance"), attribute.String("outcome", "passed"))
 		return nil
 	})
+}
+
+func validateSlotAdmissionStep(ctx context.Context, slots []contracts.PodSlotImageRef, isProd bool) error {
+	if len(slots) == 0 {
+		return nil
+	}
+	ok, violations := rules.ValidatePodSlotsAdmission(slots, isProd)
+	if ok {
+		return nil
+	}
+	instrument.AddEvent(ctx, "workflow.step", attribute.String("step.id", "slot_provenance"), attribute.String("outcome", "blocked"), attribute.String("violations", strings.Join(violations, "; ")))
+	return errors.NewValidationError(strings.Join(violations, "; "))
+}
+
+func validateProvenanceStep(ctx context.Context, cmd contracts.ImageScanCommand, isProd bool) error {
+	if !isProd || cmd.Provenance == nil {
+		return nil
+	}
+	trusted := cmd.TrustedBuilders
+	if len(trusted) == 0 {
+		trusted = []string{"cloud-build", "github-actions-idp"}
+	}
+	allowed := cmd.RepoAllowlist
+	if len(allowed) == 0 {
+		allowed = []string{cmd.ImageRepository}
+	}
+	ok, reason := rules.ValidateImageProvenance(cmd.Provenance, trusted, allowed)
+	if ok {
+		return nil
+	}
+	instrument.AddEvent(ctx, "workflow.step", attribute.String("step.id", "slot_provenance"), attribute.String("outcome", "blocked"), attribute.String("provenance.reason", reason))
+	return errors.NewValidationError(reason)
 }
 
 func runCVEPolicyStep(ctx context.Context, cmd contracts.ImageScanCommand, now time.Time) (contracts.ImageAdmissionVerdict, error) {
@@ -151,7 +156,7 @@ func runCVEPolicyStep(ctx context.Context, cmd contracts.ImageScanCommand, now t
 	})
 }
 
-func verdictBlocked(cmd contracts.ImageScanCommand, reason string, prio contracts.PriorityClass, p0, p1, p2, pU, secrets int) contracts.ImageAdmissionVerdict {
+func verdictBlocked(cmd contracts.ImageScanCommand, reason string, prio contracts.PriorityClass, p0 int) contracts.ImageAdmissionVerdict {
 	return contracts.ImageAdmissionVerdict{
 		Admitted:        false,
 		ScanStatus:      contracts.ScanStatusBlocked,
@@ -160,10 +165,8 @@ func verdictBlocked(cmd contracts.ImageScanCommand, reason string, prio contract
 		WaiverApplied:   false,
 		HighestPriority: prio,
 		Prio0Count:      p0,
-		Prio1Count:      p1,
-		Prio2Count:      p2,
-		PrioUCount:      pU,
-		SecretsCount:    secrets,
 	}
 }
+
+
 

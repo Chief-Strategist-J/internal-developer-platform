@@ -42,45 +42,42 @@ func setSpanHeader(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Span-Id", instrument.SpanID(r.Context()))
 }
 
-func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusBadRequest
+func mapImageSecStatus(err error) int {
 	if appErr, ok := errors.AsApplicationError(err); ok {
-		status = appErr.StatusCode
-	} else {
-		switch {
-		case errors.IsNotFoundError(err):
-			status = http.StatusNotFound
-		case errors.IsConflictError(err):
-			status = http.StatusConflict
-		case errors.IsUnauthorizedError(err):
-			status = http.StatusUnauthorized
-		case errors.IsForbiddenError(err):
-			status = http.StatusForbidden
-		case strings.Contains(err.Error(), "unavailable") || strings.Contains(err.Error(), "rate limited"):
-			status = http.StatusServiceUnavailable
-		}
+		return appErr.StatusCode
 	}
-	logger := observability.GetLogger()
+	switch {
+	case errors.IsNotFoundError(err):
+		return http.StatusNotFound
+	case errors.IsConflictError(err):
+		return http.StatusConflict
+	case errors.IsUnauthorizedError(err):
+		return http.StatusUnauthorized
+	case errors.IsForbiddenError(err):
+		return http.StatusForbidden
+	case strings.Contains(err.Error(), "unavailable") || strings.Contains(err.Error(), "rate limited"):
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
+	status := mapImageSecStatus(err)
 	if status >= 500 {
-		logger.Error(r.Context(), "image-security handler server error",
-			observability.String("error", err.Error()),
-			observability.Int("http.status_code", status),
-			observability.String("http.method", r.Method),
-			observability.String("http.path", r.URL.Path),
-		)
+		observability.GetLogger().Error(r.Context(), "image-security handler server error",
+			observability.String("error", err.Error()), observability.Int("http.status_code", status),
+			observability.String("http.method", r.Method), observability.String("http.path", r.URL.Path))
 	} else {
-		logger.Warn(r.Context(), "image-security handler client error",
-			observability.String("error", err.Error()),
-			observability.Int("http.status_code", status),
-			observability.String("http.method", r.Method),
-			observability.String("http.path", r.URL.Path),
-		)
+		observability.GetLogger().Warn(r.Context(), "image-security handler client error",
+			observability.String("error", err.Error()), observability.Int("http.status_code", status),
+			observability.String("http.method", r.Method), observability.String("http.path", r.URL.Path))
 	}
 	setSpanHeader(w, r)
 	middleware.WriteDomainError(w, r, err, status)
 }
 
-func decodeClosedJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+func decodeClosedJSON[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	if status, code, err := middleware.DecodeStrictJSON(r, dst); err != nil {
 		instrument.AddEvent(r.Context(), "validation.result",
 			attribute.String("outcome", "invalid_json"),
@@ -168,53 +165,92 @@ func (h *ImageSecurityHandler) HandleCreateWaiver(w http.ResponseWriter, r *http
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }
 
+type inventoryItemsPayload struct {
+	Items []contracts.RuntimeDigestInventoryEntry `json:"items"`
+}
+
+type digestWorkloadsPayload struct {
+	Digest    string                                  `json:"digest"`
+	Workloads []contracts.RuntimeDigestInventoryEntry `json:"workloads"`
+}
+
+type digestVEXPayload struct {
+	Digest        string                   `json:"digest"`
+	VEXStatements []contracts.VEXStatement `json:"vexStatements"`
+}
+
+type quarantineResponsePayload struct {
+	Status            string                                  `json:"status"`
+	AffectedWorkloads []contracts.RuntimeDigestInventoryEntry `json:"affectedWorkloads"`
+}
+
+type rescanResponsePayload struct {
+	Status         string `json:"status"`
+	RescannedCount int    `json:"rescannedCount"`
+}
+
 func (h *ImageSecurityHandler) HandleInventory(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.inventory.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
 		if r.Method == http.MethodGet {
-			tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
-			instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID), attribute.String("http.method", "GET"))
-			items, err := h.svc.ListRuntimeInventory(ctx, tenantID)
-			if err != nil {
-				writeDomainError(w, reqCtx, err)
-				return nil
-			}
-			instrument.SetAttrs(ctx, attribute.Int("result.count", len(items)))
-			setSpanHeader(w, reqCtx)
-			middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, map[string]any{"items": items})
-			return nil
+			return h.getInventory(w, reqCtx, ctx)
 		}
-		var entry contracts.RuntimeDigestInventoryEntry
-		if !decodeClosedJSON(w, reqCtx, &entry) {
-			return nil
-		}
-		if err := middleware.VerifyPrincipalMatch(reqCtx, entry.TenantID); err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
-		}
-		instrument.AddEvent(ctx, "validation.result",
-			attribute.String("outcome", "json_decoded"),
-			attribute.String("tenant.id", entry.TenantID),
-		)
-		if err := h.svc.RecordRuntimeInventory(ctx, entry); err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
-		}
-		setSpanHeader(w, reqCtx)
-		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusCreated, map[string]string{"status": "recorded"})
-		return nil
+		return h.recordInventory(w, reqCtx, ctx)
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
+
+func (h *ImageSecurityHandler) getInventory(w http.ResponseWriter, reqCtx *http.Request, ctx context.Context) error {
+	tenantID := strings.TrimSpace(reqCtx.URL.Query().Get("tenantId"))
+	if err := middleware.VerifyPrincipalMatch(reqCtx, tenantID); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID), attribute.String("http.method", "GET"))
+	items, err := h.svc.ListRuntimeInventory(ctx, tenantID)
+	if err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(reqCtx, items, func(e contracts.RuntimeDigestInventoryEntry) string { return e.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
+	if pErr != nil {
+		writeDomainError(w, reqCtx, pErr)
+		return nil
+	}
+	instrument.SetAttrs(ctx, attribute.Int("result.count", len(paged)))
+	setSpanHeader(w, pageReq)
+	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, inventoryItemsPayload{Items: paged})
+	return nil
+}
+
+func (h *ImageSecurityHandler) recordInventory(w http.ResponseWriter, reqCtx *http.Request, ctx context.Context) error {
+	var entry contracts.RuntimeDigestInventoryEntry
+	if !decodeClosedJSON(w, reqCtx, &entry) {
+		return nil
+	}
+	if err := middleware.VerifyPrincipalMatch(reqCtx, entry.TenantID); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", "json_decoded"), attribute.String("tenant.id", entry.TenantID))
+	if err := h.svc.RecordRuntimeInventory(ctx, entry); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	setSpanHeader(w, reqCtx)
+	middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusCreated, map[string]string{"status": "recorded"})
+	return nil
 }
 
 func (h *ImageSecurityHandler) HandleInventoryByDigest(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.inventory_by_digest.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+		if err := middleware.VerifyPrincipalMatch(reqCtx, tenantID); err != nil {
+			writeDomainError(w, reqCtx, err)
+			return nil
+		}
 		digest := strings.TrimSpace(r.URL.Query().Get("digest"))
-		instrument.SetAttrs(ctx,
-			attribute.String("tenant.id", tenantID),
-			attribute.String("image.digest", digest),
-		)
+		instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID), attribute.String("image.digest", digest))
 		items, err := h.svc.FindWorkloadsByDigest(ctx, tenantID, digest)
 		if err != nil {
 			writeDomainError(w, reqCtx, err)
@@ -222,7 +258,7 @@ func (h *ImageSecurityHandler) HandleInventoryByDigest(w http.ResponseWriter, r 
 		}
 		instrument.SetAttrs(ctx, attribute.Int("result.count", len(items)))
 		setSpanHeader(w, reqCtx)
-		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, map[string]any{"digest": digest, "workloads": items})
+		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, digestWorkloadsPayload{Digest: digest, Workloads: items})
 		return nil
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }
@@ -231,48 +267,54 @@ func (h *ImageSecurityHandler) HandleVEX(w http.ResponseWriter, r *http.Request)
 	_ = instrument.Span(r.Context(), "image-security.vex.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
 		if r.Method == http.MethodGet {
-			tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
-			digest := strings.TrimSpace(r.URL.Query().Get("digest"))
-			items, err := h.svc.ListActiveVEXByDigest(ctx, tenantID, digest)
-			if err != nil {
-				writeDomainError(w, reqCtx, err)
-				return nil
-			}
-			setSpanHeader(w, reqCtx)
-			middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, map[string]any{"digest": digest, "vexStatements": items})
-			return nil
+			return h.getVEX(w, reqCtx, ctx)
 		}
-		var req struct {
-			TenantID string                 `json:"tenantId"`
-			VEX      contracts.VEXStatement `json:"vex"`
-		}
-		if !decodeClosedJSON(w, reqCtx, &req) {
-			return nil
-		}
-		if err := middleware.VerifyPrincipalMatch(reqCtx, req.TenantID); err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
-		}
-		if err := h.svc.SaveVEXStatement(ctx, req.TenantID, req.VEX); err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
-		}
-		setSpanHeader(w, reqCtx)
-		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusCreated, map[string]string{"status": "created"})
-		return nil
+		return h.saveVEX(w, reqCtx, ctx)
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
+}
+
+func (h *ImageSecurityHandler) getVEX(w http.ResponseWriter, reqCtx *http.Request, ctx context.Context) error {
+	tenantID := strings.TrimSpace(reqCtx.URL.Query().Get("tenantId"))
+	if err := middleware.VerifyPrincipalMatch(reqCtx, tenantID); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	digest := strings.TrimSpace(reqCtx.URL.Query().Get("digest"))
+	items, err := h.svc.ListActiveVEXByDigest(ctx, tenantID, digest)
+	if err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	setSpanHeader(w, reqCtx)
+	middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, digestVEXPayload{Digest: digest, VEXStatements: items})
+	return nil
+}
+
+func (h *ImageSecurityHandler) saveVEX(w http.ResponseWriter, reqCtx *http.Request, ctx context.Context) error {
+	var req struct {
+		TenantID string                 `json:"tenantId"`
+		VEX      contracts.VEXStatement `json:"vex"`
+	}
+	if !decodeClosedJSON(w, reqCtx, &req) {
+		return nil
+	}
+	if err := middleware.VerifyPrincipalMatch(reqCtx, req.TenantID); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	if err := h.svc.SaveVEXStatement(ctx, req.TenantID, req.VEX); err != nil {
+		writeDomainError(w, reqCtx, err)
+		return nil
+	}
+	setSpanHeader(w, reqCtx)
+	middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusCreated, map[string]string{"status": "created"})
+	return nil
 }
 
 func (h *ImageSecurityHandler) HandleQuarantine(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.quarantine.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		var req struct {
-			TenantID    string `json:"tenantId"`
-			ImageDigest string `json:"imageDigest"`
-			Reason      string `json:"reason"`
-			PlaybookRef string `json:"playbookRef"`
-			RevokedBy   string `json:"revokedBy"`
-		}
+		var req contracts.QuarantineRequest
 		if !decodeClosedJSON(w, reqCtx, &req) {
 			return nil
 		}
@@ -280,13 +322,13 @@ func (h *ImageSecurityHandler) HandleQuarantine(w http.ResponseWriter, r *http.R
 			writeDomainError(w, reqCtx, err)
 			return nil
 		}
-		affected, err := h.svc.QuarantineDigest(ctx, req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy)
+		affected, err := h.svc.QuarantineDigest(ctx, req)
 		if err != nil {
 			writeDomainError(w, reqCtx, err)
 			return nil
 		}
 		setSpanHeader(w, reqCtx)
-		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, map[string]any{"status": "quarantined", "affectedWorkloads": affected})
+		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, quarantineResponsePayload{Status: "quarantined", AffectedWorkloads: affected})
 		return nil
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }
@@ -295,6 +337,10 @@ func (h *ImageSecurityHandler) HandleTriggerRescan(w http.ResponseWriter, r *htt
 	_ = instrument.Span(r.Context(), "image-security.trigger_rescan.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenantId"))
+		if err := middleware.VerifyPrincipalMatch(reqCtx, tenantID); err != nil {
+			writeDomainError(w, reqCtx, err)
+			return nil
+		}
 		if tenantID == "" {
 			tenantID = "default"
 		}
@@ -304,7 +350,7 @@ func (h *ImageSecurityHandler) HandleTriggerRescan(w http.ResponseWriter, r *htt
 			return nil
 		}
 		setSpanHeader(w, reqCtx)
-		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, map[string]any{"status": "completed", "rescannedCount": count})
+		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, rescanResponsePayload{Status: "completed", RescannedCount: count})
 		return nil
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "handler"))
 }

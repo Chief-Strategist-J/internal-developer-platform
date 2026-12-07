@@ -14,6 +14,7 @@ import (
 	"net/http"
 
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
@@ -37,15 +38,35 @@ func NewDeploymentStrategiesRouter(
 }
 
 func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
-	plansHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	plansHandler := r.plansHTTPHandler()
+	rolloutsHandler := r.rolloutsHTTPHandler()
+	if r.idempMiddle != nil {
+		plansHandler = r.idempMiddle.WrapRequired(constants.EndpointDeploymentStrategiesPlans, plansHandler)
+		rolloutsHandler = r.idempMiddle.WrapRequired(constants.EndpointDeploymentStrategiesRollouts, rolloutsHandler)
+	}
+	if r.rbacMiddle != nil {
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesPlans, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, plansHandler))
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesRollouts, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, rolloutsHandler))
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler))
+		return
+	}
+	mux.HandleFunc(constants.EndpointDeploymentStrategiesPlans, plansHandler)
+	mux.HandleFunc(constants.EndpointDeploymentStrategiesRollouts, rolloutsHandler)
+	mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, rolloutsHandler)
+}
+
+func (r *DeploymentStrategiesRouter) plansHTTPHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			r.handler.HandleCreatePlan(w, req)
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-	})
+	}
+}
 
-	rolloutsHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+func (r *DeploymentStrategiesRouter) rolloutsHTTPHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
 			r.handler.HandleStartRollout(w, req)
@@ -54,53 +75,13 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-	})
-
-	if r.idempMiddle != nil {
-		plansHandler = r.idempMiddle.WrapRequired("/api/v1/deployment-strategies/plans", plansHandler)
-		rolloutsHandler = r.idempMiddle.WrapRequired("/api/v1/deployment-strategies/rollouts", rolloutsHandler)
 	}
-
-	if r.rbacMiddle != nil {
-		mux.HandleFunc("/api/v1/deployment-strategies/plans", r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			plansHandler,
-		))
-		mux.HandleFunc("/api/v1/deployment-strategies/rollouts", r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			rolloutsHandler,
-		))
-		mux.HandleFunc("/api/v1/deployment-strategies/rollouts/", r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			rolloutsHandler,
-		))
-		return
-	}
-
-	mux.HandleFunc("/api/v1/deployment-strategies/plans", plansHandler)
-	mux.HandleFunc("/api/v1/deployment-strategies/rollouts", rolloutsHandler)
-	mux.HandleFunc("/api/v1/deployment-strategies/rollouts/", rolloutsHandler)
 }
 
 func (r *DeploymentStrategiesRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
-		{
-			Method:  http.MethodPost,
-			Pattern: "/api/v1/deployment-strategies/plans",
-			Handler: http.HandlerFunc(r.handler.HandleCreatePlan),
-		},
-		{
-			Method:  http.MethodPost,
-			Pattern: "/api/v1/deployment-strategies/rollouts",
-			Handler: http.HandlerFunc(r.handler.HandleStartRollout),
-		},
-		{
-			Method:  http.MethodGet,
-			Pattern: "/api/v1/deployment-strategies/rollouts/{id}",
-			Handler: http.HandlerFunc(r.handler.HandleGetRollout),
-		},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleCreatePlan)},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleStartRollout)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollout, Handler: http.HandlerFunc(r.handler.HandleGetRollout)},
 	}
 }
