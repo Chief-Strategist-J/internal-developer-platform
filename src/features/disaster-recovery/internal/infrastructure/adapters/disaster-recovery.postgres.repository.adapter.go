@@ -57,32 +57,12 @@ func (a *PostgresDRRepositoryAdapter) SavePlan(ctx context.Context, plan contrac
 	if a.db == nil {
 		return errors.NewInternalError("database connection uninitialized")
 	}
-
-	_, err := a.db.ExecContext(
-		ctx,
-		queries.FlowInsertDRPlan,
-		plan.ID,
-		plan.PublicID,
-		plan.TenantID,
-		plan.Source,
-		plan.ExternalID,
-		plan.CorrelationID,
-		plan.PlanName,
-		plan.IncidentTier,
-		plan.PrimaryRegion,
-		plan.DRRegion,
-		string(plan.Topology),
-		plan.TargetRTOSeconds,
-		plan.TargetRPOSeconds,
-		string(plan.Status),
-		string(plan.DataStoreType),
-		string(plan.SecretSyncSource),
-		plan.PrimaryClusterID,
-		plan.DRClusterID,
-		plan.IdempotencyKey,
-		plan.Version,
-		plan.CreatedAt,
-		plan.UpdatedAt,
+	_, err := a.db.ExecContext(ctx, queries.FlowInsertDRPlan,
+		plan.ID, plan.PublicID, plan.TenantID, plan.Source, plan.ExternalID, plan.CorrelationID,
+		plan.PlanName, plan.IncidentTier, plan.PrimaryRegion, plan.DRRegion, string(plan.Topology),
+		plan.TargetRTOSeconds, plan.TargetRPOSeconds, string(plan.Status), string(plan.DataStoreType),
+		string(plan.SecretSyncSource), plan.PrimaryClusterID, plan.DRClusterID,
+		plan.IdempotencyKey, plan.Version, plan.CreatedAt, plan.UpdatedAt,
 	)
 	if err != nil {
 		return errors.NewConflictError(err.Error())
@@ -381,32 +361,12 @@ func scanDRPlan(s scanner) (*contracts.DRPlanRecord, error) {
 	var top, st, ds, sec string
 	var lastDrillAt sql.NullTime
 	var lastDrillResult sql.NullString
-
 	err := s.Scan(
-		&p.ID,
-		&p.PublicID,
-		&p.TenantID,
-		&p.Source,
-		&p.ExternalID,
-		&p.CorrelationID,
-		&p.PlanName,
-		&p.IncidentTier,
-		&p.PrimaryRegion,
-		&p.DRRegion,
-		&top,
-		&p.TargetRTOSeconds,
-		&p.TargetRPOSeconds,
-		&st,
-		&ds,
-		&sec,
-		&p.PrimaryClusterID,
-		&p.DRClusterID,
-		&lastDrillAt,
-		&lastDrillResult,
-		&p.IdempotencyKey,
-		&p.Version,
-		&p.CreatedAt,
-		&p.UpdatedAt,
+		&p.ID, &p.PublicID, &p.TenantID, &p.Source, &p.ExternalID, &p.CorrelationID,
+		&p.PlanName, &p.IncidentTier, &p.PrimaryRegion, &p.DRRegion,
+		&top, &p.TargetRTOSeconds, &p.TargetRPOSeconds, &st, &ds, &sec,
+		&p.PrimaryClusterID, &p.DRClusterID, &lastDrillAt, &lastDrillResult,
+		&p.IdempotencyKey, &p.Version, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, errors.NewNotFoundError("dr plan not found")
@@ -414,11 +374,8 @@ func scanDRPlan(s scanner) (*contracts.DRPlanRecord, error) {
 	if err != nil {
 		return nil, errors.NewInternalError(err.Error())
 	}
-
-	p.Topology = contracts.DRTopology(top)
-	p.Status = contracts.DRPlanStatus(st)
-	p.DataStoreType = contracts.DRDataStoreType(ds)
-	p.SecretSyncSource = contracts.DRSecretSyncSource(sec)
+	p.Topology, p.Status = contracts.DRTopology(top), contracts.DRPlanStatus(st)
+	p.DataStoreType, p.SecretSyncSource = contracts.DRDataStoreType(ds), contracts.DRSecretSyncSource(sec)
 	if lastDrillAt.Valid {
 		p.LastDrillAt = &lastDrillAt.Time
 	}
