@@ -254,90 +254,77 @@ func stepSynthesizeCloud(ctx context.Context, cmd contracts.WorkloadProvisionCom
 
 func stepSynthesizeGateway(ctx context.Context, cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
 	return observability.RunTraced(ctx, SpanStepSynthesizeGateway, func(ctx context.Context) (ProvisionStep, error) {
-		routeGen := gateway.NewHTTPRouteGenerator()
-		routeYAML, err := routeGen.GenerateHTTPRouteYAML(buildRouteConfig(cmd))
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		armorGen := gateway.NewCloudArmorGenerator()
-		backendYAML, err := armorGen.GenerateGCPBackendPolicyYAML(buildBackendPolicyConfig(cmd))
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		secPolicyYAML, err := armorGen.GenerateComputeSecurityPolicyYAML(gateway.ComputeSecurityPolicyConfig{
-			Name:        DefaultArmorPolicyName,
-			Namespace:   cmd.Namespace,
-			ProjectID:   cmd.TenantID,
-			Description: "Enterprise Cloud Armor Edge Security Policy with rate limiting and WAF rules",
-			Rules: []gateway.CloudArmorRule{
-				{
-					Priority:    1000,
-					Action:      gateway.ActionAllow,
-					Description: "Default allow ingress traffic",
-					SrcIPRanges: []string{gateway.MatchAnySrcIP},
-				},
-				{
-					Priority:             2000,
-					Action:               gateway.ActionRateBasedBan,
-					Description:          "Anti-DDoS and brute-force rate limit",
-					SrcIPRanges:          []string{gateway.MatchAnySrcIP},
-					RateLimitThreshold:   1000,
-					RateLimitIntervalSec: 60,
-				},
-			},
-		})
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		bundle.HTTPRouteYAML = routeYAML
-		bundle.BackendPolicyYAML = backendYAML
-		bundle.SecurityPolicyYAML = secPolicyYAML
-		return ProvisionStep{Name: StepSynthesizeGatewayRouting, Passed: true}, nil
+		return synthesizeGatewayManifests(cmd, bundle)
 	}, attribute.String(AttrStepName, string(StepSynthesizeGatewayRouting)))
+}
+
+func synthesizeGatewayManifests(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+	routeYAML, err := gateway.NewHTTPRouteGenerator().GenerateHTTPRouteYAML(buildRouteConfig(cmd))
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	armorGen := gateway.NewCloudArmorGenerator()
+	backendYAML, err := armorGen.GenerateGCPBackendPolicyYAML(buildBackendPolicyConfig(cmd))
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	secPolicyYAML, err := armorGen.GenerateComputeSecurityPolicyYAML(buildComputeSecurityPolicyConfig(cmd))
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.HTTPRouteYAML = routeYAML
+	bundle.BackendPolicyYAML = backendYAML
+	bundle.SecurityPolicyYAML = secPolicyYAML
+	return ProvisionStep{Name: StepSynthesizeGatewayRouting, Passed: true}, nil
+}
+
+func buildComputeSecurityPolicyConfig(cmd contracts.WorkloadProvisionCommand) gateway.ComputeSecurityPolicyConfig {
+	return gateway.ComputeSecurityPolicyConfig{
+		Name:        DefaultArmorPolicyName,
+		Namespace:   cmd.Namespace,
+		ProjectID:   cmd.TenantID,
+		Description: "Enterprise Cloud Armor Edge Security Policy with rate limiting and WAF rules",
+		Rules: []gateway.CloudArmorRule{
+			{Priority: 1000, Action: gateway.ActionAllow, Description: "Default allow ingress traffic", SrcIPRanges: []string{gateway.MatchAnySrcIP}},
+			{Priority: 2000, Action: gateway.ActionRateBasedBan, Description: "Anti-DDoS and brute-force rate limit", SrcIPRanges: []string{gateway.MatchAnySrcIP}, RateLimitThreshold: 1000, RateLimitIntervalSec: 60},
+		},
+	}
 }
 
 func stepSynthesizeBackup(ctx context.Context, cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
 	if !cmd.BackupPlan.Enabled {
 		return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
 	}
-
 	return observability.RunTraced(ctx, SpanStepSynthesizeBackup, func(ctx context.Context) (ProvisionStep, error) {
-		bpYAML, err := backup.GenerateBackupPlanYAML(backup.BackupPlanConfig{
-			Name:              cmd.WorkloadName,
-			Namespace:         cmd.Namespace,
-			Cluster:           cmd.BackupPlan.Cluster,
-			Location:          cmd.BackupPlan.Location,
-			CronSchedule:      cmd.BackupPlan.CronSchedule,
-			RetentionDays:     cmd.BackupPlan.RetentionDays,
-			LockedRetention:   cmd.BackupPlan.LockedRetention,
-			IncludeSecrets:    cmd.BackupPlan.IncludeSecrets,
-			IncludeVolumeData: cmd.BackupPlan.IncludeVolumeData,
-			TargetNamespaces:  []string{cmd.Namespace},
-			EncryptionKeyKMS:  cmd.BackupPlan.EncryptionKeyKMS,
-		})
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-
-		bundle.BackupPlanYAML = bpYAML
-
-		if cmd.RestorePlan.Enabled {
-			rpYAML, rpErr := backup.GenerateRestorePlanYAML(backup.RestorePlanConfig{
-				Name:               cmd.WorkloadName,
-				Namespace:          cmd.Namespace,
-				TargetCluster:      cmd.RestorePlan.TargetCluster,
-				SourceBackupPlan:   cmd.RestorePlan.SourceBackupPlan,
-				ConflictPolicy:     cmd.RestorePlan.ConflictPolicy,
-				SelectedNamespaces: []string{cmd.Namespace},
-			})
-			if rpErr != nil {
-				return ProvisionStep{}, rpErr
-			}
-			bundle.RestorePlanYAML = rpYAML
-		}
-
-		return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
+		return synthesizeBackupManifests(cmd, bundle)
 	}, attribute.String(AttrStepName, string(StepSynthesizeBackupPlan)))
+}
+
+func synthesizeBackupManifests(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+	bpYAML, err := backup.GenerateBackupPlanYAML(backup.BackupPlanConfig{
+		Name: cmd.WorkloadName, Namespace: cmd.Namespace, Cluster: cmd.BackupPlan.Cluster,
+		Location: cmd.BackupPlan.Location, CronSchedule: cmd.BackupPlan.CronSchedule,
+		RetentionDays: cmd.BackupPlan.RetentionDays, LockedRetention: cmd.BackupPlan.LockedRetention,
+		IncludeSecrets: cmd.BackupPlan.IncludeSecrets, IncludeVolumeData: cmd.BackupPlan.IncludeVolumeData,
+		TargetNamespaces: []string{cmd.Namespace}, EncryptionKeyKMS: cmd.BackupPlan.EncryptionKeyKMS,
+	})
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.BackupPlanYAML = bpYAML
+	if !cmd.RestorePlan.Enabled {
+		return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
+	}
+	rpYAML, rpErr := backup.GenerateRestorePlanYAML(backup.RestorePlanConfig{
+		Name: cmd.WorkloadName, Namespace: cmd.Namespace, TargetCluster: cmd.RestorePlan.TargetCluster,
+		SourceBackupPlan: cmd.RestorePlan.SourceBackupPlan, ConflictPolicy: cmd.RestorePlan.ConflictPolicy,
+		SelectedNamespaces: []string{cmd.Namespace},
+	})
+	if rpErr != nil {
+		return ProvisionStep{}, rpErr
+	}
+	bundle.RestorePlanYAML = rpYAML
+	return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
 }
 
 func buildDAGSteps(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, bundle *SynthesizedCanaryBundle) []func() (ProvisionStep, error) {
