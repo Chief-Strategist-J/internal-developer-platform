@@ -19,12 +19,13 @@ import (
 )
 
 type MemoryRepositoryAdapter struct {
-	mu   sync.Mutex
-	runs map[string]contracts.Run
+	mu      sync.Mutex
+	runs    map[string]contracts.Run
+	billing map[string]string
 }
 
 func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
-	return &MemoryRepositoryAdapter{runs: map[string]contracts.Run{}}
+	return &MemoryRepositoryAdapter{runs: map[string]contracts.Run{}, billing: map[string]string{}}
 }
 
 func (a *MemoryRepositoryAdapter) SaveRun(_ context.Context, run contracts.Run) error {
@@ -60,4 +61,21 @@ func (a *MemoryRepositoryAdapter) UpdateState(_ context.Context, runID string, f
 	run.Result.State = to
 	a.runs[runID] = run
 	return run, nil
+}
+
+func (a *MemoryRepositoryAdapter) ResolveTenantBillingAccount(_ context.Context, tenantID string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acct, ok := a.billing[tenantID]
+	if !ok {
+		return "", &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "tenant billing account not found"}
+	}
+	return acct, nil
+}
+
+func (a *MemoryRepositoryAdapter) UpsertTenantBillingAccount(_ context.Context, tenantID string, billingAccountID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.billing[tenantID] = billingAccountID
+	return nil
 }

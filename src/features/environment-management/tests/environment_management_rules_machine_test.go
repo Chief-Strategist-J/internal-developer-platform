@@ -117,8 +117,8 @@ func TestAdoptionAudit_ConfigGuard_AndTerraformPlanPolicies(t *testing.T) {
 
 func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T) {
 	ctx := context.Background()
-	regRepo := adapters.NewMemoryRegistryAdapter()
-	cp := adapters.NewMemoryControlPlaneAdapter()
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
 	settings := contracts.DefaultRegistrySettings()
 	settings.PromoSoakSeconds = 300
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)

@@ -17,6 +17,7 @@ import (
 	"internal-developer-platform/src/app/bridges"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
+	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
@@ -429,5 +430,29 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 	bridge.SetDisabled(true)
 	if err := bridge.RevokeSessionAndPAMGrants(context.Background(), "t-rev", "alice-rev", "s1", "kill"); err == nil {
 		t.Fatal("expected kill-switched IdentityRBACRevocationBridge to fail closed")
+	}
+}
+
+func TestEnvCostBridge_ResolveAndFailClosed(t *testing.T) {
+	costMod := costallocation.BuildModule(costallocation.ModuleDeps{})
+	provider := costMod.BridgeProvider()
+	if err := provider.UpsertTenantBillingAccount(context.Background(), "tenant-alpha", "012345-6789AB-CDEF01"); err != nil {
+		t.Fatalf("seed billing account: %v", err)
+	}
+	var envBridge environmentmanagement.TenantBillingBridge = bridges.NewEnvCostBridge(provider)
+	acct, err := envBridge.ResolveTenantBillingAccount(context.Background(), "tenant-alpha")
+	if err != nil || acct != "012345-6789AB-CDEF01" {
+		t.Fatalf("expected 012345-6789AB-CDEF01, got acct=%q err=%v", acct, err)
+	}
+	if _, err := envBridge.ResolveTenantBillingAccount(context.Background(), "tenant-missing"); err == nil {
+		t.Fatal("expected fail-closed error for unknown tenant billing account")
+	}
+	typed := envBridge.(*bridges.EnvCostBridge)
+	typed.SetDisabled(true)
+	if _, err := envBridge.ResolveTenantBillingAccount(context.Background(), "tenant-alpha"); err == nil {
+		t.Fatal("expected kill-switched EnvCostBridge to fail closed")
+	}
+	if _, err := bridges.NewEnvCostBridge(nil).ResolveTenantBillingAccount(context.Background(), "tenant-alpha"); err == nil {
+		t.Fatal("expected nil provider EnvCostBridge to fail closed")
 	}
 }
