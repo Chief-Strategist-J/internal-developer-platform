@@ -197,6 +197,7 @@ sql_guards = [
     ("src/features/role-based-access-control/database/migrations/20261207132100_replace_rbac_user_bindings_cascade.up.sql", False, False, True),
     ("src/features/role-based-access-control/database/migrations/20261207132200_replace_rbac_role_hierarchy_cascade.up.sql", False, False, True),
     ("src/features/cost-allocation/database/migrations/20261207152500_create_tenant_billing_accounts.up.sql", True, True, True),
+    ("src/features/environment-management/database/migrations/20261207164500_add_ipam_cidr_and_soak_columns.up.sql", True, True, True),
 ]
 for sql_path, require_pk, require_rls, require_bundle in sql_guards:
     if not os.path.isfile(sql_path):

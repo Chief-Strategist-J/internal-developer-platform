@@ -107,8 +107,13 @@ type memoryControlPlaneAdapter struct {
 	mu              sync.RWMutex
 	CommittedPRs    map[string]string
 	PAMGrants       map[string]int64
-	AppliedFlows    map[string][]string
-	RevokedFlows    map[string]bool
+	DryRunStagedFlows  map[string]bool
+	DryRunViolations   map[string]bool
+	CleanedPreviewEdge map[string]bool
+	ProvisionedClusters map[string]string
+	ExecutedPlanHashes []string
+	AppliedFlows       map[string][]string
+	RevokedFlows       map[string]bool
 	ExecutedSteps   []string
 	PublishedEvents []contracts.OutboxEvent
 	DriftResults    map[string]contracts.TerraformDriftResult
@@ -119,10 +124,10 @@ type memoryControlPlaneAdapter struct {
 
 func newMemoryControlPlaneAdapter() *memoryControlPlaneAdapter {
 	return &memoryControlPlaneAdapter{
-		CommittedPRs: make(map[string]string),
-		PAMGrants:    make(map[string]int64),
-		AppliedFlows: make(map[string][]string),
-		RevokedFlows: make(map[string]bool),
+		CommittedPRs: make(map[string]string), PAMGrants: make(map[string]int64),
+		AppliedFlows: make(map[string][]string), RevokedFlows: make(map[string]bool),
+		DryRunStagedFlows: make(map[string]bool), DryRunViolations: make(map[string]bool),
+		CleanedPreviewEdge: make(map[string]bool), ProvisionedClusters: make(map[string]string),
 		DriftResults: make(map[string]contracts.TerraformDriftResult),
 	}
 }
@@ -212,6 +217,22 @@ func (m *memoryControlPlaneAdapter) ApplyFlowControls(_ context.Context, flow co
 	return nil
 }
 
+func (m *memoryControlPlaneAdapter) StageDryRunFlowControls(_ context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return sharedErrors.NewDownstreamUnavailableError("flow control plane disabled")
+	}
+	m.DryRunStagedFlows[flow.ID+":"+perimeterID] = true
+	return nil
+}
+
+func (m *memoryControlPlaneAdapter) CheckDryRunViolations(_ context.Context, flow contracts.CrossEnvFlow, _ string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.DryRunViolations[flow.ID], nil
+}
+
 func (m *memoryControlPlaneAdapter) RevokeFlowControls(_ context.Context, flow contracts.CrossEnvFlow, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -230,6 +251,38 @@ func (m *memoryControlPlaneAdapter) ExecuteStep(_ context.Context, targetID, ste
 		return sharedErrors.NewDownstreamUnavailableError("step executor disabled")
 	}
 	m.ExecutedSteps = append(m.ExecutedSteps, targetID+":"+stepID)
+	return nil
+}
+
+func (m *memoryControlPlaneAdapter) ExecuteStepWithPlan(_ context.Context, targetID, stepID, planHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return sharedErrors.NewDownstreamUnavailableError("step executor disabled")
+	}
+	m.ExecutedSteps = append(m.ExecutedSteps, targetID+":"+stepID)
+	m.ExecutedPlanHashes = append(m.ExecutedPlanHashes, planHash)
+	return nil
+}
+
+func (m *memoryControlPlaneAdapter) EnsureRegionalKMSAndCluster(_ context.Context, projectID, region, envUID, subnetCIDR string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return "", sharedErrors.NewDownstreamUnavailableError("kms/gke disabled")
+	}
+	key := "projects/" + projectID + "/locations/" + region + "/keyRings/" + envUID + "/cryptoKeys/env-cmek"
+	m.ProvisionedClusters[envUID+":"+region] = subnetCIDR
+	return key, nil
+}
+
+func (m *memoryControlPlaneAdapter) CleanupPreviewEdgeResources(_ context.Context, preview contracts.EphemeralPreview) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return sharedErrors.NewDownstreamUnavailableError("dns/iap cleanup disabled")
+	}
+	m.CleanedPreviewEdge[preview.ID] = true
 	return nil
 }
 
@@ -254,6 +307,7 @@ type memoryRegistryAdapter struct {
 	accessReqs map[string]contracts.AccessRequest
 	retiredIDs map[string]time.Time
 	operations map[string]contracts.OperationLedgerEntry
+	allocCIDRs map[string]map[string]bool
 	outbox     []contracts.OutboxEvent
 }
 
@@ -263,7 +317,7 @@ func newMemoryRegistryAdapter() *memoryRegistryAdapter {
 		envs: make(map[string]contracts.Environment), previews: make(map[string]contracts.EphemeralPreview),
 		flows: make(map[string]contracts.CrossEnvFlow), promotions: make(map[string]contracts.Promotion),
 		accessReqs: make(map[string]contracts.AccessRequest), retiredIDs: make(map[string]time.Time),
-		operations: make(map[string]contracts.OperationLedgerEntry),
+		operations: make(map[string]contracts.OperationLedgerEntry), allocCIDRs: make(map[string]map[string]bool),
 	}
 }
 
@@ -575,6 +629,30 @@ func (m *memoryRegistryAdapter) ListPendingOutbox(_ context.Context, limit int) 
 		}
 	}
 	return out, nil
+}
+
+func (m *memoryRegistryAdapter) ListDryRunFlowsReadyToPromote(_ context.Context, now time.Time) ([]contracts.CrossEnvFlow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]contracts.CrossEnvFlow, 0)
+	for _, f := range m.flows {
+		if f.State == contracts.FlowStateDryRunSoak && f.SoakUntil != nil && !now.Before(*f.SoakUntil) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+func (m *memoryRegistryAdapter) AllocateRegionCIDR(_ context.Context, _, classRef, region, _ string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := classRef + ":" + region
+	if m.allocCIDRs[key] == nil {
+		m.allocCIDRs[key] = make(map[string]bool)
+	}
+	cidr := adapters.NextFreeRegionCIDR(m.allocCIDRs[key], classRef, region)
+	m.allocCIDRs[key][cidr] = true
+	return cidr, nil
 }
 
 func (m *memoryRegistryAdapter) MarkOutboxPublished(_ context.Context, id string, publishedAt time.Time) error {

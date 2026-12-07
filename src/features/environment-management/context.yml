@@ -229,3 +229,56 @@ entities:
     invariants:
       - text: "Cross-environment promotions require matching image digest/plan_hash and break-glass approval chain when emergency=true (EM-02)"
         enforced_by: em_promotions_tenant_isolation
+  - entity: cidr_allocations
+    owner_feature: environment-management
+    criticality: critical
+    nature: ledger
+    schema: environment_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: cidr_allocations
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [em_cidr_allocations_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_cidr_allocations_pk, em_cidr_non_empty_ck]
+        mutability: immutable
+        data_class: internal
+      - name: env_class_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_cidr_class_region_uq]
+        mutability: immutable
+        data_class: internal
+      - name: region
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_cidr_class_region_uq]
+        mutability: immutable
+        data_class: internal
+      - name: cidr
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_cidr_class_region_uq, em_cidr_non_empty_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "IPAM CIDR allocations are atomic and unique per (env_class_id, region, cidr) with FORCE ROW LEVEL SECURITY and ON DELETE RESTRICT (EC-E09)"
+        enforced_by: em_cidr_class_region_uq

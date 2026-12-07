@@ -54,6 +54,12 @@ type ControlPlaneHTTPConfig struct {
 	ComputeBaseURL         string
 	LoggingBaseURL         string
 	IAMBaseURL             string
+	MetadataServerBaseURL  string
+	GCSBaseURL             string
+	KMSBaseURL             string
+	GKEBaseURL             string
+	CloudDNSBaseURL        string
+	IAPBaseURL             string
 	GitHostBaseURL         string
 	CIRunnerBaseURL        string
 	GitProvider            string
@@ -62,6 +68,16 @@ type ControlPlaneHTTPConfig struct {
 	GitHubBaseBranch       string
 	GitLabProjectID        string
 	CloudBuildProjectID    string
+	WIFAudience            string
+	RuntimeOIDCToken       string
+	GitHostToken           string
+	TFStateBucket          string
+	TFStateKMSKey          string
+	CloudDNSZone           string
+	CloudDNSProjectID      string
+	IAPBackendService      string
+	ServiceAccounts        map[string]string
+	TokenLifetimeSeconds   int64
 	FailMode               string
 	BearerToken            string
 	Endpoints              map[string]string
@@ -126,7 +142,8 @@ func callControlPlaneTypedJSON[Req any, Resp any](ctx context.Context, a *Contro
 	}
 	payload, err := a.call(ctx, baseURL, gcpHTTPCall{
 		integrationID: spec.integrationID, op: spec.op, method: spec.method,
-		fullURL: spec.fullURL, rawBody: rawBody,
+		fullURL: spec.fullURL, rawBody: rawBody, saRole: spec.saRole,
+		tokenOverride: spec.tokenOverride, headers: spec.headers,
 	})
 	if err != nil || spec.dest == nil || len(payload) == 0 {
 		return err
@@ -135,6 +152,59 @@ func callControlPlaneTypedJSON[Req any, Resp any](ctx context.Context, a *Contro
 		return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + uErr.Error())
 	}
 	return nil
+}
+
+func (a *ControlPlaneHTTPAdapter) resolveTokenForSpec(ctx context.Context, spec gcpHTTPCall) (string, error) {
+	if spec.tokenOverride != "" {
+		return spec.tokenOverride, nil
+	}
+	if spec.saRole != "" {
+		return a.TokenForSARole(ctx, spec.saRole)
+	}
+	return a.cfg.BearerToken, nil
+}
+
+func (a *ControlPlaneHTTPAdapter) TokenForSARole(ctx context.Context, saRole string) (string, error) {
+	saEmail := strings.TrimSpace(a.cfg.ServiceAccounts[saRole])
+	if saEmail == "" {
+		return a.cfg.BearerToken, nil
+	}
+	oidcToken, err := a.fetchRuntimeOIDCToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	aud := strings.TrimSpace(a.cfg.WIFAudience)
+	if aud == "" {
+		return "", errors.NewDownstreamUnavailableError("wif_audience required for SA impersonation: fail-closed")
+	}
+	fedToken, err := a.ExchangeSTSToken(ctx, aud, oidcToken)
+	if err != nil {
+		return "", err
+	}
+	lifetime := a.cfg.TokenLifetimeSeconds
+	if lifetime <= 0 || lifetime > 3600 {
+		lifetime = 3600
+	}
+	return a.ImpersonateServiceAccount(ctx, fedToken, saEmail, lifetime)
+}
+
+func (a *ControlPlaneHTTPAdapter) fetchRuntimeOIDCToken(ctx context.Context) (string, error) {
+	if tok := strings.TrimSpace(a.cfg.RuntimeOIDCToken); tok != "" {
+		return tok, nil
+	}
+	metaPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPMetadataToken)
+	if err != nil {
+		return "", err
+	}
+	var resp accessTokenResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.MetadataServerBaseURL, gcpTypedSpec[struct{}, accessTokenResp]{
+		integrationID: iamSTSIntegrationID, op: "metadata_oidc_token", method: http.MethodGet,
+		fullURL: metaPath, dest: &resp, headers: map[string]string{"Metadata-Flavor": "Google"},
+		tokenOverride: "skip-static",
+	}); err != nil {
+		return "", err
+	}
+	return resp.AccessToken, nil
 }
 
 func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec gcpHTTPCall) ([]byte, error) {
@@ -150,20 +220,29 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 		if cleanBase == "" {
 			return errors.NewDownstreamUnavailableError(spec.integrationID + " base URL not configured: fail-closed")
 		}
+		tok, tErr := a.resolveTokenForSpec(spanCtx, spec)
+		if tErr != nil {
+			return tErr
+		}
+		if tok == "skip-static" {
+			tok = ""
+		}
 		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, a.cfg.BearerToken, spec)
+			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, tok, spec)
 			out = res
 			return execErr
 		})
 	}, attribute.String("integration.id", spec.integrationID))
-	outcome := "success"
-	kind := ""
+	recordControlPlaneMetric(spec, start, err)
+	return out, err
+}
+
+func recordControlPlaneMetric(spec gcpHTTPCall, start time.Time, err error) {
+	outcome, kind := "success", ""
 	if err != nil {
-		outcome = "error"
-		kind = "unavailable"
+		outcome, kind = "error", "unavailable"
 	}
 	observability.RecordIntegrationCall(spec.integrationID, spec.op, outcome, kind, time.Since(start))
-	return out, err
 }
 
 type stsExchangeReq struct {
@@ -206,12 +285,12 @@ func (a *ControlPlaneHTTPAdapter) ExchangeSTSToken(ctx context.Context, audience
 	var resp accessTokenResp
 	err = callControlPlaneTypedJSON(ctx, a, a.cfg.STSBaseURL, gcpTypedSpec[stsExchangeReq, accessTokenResp]{
 		integrationID: iamSTSIntegrationID, op: "sts_exchange", method: http.MethodPost,
-		fullURL: tokenPath, reqBody: &req, dest: &resp,
+		fullURL: tokenPath, reqBody: &req, dest: &resp, tokenOverride: "skip-static",
 	})
 	return resp.AccessToken, err
 }
 
-func (a *ControlPlaneHTTPAdapter) ImpersonateServiceAccount(ctx context.Context, _ string, saEmail string, lifetimeSeconds int64) (string, error) {
+func (a *ControlPlaneHTTPAdapter) ImpersonateServiceAccount(ctx context.Context, authToken string, saEmail string, lifetimeSeconds int64) (string, error) {
 	scope, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPOAuthScope)
 	if err != nil {
 		return "", err
@@ -227,7 +306,7 @@ func (a *ControlPlaneHTTPAdapter) ImpersonateServiceAccount(ctx context.Context,
 	var resp saTokenResp
 	err = callControlPlaneTypedJSON(ctx, a, a.cfg.IAMCredentialsURL, gcpTypedSpec[saImpersonateReq, saTokenResp]{
 		integrationID: iamSTSIntegrationID, op: "impersonate_sa", method: http.MethodPost,
-		fullURL: impPath, reqBody: &req, dest: &resp,
+		fullURL: impPath, reqBody: &req, dest: &resp, tokenOverride: authToken,
 	})
 	return resp.AccessToken, err
 }
@@ -372,7 +451,7 @@ func (a *ControlPlaneHTTPAdapter) checkOrgPolicyEnforced(ctx context.Context, pr
 	var resp orgPolicyResponse
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.OrgPolicyBaseURL, gcpTypedSpec[struct{}, orgPolicyResponse]{
 		integrationID: posturePAMIntegrationID, op: "verify_org_policy", method: http.MethodGet,
-		fullURL: path, dest: &resp,
+		fullURL: path, dest: &resp, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return false, err
 	}
@@ -400,7 +479,7 @@ func (a *ControlPlaneHTTPAdapter) verifyPerimeter(ctx context.Context, accessPol
 	var acmResp perimeterResponse
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[struct{}, perimeterResponse]{
 		integrationID: posturePAMIntegrationID, op: "verify_perimeter", method: http.MethodGet,
-		fullURL: path, dest: &acmResp,
+		fullURL: path, dest: &acmResp, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return false, err
 	}
@@ -428,7 +507,7 @@ func (a *ControlPlaneHTTPAdapter) verifyIAMDenyPolicies(ctx context.Context, pro
 	var deny denyPoliciesResp
 	err = callControlPlaneTypedJSON(ctx, a, a.cfg.IAMDenyBaseURL, gcpTypedSpec[struct{}, denyPoliciesResp]{
 		integrationID: posturePAMIntegrationID, op: "verify_iam_deny", method: http.MethodGet,
-		fullURL: path, dest: &deny,
+		fullURL: path, dest: &deny, saRole: constants.RoleSAVerifier,
 	})
 	return len(deny.Policies) > 0, err
 }
@@ -441,7 +520,7 @@ func (a *ControlPlaneHTTPAdapter) verifySharedVPC(ctx context.Context, projectID
 	var xpn xpnHostResp
 	err = callControlPlaneTypedJSON(ctx, a, a.cfg.ComputeBaseURL, gcpTypedSpec[struct{}, xpnHostResp]{
 		integrationID: posturePAMIntegrationID, op: "verify_shared_vpc", method: http.MethodGet,
-		fullURL: path, dest: &xpn,
+		fullURL: path, dest: &xpn, saRole: constants.RoleSAVerifier,
 	})
 	return strings.TrimSpace(xpn.Name) != "", err
 }
@@ -454,7 +533,7 @@ func (a *ControlPlaneHTTPAdapter) verifyLoggingSinks(ctx context.Context, projec
 	var sinks loggingSinksResp
 	err = callControlPlaneTypedJSON(ctx, a, a.cfg.LoggingBaseURL, gcpTypedSpec[struct{}, loggingSinksResp]{
 		integrationID: posturePAMIntegrationID, op: "verify_logging_sinks", method: http.MethodGet,
-		fullURL: path, dest: &sinks,
+		fullURL: path, dest: &sinks, saRole: constants.RoleSAVerifier,
 	})
 	return hasValidLoggingSink(sinks), err
 }
@@ -476,7 +555,7 @@ func (a *ControlPlaneHTTPAdapter) verifyProjectAndBilling(ctx context.Context, p
 	var proj projectStateResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, projectStateResp]{
 		integrationID: posturePAMIntegrationID, op: "verify_project", method: http.MethodGet,
-		fullURL: projPath, dest: &proj,
+		fullURL: projPath, dest: &proj, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return false, false, err
 	}
@@ -487,7 +566,7 @@ func (a *ControlPlaneHTTPAdapter) verifyProjectAndBilling(ctx context.Context, p
 	var bill billingInfoResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
 		integrationID: posturePAMIntegrationID, op: "verify_billing", method: http.MethodGet,
-		fullURL: billPath, dest: &bill,
+		fullURL: billPath, dest: &bill, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return false, false, err
 	}
@@ -511,6 +590,11 @@ func (a *ControlPlaneHTTPAdapter) AuditProject(ctx context.Context, projectID, e
 	if err := a.inspectAssetsAndSAKeys(ctx, projectID, &out); err != nil {
 		return contracts.AdoptionAuditInput{}, err
 	}
+	hasTF, err := a.checkExistingGCSState(ctx, projectID)
+	if err != nil {
+		return contracts.AdoptionAuditInput{}, err
+	}
+	out.HasExistingTFState = hasTF
 	return out, nil
 }
 
@@ -522,7 +606,7 @@ func (a *ControlPlaneHTTPAdapter) inspectProjectIAMAndBilling(ctx context.Contex
 	var proj projectStateResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, projectStateResp]{
 		integrationID: posturePAMIntegrationID, op: "audit_project_meta", method: http.MethodGet,
-		fullURL: projPath, dest: &proj,
+		fullURL: projPath, dest: &proj, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -542,7 +626,7 @@ func (a *ControlPlaneHTTPAdapter) fetchAuditIAMAndBilling(ctx context.Context, p
 	iamReq.Options.RequestedPolicyVersion = 3
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
 		integrationID: posturePAMIntegrationID, op: "audit_iam", method: http.MethodPost,
-		fullURL: iamPath, reqBody: &iamReq, dest: &iam,
+		fullURL: iamPath, reqBody: &iamReq, dest: &iam, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -558,7 +642,7 @@ func (a *ControlPlaneHTTPAdapter) fetchAuditBilling(ctx context.Context, project
 	var bill billingInfoResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
 		integrationID: posturePAMIntegrationID, op: "audit_billing", method: http.MethodGet,
-		fullURL: billPath, dest: &bill,
+		fullURL: billPath, dest: &bill, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -574,7 +658,7 @@ func (a *ControlPlaneHTTPAdapter) inspectAssetsAndSAKeys(ctx context.Context, pr
 	var assets assetSearchResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AssetInventoryBaseURL, gcpTypedSpec[struct{}, assetSearchResp]{
 		integrationID: posturePAMIntegrationID, op: "audit_cloud_assets", method: http.MethodGet,
-		fullURL: assetPath, dest: &assets,
+		fullURL: assetPath, dest: &assets, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -590,7 +674,7 @@ func (a *ControlPlaneHTTPAdapter) inspectServiceAccountKeys(ctx context.Context,
 	var sas serviceAccountsResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAMBaseURL, gcpTypedSpec[struct{}, serviceAccountsResp]{
 		integrationID: posturePAMIntegrationID, op: "audit_service_accounts", method: http.MethodGet,
-		fullURL: saListPath, dest: &sas,
+		fullURL: saListPath, dest: &sas, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -614,7 +698,7 @@ func (a *ControlPlaneHTTPAdapter) collectKeysForSA(ctx context.Context, projectI
 	var keys saKeysResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAMBaseURL, gcpTypedSpec[struct{}, saKeysResp]{
 		integrationID: posturePAMIntegrationID, op: "audit_sa_keys", method: http.MethodGet,
-		fullURL: keysPath, dest: &keys,
+		fullURL: keysPath, dest: &keys, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -658,7 +742,7 @@ func (a *ControlPlaneHTTPAdapter) tryAdditiveIAMOnce(ctx context.Context, projec
 	var policy iamConditionalPolicyPayload
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamConditionalPolicyPayload]{
 		integrationID: iamSTSIntegrationID, op: "get_iam_policy_flow", method: http.MethodPost,
-		fullURL: getPath, reqBody: &iamReq, dest: &policy,
+		fullURL: getPath, reqBody: &iamReq, dest: &policy, saRole: constants.RoleSAIAMBinder,
 	}); err != nil {
 		return err
 	}
@@ -688,7 +772,7 @@ func (a *ControlPlaneHTTPAdapter) writeConditionalIAMPolicy(ctx context.Context,
 		Policy iamConditionalPolicyPayload `json:"policy"`
 	}, struct{}]{
 		integrationID: iamSTSIntegrationID, op: op, method: http.MethodPost,
-		fullURL: setPath, reqBody: &req,
+		fullURL: setPath, reqBody: &req, saRole: constants.RoleSAIAMBinder,
 	})
 }
 
@@ -798,7 +882,7 @@ func (a *ControlPlaneHTTPAdapter) RequestPAMGrant(ctx context.Context, envUID st
 	body.Justification.UnstructuredJustification = req.Justification
 	return callControlPlaneTypedJSON(ctx, a, a.cfg.PAMBaseURL, gcpTypedSpec[pamGrantReq, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "request_pam_grant", method: http.MethodPost,
-		fullURL: grantPath, reqBody: &body,
+		fullURL: grantPath, reqBody: &body, saRole: constants.RoleSAPAMManager,
 	})
 }
 
@@ -813,7 +897,7 @@ func (a *ControlPlaneHTTPAdapter) ApplyFlowControls(ctx context.Context, flow co
 	}
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[applyFlowControlsReq, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "apply_flow_controls", method: http.MethodPatch,
-		fullURL: patchPath, reqBody: &body,
+		fullURL: patchPath, reqBody: &body, saRole: constants.RoleSAPerimeterManager,
 	}); err != nil {
 		return err
 	}
@@ -833,7 +917,7 @@ func (a *ControlPlaneHTTPAdapter) RevokeFlowControls(ctx context.Context, flow c
 	}
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[struct{}, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "revoke_flow_controls", method: http.MethodDelete,
-		fullURL: revokePath,
+		fullURL: revokePath, saRole: constants.RoleSAPerimeterManager,
 	}); err != nil {
 		return err
 	}
@@ -867,7 +951,7 @@ func (a *ControlPlaneHTTPAdapter) submitAndWaitCloudBuild(ctx context.Context, o
 	var opResp cloudBuildOpResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[cloudBuildCreateReq, cloudBuildOpResp]{
 		integrationID: ciRunnerIntegrationID, op: op, method: http.MethodPost,
-		fullURL: createPath, reqBody: &req, dest: &opResp,
+		fullURL: createPath, reqBody: &req, dest: &opResp, saRole: constants.RoleSAProjectFactory,
 	}); err != nil {
 		return cloudBuildBuild{}, err
 	}
@@ -887,7 +971,7 @@ func (a *ControlPlaneHTTPAdapter) pollCloudBuild(ctx context.Context, proj, buil
 		var b cloudBuildBuild
 		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[struct{}, cloudBuildBuild]{
 			integrationID: ciRunnerIntegrationID, op: op + "_poll", method: http.MethodGet,
-			fullURL: pollPath, dest: &b,
+			fullURL: pollPath, dest: &b, saRole: constants.RoleSAProjectFactory,
 		}); err != nil {
 			return cloudBuildBuild{}, err
 		}
@@ -998,7 +1082,7 @@ func (a *ControlPlaneHTTPAdapter) tryRemoveIAMOnce(ctx context.Context, projectI
 	var policy iamConditionalPolicyPayload
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamConditionalPolicyPayload]{
 		integrationID: iamSTSIntegrationID, op: "get_iam_policy_revoke", method: http.MethodPost,
-		fullURL: getPath, reqBody: &iamReq, dest: &policy,
+		fullURL: getPath, reqBody: &iamReq, dest: &policy, saRole: constants.RoleSAIAMBinder,
 	}); err != nil {
 		return err
 	}
@@ -1025,6 +1109,6 @@ func (a *ControlPlaneHTTPAdapter) PublishAlertEvent(ctx context.Context, ev cont
 	}
 	return callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[contracts.OutboxEvent, struct{}]{
 		integrationID: ciRunnerIntegrationID, op: "publish_outbox_event", method: http.MethodPost,
-		fullURL: outboxPath, reqBody: &ev,
+		fullURL: outboxPath, reqBody: &ev, saRole: constants.RoleSALogging,
 	})
 }
