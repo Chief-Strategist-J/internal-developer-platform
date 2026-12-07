@@ -117,3 +117,14 @@ Adopt **Option 3**: Build a hexagonal RBAC Policy Decision Point inside `src/fea
   3. Wire `EvaluateWithSidecarPDP` and `AnalyzeLeastPrivilege` into `RBACService` (`role-based-access-control.service.go`).
 - **Consequences**: Local sidecar PDPs can evaluate requests with deterministic fallback to the core PDP, eBPF hook events are validated against syscall/path policies, and unused permissions can be identified and pruned.
 
+---
+
+## ADR-007: Restrictive FK Referential Integrity (`DC-18`), Context Entity Parity, & Strict Contract Hardening
+- **Status**: Accepted (`2026-12-07`, Issues `#128`, `#130`, `#132`, `#134`, `#136`)
+- **Context**: Existing PostgreSQL migrations for `rbac_user_bindings` and `rbac_role_hierarchy` defined `ON DELETE CASCADE`, which Data Contract v2.0 (`DC-18`) prohibits because dropping a parent role can silently wipe tenant authorization bindings without audit trails. Additionally, `context.yml` entities required parity against schema migrations, and repo-wide static contract gates flagged oversized helpers (`LEN-30`), >5 parameter signatures (`PARAM-5`), raw HTTP clients (`I-146`), and background goroutines (`OB-50`).
+- **Decision**:
+  1. Add lock-safe forward-only migrations `20261207132100_replace_rbac_user_bindings_cascade.up.sql` and `20261207132200_replace_rbac_role_hierarchy_cascade.up.sql` using two-step `ADD CONSTRAINT ... ON DELETE RESTRICT NOT VALID` + `VALIDATE CONSTRAINT` (`DC-118`, zero table rewrite, `lock_timeout = '3s'`), registered in `database/schema.lock` and verified in `scripts/check/check-all-contracts.sh`.
+  2. Backfill `src/features/role-based-access-control/context.yml` entities to match all PostgreSQL tables and enforce `X-05` module isolation (`environment-management.module.go` / `rbac.module.go` bridge-only exports), `instrument.Launch` lifecycle propagation, and `PostgresIdempotencyStore` hardening in shared API middleware (`79f42e1`, `5a53a0f`, `5be28aa`).
+- **Consequences**: Role deletions can no longer silently cascade across active user bindings or role hierarchies; structural, concurrency, SQL, and idempotency invariants across all 16 active features remain continuously enforced in CI.
+
+
