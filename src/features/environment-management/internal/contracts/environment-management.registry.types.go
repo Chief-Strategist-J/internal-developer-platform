@@ -374,6 +374,16 @@ type ConfigRenderResult struct {
 	SecretRefs     map[string]string `json:"secret_refs"`
 }
 
+type DownloadConfigBundle struct {
+	EnvUID           string            `json:"env_uid"`
+	TenantRef        string            `json:"tenant_ref"`
+	AppRef           string            `json:"app_ref"`
+	Mode             string            `json:"mode"`
+	ConfigDigestHash string            `json:"config_digest_hash"`
+	Files            map[string]string `json:"files"`
+	SecretRefs       map[string]string `json:"secret_refs"`
+}
+
 type TerraformPlanResource struct {
 	Address     string   `json:"address"`
 	Type        string   `json:"type"`

@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY TESTS (V.3 role 16)
 package tests
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,12 +23,19 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	envmgmt "internal-developer-platform/src/features/environment-management"
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
@@ -36,8 +44,9 @@ import (
 
 func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 	ctx := context.Background()
-	regRepo := adapters.NewMemoryRegistryAdapter()
-	regSvc := service.NewEnvironmentRegistryService(regRepo)
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
+	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	ttlMax := int64(3600)
 	nonprodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
@@ -164,7 +173,15 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 }
 
 func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
-	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{})
+	_, bootErr := envmgmt.BuildModuleWithError(envmgmt.ModuleDeps{})
+	require.Error(t, bootErr)
+
+	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
+		ProjectRepo:  newMemoryRepositoryAdapter(),
+		RegistryRepo: newMemoryRegistryAdapter(),
+		Provisioner:  newMemoryProjectProvisionerAdapter(),
+		ControlPlane: newMemoryControlPlaneAdapter(),
+	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
@@ -263,8 +280,9 @@ func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
 	defer otel.SetTracerProvider(prev)
 
 	ctx := context.Background()
-	regRepo := adapters.NewMemoryRegistryAdapter()
-	regSvc := service.NewEnvironmentRegistryService(regRepo)
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
+	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	_, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID:                     "class-nonprod",
@@ -341,10 +359,10 @@ func (s *stubAuthorizer) VerifyDelegationScope(_ context.Context, _ bool, _ stri
 	return nil
 }
 
-func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.EnvironmentRegistryService, *adapters.MemoryRegistryAdapter) {
+func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.EnvironmentRegistryService, *memoryRegistryAdapter) {
 	t.Helper()
-	repo := adapters.NewMemoryRegistryAdapter()
-	svc := service.NewEnvironmentRegistryService(repo)
+	repo := newMemoryRegistryAdapter()
+	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, newMemoryControlPlaneAdapter(), adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: "class-nonprod", Name: "nonprod", FolderID: "folders/111",
 		AllowedRegions: []string{"us-central1", "us-east1"}, PerimeterID: "p-1", GuardrailBundleVersion: "v1",
@@ -383,6 +401,10 @@ func TestUpdateEnvironment_AndRetireProjectIDNonReuse(t *testing.T) {
 func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 	stub := &stubAuthorizer{}
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
+		ProjectRepo:           newMemoryRepositoryAdapter(),
+		RegistryRepo:          newMemoryRegistryAdapter(),
+		Provisioner:           newMemoryProjectProvisionerAdapter(),
+		ControlPlane:          newMemoryControlPlaneAdapter(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
 		IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
 	})
@@ -411,8 +433,8 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 
 func TestServiceOrchestration_PR_Drift_FlowExpiry_Outbox_And_Rollout(t *testing.T) {
 	ctx := context.Background()
-	regRepo := adapters.NewMemoryRegistryAdapter()
-	cp := adapters.NewMemoryControlPlaneAdapter()
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: "cls-prod", Name: "prod", FolderID: "folders/p", AllowedRegions: []string{"us-central1"},
@@ -431,7 +453,7 @@ func TestServiceOrchestration_PR_Drift_FlowExpiry_Outbox_And_Rollout(t *testing.
 	verifyOrchestratedPromotionAndDrift(t, ctx, svc, cp, regRepo, devEnv)
 }
 
-func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc *service.EnvironmentRegistryService, cp *adapters.MemoryControlPlaneAdapter, repo *adapters.MemoryRegistryAdapter, devEnv contracts.Environment) {
+func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc *service.EnvironmentRegistryService, cp *memoryControlPlaneAdapter, repo *memoryRegistryAdapter, devEnv contracts.Environment) {
 	t.Helper()
 	prdEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
 		TenantRef: "t-orch", AppRef: "app-1", TypeRef: "typ-prd", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
@@ -467,6 +489,10 @@ func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc 
 func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t *testing.T) {
 	stub := &stubAuthorizer{}
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
+		ProjectRepo:           newMemoryRepositoryAdapter(),
+		RegistryRepo:          newMemoryRegistryAdapter(),
+		Provisioner:           newMemoryProjectProvisionerAdapter(),
+		ControlPlane:          newMemoryControlPlaneAdapter(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
 		IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
 	})
@@ -540,4 +566,110 @@ func doMuxReq(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestCreateEnvironment_AsyncProvisioningAndPostureGates(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemoryRegistryAdapter()
+	noCPSvc := service.NewEnvironmentRegistryService(repo)
+	_, err := noCPSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID: "cls-gate", Name: "nonprod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		PerimeterID: "p-1", GuardrailBundleVersion: "v1",
+	})
+	require.NoError(t, err)
+	_, err = noCPSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-gate", Name: "dev", ClassRef: "cls-gate"})
+	require.NoError(t, err)
+	envNoCP, err := noCPSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-g", AppRef: "app-g", TypeRef: "typ-gate", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateProvisioning, envNoCP.State)
+	opNoCP, err := repo.GetOperationByKey(ctx, "env-create:"+envNoCP.EnvUID)
+	require.NoError(t, err)
+	require.Equal(t, string(contracts.EnvironmentStateProvisioning), opNoCP.Status)
+
+	failCP := newMemoryControlPlaneAdapter()
+	failCP.PostureOverride = &contracts.PostureCheckInput{ProjectExists: true, BillingLinked: true, SharedVPCAttached: false}
+	failSvc := service.NewEnvironmentRegistryServiceWithDeps(repo, failCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	failedEnv, err := failSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "tenant-g", AppRef: "app-g2", TypeRef: "typ-gate", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateFailedNeedsHuman, failedEnv.State)
+	opFail, err := repo.GetOperationByKey(ctx, "env-create:"+failedEnv.EnvUID)
+	require.NoError(t, err)
+	failEnv := contracts.EnvironmentStateFailedNeedsHuman
+	require.Equal(t, string(failEnv), opFail.Status)
+}
+
+func TestDownloadConfigBundle_JSONAndZip_ReadAuthz_AndOrphanReaper(t *testing.T) {
+	cfg, cfgErr := config.LoadConfig("../../../../config/default.yaml")
+	require.NoError(t, cfgErr)
+	stub := &stubAuthorizer{}
+	regRepo := newMemoryRegistryAdapter()
+	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
+		Config: cfg, ProjectRepo: newMemoryRepositoryAdapter(), RegistryRepo: regRepo,
+		Provisioner: newMemoryProjectProvisionerAdapter(), ControlPlane: newMemoryControlPlaneAdapter(),
+		RBACMiddleware: middleware.NewRBACMiddleware(stub), IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-dl","name":"nonprod","folder_id":"folders/dl","allowed_regions":["us-central1"],"perimeter_id":"ap-dl","guardrail_bundle_version":"v1"}`))
+	clsReq.Header.Set("Authorization", "Bearer tok")
+	clsReq.Header.Set("Idempotency-Key", "k-dl-cls")
+	require.Equal(t, http.StatusOK, doMuxReq(mux, clsReq).Code)
+	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-dl","name":"dev","class_ref":"c-dl"}`))
+	typReq.Header.Set("Authorization", "Bearer tok")
+	typReq.Header.Set("Idempotency-Key", "k-dl-typ")
+	require.Equal(t, http.StatusOK, doMuxReq(mux, typReq).Code)
+
+	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"orders","type_ref":"t-dl","mode":"create","regions":["us-central1"]}`))
+	envReq.Header.Set("Authorization", "Bearer tok")
+	envReq.Header.Set("Idempotency-Key", "k-dl-env")
+	envRec := doMuxReq(mux, envReq)
+	require.Equal(t, http.StatusAccepted, envRec.Code)
+	var envWrap struct {
+		Data contracts.Environment `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(envRec.Body.Bytes(), &envWrap))
+	envUID := envWrap.Data.EnvUID
+
+	dlJSONReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironmentsPrefix+envUID+constants.EndpointConfigDownloadSuffix, nil)
+	dlJSONReq.Header.Set("Authorization", "Bearer tok")
+	dlJSONRec := doMuxReq(mux, dlJSONReq)
+	require.Equal(t, http.StatusOK, dlJSONRec.Code)
+	require.NotEmpty(t, dlJSONRec.Header().Get("X-Config-Digest-SHA256"))
+	require.Contains(t, dlJSONRec.Header().Get("Content-Disposition"), ".json")
+	require.Contains(t, dlJSONRec.Body.String(), "main.tf.json")
+	require.Contains(t, dlJSONRec.Body.String(), "terraform.auto.tfvars.json")
+	require.Contains(t, dlJSONRec.Body.String(), "k8s-namespace.yaml")
+
+	dlZipReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironmentsPrefix+envUID+constants.EndpointConfigDownloadSuffix+"?format=zip", nil)
+	dlZipReq.Header.Set("Authorization", "Bearer tok")
+	dlZipRec := doMuxReq(mux, dlZipReq)
+	require.Equal(t, http.StatusOK, dlZipRec.Code)
+	require.Equal(t, "application/zip", dlZipRec.Header().Get("Content-Type"))
+	zr, zErr := zip.NewReader(bytes.NewReader(dlZipRec.Body.Bytes()), int64(dlZipRec.Body.Len()))
+	require.NoError(t, zErr)
+	require.GreaterOrEqual(t, len(zr.File), 3)
+
+	getPreviewReq := httptest.NewRequest(http.MethodGet, constants.EndpointPreviewsPrefix+"missing-preview", nil)
+	getPreviewReq.Header.Set("Authorization", "Bearer tok")
+	require.Equal(t, http.StatusNotFound, doMuxReq(mux, getPreviewReq).Code)
+	getFlowReq := httptest.NewRequest(http.MethodGet, constants.EndpointFlowsPrefix+"missing-flow", nil)
+	getFlowReq.Header.Set("Authorization", "Bearer tok")
+	require.Equal(t, http.StatusNotFound, doMuxReq(mux, getFlowReq).Code)
+	require.Equal(t, authz.ActionRead, stub.actions[len(stub.actions)-1])
+	require.Equal(t, authz.ActionRead, stub.actions[len(stub.actions)-2])
+
+	fakeCS := k8sfake.NewSimpleClientset(&corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "preview-orphan-99", Labels: map[string]string{"managed-by": "idp-preview", "preview-id": "does-not-exist"}},
+	})
+	svc := service.NewEnvironmentRegistryService(regRepo)
+	reaper := lifecycle.NewPreviewReaperLifecycle(svc, time.Minute)
+	reaper.SetInfraClients(kubernetes.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()), nil)
+	reaper.RunOnce(context.Background())
+	_, nsErr := fakeCS.CoreV1().Namespaces().Get(context.Background(), "preview-orphan-99", metav1.GetOptions{})
+	require.Error(t, nsErr)
 }

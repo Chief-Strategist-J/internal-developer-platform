@@ -67,6 +67,14 @@ func (p *costBridgeProvider) CheckAllocationRunExists(ctx context.Context, runID
 	return true, nil
 }
 
+func (p *costBridgeProvider) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
+	return p.svc.ResolveTenantBillingAccount(ctx, tenantID)
+}
+
+func (p *costBridgeProvider) UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error {
+	return p.svc.UpsertTenantBillingAccount(ctx, tenantID, billingAccountID)
+}
+
 func (m *CostAllocationModule) Name() string {
 	return "cost-allocation"
 }
