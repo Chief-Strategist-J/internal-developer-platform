@@ -105,7 +105,9 @@ func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 	store := adapters.NewMemoryDRStoreAdapter()
 	cloud := adapters.NewCloudProviderDRAdapter()
 
-	svc := service.NewDisasterRecoveryService(store, cloud, cloud, cloud, cloud, cloud)
+	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
+		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
+	})
 
 	cmd := contracts.CreateDRPlanCommand{
 		TenantID:         "tenant-beta",

@@ -53,111 +53,32 @@ func (r *DisasterRecoveryRouter) wrapIdem(routeTpl string, next http.HandlerFunc
 }
 
 func (r *DisasterRecoveryRouter) RegisterRoutes(mux *http.ServeMux) {
-	plansHandler := r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)
-	singlePlanHandler := r.wrapIdem(constants.EndpointDRPlansPrefix, r.handler.HandleSinglePlan)
-	declareIncidentHandler := r.wrapIdem(constants.EndpointDRIncidentsDeclare, r.handler.HandleDeclareIncident)
-	approveIncidentHandler := r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, r.handler.HandleApproveIncident)
-	failoverHandler := r.wrapIdem(constants.EndpointDRFailovers, r.handler.HandleFailovers)
-	singleFailoverHandler := r.wrapIdem(constants.EndpointDRFailoversPrefix, r.handler.HandleSingleFailover)
-	failbackHandler := r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)
-	datasetsHandler := r.wrapIdem(constants.EndpointDRDatasetsPrefix, r.handler.HandleDatasets)
-	drillsHandler := r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)
-	evidenceHandler := http.HandlerFunc(r.handler.HandleEvidence)
-	restoresHandler := r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)
-	breakglassHandler := r.wrapIdem(constants.EndpointDRBreakglassActivate, r.handler.HandleBreakglass)
-
-	if r.rbacMiddle != nil {
-		mux.HandleFunc(constants.EndpointDRPlans, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			plansHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRPlansPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			singlePlanHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRIncidentsDeclare, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			declareIncidentHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRIncidentsApprovePrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			approveIncidentHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRFailovers, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			failoverHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRFailoversPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			singleFailoverHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRFailbacks, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			failbackHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRFailbacksPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			failbackHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRDatasetsPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			datasetsHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRDrills, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			drillsHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRDrillsPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			drillsHandler,
-		))
-		mux.HandleFunc(constants.EndpointDREvidencePrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			evidenceHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRRestores, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			restoresHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRRestoresPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			restoresHandler,
-		))
-		mux.HandleFunc(constants.EndpointDRBreakglassActivate, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			breakglassHandler,
-		))
-		return
+	routes := []struct {
+		pattern string
+		action  authz.Action
+		handler http.HandlerFunc
+	}{
+		{constants.EndpointDRPlans, authz.ActionWrite, r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)},
+		{constants.EndpointDRPlansPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlansPrefix, r.handler.HandleSinglePlan)},
+		{constants.EndpointDRIncidentsDeclare, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsDeclare, r.handler.HandleDeclareIncident)},
+		{constants.EndpointDRIncidentsApprovePrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, r.handler.HandleApproveIncident)},
+		{constants.EndpointDRFailovers, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailovers, r.handler.HandleFailovers)},
+		{constants.EndpointDRFailoversPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailoversPrefix, r.handler.HandleSingleFailover)},
+		{constants.EndpointDRFailbacks, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)},
+		{constants.EndpointDRFailbacksPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)},
+		{constants.EndpointDRDatasetsPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDatasetsPrefix, r.handler.HandleDatasets)},
+		{constants.EndpointDRDrills, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)},
+		{constants.EndpointDRDrillsPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)},
+		{constants.EndpointDREvidencePrefix, authz.ActionRead, r.handler.HandleEvidence},
+		{constants.EndpointDRRestores, authz.ActionWrite, r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)},
+		{constants.EndpointDRRestoresPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)},
+		{constants.EndpointDRBreakglassActivate, authz.ActionWrite, r.wrapIdem(constants.EndpointDRBreakglassActivate, r.handler.HandleBreakglass)},
 	}
-
-	mux.HandleFunc(constants.EndpointDRPlans, plansHandler)
-	mux.HandleFunc(constants.EndpointDRPlansPrefix, singlePlanHandler)
-	mux.HandleFunc(constants.EndpointDRIncidentsDeclare, declareIncidentHandler)
-	mux.HandleFunc(constants.EndpointDRIncidentsApprovePrefix, approveIncidentHandler)
-	mux.HandleFunc(constants.EndpointDRFailovers, failoverHandler)
-	mux.HandleFunc(constants.EndpointDRFailoversPrefix, singleFailoverHandler)
-	mux.HandleFunc(constants.EndpointDRFailbacks, failbackHandler)
-	mux.HandleFunc(constants.EndpointDRFailbacksPrefix, failbackHandler)
-	mux.HandleFunc(constants.EndpointDRDatasetsPrefix, datasetsHandler)
-	mux.HandleFunc(constants.EndpointDRDrills, drillsHandler)
-	mux.HandleFunc(constants.EndpointDRDrillsPrefix, drillsHandler)
-	mux.HandleFunc(constants.EndpointDREvidencePrefix, evidenceHandler)
-	mux.HandleFunc(constants.EndpointDRRestores, restoresHandler)
-	mux.HandleFunc(constants.EndpointDRRestoresPrefix, restoresHandler)
-	mux.HandleFunc(constants.EndpointDRBreakglassActivate, breakglassHandler)
+	for _, rt := range routes {
+		if r.rbacMiddle != nil {
+			mux.HandleFunc(rt.pattern, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, rt.action, rt.handler))
+			continue
+		}
+		mux.HandleFunc(rt.pattern, rt.handler)
+	}
 }
