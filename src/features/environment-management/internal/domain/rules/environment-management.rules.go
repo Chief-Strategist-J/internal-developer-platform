@@ -283,23 +283,29 @@ func ValidateAccessRequest(req contracts.CreateAccessRequest, maxSeconds int64) 
 
 func ResolveAndGuardConfig(env contracts.Environment, req contracts.ConfigRenderRequest, otherEnvLiterals []string, allowedFlowTargets []string) (contracts.ConfigRenderResult, error) {
 	merged := make(map[string]string)
-	mergeLayer(merged, req.TemplateDefaults)
-	mergeLayer(merged, req.ClassValues)
-	mergeLayer(merged, req.TypeValues)
-	mergeLayer(merged, req.EnvValues)
+	for _, layer := range []map[string]string{req.TemplateDefaults, req.ClassValues, req.TypeValues, req.EnvValues} {
+		mergeLayer(merged, layer)
+	}
 	mergeFilteredOverrides(merged, req.AppOverrides)
-	for k, v := range merged {
-		if strings.Contains(v, "{{") || strings.Contains(v, "${") {
-			return contracts.ConfigRenderResult{}, fmt.Errorf("%w: key=%s", ErrUnresolvedTemplate, k)
-		}
-		if matchesProtectedLiteral(v, otherEnvLiterals, allowedFlowTargets) {
-			return contracts.ConfigRenderResult{}, fmt.Errorf("%w: key=%s", ErrCrossEnvHardcoding, k)
-		}
+	if err := guardMergedConfigValues(merged, otherEnvLiterals, allowedFlowTargets); err != nil {
+		return contracts.ConfigRenderResult{}, err
 	}
 	secretRefs := map[string]string{
 		"secret_store_path": fmt.Sprintf("projects/%s/secrets/env-%s", env.ProjectIDs[env.Regions[0]], env.EnvUID),
 	}
 	return contracts.ConfigRenderResult{EnvUID: env.EnvUID, AppRef: req.AppRef, Digest: req.Digest, ResolvedValues: merged, SecretRefs: secretRefs}, nil
+}
+
+func guardMergedConfigValues(merged map[string]string, otherEnvLiterals []string, allowedFlowTargets []string) error {
+	for k, v := range merged {
+		if strings.Contains(v, "{{") || strings.Contains(v, "${") {
+			return fmt.Errorf("%w: key=%s", ErrUnresolvedTemplate, k)
+		}
+		if matchesProtectedLiteral(v, otherEnvLiterals, allowedFlowTargets) {
+			return fmt.Errorf("%w: key=%s", ErrCrossEnvHardcoding, k)
+		}
+	}
+	return nil
 }
 
 func mergeLayer(dst map[string]string, src map[string]string) {
