@@ -64,66 +64,76 @@ func ExecuteAuditScan(input AuditScanInput) AuditScanReport {
 		input.Timestamp = time.Now().UTC()
 	}
 
+	activeExceptions := buildActiveExceptionSet(input.Exceptions, input.Timestamp)
+	evaluablePolicies := filterAuditPolicies(input.Policies)
 	report := AuditScanReport{
 		TotalWorkloadsScanned:  len(input.Workloads),
-		TotalPoliciesEvaluated: 0,
+		TotalPoliciesEvaluated: len(evaluablePolicies),
 		Findings:               make([]AuditScanFinding, 0),
-		DurationMs:             0,
 	}
-
-	activeExceptions := make(map[string]bool, len(input.Exceptions))
-	for _, exc := range input.Exceptions {
-		if (exc.Status == contracts.ExceptionStatusActive) && (exc.ExpiresAt.After(input.Timestamp)) {
-			key := fmt.Sprintf("%s:%s", exc.PolicyID, exc.WorkloadID)
-			activeExceptions[key] = true
-		}
-	}
-
-	evaluablePolicies := make([]contracts.PolicyRecord, 0, len(input.Policies))
-	for _, p := range input.Policies {
-		if (p.LifecycleState == contracts.LifecycleAudit) ||
-			(p.LifecycleState == contracts.LifecycleWarn) ||
-			(p.LifecycleState == contracts.LifecycleDeny) {
-			evaluablePolicies = append(evaluablePolicies, p)
-		}
-	}
-	report.TotalPoliciesEvaluated = len(evaluablePolicies)
 
 	for _, workload := range input.Workloads {
-		trimmedWorkload := strings.TrimSpace(workload.WorkloadID)
-		trimmedNamespace := strings.TrimSpace(workload.Namespace)
-		if trimmedWorkload == "" || trimmedNamespace == "" || strings.TrimSpace(workload.ResourceJSON) == "" {
-			continue
-		}
-
-		for _, policy := range evaluablePolicies {
-			hasException := false
-			if (policy.Exceptable) && (rules.IsRuleExceptable(policy.ExternalID)) {
-				key := fmt.Sprintf("%s:%s", policy.ID, trimmedWorkload)
-				if activeExceptions[key] {
-					hasException = true
-				}
-			}
-
-			if hasException {
-				continue
-			}
-
-			if evaluateManifestViolation(policy.RuleExpression, workload.ResourceJSON) {
-				report.Findings = append(report.Findings, AuditScanFinding{
-					PolicyID:      policy.ID,
-					ExternalID:    policy.ExternalID,
-					WorkloadID:    trimmedWorkload,
-					Namespace:     trimmedNamespace,
-					Severity:      policy.Severity,
-					Enforcement:   policy.EnforcementPoint,
-					Message:       fmt.Sprintf("continuous audit scan detected %s violation: %s", policy.ExternalID, policy.Description),
-					DetectionPair: policy.DetectionPair,
-				})
-			}
-		}
+		findings := scanWorkloadFindings(workload, evaluablePolicies, activeExceptions)
+		report.Findings = append(report.Findings, findings...)
 	}
 
 	report.DurationMs = time.Since(start).Milliseconds()
 	return report
+}
+
+func buildActiveExceptionSet(exceptions []contracts.PolicyExceptionRecord, ts time.Time) map[string]bool {
+	active := make(map[string]bool, len(exceptions))
+	for _, exc := range exceptions {
+		if (exc.Status == contracts.ExceptionStatusActive) && (exc.ExpiresAt.After(ts)) {
+			active[fmt.Sprintf("%s:%s", exc.PolicyID, exc.WorkloadID)] = true
+		}
+	}
+	return active
+}
+
+func filterAuditPolicies(policies []contracts.PolicyRecord) []contracts.PolicyRecord {
+	evaluable := make([]contracts.PolicyRecord, 0, len(policies))
+	for _, p := range policies {
+		if (p.LifecycleState == contracts.LifecycleAudit) ||
+			(p.LifecycleState == contracts.LifecycleWarn) ||
+			(p.LifecycleState == contracts.LifecycleDeny) {
+			evaluable = append(evaluable, p)
+		}
+	}
+	return evaluable
+}
+
+func scanWorkloadFindings(workload WorkloadManifest, policies []contracts.PolicyRecord, activeExceptions map[string]bool) []AuditScanFinding {
+	trimmedWorkload := strings.TrimSpace(workload.WorkloadID)
+	trimmedNamespace := strings.TrimSpace(workload.Namespace)
+	if trimmedWorkload == "" || trimmedNamespace == "" || strings.TrimSpace(workload.ResourceJSON) == "" {
+		return nil
+	}
+
+	var findings []AuditScanFinding
+	for _, policy := range policies {
+		if hasActiveWorkloadException(policy, trimmedWorkload, activeExceptions) {
+			continue
+		}
+		if evaluateManifestViolation(policy.RuleExpression, workload.ResourceJSON) {
+			findings = append(findings, AuditScanFinding{
+				PolicyID:      policy.ID,
+				ExternalID:    policy.ExternalID,
+				WorkloadID:    trimmedWorkload,
+				Namespace:     trimmedNamespace,
+				Severity:      policy.Severity,
+				Enforcement:   policy.EnforcementPoint,
+				Message:       fmt.Sprintf("continuous audit scan detected %s violation: %s", policy.ExternalID, policy.Description),
+				DetectionPair: policy.DetectionPair,
+			})
+		}
+	}
+	return findings
+}
+
+func hasActiveWorkloadException(policy contracts.PolicyRecord, workloadID string, activeExceptions map[string]bool) bool {
+	if (!policy.Exceptable) || (!rules.IsRuleExceptable(policy.ExternalID)) {
+		return false
+	}
+	return activeExceptions[fmt.Sprintf("%s:%s", policy.ID, workloadID)]
 }

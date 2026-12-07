@@ -188,3 +188,61 @@ type OIDCAuthState struct {
 	Consumed    bool      `json:"consumed"`
 	ExpiresAt   time.Time `json:"expiresAt"`
 }
+
+type RevokeSubjectSessionsRequest struct {
+	TenantID  string
+	Issuer    string
+	Subject   string
+	Reason    string
+	RevokedAt time.Time
+}
+
+type OIDCCodeExchangeRequest struct {
+	IssuerURL    string
+	ClientID     string
+	Code         string
+	RedirectURI  string
+	PKCEVerifier string
+}
+
+type OIDCCallbackRequest struct {
+	TenantID      string
+	IssuerURL     string
+	Code          string
+	RedirectURI   string
+	PKCEVerifier  string
+	State         string
+	ExpectedNonce string
+	RawIDToken    string
+	Claims        *OIDCTokenClaims
+}
+
+type SuspendUserRequest struct {
+	TenantID        string
+	UserID          string
+	Actor           string
+	Reason          string
+	ExpectedVersion int64
+}
+
+type CallerVerificationRequest struct {
+	TenantID          string
+	SessionID         string
+	Environment       string
+	ServiceName       string
+	RepositoryID      string
+	Ref               string
+	AgentID           string
+	DelegatingSubject string
+}
+
+type OIDCAuthorizeResult struct {
+	IssuerURL           string `json:"issuerUrl"`
+	ClientID            string `json:"clientId"`
+	RedirectURI         string `json:"redirectUri"`
+	State               string `json:"state"`
+	Nonce               string `json:"nonce"`
+	CodeChallenge       string `json:"codeChallenge"`
+	CodeChallengeMethod string `json:"codeChallengeMethod"`
+	CodeVerifier        string `json:"codeVerifier"`
+}

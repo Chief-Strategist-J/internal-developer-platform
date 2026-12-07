@@ -40,6 +40,12 @@ func NewPostgresRBACAuditOutboxAdapter(db *sql.DB) *PostgresRBACAuditOutboxAdapt
 	return &PostgresRBACAuditOutboxAdapter{db: db}
 }
 
+type auditInsertSpec struct {
+	event      rbacContracts.RBACAuditEvent
+	occurredAt time.Time
+	publicID   string
+}
+
 func (a *PostgresRBACAuditOutboxAdapter) EnqueueAuditEvent(ctx context.Context, event rbacContracts.RBACAuditEvent) error {
 	return observability.WithSpan(ctx, "postgres.rbac_audit_outbox.enqueue", func(ctx context.Context) error {
 		if a.db == nil {
@@ -48,61 +54,58 @@ func (a *PostgresRBACAuditOutboxAdapter) EnqueueAuditEvent(ctx context.Context, 
 		if event.ID == "" {
 			return errors.NewValidationError("audit event id is required")
 		}
-		occurredAt := event.OccurredAt
-		if occurredAt.IsZero() {
-			occurredAt = time.Now().UTC()
-		}
-		sum := sha256.Sum256([]byte(event.ID + ":" + event.TenantID))
-		publicID := "raud_" + hex.EncodeToString(sum[:16])
-		var err error
+		spec := buildAuditInsertSpec(event)
 		if tx, ok := TxFromContext(ctx); ok {
-			_, err = tx.ExecContext(
-				ctx,
-				rbacQueries.FlowInsertRBACAuditOutbox,
-				event.ID,
-				event.TenantID,
-				event.SubjectID,
-				string(event.Resource),
-				string(event.Action),
-				event.Decision,
-				event.Reason,
-				event.ViolationCode,
-				occurredAt,
-				publicID,
-			)
-		} else {
-			featureTx, beginErr := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
-				Schema:   "role_based_access_control",
-				Role:     "svc_rbac",
-				TenantID: event.TenantID,
-			})
-			if beginErr != nil {
-				return fmt.Errorf("failed to begin rbac audit outbox transaction: %w", beginErr)
-			}
-			defer featureTx.Rollback()
-			_, err = featureTx.ExecContext(
-				ctx,
-				rbacQueries.FlowInsertRBACAuditOutbox,
-				event.ID,
-				event.TenantID,
-				event.SubjectID,
-				string(event.Resource),
-				string(event.Action),
-				event.Decision,
-				event.Reason,
-				event.ViolationCode,
-				occurredAt,
-				publicID,
-			)
-			if err == nil {
-				err = featureTx.Commit()
-			}
+			return execAuditInsert(ctx, tx, spec)
 		}
-		if err != nil {
-			return fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err)
-		}
-		return nil
+		return a.enqueueAuditInNewTx(ctx, spec)
 	}, attribute.String("event.id", event.ID), attribute.String("decision", event.Decision), attribute.String("subject.id", event.SubjectID))
+}
+
+func buildAuditInsertSpec(event rbacContracts.RBACAuditEvent) auditInsertSpec {
+	occurredAt := event.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = time.Now().UTC()
+	}
+	sum := sha256.Sum256([]byte(event.ID + ":" + event.TenantID))
+	return auditInsertSpec{
+		event:      event,
+		occurredAt: occurredAt,
+		publicID:   "raud_" + hex.EncodeToString(sum[:16]),
+	}
+}
+
+func execAuditInsert(ctx context.Context, tx *sql.Tx, spec auditInsertSpec) error {
+	ev := spec.event
+	_, err := tx.ExecContext(
+		ctx,
+		rbacQueries.FlowInsertRBACAuditOutbox,
+		ev.ID, ev.TenantID, ev.SubjectID, string(ev.Resource), string(ev.Action),
+		ev.Decision, ev.Reason, ev.ViolationCode, spec.occurredAt, spec.publicID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err)
+	}
+	return nil
+}
+
+func (a *PostgresRBACAuditOutboxAdapter) enqueueAuditInNewTx(ctx context.Context, spec auditInsertSpec) error {
+	featureTx, beginErr := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+		Schema:   "role_based_access_control",
+		Role:     "svc_rbac",
+		TenantID: spec.event.TenantID,
+	})
+	if beginErr != nil {
+		return fmt.Errorf("failed to begin rbac audit outbox transaction: %w", beginErr)
+	}
+	defer featureTx.Rollback()
+	if err := execAuditInsert(ctx, featureTx, spec); err != nil {
+		return err
+	}
+	if err := featureTx.Commit(); err != nil {
+		return fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err)
+	}
+	return nil
 }
 
 func (a *PostgresRBACAuditOutboxAdapter) ListPendingAuditEvents(ctx context.Context, limit int) ([]rbacContracts.RBACAuditEvent, error) {
@@ -209,58 +212,83 @@ type jiraIssueResponse struct {
 	} `json:"fields"`
 }
 
+type ticketTarget struct {
+	url         string
+	authHeader  string
+	isPagerDuty bool
+}
+
 func (a *HTTPBreakGlassTicketAdapter) VerifyTicketApproval(ctx context.Context, ticketID string) (bool, error) {
 	return observability.RunTraced(ctx, "http.rbac.verify_breakglass_ticket", func(ctx context.Context) (bool, error) {
-		if ticketID == "" {
-			return false, errors.NewValidationError("break-glass ticketId is required")
-		}
-		targetURL := ""
-		authHeader := ""
-		isPagerDuty := false
-		if strings.HasPrefix(strings.ToUpper(ticketID), "PD-") && a.pagerDutyEndpoint != "" && a.pagerDutyToken != "" {
-			isPagerDuty = true
-			normalizedID := ticketID[3:]
-			if normalizedID == "" {
-				return false, errors.NewValidationError("break-glass pagerduty incident id is required")
-			}
-			targetURL = fmt.Sprintf("%s/incidents/%s", a.pagerDutyEndpoint, url.PathEscape(normalizedID))
-			authHeader = "Token token=" + a.pagerDutyToken
-		} else if a.jiraEndpoint != "" && a.jiraToken != "" {
-			targetURL = fmt.Sprintf("%s/rest/api/3/issue/%s", a.jiraEndpoint, url.PathEscape(ticketID))
-			authHeader = "Bearer " + a.jiraToken
-		}
-		if targetURL == "" {
-			return false, errors.NewDownstreamUnavailableError("break-glass ticket verification provider is not configured")
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		target, err := a.resolveTicketTarget(ticketID)
 		if err != nil {
-			return false, fmt.Errorf("failed to build ticket verification request: %w", err)
+			return false, err
 		}
-		req.Header.Set("Authorization", authHeader)
-		req.Header.Set("Accept", "application/json")
-		resp, err := a.httpClient.Do(req)
+		resp, err := a.doTicketRequest(ctx, target)
 		if err != nil {
-			return false, fmt.Errorf("ticket verification request failed: %w", err)
+			return false, err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return false, nil
 		}
-		if isPagerDuty {
-			var pdResp pagerDutyIncidentResponse
-			if err := json.NewDecoder(resp.Body).Decode(&pdResp); err != nil {
-				return false, fmt.Errorf("failed to decode pagerduty incident response: %w", err)
-			}
-			status := strings.ToLower(strings.TrimSpace(pdResp.Incident.Status))
-			return status == "triggered" || status == "acknowledged", nil
-		}
-		var jiraResp jiraIssueResponse
-		if err := json.NewDecoder(resp.Body).Decode(&jiraResp); err != nil {
-			return false, fmt.Errorf("failed to decode jira issue response: %w", err)
-		}
-		status := strings.ToLower(strings.TrimSpace(jiraResp.Fields.Status.Name))
-		return status == "approved" || status == "in progress" || status == "active" || status == "open" || status == "escalated", nil
+		return decodeTicketApproval(resp, target.isPagerDuty)
 	}, attribute.String("ticket.id", ticketID))
+}
+
+func (a *HTTPBreakGlassTicketAdapter) resolveTicketTarget(ticketID string) (ticketTarget, error) {
+	if ticketID == "" {
+		return ticketTarget{}, errors.NewValidationError("break-glass ticketId is required")
+	}
+	if strings.HasPrefix(strings.ToUpper(ticketID), "PD-") && a.pagerDutyEndpoint != "" && a.pagerDutyToken != "" {
+		normalizedID := ticketID[3:]
+		if normalizedID == "" {
+			return ticketTarget{}, errors.NewValidationError("break-glass pagerduty incident id is required")
+		}
+		return ticketTarget{
+			url:         fmt.Sprintf("%s/incidents/%s", a.pagerDutyEndpoint, url.PathEscape(normalizedID)),
+			authHeader:  "Token token=" + a.pagerDutyToken,
+			isPagerDuty: true,
+		}, nil
+	}
+	if a.jiraEndpoint != "" && a.jiraToken != "" {
+		return ticketTarget{
+			url:        fmt.Sprintf("%s/rest/api/3/issue/%s", a.jiraEndpoint, url.PathEscape(ticketID)),
+			authHeader: "Bearer " + a.jiraToken,
+		}, nil
+	}
+	return ticketTarget{}, errors.NewDownstreamUnavailableError("break-glass ticket verification provider is not configured")
+}
+
+func (a *HTTPBreakGlassTicketAdapter) doTicketRequest(ctx context.Context, target ticketTarget) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build ticket verification request: %w", err)
+	}
+	req.Header.Set("Authorization", target.authHeader)
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ticket verification request failed: %w", err)
+	}
+	return resp, nil
+}
+
+func decodeTicketApproval(resp *http.Response, isPagerDuty bool) (bool, error) {
+	if isPagerDuty {
+		var pdResp pagerDutyIncidentResponse
+		if err := json.NewDecoder(resp.Body).Decode(&pdResp); err != nil {
+			return false, fmt.Errorf("failed to decode pagerduty incident response: %w", err)
+		}
+		status := strings.ToLower(strings.TrimSpace(pdResp.Incident.Status))
+		return status == "triggered" || status == "acknowledged", nil
+	}
+	var jiraResp jiraIssueResponse
+	if err := json.NewDecoder(resp.Body).Decode(&jiraResp); err != nil {
+		return false, fmt.Errorf("failed to decode jira issue response: %w", err)
+	}
+	status := strings.ToLower(strings.TrimSpace(jiraResp.Fields.Status.Name))
+	return status == "approved" || status == "in progress" || status == "active" || status == "open" || status == "escalated", nil
 }
 
 type HTTPSIEMAlertAdapter struct {
@@ -327,30 +355,42 @@ func (a *HTTPOIDCIntrospectorAdapter) IntrospectToken(ctx context.Context, rawTo
 		if a.endpoint == "" {
 			return false, errors.NewDownstreamUnavailableError("oidc introspection endpoint is not configured")
 		}
-		form := url.Values{}
-		form.Set("token", rawToken)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, strings.NewReader(form.Encode()))
+		req, err := a.buildIntrospectRequest(ctx, rawToken)
 		if err != nil {
-			return false, fmt.Errorf("failed to build oidc introspect request: %w", err)
-		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if a.clientID != "" {
-			req.SetBasicAuth(a.clientID, a.clientSecret)
+			return false, err
 		}
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
 			return false, fmt.Errorf("oidc introspect request failed: %w", err)
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return false, fmt.Errorf("oidc introspect returned status %d", resp.StatusCode)
-		}
-		var payload struct {
-			Active bool `json:"active"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-			return false, fmt.Errorf("failed to decode oidc introspect response: %w", err)
-		}
-		return payload.Active, nil
+		return decodeIntrospectResponse(resp)
 	})
+}
+
+func (a *HTTPOIDCIntrospectorAdapter) buildIntrospectRequest(ctx context.Context, rawToken string) (*http.Request, error) {
+	form := url.Values{}
+	form.Set("token", rawToken)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("failed to build oidc introspect request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if a.clientID != "" {
+		req.SetBasicAuth(a.clientID, a.clientSecret)
+	}
+	return req, nil
+}
+
+func decodeIntrospectResponse(resp *http.Response) (bool, error) {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, fmt.Errorf("oidc introspect returned status %d", resp.StatusCode)
+	}
+	var payload struct {
+		Active bool `json:"active"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return false, fmt.Errorf("failed to decode oidc introspect response: %w", err)
+	}
+	return payload.Active, nil
 }
