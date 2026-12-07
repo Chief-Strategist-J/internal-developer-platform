@@ -58,158 +58,67 @@ var (
 
 func InitMetrics() *SSPMetrics {
 	metricsOnce.Do(func() {
-		m := &SSPMetrics{
-			SweeperOrphanedDirty: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_sweeper_orphaned_dirty_count",
-				Help: "Number of untracked or orphaned dirty provisioning intents detected by the sweeper.",
-			}),
-			SweeperDuplicates: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_sweeper_duplicates_count",
-				Help: "Number of duplicate provisioning targets detected by the sweeper.",
-			}),
-			SweeperDanglingDNS: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_sweeper_dangling_dns_count",
-				Help: "Number of dangling DNS cooldown records detected by the sweeper.",
-			}),
-			SagaStalled: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_saga_stalled_count",
-				Help: "Number of stalled provisioning sagas.",
-			}),
-			ObservedReadyNoHealthyReplicas: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_observed_ready_no_healthy_replicas",
-				Help: "Number of workloads marked ready without healthy replicas.",
-			}),
-			RepoSecretScanViolations: prometheus.NewCounter(prometheus.CounterOpts{
-				Name: "ssp_repo_secret_scan_violations_total",
-				Help: "Total number of repository secret scan violations blocked during provisioning.",
-			}),
-			RetentionUnauthorizedDeletions: prometheus.NewCounter(prometheus.CounterOpts{
-				Name: "ssp_retention_unauthorized_deletion_attempts_total",
-				Help: "Total number of unauthorized retention deletion attempts blocked.",
-			}),
-			StaleOutcomeRejections: prometheus.NewCounter(prometheus.CounterOpts{
-				Name: "ssp_stale_outcome_rejections_total",
-				Help: "Total number of stale saga outcome rejections via fencing tokens.",
-			}),
-			IPCIDRAllocated: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_ip_cidr_allocated_count",
-				Help: "Number of IP CIDR blocks currently allocated.",
-			}),
-			IPCIDRTotalCapacity: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_ip_cidr_total_capacity",
-				Help: "Total IP CIDR block capacity available.",
-			}),
-			TenantQuotaUnitsUsed: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_tenant_quota_units_used",
-				Help: "Total tenant capacity quota units currently used.",
-			}),
-			TenantQuotaUnitsLimit: prometheus.NewGauge(prometheus.GaugeOpts{
-				Name: "ssp_tenant_quota_units_limit",
-				Help: "Total tenant capacity quota units limit.",
-			}),
-			SagaActiveCount: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "ssp_saga_active_count",
-				Help: "Active provisioning sagas grouped by state.",
-			}, []string{"state"}),
-			ReservationsCount: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "ssp_reservations_count",
-				Help: "Provisioning reservations grouped by status.",
-			}, []string{"status"}),
-			SagaStepExecutions: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "ssp_saga_step_executions_total",
-				Help: "Total provisioning saga step executions.",
-			}, []string{"step"}),
-			SagaStepRetries: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "ssp_saga_step_retries_total",
-				Help: "Total provisioning saga step retries.",
-			}, []string{"step_type"}),
-			DownstreamRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "ssp_downstream_requests_total",
-				Help: "Total downstream provisioning client requests.",
-			}, []string{"downstream", "status"}),
-			DownstreamDurationSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-				Name:    "ssp_downstream_duration_seconds",
-				Help:    "Duration of downstream provisioning client requests in seconds.",
-				Buckets: prometheus.DefBuckets,
-			}, []string{"downstream"}),
-			MeshTrafficWeightActual: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "platform_mesh_traffic_weight_actual",
-				Help: "Actual canary mesh traffic weight percentage.",
-			}, []string{"workload_id"}),
-			MeshTrafficWeightTarget: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "platform_mesh_traffic_weight_target",
-				Help: "Target canary mesh traffic weight percentage.",
-			}, []string{"workload_id"}),
-			RolloutErrorRatePercent: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "platform_rollout_error_rate_percent",
-				Help: "Canary rollout error rate percentage.",
-			}, []string{"workload_id"}),
-			RolloutP99LatencyMs: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "platform_rollout_p99_latency_ms",
-				Help: "Canary rollout p99 latency in milliseconds.",
-			}, []string{"workload_id"}),
-			RolloutAbortsTotal: prometheus.NewCounter(prometheus.CounterOpts{
-				Name: "platform_rollout_aborts_total",
-				Help: "Total canary rollout aborts.",
-			}),
-			RolloutPretrafficFailuresTotal: prometheus.NewCounter(prometheus.CounterOpts{
-				Name: "platform_rollout_pretraffic_failures_total",
-				Help: "Total canary rollout pre-traffic gate failures.",
-			}),
-			IntegrationRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "integration_requests_total",
-				Help: "Total boundary integration calls by integration, operation, and outcome.",
-			}, []string{"integration", "operation", "outcome"}),
-			IntegrationErrors: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "integration_errors_total",
-				Help: "Total boundary integration errors by integration, operation, and kind.",
-			}, []string{"integration", "operation", "kind"}),
-			IntegrationDurationSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-				Name:    "integration_duration_seconds",
-				Help:    "Boundary integration latency histogram by integration, operation, and outcome.",
-				Buckets: prometheus.DefBuckets,
-			}, []string{"integration", "operation", "outcome"}),
-			IntegrationCircuitState: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-				Name: "integration_circuit_state",
-				Help: "Circuit breaker state for integrations (0=closed, 1=half_open, 2=open).",
-			}, []string{"integration", "operation", "outcome"}),
-		}
-
-		prometheus.MustRegister(
-			m.SweeperOrphanedDirty,
-			m.SweeperDuplicates,
-			m.SweeperDanglingDNS,
-			m.SagaStalled,
-			m.ObservedReadyNoHealthyReplicas,
-			m.RepoSecretScanViolations,
-			m.RetentionUnauthorizedDeletions,
-			m.StaleOutcomeRejections,
-			m.IPCIDRAllocated,
-			m.IPCIDRTotalCapacity,
-			m.TenantQuotaUnitsUsed,
-			m.TenantQuotaUnitsLimit,
-			m.SagaActiveCount,
-			m.ReservationsCount,
-			m.SagaStepExecutions,
-			m.SagaStepRetries,
-			m.DownstreamRequests,
-			m.DownstreamDurationSeconds,
-			m.MeshTrafficWeightActual,
-			m.MeshTrafficWeightTarget,
-			m.RolloutErrorRatePercent,
-			m.RolloutP99LatencyMs,
-			m.RolloutAbortsTotal,
-			m.RolloutPretrafficFailuresTotal,
-			m.IntegrationRequests,
-			m.IntegrationErrors,
-			m.IntegrationDurationSeconds,
-			m.IntegrationCircuitState,
-		)
-
+		m := &SSPMetrics{}
+		initSweeperAndSagaMetrics(m)
+		initQuotaAndRolloutMetrics(m)
+		initIntegrationMetrics(m)
+		registerSSPMetrics(m)
 		initializeBaselineMetrics(m)
 		sspMetrics = m
 	})
 	return sspMetrics
+}
+
+func initSweeperAndSagaMetrics(m *SSPMetrics) {
+	m.SweeperOrphanedDirty = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_sweeper_orphaned_dirty_count", Help: "Number of untracked or orphaned dirty provisioning intents detected by the sweeper."})
+	m.SweeperDuplicates = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_sweeper_duplicates_count", Help: "Number of duplicate provisioning targets detected by the sweeper."})
+	m.SweeperDanglingDNS = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_sweeper_dangling_dns_count", Help: "Number of dangling DNS cooldown records detected by the sweeper."})
+	m.SagaStalled = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_saga_stalled_count", Help: "Number of stalled provisioning sagas."})
+	m.ObservedReadyNoHealthyReplicas = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_observed_ready_no_healthy_replicas", Help: "Number of workloads marked ready without healthy replicas."})
+	m.RepoSecretScanViolations = prometheus.NewCounter(prometheus.CounterOpts{Name: "ssp_repo_secret_scan_violations_total", Help: "Total number of repository secret scan violations blocked during provisioning."})
+	m.RetentionUnauthorizedDeletions = prometheus.NewCounter(prometheus.CounterOpts{Name: "ssp_retention_unauthorized_deletion_attempts_total", Help: "Total number of unauthorized retention deletion attempts blocked."})
+	m.StaleOutcomeRejections = prometheus.NewCounter(prometheus.CounterOpts{Name: "ssp_stale_outcome_rejections_total", Help: "Total number of stale saga outcome rejections via fencing tokens."})
+	m.SagaActiveCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "ssp_saga_active_count", Help: "Active provisioning sagas grouped by state."}, []string{"state"})
+	m.ReservationsCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "ssp_reservations_count", Help: "Provisioning reservations grouped by status."}, []string{"status"})
+	m.SagaStepExecutions = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ssp_saga_step_executions_total", Help: "Total provisioning saga step executions."}, []string{"step"})
+	m.SagaStepRetries = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ssp_saga_step_retries_total", Help: "Total provisioning saga step retries."}, []string{"step_type"})
+}
+
+func initQuotaAndRolloutMetrics(m *SSPMetrics) {
+	m.IPCIDRAllocated = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_ip_cidr_allocated_count", Help: "Number of IP CIDR blocks currently allocated."})
+	m.IPCIDRTotalCapacity = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_ip_cidr_total_capacity", Help: "Total IP CIDR block capacity available."})
+	m.TenantQuotaUnitsUsed = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_tenant_quota_units_used", Help: "Total tenant capacity quota units currently used."})
+	m.TenantQuotaUnitsLimit = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ssp_tenant_quota_units_limit", Help: "Total tenant capacity quota units limit."})
+	m.DownstreamRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ssp_downstream_requests_total", Help: "Total downstream provisioning client requests."}, []string{"downstream", "status"})
+	m.DownstreamDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "ssp_downstream_duration_seconds", Help: "Duration of downstream provisioning client requests in seconds.", Buckets: prometheus.DefBuckets}, []string{"downstream"})
+	m.MeshTrafficWeightActual = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "platform_mesh_traffic_weight_actual", Help: "Actual canary mesh traffic weight percentage."}, []string{"workload_id"})
+	m.MeshTrafficWeightTarget = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "platform_mesh_traffic_weight_target", Help: "Target canary mesh traffic weight percentage."}, []string{"workload_id"})
+	m.RolloutErrorRatePercent = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "platform_rollout_error_rate_percent", Help: "Canary rollout error rate percentage."}, []string{"workload_id"})
+	m.RolloutP99LatencyMs = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "platform_rollout_p99_latency_ms", Help: "Canary rollout p99 latency in milliseconds."}, []string{"workload_id"})
+	m.RolloutAbortsTotal = prometheus.NewCounter(prometheus.CounterOpts{Name: "platform_rollout_aborts_total", Help: "Total canary rollout aborts."})
+	m.RolloutPretrafficFailuresTotal = prometheus.NewCounter(prometheus.CounterOpts{Name: "platform_rollout_pretraffic_failures_total", Help: "Total canary rollout pre-traffic gate failures."})
+}
+
+func initIntegrationMetrics(m *SSPMetrics) {
+	m.IntegrationRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "integration_requests_total", Help: "Total boundary integration calls by integration, operation, and outcome."}, []string{"integration", "operation", "outcome"})
+	m.IntegrationErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "integration_errors_total", Help: "Total boundary integration errors by integration, operation, and kind."}, []string{"integration", "operation", "kind"})
+	m.IntegrationDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "integration_duration_seconds", Help: "Boundary integration latency histogram by integration, operation, and outcome.", Buckets: prometheus.DefBuckets}, []string{"integration", "operation", "outcome"})
+	m.IntegrationCircuitState = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "integration_circuit_state", Help: "Circuit breaker state for integrations (0=closed, 1=half_open, 2=open)."}, []string{"integration", "operation", "outcome"})
+}
+
+func registerSSPMetrics(m *SSPMetrics) {
+	for _, c := range []prometheus.Collector{
+		m.SweeperOrphanedDirty, m.SweeperDuplicates, m.SweeperDanglingDNS, m.SagaStalled,
+		m.ObservedReadyNoHealthyReplicas, m.RepoSecretScanViolations, m.RetentionUnauthorizedDeletions,
+		m.StaleOutcomeRejections, m.IPCIDRAllocated, m.IPCIDRTotalCapacity, m.TenantQuotaUnitsUsed,
+		m.TenantQuotaUnitsLimit, m.SagaActiveCount, m.ReservationsCount, m.SagaStepExecutions,
+		m.SagaStepRetries, m.DownstreamRequests, m.DownstreamDurationSeconds,
+		m.MeshTrafficWeightActual, m.MeshTrafficWeightTarget, m.RolloutErrorRatePercent,
+		m.RolloutP99LatencyMs, m.RolloutAbortsTotal, m.RolloutPretrafficFailuresTotal,
+		m.IntegrationRequests, m.IntegrationErrors, m.IntegrationDurationSeconds, m.IntegrationCircuitState,
+	} {
+		prometheus.MustRegister(c)
+	}
 }
 
 func RecordIntegrationCall(integrationID, operation, outcome, errKind string, duration time.Duration) {

@@ -87,6 +87,10 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.list.handler", func(ctx context.Context) error {
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
+		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
 		runs, err := h.svc.ListRuns(ctx, tenantID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
@@ -111,6 +115,10 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseW
 			return nil
 		}
 		tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
+		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
 		run, err := h.svc.GetRun(ctx, tenantID, runID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)

@@ -20,9 +20,6 @@ import (
 
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -48,45 +45,18 @@ func (b *GitopsRBACBridge) SetDisabled(disabled bool) {
 }
 
 func (b *GitopsRBACBridge) EvaluateTaskLease(ctx context.Context, req gitopsreconciliation.TaskLeaseRequest) (gitopsreconciliation.TaskLeaseResult, error) {
-	start := time.Now()
-	out := gitopsreconciliation.TaskLeaseResult{Granted: false, Reason: "rbac bridge unavailable", Directive: "DENY"}
-	err := observability.WithClientSpan(ctx, "bridge.gitops_rbac.evaluate_task_lease", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("gitops rbac bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.rbac == nil {
-			return errors.NewDownstreamUnavailableError("rbac bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		result, callErr := b.rbac.EvaluateTaskLease(callCtx, rbac.TaskLeaseEvalRequest{
-			TokenExpired:          req.TokenExpired,
-			HasSignedTaskLease:    req.LeaseToken != "",
-			LeaseExpired:          req.LeaseExpired,
-			IsIdempotentBatchStep: false,
-			RefreshSucceeded:      !req.TokenExpired,
-		})
-		out = gitopsreconciliation.TaskLeaseResult{
-			Granted:   callErr == nil && result.Granted,
-			Reason:    result.Reason,
-			Directive: result.Directive,
-		}
-		return callErr
-	},
-		attribute.String("integration.id", gitopsRBACBridgeIntegrationID),
-		attribute.String("tenant.id", req.TenantID),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(gitopsRBACBridgeIntegrationID, "evaluate_task_lease", "error", "unavailable", time.Since(start))
-		return out, err
+	fallback := gitopsreconciliation.TaskLeaseResult{Granted: false, Reason: "rbac bridge unavailable", Directive: "DENY"}
+	spec := bridgeCallSpec{
+		spanName: "bridge.gitops_rbac.evaluate_task_lease", integrationID: gitopsRBACBridgeIntegrationID,
+		operation: "evaluate_task_lease", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.rbac == nil, providerName: "rbac",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", req.TenantID)},
 	}
-	observability.RecordIntegrationCall(gitopsRBACBridgeIntegrationID, "evaluate_task_lease", "success", "", time.Since(start))
-	return out, nil
+	return runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (gitopsreconciliation.TaskLeaseResult, error) {
+		result, callErr := b.rbac.EvaluateTaskLease(callCtx, rbac.TaskLeaseEvalRequest{
+			TokenExpired: req.TokenExpired, HasSignedTaskLease: req.LeaseToken != "",
+			LeaseExpired: req.LeaseExpired, RefreshSucceeded: !req.TokenExpired,
+		})
+		return gitopsreconciliation.TaskLeaseResult{Granted: callErr == nil && result.Granted, Reason: result.Reason, Directive: result.Directive}, callErr
+	})
 }

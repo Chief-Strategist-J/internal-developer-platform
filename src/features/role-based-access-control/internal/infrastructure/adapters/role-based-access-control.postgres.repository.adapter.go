@@ -80,7 +80,7 @@ func (a *PostgresRBACAdapter) Run(ctx context.Context, fn func(txCtx context.Con
 func (a *PostgresRBACAdapter) withFeatureTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
 	if tx, ok := TxFromContext(ctx); ok {
 		if tenantID != "" {
-			if _, err := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant_id', $1, true)", tenantID); err != nil {
+			if _, err := tx.ExecContext(ctx, rbacQueries.FlowSetCurrentTenantID, tenantID); err != nil {
 				return err
 			}
 		}
@@ -104,39 +104,35 @@ func (a *PostgresRBACAdapter) withFeatureTx(ctx context.Context, tenantID string
 func (a *PostgresRBACAdapter) SaveGrant(ctx context.Context, grant rbacContracts.AccessGrantRecord) error {
 	return observability.WithSpan(ctx, "postgres.rbac.save_grant", func(ctx context.Context) error {
 		err := a.withFeatureTx(ctx, grant.TenantID, func(tx *sql.Tx) error {
-			_, execErr := tx.ExecContext(
-				ctx,
-				rbacQueries.FlowInsertAccessGrant,
-				grant.ID,
-				grant.TenantID,
-				grant.SubjectID,
-				grant.TargetNamespace,
-				grant.Role,
-				grant.Reason,
-				grant.DurationSeconds,
-				grant.ApprovedBy,
-				grant.Status,
-				grant.ExpiresAt,
-				grant.IdempotencyKey,
-				grant.Version,
-				grant.CreatedAt,
-				grant.UpdatedAt,
-			)
-			return execErr
+			return execSaveGrant(ctx, tx, grant)
 		})
 		if err != nil {
-			if pqErr, ok := err.(*pq.Error); ok {
-				if pqErr.Code == "23505" {
-					if strings.Contains(pqErr.Constraint, "idempotency") {
-						return nil
-					}
-					return errors.NewConflictError("access grant already exists")
-				}
-			}
-			return fmt.Errorf("failed to save access grant: %w", err)
+			return classifySaveGrantError(err)
 		}
 		return nil
 	}, attribute.String("tenant_id", grant.TenantID), attribute.String("grant_id", grant.ID), attribute.String("subject_id", grant.SubjectID))
+}
+
+func execSaveGrant(ctx context.Context, tx *sql.Tx, grant rbacContracts.AccessGrantRecord) error {
+	_, err := tx.ExecContext(
+		ctx,
+		rbacQueries.FlowInsertAccessGrant,
+		grant.ID, grant.TenantID, grant.SubjectID, grant.TargetNamespace,
+		grant.Role, grant.Reason, grant.DurationSeconds, grant.ApprovedBy,
+		grant.Status, grant.ExpiresAt, grant.IdempotencyKey, grant.Version,
+		grant.CreatedAt, grant.UpdatedAt,
+	)
+	return err
+}
+
+func classifySaveGrantError(err error) error {
+	if pqErr, ok := err.(*pq.Error); ok && pqErr.Code == "23505" {
+		if strings.Contains(pqErr.Constraint, "idempotency") {
+			return nil
+		}
+		return errors.NewConflictError("access grant already exists")
+	}
+	return fmt.Errorf("failed to save access grant: %w", err)
 }
 
 func (a *PostgresRBACAdapter) GetGrant(ctx context.Context, tenantID string, id string) (*rbacContracts.AccessGrantRecord, error) {
@@ -205,23 +201,8 @@ func (a *PostgresRBACAdapter) ListActiveGrants(ctx context.Context, tenantID str
 			}
 			defer rows.Close()
 			for rows.Next() {
-				var g rbacContracts.AccessGrantRecord
-				if scanErr := rows.Scan(
-					&g.ID,
-					&g.TenantID,
-					&g.SubjectID,
-					&g.TargetNamespace,
-					&g.Role,
-					&g.Reason,
-					&g.DurationSeconds,
-					&g.ApprovedBy,
-					&g.Status,
-					&g.ExpiresAt,
-					&g.IdempotencyKey,
-					&g.Version,
-					&g.CreatedAt,
-					&g.UpdatedAt,
-				); scanErr != nil {
+				g, scanErr := scanAccessGrantRow(rows)
+				if scanErr != nil {
 					return scanErr
 				}
 				results = append(results, g)
@@ -236,6 +217,17 @@ func (a *PostgresRBACAdapter) ListActiveGrants(ctx context.Context, tenantID str
 		}
 		return results, nil
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject_id", subjectID))
+}
+
+func scanAccessGrantRow(rows *sql.Rows) (rbacContracts.AccessGrantRecord, error) {
+	var g rbacContracts.AccessGrantRecord
+	err := rows.Scan(
+		&g.ID, &g.TenantID, &g.SubjectID, &g.TargetNamespace,
+		&g.Role, &g.Reason, &g.DurationSeconds, &g.ApprovedBy,
+		&g.Status, &g.ExpiresAt, &g.IdempotencyKey, &g.Version,
+		&g.CreatedAt, &g.UpdatedAt,
+	)
+	return g, err
 }
 
 func (a *PostgresRBACAdapter) BindUserRole(ctx context.Context, binding rbacContracts.UserBindingRecord) error {
@@ -386,18 +378,11 @@ func (a *PostgresRBACAdapter) LoadRolePermissions(ctx context.Context) (map[rbac
 			}
 			defer rows.Close()
 			for rows.Next() {
-				var name string
-				var rawPerms []byte
-				if scanErr := rows.Scan(&name, &rawPerms); scanErr != nil {
+				roleName, perms, scanErr := scanRolePermissionRow(rows)
+				if scanErr != nil {
 					return scanErr
 				}
-				var perms []rbacContracts.Permission
-				if len(rawPerms) > 0 {
-					if unmarshalErr := json.Unmarshal(rawPerms, &perms); unmarshalErr != nil {
-						return fmt.Errorf("failed to unmarshal permissions for role %s: %w", name, unmarshalErr)
-					}
-				}
-				defs[rbacContracts.RoleName(name)] = perms
+				defs[roleName] = perms
 			}
 			return rows.Err()
 		})
@@ -406,4 +391,19 @@ func (a *PostgresRBACAdapter) LoadRolePermissions(ctx context.Context) (map[rbac
 		}
 		return defs, nil
 	})
+}
+
+func scanRolePermissionRow(rows *sql.Rows) (rbacContracts.RoleName, []rbacContracts.Permission, error) {
+	var name string
+	var rawPerms []byte
+	if err := rows.Scan(&name, &rawPerms); err != nil {
+		return "", nil, err
+	}
+	var perms []rbacContracts.Permission
+	if len(rawPerms) > 0 {
+		if err := json.Unmarshal(rawPerms, &perms); err != nil {
+			return "", nil, fmt.Errorf("failed to unmarshal permissions for role %s: %w", name, err)
+		}
+	}
+	return rbacContracts.RoleName(name), perms, nil
 }

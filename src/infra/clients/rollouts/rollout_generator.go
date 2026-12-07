@@ -26,7 +26,7 @@ func NewRolloutManifestGenerator() *RolloutManifestGenerator {
 	return &RolloutManifestGenerator{}
 }
 
-func (g *RolloutManifestGenerator) GenerateRollout(config RolloutManifestConfig) (map[string]interface{}, error) {
+func (g *RolloutManifestGenerator) GenerateRollout(config RolloutManifestConfig) (*RolloutManifest, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
@@ -36,81 +36,80 @@ func (g *RolloutManifestGenerator) GenerateRollout(config RolloutManifestConfig)
 		steps = g.defaultCanarySteps()
 	}
 
-	manifestSteps := make([]map[string]interface{}, 0, len(steps))
+	return &RolloutManifest{
+		APIVersion: RolloutAPIVersion,
+		Kind:       RolloutKind,
+		Metadata:   buildRolloutMeta(config),
+		Spec:       buildRolloutSpec(config, buildRolloutSteps(steps)),
+	}, nil
+}
+
+func buildRolloutMeta(config RolloutManifestConfig) K8sObjectMeta {
+	return K8sObjectMeta{
+		Name:      config.Name,
+		Namespace: config.Namespace,
+		Labels: map[string]string{
+			"app.kubernetes.io/name":       config.Name,
+			"app.kubernetes.io/managed-by": "argo-rollouts",
+		},
+	}
+}
+
+func buildRolloutSteps(steps []CanaryStep) []RolloutCanaryStep {
+	manifestSteps := make([]RolloutCanaryStep, 0, len(steps))
 	for _, step := range steps {
-		stepMap := make(map[string]interface{})
-		if step.SetWeight != nil {
-			stepMap["setWeight"] = *step.SetWeight
-		}
+		item := RolloutCanaryStep{SetWeight: step.SetWeight}
 		if step.PauseDuration != "" {
-			stepMap["pause"] = map[string]interface{}{
-				"duration": step.PauseDuration,
-			}
+			item.Pause = &RolloutPauseSpec{Duration: step.PauseDuration}
 		}
-		manifestSteps = append(manifestSteps, stepMap)
+		manifestSteps = append(manifestSteps, item)
 	}
+	return manifestSteps
+}
 
-	analysisTemplateName := fmt.Sprintf("%s-metrics-gate", config.Name)
-
-	rollout := map[string]interface{}{
-		"apiVersion": RolloutAPIVersion,
-		"kind":       RolloutKind,
-		"metadata": map[string]interface{}{
-			"name":      config.Name,
-			"namespace": config.Namespace,
-			"labels": map[string]interface{}{
-				"app.kubernetes.io/name":       config.Name,
-				"app.kubernetes.io/managed-by": "argo-rollouts",
-			},
+func buildRolloutSpec(config RolloutManifestConfig, steps []RolloutCanaryStep) RolloutSpec {
+	return RolloutSpec{
+		Replicas: config.Replicas,
+		Strategy: RolloutStrategySpec{
+			Canary: buildCanaryStrategySpec(config, steps),
 		},
-		"spec": map[string]interface{}{
-			"replicas": config.Replicas,
-			"strategy": map[string]interface{}{
-				"canary": map[string]interface{}{
-					"stableService": config.StableServiceName,
-					"canaryService": config.CanaryServiceName,
-					"trafficRouting": map[string]interface{}{
-						"istio": map[string]interface{}{
-							"virtualService": map[string]interface{}{
-								"name":   config.VirtualServiceName,
-								"routes": []interface{}{DefaultRouteName},
-							},
-							"destinationRule": map[string]interface{}{
-								"name":             config.Name,
-								"canarySubsetName": DefaultCanarySubset,
-								"stableSubsetName": DefaultStableSubset,
-							},
-						},
-					},
-					"analysis": map[string]interface{}{
-						"templates": []interface{}{
-							map[string]interface{}{
-								"templateName": analysisTemplateName,
-							},
-						},
-					},
-					"steps": manifestSteps,
+		Template: buildPodTemplateSpec(config),
+	}
+}
+
+func buildCanaryStrategySpec(config RolloutManifestConfig, steps []RolloutCanaryStep) CanaryStrategySpec {
+	return CanaryStrategySpec{
+		StableService: config.StableServiceName,
+		CanaryService: config.CanaryServiceName,
+		TrafficRouting: TrafficRoutingSpec{
+			Istio: IstioTrafficRoutingSpec{
+				VirtualService: IstioVirtualServiceRef{
+					Name:   config.VirtualServiceName,
+					Routes: []string{DefaultRouteName},
 				},
-			},
-			"template": map[string]interface{}{
-				"metadata": map[string]interface{}{
-					"labels": map[string]interface{}{
-						"app.kubernetes.io/name": config.Name,
-					},
-				},
-				"spec": map[string]interface{}{
-					"containers": []interface{}{
-						map[string]interface{}{
-							"name":  config.Name,
-							"image": config.WorkloadDigest,
-						},
-					},
+				DestinationRule: IstioDestinationRuleRef{
+					Name:             config.Name,
+					CanarySubsetName: DefaultCanarySubset,
+					StableSubsetName: DefaultStableSubset,
 				},
 			},
 		},
+		Analysis: CanaryAnalysisSpec{
+			Templates: []AnalysisTemplateRef{{TemplateName: fmt.Sprintf("%s-metrics-gate", config.Name)}},
+		},
+		Steps: steps,
 	}
+}
 
-	return rollout, nil
+func buildPodTemplateSpec(config RolloutManifestConfig) PodTemplateSpec {
+	return PodTemplateSpec{
+		Metadata: PodTemplateMeta{
+			Labels: map[string]string{"app.kubernetes.io/name": config.Name},
+		},
+		Spec: PodSpec{
+			Containers: []ContainerSpec{{Name: config.Name, Image: config.WorkloadDigest}},
+		},
+	}
 }
 
 func (g *RolloutManifestGenerator) GenerateRolloutYAML(config RolloutManifestConfig) (string, error) {

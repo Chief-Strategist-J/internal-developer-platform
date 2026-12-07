@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
-	"internal-developer-platform/src/features/policy-as-code/internal/domain/rules"
 )
 
 type AdmissionEvaluationInput struct {
@@ -66,90 +65,87 @@ var platformNamespaces = map[string]bool{
 
 func ExecuteAdmissionEvaluation(input AdmissionEvaluationInput) AdmissionVerdict {
 	verdict := AdmissionVerdict{
-		Allowed:            true,
-		Violations:         make([]PolicyViolation, 0, len(input.Policies)),
-		Warnings:           make([]string, 0, len(input.Policies)),
-		AuditViolations:    make([]PolicyViolation, 0, len(input.Policies)),
-		AppliedExceptions:  make([]string, 0, len(input.Exceptions)),
-		EvaluatedRuleCount: 0,
+		Allowed:           true,
+		Violations:        make([]PolicyViolation, 0, len(input.Policies)),
+		Warnings:          make([]string, 0, len(input.Policies)),
+		AuditViolations:   make([]PolicyViolation, 0, len(input.Policies)),
+		AppliedExceptions: make([]string, 0, len(input.Exceptions)),
 	}
 
-	cleanNamespace := strings.ToLower(strings.TrimSpace(input.Namespace))
-	isPlatformNS := platformNamespaces[cleanNamespace]
-	isPlatformAdmin := strings.EqualFold(input.CallerRole, "PlatformAdmin")
-
-	if (isPlatformNS) && (!isPlatformAdmin) {
+	if isProtectedNamespaceBlocked(input) {
 		verdict.Allowed = false
 		verdict.DenialReason = fmt.Sprintf("unauthorized tenant attempt to target protected platform namespace: %s", input.Namespace)
 		return verdict
 	}
 
-	activeExceptions := make(map[string]bool, len(input.Exceptions))
-	for _, exc := range input.Exceptions {
-		if (exc.Status == contracts.ExceptionStatusActive) && (exc.ExpiresAt.After(input.Timestamp)) {
-			key := fmt.Sprintf("%s:%s", exc.PolicyID, exc.WorkloadID)
-			activeExceptions[key] = true
-		}
-	}
-
+	activeExceptions := buildActiveExceptionSet(input.Exceptions, input.Timestamp)
 	for _, policy := range input.Policies {
-		if (policy.LifecycleState == contracts.LifecycleDraft) ||
-			(policy.LifecycleState == contracts.LifecycleCIOnly) ||
-			(policy.LifecycleState == contracts.LifecycleRolledBack) ||
-			(policy.LifecycleState == contracts.LifecycleRetired) {
-			continue
-		}
-
-		verdict.EvaluatedRuleCount++
-		hasException := false
-
-		if (policy.Exceptable) && (rules.IsRuleExceptable(policy.ExternalID)) {
-			key := fmt.Sprintf("%s:%s", policy.ID, input.WorkloadID)
-			if activeExceptions[key] {
-				hasException = true
-				verdict.AppliedExceptions = append(verdict.AppliedExceptions, policy.ExternalID)
-			}
-		}
-
-		if hasException {
-			continue
-		}
-
-		isViolated := evaluateManifestViolation(policy.RuleExpression, input.ResourceJSON)
-		if !isViolated {
-			continue
-		}
-
-		violation := PolicyViolation{
-			PolicyID:      policy.ID,
-			ExternalID:    policy.ExternalID,
-			Severity:      policy.Severity,
-			Enforcement:   policy.EnforcementPoint,
-			Message:       fmt.Sprintf("policy %s violation: %s", policy.ExternalID, policy.Description),
-			DetectionPair: policy.DetectionPair,
-		}
-
-		switch policy.LifecycleState {
-		case contracts.LifecycleDeny:
-			verdict.Violations = append(verdict.Violations, violation)
-			verdict.Allowed = false
-		case contracts.LifecycleWarn:
-			verdict.Violations = append(verdict.Violations, violation)
-			verdict.Warnings = append(verdict.Warnings, violation.Message)
-		case contracts.LifecycleAudit:
-			verdict.Violations = append(verdict.Violations, violation)
-			verdict.AuditViolations = append(verdict.AuditViolations, violation)
-		}
+		evaluatePolicyForAdmission(&verdict, policy, input, activeExceptions)
 	}
 
 	if (!verdict.Allowed) && (len(verdict.Violations) > 0) {
 		verdict.DenialReason = verdict.Violations[0].Message
 	}
-
 	return verdict
 }
 
+func isProtectedNamespaceBlocked(input AdmissionEvaluationInput) bool {
+	cleanNamespace := strings.ToLower(strings.TrimSpace(input.Namespace))
+	return platformNamespaces[cleanNamespace] && !strings.EqualFold(input.CallerRole, "PlatformAdmin")
+}
+
+func evaluatePolicyForAdmission(verdict *AdmissionVerdict, policy contracts.PolicyRecord, input AdmissionEvaluationInput, activeExceptions map[string]bool) {
+	if !isEvaluableAdmissionPolicy(policy.LifecycleState) {
+		return
+	}
+	verdict.EvaluatedRuleCount++
+	if hasActiveWorkloadException(policy, input.WorkloadID, activeExceptions) {
+		verdict.AppliedExceptions = append(verdict.AppliedExceptions, policy.ExternalID)
+		return
+	}
+	if !evaluateManifestViolation(policy.RuleExpression, input.ResourceJSON) {
+		return
+	}
+	applyAdmissionViolation(verdict, policy)
+}
+
+func isEvaluableAdmissionPolicy(state contracts.PolicyLifecycleState) bool {
+	return (state != contracts.LifecycleDraft) &&
+		(state != contracts.LifecycleCIOnly) &&
+		(state != contracts.LifecycleRolledBack) &&
+		(state != contracts.LifecycleRetired)
+}
+
+func applyAdmissionViolation(verdict *AdmissionVerdict, policy contracts.PolicyRecord) {
+	violation := PolicyViolation{
+		PolicyID:      policy.ID,
+		ExternalID:    policy.ExternalID,
+		Severity:      policy.Severity,
+		Enforcement:   policy.EnforcementPoint,
+		Message:       fmt.Sprintf("policy %s violation: %s", policy.ExternalID, policy.Description),
+		DetectionPair: policy.DetectionPair,
+	}
+	switch policy.LifecycleState {
+	case contracts.LifecycleDeny:
+		verdict.Violations = append(verdict.Violations, violation)
+		verdict.Allowed = false
+	case contracts.LifecycleWarn:
+		verdict.Violations = append(verdict.Violations, violation)
+		verdict.Warnings = append(verdict.Warnings, violation.Message)
+	case contracts.LifecycleAudit:
+		verdict.Violations = append(verdict.Violations, violation)
+		verdict.AuditViolations = append(verdict.AuditViolations, violation)
+	}
+}
+
 func evaluateManifestViolation(ruleExpression, resourceJSON string) bool {
+	if evaluatePodSecurityViolation(ruleExpression, resourceJSON) {
+		return true
+	}
+	return evaluatePlatformGovernanceViolation(ruleExpression, resourceJSON)
+}
+
+func evaluatePodSecurityViolation(ruleExpression, resourceJSON string) bool {
 	if strings.Contains(ruleExpression, "privileged == false") && strings.Contains(resourceJSON, `"privileged":true`) {
 		return true
 	}
@@ -174,6 +170,10 @@ func evaluateManifestViolation(ruleExpression, resourceJSON string) bool {
 	if strings.Contains(ruleExpression, "seccompProfile") && strings.Contains(resourceJSON, `"type":"Unconfined"`) {
 		return true
 	}
+	return false
+}
+
+func evaluatePlatformGovernanceViolation(ruleExpression, resourceJSON string) bool {
 	if strings.Contains(ruleExpression, "imagePullPolicy") && strings.Contains(resourceJSON, `"imagePullPolicy":""`) {
 		return true
 	}

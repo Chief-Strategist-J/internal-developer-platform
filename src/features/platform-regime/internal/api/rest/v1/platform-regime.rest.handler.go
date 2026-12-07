@@ -14,10 +14,12 @@ import (
 	"context"
 	"net/http"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/utils"
 )
@@ -31,51 +33,65 @@ func NewPlatformRegimeHandler(s *service.PlatformRegimeService) *PlatformRegimeH
 }
 
 func (h *PlatformRegimeHandler) RegisterRegimePolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "platform_regime.handler.register_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "platform_regime.handler.register_policy", func(ctx context.Context) error {
+		w.Header().Set("X-Span-Id", instrument.SpanID(ctx))
 		meta := middleware.ExtractIngressMetadata(r)
 		cmd, status, code, err := decodeRegimePayload(r, meta)
 		if err != nil {
-			if status > 0 {
-				middleware.WriteProblem(w, r, status, code, err.Error())
-				return err
-			}
-			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+			writeRegimeDecodeError(w, r.WithContext(ctx), status, code, err)
 			return err
 		}
-
+		instrument.SetAttrs(ctx, attribute.String("tenant.id", cmd.TenantID))
 		record, err := h.service.RegisterRegimePolicy(ctx, cmd)
 		if err != nil {
-			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			middleware.WriteDomainError(w, r.WithContext(ctx), err, http.StatusInternalServerError)
 			return err
 		}
-
-		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, record)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusCreated, record)
 		return nil
 	})
 }
 
 func (h *PlatformRegimeHandler) GetActiveRegimePolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "platform_regime.handler.get_active_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "platform_regime.handler.get_active_policy", func(ctx context.Context) error {
+		w.Header().Set("X-Span-Id", instrument.SpanID(ctx))
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId query parameter or header is required")
-			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		tenantID, err := resolveActiveTenantID(r, meta)
+		if err != nil {
+			middleware.WriteDomainError(w, r.WithContext(ctx), err, http.StatusBadRequest)
 			return err
 		}
-
+		instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID))
 		record, err := h.service.GetActiveRegimePolicy(ctx, tenantID)
 		if err != nil {
-			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			middleware.WriteDomainError(w, r.WithContext(ctx), err, http.StatusInternalServerError)
 			return err
 		}
-
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, record)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, record)
 		return nil
 	})
+}
+
+func writeRegimeDecodeError(w http.ResponseWriter, r *http.Request, status int, code string, err error) {
+	if status > 0 {
+		middleware.WriteProblem(w, r, status, code, err.Error())
+		return
+	}
+	middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+}
+
+func resolveActiveTenantID(r *http.Request, meta utils.IngressMetadata) (string, error) {
+	tenantID := r.URL.Query().Get("tenantId")
+	if tenantID == "" {
+		tenantID = meta.TenantID
+	}
+	if tenantID == "" {
+		return "", appErrors.NewValidationError("tenantId query parameter or header is required")
+	}
+	if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+		return "", err
+	}
+	return tenantID, nil
 }
 
 func decodeRegimePayload(r *http.Request, meta utils.IngressMetadata) (contracts.CreateRegimePolicyCommand, int, string, error) {

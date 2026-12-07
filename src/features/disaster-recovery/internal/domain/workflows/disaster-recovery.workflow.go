@@ -44,71 +44,70 @@ func NewDRFailoverWorkflow(
 }
 
 func (w *DRFailoverWorkflow) ExecuteFailover(
-	ctx context.Context,
-	plan *contracts.DRPlanRecord,
-	op *contracts.DRFailoverOperationRecord,
+	ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord,
 ) (*contracts.DRFailoverOperationRecord, error) {
 	startTime := time.Now()
-
-	err := w.dbPort.FenceOldPrimary(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName)
-	if err != nil {
-		op.State = contracts.StatusAborted
-		op.StepResults["fencing"] = fmt.Sprintf("FAILED: %v", err)
-		_ = w.storePort.UpdateFailoverOp(ctx, *op)
-		return op, errors.NewInternalError(fmt.Sprintf("fencing failed: %v", err))
+	if err := w.fenceAndPromote(ctx, plan, op); err != nil {
+		return op, err
 	}
-	op.StepResults["fencing"] = "SUCCESS"
-	op.State = contracts.StatusPromoting
+	if err := w.scaleValidateAndRoute(ctx, plan, op); err != nil {
+		return op, err
+	}
+	op.State, op.MeasuredRTO = contracts.StatusFailedOver, int(time.Since(startTime).Seconds())
+	_ = w.storePort.UpdateFailoverOp(ctx, *op)
+	plan.Status = contracts.StatusFailedOver
+	_ = w.storePort.UpdatePlan(ctx, *plan)
+	return op, nil
+}
+
+func (w *DRFailoverWorkflow) fenceAndPromote(ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord) error {
+	if err := w.dbPort.FenceOldPrimary(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName); err != nil {
+		op.State = contracts.StatusAborted
+		return w.recordFailoverStepErr(ctx, op, "fencing", "fencing failed", err)
+	}
+	op.StepResults["fencing"], op.State = "SUCCESS", contracts.StatusPromoting
 	_ = w.storePort.UpdateFailoverOp(ctx, *op)
 
+	var err error
 	if op.Mode == contracts.FailoverModeSwitchover {
 		err = w.dbPort.InitiateSwitchover(ctx, plan.DataStoreType, plan.DRRegion, plan.PlanName)
 	} else {
 		err = w.dbPort.InitiateReplicaFailover(ctx, plan.DataStoreType, plan.DRRegion, plan.PlanName)
 	}
 	if err != nil {
-		op.StepResults["promotion"] = fmt.Sprintf("FAILED: %v", err)
-		_ = w.storePort.UpdateFailoverOp(ctx, *op)
-		return op, errors.NewInternalError(fmt.Sprintf("database promotion failed: %v", err))
+		return w.recordFailoverStepErr(ctx, op, "promotion", "database promotion failed", err)
 	}
-	op.StepResults["promotion"] = "SUCCESS"
-	op.State = contracts.StatusScaling
+	op.StepResults["promotion"], op.State = "SUCCESS", contracts.StatusScaling
+	_ = w.storePort.UpdateFailoverOp(ctx, *op)
+	return nil
+}
+
+func (w *DRFailoverWorkflow) scaleValidateAndRoute(ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord) error {
+	if err := w.clusterPort.ScaleWorkloads(ctx, plan.DRClusterID, plan.Topology); err != nil {
+		return w.recordFailoverStepErr(ctx, op, "scaling", "workload scaling failed", err)
+	}
+	op.StepResults["scaling"], op.State = "SUCCESS", contracts.StatusValidating
 	_ = w.storePort.UpdateFailoverOp(ctx, *op)
 
-	err = w.clusterPort.ScaleWorkloads(ctx, plan.DRClusterID, plan.Topology)
-	if err != nil {
-		op.StepResults["scaling"] = fmt.Sprintf("FAILED: %v", err)
-		_ = w.storePort.UpdateFailoverOp(ctx, *op)
-		return op, errors.NewInternalError(fmt.Sprintf("workload scaling failed: %v", err))
+	if ready, err := w.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID); err != nil || !ready {
+		return w.recordFailoverStepErr(ctx, op, "validating", "dr cluster validation failed", err)
 	}
-	op.StepResults["scaling"] = "SUCCESS"
-	op.State = contracts.StatusValidating
+	op.StepResults["validating"], op.State = "SUCCESS", contracts.StatusRouting
 	_ = w.storePort.UpdateFailoverOp(ctx, *op)
 
-	ready, err := w.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID)
-	if err != nil || !ready {
-		op.StepResults["validating"] = fmt.Sprintf("FAILED: %v", err)
-		_ = w.storePort.UpdateFailoverOp(ctx, *op)
-		return op, errors.NewInternalError("dr cluster validation failed")
-	}
-	op.StepResults["validating"] = "SUCCESS"
-	op.State = contracts.StatusRouting
-	_ = w.storePort.UpdateFailoverOp(ctx, *op)
-
-	err = w.trafficPort.SwitchTrafficToDR(ctx, plan.PlanName, plan.DRRegion)
-	if err != nil {
-		op.StepResults["routing"] = fmt.Sprintf("FAILED: %v", err)
-		_ = w.storePort.UpdateFailoverOp(ctx, *op)
-		return op, errors.NewInternalError(fmt.Sprintf("traffic routing failed: %v", err))
+	if err := w.trafficPort.SwitchTrafficToDR(ctx, plan.PlanName, plan.DRRegion); err != nil {
+		return w.recordFailoverStepErr(ctx, op, "routing", "traffic routing failed", err)
 	}
 	_ = w.trafficPort.LockRoutingPolicy(ctx, plan.PlanName)
 	op.StepResults["routing"] = "SUCCESS"
-	op.State = contracts.StatusFailedOver
-	op.MeasuredRTO = int(time.Since(startTime).Seconds())
+	return nil
+}
+
+func (w *DRFailoverWorkflow) recordFailoverStepErr(ctx context.Context, op *contracts.DRFailoverOperationRecord, step, msg string, err error) error {
+	op.StepResults[step] = fmt.Sprintf("FAILED: %v", err)
 	_ = w.storePort.UpdateFailoverOp(ctx, *op)
-
-	plan.Status = contracts.StatusFailedOver
-	_ = w.storePort.UpdatePlan(ctx, *plan)
-
-	return op, nil
+	if err == nil {
+		return errors.NewInternalError(msg)
+	}
+	return errors.NewInternalError(fmt.Sprintf("%s: %v", msg, err))
 }

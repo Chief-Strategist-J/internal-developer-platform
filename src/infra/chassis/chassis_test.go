@@ -33,7 +33,7 @@ func TestChassisPreflightInvalidFlag(t *testing.T) {
 }
 
 func TestChassisRunValidateOnly(t *testing.T) {
-	spec := ServiceSpec{
+	spec := ServiceSpec[string]{
 		Identity: func() Identity {
 			return Identity{
 				Name:    "test-service",
@@ -51,10 +51,10 @@ func TestChassisRunValidateOnly(t *testing.T) {
 		Contracts: func() ServiceContracts {
 			return ServiceContracts{}
 		},
-		BuildServices: func(deps Dependencies) (interface{}, error) {
+		BuildServices: func(deps Dependencies) (string, error) {
 			return "mock-services", nil
 		},
-		RegisterApiRoutes: func(mux *http.ServeMux, services interface{}) {
+		RegisterApiRoutes: func(mux *http.ServeMux, services string) {
 			mux.HandleFunc("/api/v1/test", func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			})
@@ -72,7 +72,7 @@ func TestChassisConfigureInvalidPath(t *testing.T) {
 	bootCtx := &bootContext{
 		configPath: "non-existent-config.yaml",
 	}
-	spec := ServiceSpec{}
+	spec := ServiceSpec[string]{}
 
 	_, code := configure(bootCtx, spec, logger, context.Background())
 	if code != ExitConfig {

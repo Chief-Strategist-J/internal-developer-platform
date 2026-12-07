@@ -123,4 +123,6 @@ const (
 		SET subject_id = $1, version = version + 1, updated_at = $4
 		WHERE tenant_id = $2 AND role_name = $3 AND subject_id = '';
 	`
+
+	FlowSetCurrentTenantID = `SELECT set_config('app.current_tenant_id', $1, true)`
 )

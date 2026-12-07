@@ -21,9 +21,6 @@ import (
 
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -49,54 +46,24 @@ func (b *WorkloadRegimeBridge) SetDisabled(disabled bool) {
 }
 
 func (b *WorkloadRegimeBridge) EvaluateWorkloadRegime(ctx context.Context, req kubernetesworkloadprovisioning.RegimeEvaluationRequest) (kubernetesworkloadprovisioning.RegimeEvaluationResult, error) {
-	start := time.Now()
-	out := kubernetesworkloadprovisioning.RegimeEvaluationResult{Allowed: false}
-	err := observability.WithClientSpan(ctx, "bridge.workload_regime.evaluate_workload_regime", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("workload regime bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.regime == nil {
-			return errors.NewDownstreamUnavailableError("regime bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
+	spec := bridgeCallSpec{
+		spanName: "bridge.workload_regime.evaluate_workload_regime", integrationID: workloadRegimeBridgeIntegrationID,
+		operation: "evaluate_workload_regime", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.regime == nil, providerName: "regime",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", req.TenantID), attribute.String("namespace", req.Namespace)},
+	}
+	return runBridgeCall(ctx, spec, kubernetesworkloadprovisioning.RegimeEvaluationResult{Allowed: false}, func(callCtx context.Context) (kubernetesworkloadprovisioning.RegimeEvaluationResult, error) {
 		ok, violations, callErr := b.regime.EvaluateWorkloadCompliance(callCtx, req.TenantID, platformregime.WorkloadComplianceEvalInput{
-			Namespace:           req.Namespace,
-			AuditRetentionDays:  req.AuditRetentionDays,
-			HasEncryptedSecrets: req.HasEncryptedSecrets,
-			KMSKeyURI:           req.KMSKeyURI,
+			Namespace: req.Namespace, AuditRetentionDays: req.AuditRetentionDays,
+			HasEncryptedSecrets: req.HasEncryptedSecrets, KMSKeyURI: req.KMSKeyURI,
 		})
 		if callErr != nil {
-			return callErr
+			return kubernetesworkloadprovisioning.RegimeEvaluationResult{Allowed: false}, callErr
 		}
 		mapped := make([]kubernetesworkloadprovisioning.RegimeViolation, 0, len(violations))
 		for _, v := range violations {
-			mapped = append(mapped, kubernetesworkloadprovisioning.RegimeViolation{
-				Rule:    v.Rule,
-				Message: v.Message,
-			})
+			mapped = append(mapped, kubernetesworkloadprovisioning.RegimeViolation{Rule: v.Rule, Message: v.Message})
 		}
-		out = kubernetesworkloadprovisioning.RegimeEvaluationResult{
-			Allowed:    ok,
-			Violations: mapped,
-		}
-		return nil
-	},
-		attribute.String("integration.id", workloadRegimeBridgeIntegrationID),
-		attribute.String("tenant.id", req.TenantID),
-		attribute.String("namespace", req.Namespace),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(workloadRegimeBridgeIntegrationID, "evaluate_workload_regime", "error", "unavailable", time.Since(start))
-		return out, err
-	}
-	observability.RecordIntegrationCall(workloadRegimeBridgeIntegrationID, "evaluate_workload_regime", "success", "", time.Since(start))
-	return out, nil
+		return kubernetesworkloadprovisioning.RegimeEvaluationResult{Allowed: ok, Violations: mapped}, nil
+	})
 }

@@ -45,33 +45,19 @@ func GroupManifestsBySyncWave(manifests []ResourceManifest) []SyncWaveBatch {
 	if len(manifests) == 0 {
 		return make([]SyncWaveBatch, 0)
 	}
-
 	ordered := SortBySyncWave(manifests)
 	batches := make([]SyncWaveBatch, 0)
-
 	currentWave := ordered[0].SyncWave
 	currentBatch := []ResourceManifest{ordered[0]}
-
-	for idx := 1; idx < len(ordered); idx++ {
-		item := ordered[idx]
-		if item.SyncWave == currentWave {
-			currentBatch = append(currentBatch, item)
-		} else {
-			batches = append(batches, SyncWaveBatch{
-				Wave:      currentWave,
-				Resources: currentBatch,
-			})
+	for _, item := range ordered[1:] {
+		if item.SyncWave != currentWave {
+			batches = append(batches, SyncWaveBatch{Wave: currentWave, Resources: currentBatch})
 			currentWave = item.SyncWave
-			currentBatch = []ResourceManifest{item}
+			currentBatch = nil
 		}
+		currentBatch = append(currentBatch, item)
 	}
-
-	batches = append(batches, SyncWaveBatch{
-		Wave:      currentWave,
-		Resources: currentBatch,
-	})
-
-	return batches
+	return append(batches, SyncWaveBatch{Wave: currentWave, Resources: currentBatch})
 }
 
 func EvaluateDriftSeverity(modifiedCount int, deletedCount int) DriftReport {

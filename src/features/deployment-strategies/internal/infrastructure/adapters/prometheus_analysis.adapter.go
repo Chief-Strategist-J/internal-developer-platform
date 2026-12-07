@@ -56,8 +56,8 @@ type prometheusQueryRangeResponse struct {
 	Data      struct {
 		ResultType string `json:"resultType"`
 		Result     []struct {
-			Values [][]interface{} `json:"values"`
-			Value  []interface{}   `json:"value"`
+			Values [][]json.RawMessage `json:"values"`
+			Value  []json.RawMessage   `json:"value"`
 		} `json:"result"`
 	} `json:"data"`
 }
@@ -80,7 +80,17 @@ func NewPrometheusAnalysisAdapter(cfg PrometheusAdapterConfig, resCfg resilience
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return nil, errors.NewValidationError("prometheus url scheme must be http or https")
 	}
+	timeout, rps, burst := normalizePrometheusConfig(cfg)
+	return &PrometheusAnalysisAdapter{
+		baseURL:    trimmed,
+		parsedHost: parsed.Host,
+		httpClient: buildPrometheusHTTPClient(parsed.Host, timeout),
+		executor:   resilience.NewResilienceExecutor(resCfg),
+		limiter:    rate.NewLimiter(rate.Limit(rps), burst),
+	}, nil
+}
 
+func normalizePrometheusConfig(cfg PrometheusAdapterConfig) (time.Duration, float64, int) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = promDefaultTimeout
@@ -93,9 +103,11 @@ func NewPrometheusAnalysisAdapter(cfg PrometheusAdapterConfig, resCfg resilience
 	if burst <= 0 {
 		burst = promDefaultBurst
 	}
+	return timeout, rps, burst
+}
 
-	targetHost := parsed.Host
-	client := &http.Client{
+func buildPrometheusHTTPClient(targetHost string, timeout time.Duration) *http.Client {
+	return &http.Client{
 		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			req.Header.Del("Authorization")
@@ -110,14 +122,6 @@ func NewPrometheusAnalysisAdapter(cfg PrometheusAdapterConfig, resCfg resilience
 			return nil
 		},
 	}
-
-	return &PrometheusAnalysisAdapter{
-		baseURL:    trimmed,
-		parsedHost: targetHost,
-		httpClient: client,
-		executor:   resilience.NewResilienceExecutor(resCfg),
-		limiter:    rate.NewLimiter(rate.Limit(rps), burst),
-	}, nil
 }
 
 func (a *PrometheusAnalysisAdapter) SetDisabled(disabled bool) {
@@ -128,82 +132,15 @@ func (a *PrometheusAnalysisAdapter) QueryMetricSamples(ctx context.Context, tena
 	startTime := time.Now()
 	var samples []float64
 	errKind := ""
-
 	err := observability.WithClientSpan(ctx, "deployment_strategies.prometheus.query_metrics", func(spanCtx context.Context) error {
-		if a.disabled.Load() {
-			errKind = "disabled"
-			return errors.NewDownstreamUnavailableError("prometheus analysis adapter disabled by kill switch: fail-closed")
+		queryURL, preErr := a.prepareQueryURL(metricQuery, window, &errKind)
+		if preErr != nil {
+			return preErr
 		}
-		if strings.TrimSpace(metricQuery) == "" {
-			errKind = "rejected"
-			return errors.NewValidationError("metric query must not be empty")
-		}
-		if !a.limiter.Allow() {
-			errKind = "throttled"
-			return errors.NewDownstreamRateLimitedError("prometheus client rate limit exceeded")
-		}
-
-		now := time.Now().UTC()
-		if window <= 0 {
-			window = time.Minute
-		}
-		rangeStart := now.Add(-window)
-
-		u, parseErr := url.Parse(a.baseURL + "/api/v1/query_range")
-		if parseErr != nil {
-			errKind = "rejected"
-			return errors.NewValidationError("failed to construct prometheus query url")
-		}
-		q := u.Query()
-		q.Set("query", metricQuery)
-		q.Set("start", strconv.FormatInt(rangeStart.Unix(), 10))
-		q.Set("end", strconv.FormatInt(now.Unix(), 10))
-		q.Set("step", "15s")
-		u.RawQuery = q.Encode()
-
 		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
-			req, reqErr := http.NewRequestWithContext(opCtx, http.MethodGet, u.String(), nil)
-			if reqErr != nil {
-				errKind = "rejected"
-				return errors.NewValidationError(reqErr.Error())
-			}
-
-			resp, doErr := a.httpClient.Do(req)
-			if doErr != nil {
-				errKind = "unavailable"
-				return errors.NewDownstreamUnavailableError("prometheus query failed: " + doErr.Error())
-			}
-			defer resp.Body.Close()
-
-			if mappedErr, kind := mapPrometheusHTTPStatus(resp.StatusCode); mappedErr != nil {
-				errKind = kind
-				return mappedErr
-			}
-
-			limited := io.LimitReader(resp.Body, promMaxRespBytes+1)
-			rawBody, readErr := io.ReadAll(limited)
-			if readErr != nil {
-				errKind = "unavailable"
-				return errors.NewDownstreamUnavailableError("failed reading prometheus response: " + readErr.Error())
-			}
-			if len(rawBody) > promMaxRespBytes {
-				errKind = "rejected"
-				return errors.NewValidationError("prometheus response exceeded 4 MiB limit")
-			}
-
-			var parsed prometheusQueryRangeResponse
-			if unmarshalErr := json.Unmarshal(rawBody, &parsed); unmarshalErr != nil {
-				errKind = "unavailable"
-				return errors.NewDownstreamUnavailableError("failed decoding prometheus response: " + unmarshalErr.Error())
-			}
-			if parsed.Status != "success" {
-				errKind = "rejected"
-				return errors.NewValidationError(fmt.Sprintf("prometheus query error (%s): %s", parsed.ErrorType, parsed.Error))
-			}
-
-			extracted := extractPrometheusSamples(parsed)
-			samples = extracted
-			return nil
+			var execErr error
+			samples, execErr = a.fetchMetricRange(opCtx, queryURL, &errKind)
+			return execErr
 		})
 	},
 		attribute.String("integration.id", promIntegrationID),
@@ -213,16 +150,94 @@ func (a *PrometheusAnalysisAdapter) QueryMetricSamples(ctx context.Context, tena
 		attribute.String("metric.query", metricQuery),
 		attribute.Int64("window.seconds", int64(window.Seconds())),
 	)
+	recordPromResult(err, errKind, startTime)
+	if err != nil {
+		return nil, err
+	}
+	return samples, nil
+}
 
+func (a *PrometheusAnalysisAdapter) prepareQueryURL(metricQuery string, window time.Duration, errKind *string) (string, error) {
+	if a.disabled.Load() {
+		*errKind = "disabled"
+		return "", errors.NewDownstreamUnavailableError("prometheus analysis adapter disabled by kill switch: fail-closed")
+	}
+	if strings.TrimSpace(metricQuery) == "" {
+		*errKind = "rejected"
+		return "", errors.NewValidationError("metric query must not be empty")
+	}
+	if !a.limiter.Allow() {
+		*errKind = "throttled"
+		return "", errors.NewDownstreamRateLimitedError("prometheus client rate limit exceeded")
+	}
+	now := time.Now().UTC()
+	if window <= 0 {
+		window = time.Minute
+	}
+	u, parseErr := url.Parse(a.baseURL + "/api/v1/query_range")
+	if parseErr != nil {
+		*errKind = "rejected"
+		return "", errors.NewValidationError("failed to construct prometheus query url")
+	}
+	q := u.Query()
+	q.Set("query", metricQuery)
+	q.Set("start", strconv.FormatInt(now.Add(-window).Unix(), 10))
+	q.Set("end", strconv.FormatInt(now.Unix(), 10))
+	q.Set("step", "15s")
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+func (a *PrometheusAnalysisAdapter) fetchMetricRange(ctx context.Context, queryURL string, errKind *string) ([]float64, error) {
+	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, queryURL, nil)
+	if reqErr != nil {
+		*errKind = "rejected"
+		return nil, errors.NewValidationError(reqErr.Error())
+	}
+	resp, doErr := a.httpClient.Do(req)
+	if doErr != nil {
+		*errKind = "unavailable"
+		return nil, errors.NewDownstreamUnavailableError("prometheus query failed: " + doErr.Error())
+	}
+	defer resp.Body.Close()
+	if mappedErr, kind := mapPrometheusHTTPStatus(resp.StatusCode); mappedErr != nil {
+		*errKind = kind
+		return nil, mappedErr
+	}
+	return decodePrometheusBody(resp.Body, errKind)
+}
+
+func decodePrometheusBody(body io.Reader, errKind *string) ([]float64, error) {
+	rawBody, readErr := io.ReadAll(io.LimitReader(body, promMaxRespBytes+1))
+	if readErr != nil {
+		*errKind = "unavailable"
+		return nil, errors.NewDownstreamUnavailableError("failed reading prometheus response: " + readErr.Error())
+	}
+	if len(rawBody) > promMaxRespBytes {
+		*errKind = "rejected"
+		return nil, errors.NewValidationError("prometheus response exceeded 4 MiB limit")
+	}
+	var parsed prometheusQueryRangeResponse
+	if unmarshalErr := json.Unmarshal(rawBody, &parsed); unmarshalErr != nil {
+		*errKind = "unavailable"
+		return nil, errors.NewDownstreamUnavailableError("failed decoding prometheus response: " + unmarshalErr.Error())
+	}
+	if parsed.Status != "success" {
+		*errKind = "rejected"
+		return nil, errors.NewValidationError(fmt.Sprintf("prometheus query error (%s): %s", parsed.ErrorType, parsed.Error))
+	}
+	return extractPrometheusSamples(parsed), nil
+}
+
+func recordPromResult(err error, errKind string, start time.Time) {
 	if err != nil {
 		if errKind == "" {
 			errKind = "unavailable"
 		}
-		observability.RecordIntegrationCall(promIntegrationID, "query_metric_samples", "error", errKind, time.Since(startTime))
-		return nil, err
+		observability.RecordIntegrationCall(promIntegrationID, "query_metric_samples", "error", errKind, time.Since(start))
+		return
 	}
-	observability.RecordIntegrationCall(promIntegrationID, "query_metric_samples", "success", "", time.Since(startTime))
-	return samples, nil
+	observability.RecordIntegrationCall(promIntegrationID, "query_metric_samples", "success", "", time.Since(start))
 }
 
 func mapPrometheusHTTPStatus(statusCode int) (error, string) {
@@ -244,25 +259,25 @@ func extractPrometheusSamples(parsed prometheusQueryRangeResponse) []float64 {
 	var out []float64
 	for _, series := range parsed.Data.Result {
 		for _, pair := range series.Values {
-			if len(pair) < 2 {
-				continue
-			}
-			valStr, ok := pair[1].(string)
-			if !ok {
-				continue
-			}
-			v, parseErr := strconv.ParseFloat(valStr, 64)
-			if parseErr == nil {
+			if v, ok := parsePromRawPair(pair); ok {
 				out = append(out, v)
 			}
 		}
-		if len(series.Value) >= 2 {
-			if valStr, ok := series.Value[1].(string); ok {
-				if v, parseErr := strconv.ParseFloat(valStr, 64); parseErr == nil {
-					out = append(out, v)
-				}
-			}
+		if v, ok := parsePromRawPair(series.Value); ok {
+			out = append(out, v)
 		}
 	}
 	return out
+}
+
+func parsePromRawPair(pair []json.RawMessage) (float64, bool) {
+	if len(pair) < 2 {
+		return 0, false
+	}
+	var valStr string
+	if err := json.Unmarshal(pair[1], &valStr); err != nil {
+		return 0, false
+	}
+	v, parseErr := strconv.ParseFloat(valStr, 64)
+	return v, parseErr == nil
 }

@@ -80,98 +80,122 @@ func (g *ParallelGateRunnerAdapter) WithIdentityGate(identity ports.IdentityGate
 	return g
 }
 
-func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
-	var wg sync.WaitGroup
-	var secAllowed, polAllowed bool
-	idAllowed := true
-	var secReason, polReason, ecoReason, idReason string
-	var secErr, polErr, ecoErr, idErr error
-	var secDur, polDur, idDur int64
-	var ecoStages []contracts.StageResult
+type parallelGateOutcome struct {
+	idAllowed  bool
+	secAllowed bool
+	polAllowed bool
+	idReason   string
+	secReason  string
+	polReason  string
+	ecoReason  string
+	idErr      error
+	secErr     error
+	polErr     error
+	ecoErr     error
+	idDur      int64
+	secDur     int64
+	polDur     int64
+	ecoStages  []contracts.StageResult
+}
 
+func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
+	out := g.executeParallelGates(ctx, runID, req)
+	stages := buildGateStages(g.identity != nil, out)
+	if err := firstGateErr(out); err != nil {
+		return stages, "", err
+	}
+	return stages, firstGateBlockReason(out), nil
+}
+
+type timedGateTarget struct {
+	allowed *bool
+	reason  *string
+	err     *error
+	durMs   *int64
+}
+
+func (g *ParallelGateRunnerAdapter) executeParallelGates(ctx context.Context, runID string, req contracts.DeployRequest) parallelGateOutcome {
+	out := parallelGateOutcome{idAllowed: true}
+	var wg sync.WaitGroup
 	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		start := time.Now()
-		secAllowed, secReason, secErr = g.security.CheckImageAdmission(ctx, req)
-		secDur = time.Since(start).Milliseconds()
-	}()
-	go func() {
-		defer wg.Done()
-		start := time.Now()
-		polAllowed, polReason, polErr = g.policy.CheckPolicyAdmission(ctx, req)
-		polDur = time.Since(start).Milliseconds()
-	}()
+	go runTimedGate(&wg, timedGateTarget{&out.secAllowed, &out.secReason, &out.secErr, &out.secDur}, func() (bool, string, error) {
+		return g.security.CheckImageAdmission(ctx, req)
+	})
+	go runTimedGate(&wg, timedGateTarget{&out.polAllowed, &out.polReason, &out.polErr, &out.polDur}, func() (bool, string, error) {
+		return g.policy.CheckPolicyAdmission(ctx, req)
+	})
 	go func() {
 		defer wg.Done()
 		if g.ecosystem != nil {
-			ecoStages, ecoReason, ecoErr = g.ecosystem.RunPreDeployChecks(ctx, runID, req)
+			out.ecoStages, out.ecoReason, out.ecoErr = g.ecosystem.RunPreDeployChecks(ctx, runID, req)
 		}
 	}()
 	if g.identity != nil {
 		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			start := time.Now()
-			idAllowed, idReason, idErr = g.identity.CheckCallerIdentity(ctx, req)
-			idDur = time.Since(start).Milliseconds()
-		}()
+		go runTimedGate(&wg, timedGateTarget{&out.idAllowed, &out.idReason, &out.idErr, &out.idDur}, func() (bool, string, error) {
+			return g.identity.CheckCallerIdentity(ctx, req)
+		})
 	}
 	wg.Wait()
+	return out
+}
 
-	stages := make([]contracts.StageResult, 0, 3+len(ecoStages))
-	if g.identity != nil {
-		if idErr != nil {
-			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusFailed, Message: idErr.Error(), DurationMs: idDur})
-		} else if !idAllowed {
-			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusBlocked, Message: idReason, DurationMs: idDur})
-		} else {
-			stages = append(stages, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusPassed, Message: "caller identity and trust verified", DurationMs: idDur})
+func runTimedGate(wg *sync.WaitGroup, target timedGateTarget, fn func() (bool, string, error)) {
+	defer wg.Done()
+	start := time.Now()
+	*target.allowed, *target.reason, *target.err = fn()
+	*target.durMs = time.Since(start).Milliseconds()
+}
+
+type gateStageSpec struct {
+	name    string
+	passMsg string
+	err     error
+	allowed bool
+	reason  string
+	dur     int64
+}
+
+func buildGateStage(spec gateStageSpec) contracts.StageResult {
+	if spec.err != nil {
+		return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusFailed, Message: spec.err.Error(), DurationMs: spec.dur}
+	}
+	if !spec.allowed {
+		return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusBlocked, Message: spec.reason, DurationMs: spec.dur}
+	}
+	return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusPassed, Message: spec.passMsg, DurationMs: spec.dur}
+}
+
+func buildGateStages(hasIdentity bool, out parallelGateOutcome) []contracts.StageResult {
+	stages := make([]contracts.StageResult, 0, 3+len(out.ecoStages))
+	if hasIdentity {
+		stages = append(stages, buildGateStage(gateStageSpec{"identity-integration", "caller identity and trust verified", out.idErr, out.idAllowed, out.idReason, out.idDur}))
+	}
+	stages = append(stages, buildGateStage(gateStageSpec{"image-security", "image digest admitted", out.secErr, out.secAllowed, out.secReason, out.secDur}))
+	stages = append(stages, buildGateStage(gateStageSpec{"policy-as-code", "policy admission passed", out.polErr, out.polAllowed, out.polReason, out.polDur}))
+	return append(stages, out.ecoStages...)
+}
+
+func firstGateErr(out parallelGateOutcome) error {
+	for _, err := range []error{out.idErr, out.secErr, out.polErr, out.ecoErr} {
+		if err != nil {
+			return err
 		}
 	}
-	if secErr != nil {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusFailed, Message: secErr.Error(), DurationMs: secDur})
-	} else if !secAllowed {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusBlocked, Message: secReason, DurationMs: secDur})
-	} else {
-		stages = append(stages, contracts.StageResult{Stage: "image-security", Status: contracts.StageStatusPassed, Message: "image digest admitted", DurationMs: secDur})
-	}
+	return nil
+}
 
-	if polErr != nil {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusFailed, Message: polErr.Error(), DurationMs: polDur})
-	} else if !polAllowed {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusBlocked, Message: polReason, DurationMs: polDur})
-	} else {
-		stages = append(stages, contracts.StageResult{Stage: "policy-as-code", Status: contracts.StageStatusPassed, Message: "policy admission passed", DurationMs: polDur})
+func firstGateBlockReason(out parallelGateOutcome) string {
+	switch {
+	case !out.idAllowed:
+		return out.idReason
+	case !out.secAllowed:
+		return out.secReason
+	case !out.polAllowed:
+		return out.polReason
+	default:
+		return out.ecoReason
 	}
-
-	stages = append(stages, ecoStages...)
-
-	if idErr != nil {
-		return stages, "", idErr
-	}
-	if secErr != nil {
-		return stages, "", secErr
-	}
-	if polErr != nil {
-		return stages, "", polErr
-	}
-	if ecoErr != nil {
-		return stages, "", ecoErr
-	}
-	if !idAllowed {
-		return stages, idReason, nil
-	}
-	if !secAllowed {
-		return stages, secReason, nil
-	}
-	if !polAllowed {
-		return stages, polReason, nil
-	}
-	if ecoReason != "" {
-		return stages, ecoReason, nil
-	}
-	return stages, "", nil
 }
 
 type SecurityGateBridgeAdapter struct {
@@ -237,104 +261,64 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 		if a.client == nil {
 			return "", sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 		}
-
-		labels := map[string]string{
-			"app.kubernetes.io/name":       req.ServiceName,
-			"app.kubernetes.io/managed-by": "idp-deployment-orchestrator",
-			"idp.platform/tenant":          req.TenantID,
-			"idp.platform/environment":     req.Environment,
-		}
-
-		if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
-			return "", err
-		}
-
-		replicas := int32(req.Replicas)
-		port := int32(req.Port)
-		imageRef := fmt.Sprintf("%s@%s", req.ImageRepository, req.ImageDigest)
-		if strings.Contains(req.ImageRepository, ":") {
-			imageRef = req.ImageRepository
-		}
-		deploy := &appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      req.ServiceName,
-				Namespace: req.Namespace,
-				Labels:    labels,
-			},
-			Spec: appsv1.DeploymentSpec{
-				Replicas: &replicas,
-				Selector: &metav1.LabelSelector{
-					MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName},
-				},
-				Template: corev1.PodTemplateSpec{
-					ObjectMeta: metav1.ObjectMeta{Labels: labels},
-					Spec: corev1.PodSpec{
-						Containers: []corev1.Container{
-							{
-								Name:            req.ServiceName,
-								Image:           imageRef,
-								ImagePullPolicy: corev1.PullIfNotPresent,
-								Ports: []corev1.ContainerPort{{ContainerPort: port}},
-								LivenessProbe: &corev1.Probe{
-									ProbeHandler: corev1.ProbeHandler{
-										HTTPGet: &corev1.HTTPGetAction{
-											Path: "/health",
-											Port: intstr.FromInt32(port),
-										},
-									},
-								},
-								ReadinessProbe: &corev1.Probe{
-									ProbeHandler: corev1.ProbeHandler{
-										HTTPGet: &corev1.HTTPGetAction{
-											Path: "/ready",
-											Port: intstr.FromInt32(port),
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		}
-
-		if _, err := a.client.CreateOrUpdateDeployment(ctx, req.Namespace, deploy); err != nil {
-			return "", err
-		}
-
-		if err := a.reconcileService(ctx, req.Namespace, req.ServiceName, port, labels); err != nil {
-			return "", err
-		}
-
-		return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
+		return a.applyWorkloadManifests(ctx, req)
 	})
 }
 
-func (a *LiveKubernetesRolloutAdapter) reconcileService(
-	ctx context.Context,
-	namespace string,
-	name string,
-	port int32,
-	labels map[string]string,
-) error {
-	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-			Labels:    labels,
-		},
-		Spec: corev1.ServiceSpec{
-			Selector: map[string]string{"app.kubernetes.io/name": name},
-			Ports: []corev1.ServicePort{
-				{
-					Name:       "http",
-					Port:       port,
-					TargetPort: intstr.FromInt32(port),
-				},
+func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Context, req contracts.DeployRequest) (string, error) {
+	labels := buildWorkloadLabels(req)
+	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
+		return "", err
+	}
+	if _, err := a.client.CreateOrUpdateDeployment(ctx, req.Namespace, buildWorkloadDeployment(req, labels)); err != nil {
+		return "", err
+	}
+	if err := a.reconcileService(ctx, req.Namespace, req.ServiceName, int32(req.Port), labels); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
+}
+
+func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name":       req.ServiceName,
+		"app.kubernetes.io/managed-by": "idp-deployment-orchestrator",
+		"idp.platform/tenant":          req.TenantID,
+		"idp.platform/environment":     req.Environment,
+	}
+}
+
+func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]string) *appsv1.Deployment {
+	replicas := int32(req.Replicas)
+	port := int32(req.Port)
+	imageRef := fmt.Sprintf("%s@%s", req.ImageRepository, req.ImageDigest)
+	if strings.Contains(req.ImageRepository, ":") {
+		imageRef = req.ImageRepository
+	}
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{buildWorkloadContainer(req.ServiceName, imageRef, port)}},
 			},
 		},
 	}
+}
 
+func buildWorkloadContainer(name, imageRef string, port int32) corev1.Container {
+	return corev1.Container{
+		Name: name, Image: imageRef, ImagePullPolicy: corev1.PullIfNotPresent,
+		Ports:          []corev1.ContainerPort{{ContainerPort: port}},
+		LivenessProbe:  &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(port)}}},
+		ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(port)}}},
+	}
+}
+
+func (a *LiveKubernetesRolloutAdapter) reconcileService(ctx context.Context, namespace, name string, port int32, labels map[string]string) error {
+	svc := buildWorkloadService(namespace, name, port, labels)
 	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
 		cs := a.client.Clientset()
 		existing, getErr := cs.CoreV1().Services(namespace).Get(opCtx, name, metav1.GetOptions{})
@@ -350,4 +334,14 @@ func (a *LiveKubernetesRolloutAdapter) reconcileService(
 		_, updateErr := cs.CoreV1().Services(namespace).Update(opCtx, svc, metav1.UpdateOptions{})
 		return updateErr
 	})
+}
+
+func buildWorkloadService(namespace, name string, port int32, labels map[string]string) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{"app.kubernetes.io/name": name},
+			Ports:    []corev1.ServicePort{{Name: "http", Port: port, TargetPort: intstr.FromInt32(port)}},
+		},
+	}
 }

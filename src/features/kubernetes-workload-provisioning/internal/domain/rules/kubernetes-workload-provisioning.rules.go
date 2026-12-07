@@ -83,34 +83,25 @@ func resolveAuditDefaults(cmd contracts.WorkloadProvisionCommand) contracts.Audi
 	return auditCfg
 }
 
-func EvaluateWorkloadMutations(cmd contracts.WorkloadProvisionCommand) WorkloadMutations {
-	cpuReq := cmd.CPURequest
-	if cpuReq == "" {
-		cpuReq = "250m"
+func fallbackString(val, fallback string) string {
+	if val == "" {
+		return fallback
 	}
+	return val
+}
 
-	cpuLim := cmd.CPULimit
-	if cpuLim == "" {
-		cpuLim = "1000m"
+func resolvePullPolicy(cmd contracts.WorkloadProvisionCommand) string {
+	if cmd.ImagePullPolicy != "" {
+		return cmd.ImagePullPolicy
 	}
-
-	memReq := cmd.MemoryRequest
-	if memReq == "" {
-		memReq = "256Mi"
+	if strings.HasSuffix(cmd.Image, ":latest") && !strings.Contains(cmd.Image, "@sha256:") {
+		return "Always"
 	}
+	return "IfNotPresent"
+}
 
-	memLim := cmd.MemoryLimit
-	if memLim == "" {
-		memLim = "1Gi"
-	}
-
-	pdbRequired := cmd.Replicas >= 2
-	minAvailable := 0
-	if pdbRequired {
-		minAvailable = 1
-	}
-
-	labels := map[string]string{
+func defaultNamespaceLabels(cmd contracts.WorkloadProvisionCommand) map[string]string {
+	return map[string]string{
 		"pod-security.kubernetes.io/enforce": "restricted",
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
@@ -119,59 +110,38 @@ func EvaluateWorkloadMutations(cmd contracts.WorkloadProvisionCommand) WorkloadM
 		"app.kubernetes.io/part-of":          cmd.TenantID,
 		"app.kubernetes.io/name":             cmd.ServiceID,
 	}
+}
 
-	quota := ResourceQuotaDefaults{
-		RequestsCPU:    "10",
-		RequestsMemory: "20Gi",
-		LimitsCPU:      "20",
-		LimitsMemory:   "40Gi",
-		MaxPods:        "50",
+func defaultSecurityContext() SecurityContextDefaults {
+	return SecurityContextDefaults{
+		RunAsNonRoot:             true,
+		RunAsUser:                10001,
+		RunAsGroup:               10001,
+		ReadOnlyRootFilesystem:   true,
+		AllowPrivilegeEscalation: false,
+		DroppedCapabilities:      []string{"ALL"},
+		SeccompProfileType:       "RuntimeDefault",
 	}
+}
 
-	limitRange := LimitRangeDefaults{
-		DefaultLimitCPU:      "1000m",
-		DefaultLimitMemory:   "1Gi",
-		DefaultRequestCPU:    "250m",
-		DefaultRequestMemory: "256Mi",
+func EvaluateWorkloadMutations(cmd contracts.WorkloadProvisionCommand) WorkloadMutations {
+	minAvailable := 0
+	if cmd.Replicas >= 2 {
+		minAvailable = 1
 	}
-
-	pullPolicy := cmd.ImagePullPolicy
-	if pullPolicy == "" {
-		if strings.Contains(cmd.Image, "@sha256:") {
-			pullPolicy = "IfNotPresent"
-		} else if strings.HasSuffix(cmd.Image, ":latest") {
-			pullPolicy = "Always"
-		} else {
-			pullPolicy = "IfNotPresent"
-		}
-	}
-
 	return WorkloadMutations{
-		SecurityContext: SecurityContextDefaults{
-			RunAsNonRoot:             true,
-			RunAsUser:                10001,
-			RunAsGroup:               10001,
-			ReadOnlyRootFilesystem:   true,
-			AllowPrivilegeEscalation: false,
-			DroppedCapabilities:      []string{"ALL"},
-			SeccompProfileType:       "RuntimeDefault",
-		},
-		Probes: ProbeDefaults{
-			StartupPath:   "/readyz",
-			LivenessPath:  "/livez",
-			ReadinessPath: "/readyz",
-			Port:          8080,
-		},
-		PDBRequired:     pdbRequired,
+		SecurityContext: defaultSecurityContext(),
+		Probes:          ProbeDefaults{StartupPath: "/readyz", LivenessPath: "/livez", ReadinessPath: "/readyz", Port: 8080},
+		PDBRequired:     cmd.Replicas >= 2,
 		MinAvailable:    minAvailable,
-		CPURequest:      cpuReq,
-		CPULimit:        cpuLim,
-		MemoryRequest:   memReq,
-		MemoryLimit:     memLim,
-		NamespaceLabels: labels,
-		ResourceQuota:   quota,
-		LimitRange:      limitRange,
-		ImagePullPolicy: pullPolicy,
+		CPURequest:      fallbackString(cmd.CPURequest, "250m"),
+		CPULimit:        fallbackString(cmd.CPULimit, "1000m"),
+		MemoryRequest:   fallbackString(cmd.MemoryRequest, "256Mi"),
+		MemoryLimit:     fallbackString(cmd.MemoryLimit, "1Gi"),
+		NamespaceLabels: defaultNamespaceLabels(cmd),
+		ResourceQuota:   ResourceQuotaDefaults{RequestsCPU: "10", RequestsMemory: "20Gi", LimitsCPU: "20", LimitsMemory: "40Gi", MaxPods: "50"},
+		LimitRange:      LimitRangeDefaults{DefaultLimitCPU: "1000m", DefaultLimitMemory: "1Gi", DefaultRequestCPU: "250m", DefaultRequestMemory: "256Mi"},
+		ImagePullPolicy: resolvePullPolicy(cmd),
 		AuditLogging:    resolveAuditDefaults(cmd),
 	}
 }
@@ -200,158 +170,90 @@ func IsApprovedRegistry(image string) bool {
 func ValidateImageSupplyChain(cmd contracts.WorkloadProvisionCommand) (bool, []contracts.AdmissionViolation) {
 	violations := make([]contracts.AdmissionViolation, 0)
 	critical := false
-	isProd := strings.Contains(cmd.Namespace, "prod")
-
 	if !IsApprovedRegistry(cmd.Image) {
 		critical = true
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "IMG-REG-001",
-			Message: fmt.Sprintf("image registry in %q is not in approved registry floor", cmd.Image),
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "IMG-REG-001", Message: fmt.Sprintf("image registry in %q is not in approved registry floor", cmd.Image)})
 	}
+	prodCrit, imgViolations := validateImageTagAndDigest(cmd)
+	return !(critical || prodCrit), append(violations, imgViolations...)
+}
 
+func validateImageTagAndDigest(cmd contracts.WorkloadProvisionCommand) (bool, []contracts.AdmissionViolation) {
+	isProd := strings.Contains(cmd.Namespace, "prod")
 	hasDigest := strings.Contains(cmd.Image, "@sha256:")
 	isLatest := strings.HasSuffix(cmd.Image, ":latest")
-
-	if isProd {
+	if !isProd {
 		if isLatest {
-			critical = true
-			violations = append(violations, contracts.AdmissionViolation{
-				Rule:    "IMG-TAG-001",
-				Message: "mutable image tag :latest is strictly prohibited in production",
-			})
+			return false, []contracts.AdmissionViolation{{Rule: "IMG-001", Message: "Warning: Mutable image tag :latest detected"}}
 		}
-		if !hasDigest {
-			if cmd.BreakglassJustification != "" {
-				violations = append(violations, contracts.AdmissionViolation{
-					Rule:    "IMG-BRK-001",
-					Message: "breakglass emergency deploy admitted without immutable digest: " + cmd.BreakglassJustification,
-				})
-			} else {
-				critical = true
-				violations = append(violations, contracts.AdmissionViolation{
-					Rule:    "IMG-DIGEST-001",
-					Message: "production workloads strictly mandate immutable @sha256 digest",
-				})
-			}
-		}
-	} else if isLatest {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "IMG-001",
-			Message: "Warning: Mutable image tag :latest detected",
-		})
+		return false, nil
 	}
-
-	return !critical, violations
+	var violations []contracts.AdmissionViolation
+	critical := false
+	if isLatest {
+		critical = true
+		violations = append(violations, contracts.AdmissionViolation{Rule: "IMG-TAG-001", Message: "mutable image tag :latest is strictly prohibited in production"})
+	}
+	if !hasDigest {
+		if cmd.BreakglassJustification != "" {
+			violations = append(violations, contracts.AdmissionViolation{Rule: "IMG-BRK-001", Message: "breakglass emergency deploy admitted without immutable digest: " + cmd.BreakglassJustification})
+		} else {
+			critical = true
+			violations = append(violations, contracts.AdmissionViolation{Rule: "IMG-DIGEST-001", Message: "production workloads strictly mandate immutable @sha256 digest"})
+		}
+	}
+	return critical, violations
 }
 
 func ValidateAdmission(cmd contracts.WorkloadProvisionCommand, mutations WorkloadMutations) (contracts.AdmissionReport, error) {
-	violations := make([]contracts.AdmissionViolation, 0)
-	critical := false
+	critical, violations := validateBaselineSecurityRules(cmd, mutations)
+	checks := [](func() (bool, []contracts.AdmissionViolation)){
+		func() (bool, []contracts.AdmissionViolation) { return ValidateImageSupplyChain(cmd) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateSecretVolumeMounts(cmd.SecretMounts) },
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateKMSKeyCustody(cmd.TenantID, cmd.KMSKeyURI, cmd.EncryptedSecrets)
+		},
+		func() (bool, []contracts.AdmissionViolation) { return ValidateMeshSecurity(cmd.Namespace, cmd.MeshSecurity) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateMeshCRDCompatibility(cmd.UnsupportedMeshResources) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateTenantCRDAndClusterScope(cmd.RequestedResources) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateDisasterRecoveryConfig(cmd.DisasterRecovery) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateAuditLogging(cmd.Namespace, mutations.AuditLogging) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateCostAndChargebackLabels(cmd) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateKubernetesAPIVersions(cmd.RequestedResources) },
+	}
+	for _, fn := range checks {
+		ok, vs := fn()
+		if !ok {
+			critical = true
+		}
+		violations = append(violations, vs...)
+	}
+	if critical {
+		return contracts.AdmissionReport{Admitted: false, Violations: violations}, errors.NewValidationError("workload admission validation failed: critical security violations")
+	}
+	return contracts.AdmissionReport{Admitted: true, Violations: violations}, nil
+}
 
+func validateBaselineSecurityRules(cmd contracts.WorkloadProvisionCommand, mutations WorkloadMutations) (bool, []contracts.AdmissionViolation) {
+	var violations []contracts.AdmissionViolation
+	critical := false
 	if !mutations.SecurityContext.RunAsNonRoot || mutations.SecurityContext.RunAsUser == 0 {
 		critical = true
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "SEC-001",
-			Message: "Workload must execute as non-root user UID > 0",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "SEC-001", Message: "Workload must execute as non-root user UID > 0"})
 	}
-
 	if mutations.SecurityContext.AllowPrivilegeEscalation {
 		critical = true
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "SEC-002",
-			Message: "Privilege escalation is strictly forbidden",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "SEC-002", Message: "Privilege escalation is strictly forbidden"})
 	}
-
 	if !mutations.SecurityContext.ReadOnlyRootFilesystem {
 		critical = true
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "SEC-003",
-			Message: "Root filesystem must be read-only",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "SEC-003", Message: "Root filesystem must be read-only"})
 	}
-
 	if cmd.Replicas >= 2 && !mutations.PDBRequired {
 		critical = true
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "REL-001",
-			Message: "Multi-replica workloads require PodDisruptionBudget",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "REL-001", Message: "Multi-replica workloads require PodDisruptionBudget"})
 	}
-
-	imgOk, imgViolations := ValidateImageSupplyChain(cmd)
-	if !imgOk {
-		critical = true
-	}
-	violations = append(violations, imgViolations...)
-
-	secOk, secViolations := ValidateSecretVolumeMounts(cmd.SecretMounts)
-	if !secOk {
-		critical = true
-	}
-	violations = append(violations, secViolations...)
-
-	kmsOk, kmsViolations := ValidateKMSKeyCustody(cmd.TenantID, cmd.KMSKeyURI, cmd.EncryptedSecrets)
-	if !kmsOk {
-		critical = true
-	}
-	violations = append(violations, kmsViolations...)
-
-	meshOk, meshViolations := ValidateMeshSecurity(cmd.Namespace, cmd.MeshSecurity)
-	if !meshOk {
-		critical = true
-	}
-	violations = append(violations, meshViolations...)
-
-	crdOk, crdViolations := ValidateMeshCRDCompatibility(cmd.UnsupportedMeshResources)
-	if !crdOk {
-		critical = true
-	}
-	violations = append(violations, crdViolations...)
-
-	tenantCRDOk, tenantCRDViolations := ValidateTenantCRDAndClusterScope(cmd.RequestedResources)
-	if !tenantCRDOk {
-		critical = true
-	}
-	violations = append(violations, tenantCRDViolations...)
-
-	drOk, drViolations := ValidateDisasterRecoveryConfig(cmd.DisasterRecovery)
-	if !drOk {
-		critical = true
-	}
-	violations = append(violations, drViolations...)
-
-	audOk, audViolations := ValidateAuditLogging(cmd.Namespace, mutations.AuditLogging)
-	if !audOk {
-		critical = true
-	}
-	violations = append(violations, audViolations...)
-
-	costOk, costViolations := ValidateCostAndChargebackLabels(cmd)
-	if !costOk {
-		critical = true
-	}
-	violations = append(violations, costViolations...)
-
-	depOk, depViolations := ValidateKubernetesAPIVersions(cmd.RequestedResources)
-	if !depOk {
-		critical = true
-	}
-	violations = append(violations, depViolations...)
-
-	if critical {
-		return contracts.AdmissionReport{
-			Admitted:   false,
-			Violations: violations,
-		}, errors.NewValidationError("workload admission validation failed: critical security violations")
-	}
-
-	return contracts.AdmissionReport{
-		Admitted:   true,
-		Violations: violations,
-	}, nil
+	return critical, violations
 }
 
 func ParseMillicores(val string) (int64, error) {
@@ -420,56 +322,52 @@ func EvaluateResourceQuotaSurgeHeadroom(quota contracts.ResourceQuotaSpec, reque
 	}
 	surgePods := CalculateSurgePods(replicas, strategy)
 	totalPods := int64(replicas + surgePods)
+	availCPU, availMem, ok := computeAvailableQuota(quota)
+	if !ok {
+		return contracts.QuotaCheckResult{SufficientHeadroom: true}
+	}
+	totalReqCPU, totalReqMem := computeRequestedResources(requestedCPU, requestedMemory, totalPods)
+	if totalReqCPU > availCPU {
+		return quotaFailResult(availCPU, availMem, fmt.Sprintf("quota exceeded for surge: requested cpu %dm (base %d + surge %d pods) exceeds available %dm", totalReqCPU, replicas, surgePods, availCPU))
+	}
+	if totalReqMem > availMem {
+		return quotaFailResult(availCPU, availMem, fmt.Sprintf("quota exceeded for surge: requested memory %dMi (base %d + surge %d pods) exceeds available %dMi", totalReqMem, replicas, surgePods, availMem))
+	}
+	return contracts.QuotaCheckResult{SufficientHeadroom: true, AvailableCPU: fmt.Sprintf("%dm", availCPU), AvailableMemory: fmt.Sprintf("%dMi", availMem)}
+}
 
+func computeAvailableQuota(quota contracts.ResourceQuotaSpec) (int64, int64, bool) {
 	hardCPU, err := ParseMillicores(quota.HardCPU)
 	if err != nil || hardCPU <= 0 {
-		return contracts.QuotaCheckResult{SufficientHeadroom: true}
+		return 0, 0, false
 	}
 	usedCPU, _ := ParseMillicores(quota.UsedCPU)
-
 	hardMem, err := ParseMegabytes(quota.HardMemory)
 	if err != nil || hardMem <= 0 {
-		return contracts.QuotaCheckResult{SufficientHeadroom: true}
+		return 0, 0, false
 	}
 	usedMem, _ := ParseMegabytes(quota.UsedMemory)
+	return hardCPU - usedCPU, hardMem - usedMem, true
+}
 
-	availCPU := hardCPU - usedCPU
-	availMem := hardMem - usedMem
-
-	reqCPUMilli, err := ParseMillicores(requestedCPU)
+func computeRequestedResources(requestedCPU, requestedMemory string, totalPods int64) (int64, int64) {
+	reqCPU, err := ParseMillicores(requestedCPU)
 	if err != nil {
-		reqCPUMilli = 250
+		reqCPU = 250
 	}
-	totalReqCPU := reqCPUMilli * totalPods
-
-	reqMemMB, err := ParseMegabytes(requestedMemory)
+	reqMem, err := ParseMegabytes(requestedMemory)
 	if err != nil {
-		reqMemMB = 256
+		reqMem = 256
 	}
-	totalReqMem := reqMemMB * totalPods
+	return reqCPU * totalPods, reqMem * totalPods
+}
 
-	if totalReqCPU > availCPU {
-		return contracts.QuotaCheckResult{
-			SufficientHeadroom: false,
-			AvailableCPU:       fmt.Sprintf("%dm", availCPU),
-			AvailableMemory:    fmt.Sprintf("%dMi", availMem),
-			ViolationMessage:   fmt.Sprintf("quota exceeded for surge: requested cpu %dm (base %d + surge %d pods) exceeds available %dm", totalReqCPU, replicas, surgePods, availCPU),
-		}
-	}
-
-	if totalReqMem > availMem {
-		return contracts.QuotaCheckResult{
-			SufficientHeadroom: false,
-			AvailableCPU:       fmt.Sprintf("%dm", availCPU),
-			AvailableMemory:    fmt.Sprintf("%dMi", availMem),
-			ViolationMessage:   fmt.Sprintf("quota exceeded for surge: requested memory %dMi (base %d + surge %d pods) exceeds available %dMi", totalReqMem, replicas, surgePods, availMem),
-		}
-	}
-
+func quotaFailResult(availCPU, availMem int64, msg string) contracts.QuotaCheckResult {
 	return contracts.QuotaCheckResult{
-		SufficientHeadroom: true,
+		SufficientHeadroom: false,
 		AvailableCPU:       fmt.Sprintf("%dm", availCPU),
 		AvailableMemory:    fmt.Sprintf("%dMi", availMem),
+		ViolationMessage:   msg,
 	}
 }
 
@@ -565,11 +463,6 @@ func EvaluateDefaultRolloutConfig(cmd contracts.WorkloadProvisionCommand) contra
 	if strategy == "" {
 		strategy = contracts.StrategyCanary
 	}
-	errorDeltaQuery := fmt.Sprintf(`(sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary"}[1m]))) - (sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable"}[1m])))`,
-		cmd.WorkloadName, cmd.WorkloadName, cmd.WorkloadName, cmd.WorkloadName)
-	latencyP99Query := fmt.Sprintf(`histogram_quantile(0.99, sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination",destination_workload="%s-canary"}[1m])) by (le))`,
-		cmd.WorkloadName)
-
 	return contracts.RolloutConfig{
 		Strategy: strategy,
 		CanarySteps: []contracts.CanaryStep{
@@ -578,60 +471,24 @@ func EvaluateDefaultRolloutConfig(cmd contracts.WorkloadProvisionCommand) contra
 			{SetWeight: 50, PauseDurationSeconds: 180},
 			{SetWeight: 100, PauseDurationSeconds: 0},
 		},
-		AnalysisMetrics: []contracts.AnalysisMetric{
-			{
-				Name:                  "success-rate",
-				Interval:              "30s",
-				Count:                 5,
-				SuccessCondition:      "result[0] <= 0.001",
-				FailureLimit:          1,
-				InconclusiveLimit:     0,
-				ConsecutiveErrorLimit: 1,
-				Query:                 errorDeltaQuery,
-			},
-			{
-				Name:                  "latency-p99",
-				Interval:              "30s",
-				Count:                 5,
-				SuccessCondition:      "result[0] <= 500",
-				FailureLimit:          1,
-				InconclusiveLimit:     0,
-				ConsecutiveErrorLimit: 1,
-				Query:                 latencyP99Query,
-			},
-		},
+		AnalysisMetrics: buildDefaultAnalysisMetrics(cmd.WorkloadName),
+	}
+}
+
+func buildDefaultAnalysisMetrics(workloadName string) []contracts.AnalysisMetric {
+	errQuery := fmt.Sprintf(`(sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary"}[1m]))) - (sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable"}[1m])))`, workloadName, workloadName, workloadName, workloadName)
+	latQuery := fmt.Sprintf(`histogram_quantile(0.99, sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination",destination_workload="%s-canary"}[1m])) by (le))`, workloadName)
+	return []contracts.AnalysisMetric{
+		{Name: "success-rate", Interval: "30s", Count: 5, SuccessCondition: "result[0] <= 0.001", FailureLimit: 1, ConsecutiveErrorLimit: 1, Query: errQuery},
+		{Name: "latency-p99", Interval: "30s", Count: 5, SuccessCondition: "result[0] <= 500", FailureLimit: 1, ConsecutiveErrorLimit: 1, Query: latQuery},
 	}
 }
 
 func GenerateAnalysisTemplateYAML(cmd contracts.WorkloadProvisionCommand, metrics []contracts.AnalysisMetric) string {
 	var metricsBuilder strings.Builder
 	for _, m := range metrics {
-		count := m.Count
-		if count <= 0 {
-			count = 5
-		}
-		consecLimit := m.ConsecutiveErrorLimit
-		if consecLimit <= 0 {
-			consecLimit = 1
-		}
-		failLimit := m.FailureLimit
-		if failLimit <= 0 {
-			failLimit = 1
-		}
-		metricsBuilder.WriteString(fmt.Sprintf(`    - name: %s
-      interval: %s
-      count: %d
-      successCondition: %s
-      failureLimit: %d
-      inconclusiveLimit: %d
-      consecutiveErrorLimit: %d
-      provider:
-        prometheus:
-          address: http://prometheus-k8s.monitoring.svc:9090
-          query: %s
-`, m.Name, m.Interval, count, m.SuccessCondition, failLimit, m.InconclusiveLimit, consecLimit, m.Query))
+		metricsBuilder.WriteString(formatAnalysisMetricYAML(m))
 	}
-
 	return fmt.Sprintf(`apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -643,6 +500,31 @@ metadata:
 spec:
   metrics:
 %s`, cmd.WorkloadName, cmd.Namespace, cmd.WorkloadName, cmd.TenantID, metricsBuilder.String())
+}
+
+func formatAnalysisMetricYAML(m contracts.AnalysisMetric) string {
+	count := maxIntOrDefault(m.Count, 5)
+	consecLimit := maxIntOrDefault(m.ConsecutiveErrorLimit, 1)
+	failLimit := maxIntOrDefault(m.FailureLimit, 1)
+	return fmt.Sprintf(`    - name: %s
+      interval: %s
+      count: %d
+      successCondition: %s
+      failureLimit: %d
+      inconclusiveLimit: %d
+      consecutiveErrorLimit: %d
+      provider:
+        prometheus:
+          address: http://prometheus-k8s.monitoring.svc:9090
+          query: %s
+`, m.Name, m.Interval, count, m.SuccessCondition, failLimit, m.InconclusiveLimit, consecLimit, m.Query)
+}
+
+func maxIntOrDefault(val, def int) int {
+	if val <= 0 {
+		return def
+	}
+	return val
 }
 
 const RolloutTemplate = `apiVersion: argoproj.io/v1alpha1
@@ -738,36 +620,12 @@ func GenerateArgoRolloutYAML(cmd contracts.WorkloadProvisionCommand, mutations W
 }
 
 func GenerateMeshAuthorizationPolicyYAML(cmd contracts.WorkloadProvisionCommand, secCfg contracts.MeshSecurityConfig) string {
-	mode := secCfg.MtlsMode
-	if mode == "" {
-		mode = "STRICT"
-	}
-
-	principal := fmt.Sprintf("cluster.local/ns/%s/sa/%s", cmd.Namespace, cmd.WorkloadName)
-	principals := []string{principal}
-	for _, p := range secCfg.AllowedPrincipals {
-		if p != "" && p != principal {
-			principals = append(principals, p)
-		}
-	}
-
+	mode := fallbackString(secCfg.MtlsMode, "STRICT")
+	principals := buildAuthzPrincipals(cmd, secCfg.AllowedPrincipals)
 	methods := secCfg.AllowedMethods
 	if len(methods) == 0 {
 		methods = []string{"GET", "POST", "PUT", "DELETE"}
 	}
-
-	var principalsBuilder strings.Builder
-	for _, p := range principals {
-		principalsBuilder.WriteString(fmt.Sprintf(`        - "%s"
-`, p))
-	}
-
-	var methodsBuilder strings.Builder
-	for _, m := range methods {
-		methodsBuilder.WriteString(fmt.Sprintf(`        - "%s"
-`, m))
-	}
-
 	return fmt.Sprintf(`apiVersion: security.istio.io/v1beta1
 kind: AuthorizationPolicy
 metadata:
@@ -789,7 +647,26 @@ spec:
 %s    to:
     - operation:
         methods:
-%s`, cmd.WorkloadName, cmd.Namespace, cmd.WorkloadName, cmd.TenantID, mode, cmd.WorkloadName, principalsBuilder.String(), methodsBuilder.String())
+%s`, cmd.WorkloadName, cmd.Namespace, cmd.WorkloadName, cmd.TenantID, mode, cmd.WorkloadName, formatYAMLQuotedList(principals), formatYAMLQuotedList(methods))
+}
+
+func buildAuthzPrincipals(cmd contracts.WorkloadProvisionCommand, extra []string) []string {
+	primary := fmt.Sprintf("cluster.local/ns/%s/sa/%s", cmd.Namespace, cmd.WorkloadName)
+	out := []string{primary}
+	for _, p := range extra {
+		if p != "" && p != primary {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func formatYAMLQuotedList(items []string) string {
+	var b strings.Builder
+	for _, item := range items {
+		b.WriteString(fmt.Sprintf("        - \"%s\"\n", item))
+	}
+	return b.String()
 }
 
 func ValidateSecretVolumeMounts(mounts []contracts.SecretVolumeMount) (bool, []contracts.AdmissionViolation) {
@@ -939,33 +816,21 @@ spec:
 }
 
 func ValidateAuditLogging(namespace string, cfg contracts.AuditLoggingConfig) (bool, []contracts.AdmissionViolation) {
-	violations := make([]contracts.AdmissionViolation, 0)
 	if !strings.Contains(namespace, "prod") {
-		return true, violations
+		return true, []contracts.AdmissionViolation{}
 	}
+	var violations []contracts.AdmissionViolation
 	if !cfg.EnableDataAccessLogs {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "AUD-DATA-001",
-			Message: "production namespaces mandate Data Access audit logs enabled (V-32)",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "AUD-DATA-001", Message: "production namespaces mandate Data Access audit logs enabled (V-32)"})
 	}
 	if cfg.DestinationBucket == "" || cfg.DestinationBucket == "_Default" {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "AUD-SINK-001",
-			Message: "audit logs must route to a dedicated user-defined bucket, not _Default 30-day retention bucket (V-32)",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "AUD-SINK-001", Message: "audit logs must route to a dedicated user-defined bucket, not _Default 30-day retention bucket (V-32)"})
 	}
 	if cfg.RetentionDays < 365 || !cfg.LockedRetention {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "AUD-LOCK-001",
-			Message: "production audit logs require locked retention >= 365 days (V-32)",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "AUD-LOCK-001", Message: "production audit logs require locked retention >= 365 days (V-32)"})
 	}
 	if !cfg.OffNodeLogCollection || !cfg.PIIScrubbingEnabled {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "AUD-COLL-001",
-			Message: "production logging requires off-node shipment and PII scrubbing (V-23)",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "AUD-COLL-001", Message: "production logging requires off-node shipment and PII scrubbing (V-23)"})
 	}
 	return len(violations) == 0, violations
 }
@@ -998,10 +863,7 @@ func GenerateLoggingBucketYAML(cmd contracts.WorkloadProvisionCommand) string {
 	if retentionSeconds <= 0 {
 		retentionSeconds = 365 * 86400
 	}
-	kmsKey := cfg.KMSKeyURI
-	if kmsKey == "" {
-		kmsKey = cmd.KMSKeyURI
-	}
+	kmsKey := fallbackString(cfg.KMSKeyURI, cmd.KMSKeyURI)
 	return fmt.Sprintf(`apiVersion: storage.cnrm.cloud.google.com/v1beta1
 kind: StorageBucket
 metadata:
@@ -1045,12 +907,18 @@ func ValidateEphemeralDebugContainer(image string, approvedRegistries []string, 
 	return nil
 }
 
-func GenerateJITRoleBindingYAML(grantID, namespace, subjectID, role, approvedBy, reason, expiresAt string) string {
-	subjectKind := "Group"
-	subjectName := subjectID
-	if strings.HasPrefix(subjectID, "group:") {
-		subjectName = strings.TrimPrefix(subjectID, "group:")
-	}
+type JITRoleBindingSpec struct {
+	GrantID    string
+	Namespace  string
+	SubjectID  string
+	Role       string
+	ApprovedBy string
+	Reason     string
+	ExpiresAt  string
+}
+
+func GenerateJITRoleBindingYAML(spec JITRoleBindingSpec) string {
+	subjectName := strings.TrimPrefix(spec.SubjectID, "group:")
 	return fmt.Sprintf(`apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -1061,13 +929,13 @@ metadata:
     security.internal.idp/approved-by: "%s"
     security.internal.idp/reason: "%s"
 subjects:
-- kind: %s
+- kind: Group
   name: %s
   apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: ClusterRole
   name: %s
-  apiGroup: rbac.authorization.k8s.io`, grantID, namespace, expiresAt, approvedBy, reason, subjectKind, subjectName, role)
+  apiGroup: rbac.authorization.k8s.io`, spec.GrantID, spec.Namespace, spec.ExpiresAt, spec.ApprovedBy, spec.Reason, subjectName, spec.Role)
 }
 
 func ValidateJITSubjectIdentity(subjectID string) error {
@@ -1114,37 +982,24 @@ func ValidateBackupPlanRules(cmd contracts.WorkloadProvisionCommand) error {
 	if !cmd.BackupPlan.Enabled {
 		return nil
 	}
-
 	if strings.TrimSpace(cmd.BackupPlan.Cluster) == "" {
 		return errors.NewValidationError("V-33 violation: backup cluster resource path must not be empty")
 	}
-
 	if strings.TrimSpace(cmd.BackupPlan.Location) == "" {
 		return errors.NewValidationError("V-33 violation: backup location must not be empty")
 	}
-
 	if cmd.BackupPlan.RetentionDays < 30 {
 		return errors.NewValidationError("V-33 violation: backup retention must be at least 30 days")
 	}
-
 	if !cmd.BackupPlan.LockedRetention {
 		return errors.NewValidationError("V-33 violation: backup retention lock is mandatory for compliance")
 	}
-
-	if !cmd.BackupPlan.IncludeSecrets {
-		return errors.NewValidationError("V-33 violation: backup plan must include secrets")
+	if !cmd.BackupPlan.IncludeSecrets || !cmd.BackupPlan.IncludeVolumeData {
+		return errors.NewValidationError("V-33 violation: backup plan must include secrets and volume data")
 	}
-
-	if !cmd.BackupPlan.IncludeVolumeData {
-		return errors.NewValidationError("V-33 violation: backup plan must include volume data")
+	if cmd.RestorePlan.Enabled && strings.TrimSpace(cmd.RestorePlan.TargetCluster) == "" {
+		return errors.NewValidationError("V-33 violation: restore target cluster must not be empty")
 	}
-
-	if cmd.RestorePlan.Enabled {
-		if strings.TrimSpace(cmd.RestorePlan.TargetCluster) == "" {
-			return errors.NewValidationError("V-33 violation: restore target cluster must not be empty")
-		}
-	}
-
 	return nil
 }
 
@@ -1176,98 +1031,73 @@ func ValidateDecommissionDecision(cmd contracts.WorkloadDecommissionCommand) err
 	return nil
 }
 
+var disallowedClusterKinds = map[string]string{
+	"customresourcedefinition":       "CRDs are platform-only; tenants cannot define or install CustomResourceDefinitions",
+	"crd":                            "CRDs are platform-only; tenants cannot define or install CustomResourceDefinitions",
+	"clusterrole":                    "ClusterRole is cluster-scoped; tenants must use namespace-scoped Roles",
+	"clusterrolebinding":             "ClusterRoleBinding is cluster-scoped; tenants must use namespace-scoped RoleBindings",
+	"validatingwebhookconfiguration": "Cluster admission webhooks are platform-managed only",
+	"mutatingwebhookconfiguration":   "Cluster mutating webhooks are platform-managed only",
+	"storageclass":                   "StorageClasses are platform-managed; tenants must consume existing storage classes",
+	"priorityclass":                  "PriorityClasses are cluster-scoped; tenants cannot define global priority classes",
+}
+
 func ValidateTenantCRDAndClusterScope(resources []string) (bool, []contracts.AdmissionViolation) {
 	if len(resources) == 0 {
 		return true, nil
 	}
-
-	disallowedClusterKinds := map[string]string{
-		"customresourcedefinition":       "CRDs are platform-only; tenants cannot define or install CustomResourceDefinitions",
-		"crd":                            "CRDs are platform-only; tenants cannot define or install CustomResourceDefinitions",
-		"clusterrole":                    "ClusterRole is cluster-scoped; tenants must use namespace-scoped Roles",
-		"clusterrolebinding":             "ClusterRoleBinding is cluster-scoped; tenants must use namespace-scoped RoleBindings",
-		"validatingwebhookconfiguration": "Cluster admission webhooks are platform-managed only",
-		"mutatingwebhookconfiguration":   "Cluster mutating webhooks are platform-managed only",
-		"storageclass":                   "StorageClasses are platform-managed; tenants must consume existing storage classes",
-		"priorityclass":                  "PriorityClasses are cluster-scoped; tenants cannot define global priority classes",
-	}
-
 	violations := make([]contracts.AdmissionViolation, 0)
 	for _, res := range resources {
-		normalized := strings.ToLower(strings.TrimSpace(res))
-		if msg, exists := disallowedClusterKinds[normalized]; exists {
+		if msg, exists := disallowedClusterKinds[strings.ToLower(strings.TrimSpace(res))]; exists {
 			violations = append(violations, contracts.AdmissionViolation{
 				Rule:    "V-05",
 				Message: fmt.Sprintf("disallowed cluster-scoped or CRD resource '%s': %s", res, msg),
 			})
 		}
 	}
-
-	if len(violations) > 0 {
-		return false, violations
-	}
-	return true, nil
+	return len(violations) == 0, violations
 }
 
 func ValidateDisasterRecoveryConfig(cfg contracts.MultiClusterDRConfig) (bool, []contracts.AdmissionViolation) {
 	if !cfg.Enabled {
 		return true, nil
 	}
+	violations := validateDRTopologyFields(cfg)
+	if cfg.Topology == contracts.TopologyActivePassive {
+		violations = append(violations, validateActivePassiveDR(cfg)...)
+	}
+	return len(violations) == 0, violations
+}
 
-	violations := make([]contracts.AdmissionViolation, 0)
+func validateDRTopologyFields(cfg contracts.MultiClusterDRConfig) []contracts.AdmissionViolation {
+	var violations []contracts.AdmissionViolation
 	if strings.TrimSpace(cfg.PrimaryCluster) == "" {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "V-33",
-			Message: "DR configuration requires a valid primaryCluster resource path",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "DR configuration requires a valid primaryCluster resource path"})
 	}
 	if strings.TrimSpace(cfg.StandbyCluster) == "" {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "V-33",
-			Message: "DR configuration requires a valid standbyCluster resource path",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "DR configuration requires a valid standbyCluster resource path"})
 	}
 	if cfg.PrimaryCluster != "" && cfg.PrimaryCluster == cfg.StandbyCluster {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "V-33",
-			Message: "DR standby cluster must reside in a distinct failure domain from primary cluster",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "DR standby cluster must reside in a distinct failure domain from primary cluster"})
 	}
 	if strings.TrimSpace(cfg.StandbyRegion) == "" {
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "V-33",
-			Message: "DR configuration requires a distinct standbyRegion",
-		})
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "DR configuration requires a distinct standbyRegion"})
 	}
+	if cfg.Topology != contracts.TopologyActivePassive && cfg.Topology != contracts.TopologyActiveActive {
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: fmt.Sprintf("invalid DR topology '%s'; must be ACTIVE_PASSIVE or ACTIVE_ACTIVE", cfg.Topology)})
+	}
+	return violations
+}
 
-	switch cfg.Topology {
-	case contracts.TopologyActivePassive, contracts.TopologyActiveActive:
-	default:
-		violations = append(violations, contracts.AdmissionViolation{
-			Rule:    "V-33",
-			Message: fmt.Sprintf("invalid DR topology '%s'; must be ACTIVE_PASSIVE or ACTIVE_ACTIVE", cfg.Topology),
-		})
+func validateActivePassiveDR(cfg contracts.MultiClusterDRConfig) []contracts.AdmissionViolation {
+	var violations []contracts.AdmissionViolation
+	if !cfg.DatasetFencingEnabled {
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "split-brain prevention: ACTIVE_PASSIVE DR topology requires dataset fencing enabled"})
 	}
-
-	if cfg.Topology == contracts.TopologyActivePassive {
-		if !cfg.DatasetFencingEnabled {
-			violations = append(violations, contracts.AdmissionViolation{
-				Rule:    "V-33",
-				Message: "split-brain prevention: ACTIVE_PASSIVE DR topology requires dataset fencing enabled",
-			})
-		}
-		if strings.TrimSpace(cfg.ActiveWriterCluster) == "" {
-			violations = append(violations, contracts.AdmissionViolation{
-				Rule:    "V-33",
-				Message: "fencing rule breach: ACTIVE_PASSIVE DR topology requires exactly one activeWriterCluster",
-			})
-		}
+	if strings.TrimSpace(cfg.ActiveWriterCluster) == "" {
+		violations = append(violations, contracts.AdmissionViolation{Rule: "V-33", Message: "fencing rule breach: ACTIVE_PASSIVE DR topology requires exactly one activeWriterCluster"})
 	}
-
-	if len(violations) > 0 {
-		return false, violations
-	}
-	return true, nil
+	return violations
 }
 
 func ValidateCostAndChargebackLabels(cmd contracts.WorkloadProvisionCommand) (bool, []contracts.AdmissionViolation) {

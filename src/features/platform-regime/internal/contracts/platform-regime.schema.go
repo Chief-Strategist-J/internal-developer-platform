@@ -21,6 +21,19 @@ var (
 )
 
 func ValidateCreateRegimePolicyCommand(cmd CreateRegimePolicyCommand) error {
+	if err := validateRegimeCommandIdentity(cmd); err != nil {
+		return err
+	}
+	if err := validateRegimeCommandRetentionAndResidency(cmd); err != nil {
+		return err
+	}
+	if err := validateRegimeCommandKMSAndRecovery(cmd); err != nil {
+		return err
+	}
+	return validateRegimeCommandTopology(cmd)
+}
+
+func validateRegimeCommandIdentity(cmd CreateRegimePolicyCommand) error {
 	if strings.TrimSpace(cmd.TenantID) == "" || !rxAlphanumericID.MatchString(cmd.TenantID) {
 		return errors.NewValidationError("tenantId must match alphanumeric identifier format")
 	}
@@ -30,6 +43,10 @@ func ValidateCreateRegimePolicyCommand(cmd CreateRegimePolicyCommand) error {
 	if strings.TrimSpace(cmd.Jurisdiction) == "" {
 		return errors.NewValidationError("jurisdiction must not be empty")
 	}
+	return nil
+}
+
+func validateRegimeCommandRetentionAndResidency(cmd CreateRegimePolicyCommand) error {
 	if cmd.AuditRetentionDays < 30 {
 		return errors.NewValidationError("auditRetentionDays cannot be less than the platform floor of 30 days")
 	}
@@ -41,6 +58,10 @@ func ValidateCreateRegimePolicyCommand(cmd CreateRegimePolicyCommand) error {
 			return errors.NewValidationError("invalid region format in dataResidencyRegions")
 		}
 	}
+	return nil
+}
+
+func validateRegimeCommandKMSAndRecovery(cmd CreateRegimePolicyCommand) error {
 	switch cmd.KMSKeyCustodyMode {
 	case KMSCustodyCMEK, KMSCustodyEKM, KMSCustodyDODKMS:
 	default:
@@ -52,6 +73,10 @@ func ValidateCreateRegimePolicyCommand(cmd CreateRegimePolicyCommand) error {
 	if cmd.RPOMinutesTier0 < 0 || cmd.RPOMinutesTier1 < 0 {
 		return errors.NewValidationError("rpoMinutes cannot be negative")
 	}
+	return nil
+}
+
+func validateRegimeCommandTopology(cmd CreateRegimePolicyCommand) error {
 	switch cmd.ClusterMode {
 	case ClusterModeGKEStandard, ClusterModeGKEAutopilot:
 	default:

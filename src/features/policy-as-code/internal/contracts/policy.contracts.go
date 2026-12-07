@@ -89,6 +89,16 @@ type PolicyRecord struct {
 }
 
 func (p PolicyRecord) Validate() error {
+	if err := p.validateRequiredFields(); err != nil {
+		return err
+	}
+	if err := p.validateLengths(); err != nil {
+		return err
+	}
+	return p.validateEnums()
+}
+
+func (p PolicyRecord) validateRequiredFields() error {
 	if strings.TrimSpace(p.ID) == "" {
 		return errors.NewValidationError("policy id must not be empty")
 	}
@@ -101,6 +111,16 @@ func (p PolicyRecord) Validate() error {
 	if strings.TrimSpace(p.CorrelationID) == "" {
 		return errors.NewValidationError("correlation id must not be empty")
 	}
+	if strings.TrimSpace(p.RuleExpression) == "" {
+		return errors.NewValidationError("rule expression must not be empty")
+	}
+	if strings.TrimSpace(p.DetectionPair) == "" {
+		return errors.NewValidationError("detection pair must not be empty")
+	}
+	return nil
+}
+
+func (p PolicyRecord) validateLengths() error {
 	trimmedName := strings.TrimSpace(p.Name)
 	if trimmedName == "" || len(trimmedName) > MaxPolicyNameLength {
 		return errors.NewValidationError("policy name must be between 1 and 256 characters")
@@ -109,12 +129,10 @@ func (p PolicyRecord) Validate() error {
 	if trimmedExtID == "" || len(trimmedExtID) > MaxExternalIDLength {
 		return errors.NewValidationError("external id must be between 1 and 128 characters")
 	}
-	if strings.TrimSpace(p.RuleExpression) == "" {
-		return errors.NewValidationError("rule expression must not be empty")
-	}
-	if strings.TrimSpace(p.DetectionPair) == "" {
-		return errors.NewValidationError("detection pair must not be empty")
-	}
+	return nil
+}
+
+func (p PolicyRecord) validateEnums() error {
 	switch p.Source {
 	case PolicySourceGit, PolicySourceAPI, PolicySourceSystem:
 	default:
@@ -157,6 +175,13 @@ type PolicyExceptionRecord struct {
 }
 
 func (e PolicyExceptionRecord) Validate() error {
+	if err := e.validateRequiredFields(); err != nil {
+		return err
+	}
+	return e.validateBounds()
+}
+
+func (e PolicyExceptionRecord) validateRequiredFields() error {
 	if strings.TrimSpace(e.ID) == "" {
 		return errors.NewValidationError("exception id must not be empty")
 	}
@@ -169,6 +194,13 @@ func (e PolicyExceptionRecord) Validate() error {
 	if strings.TrimSpace(e.PolicyID) == "" {
 		return errors.NewValidationError("policy id must not be empty")
 	}
+	if strings.TrimSpace(e.ApproverID) == "" {
+		return errors.NewValidationError("approver id must not be empty")
+	}
+	return nil
+}
+
+func (e PolicyExceptionRecord) validateBounds() error {
 	trimmedWorkload := strings.TrimSpace(e.WorkloadID)
 	if trimmedWorkload == "" || len(trimmedWorkload) > MaxWorkloadIDLength {
 		return errors.NewValidationError("workload id must be between 1 and 256 characters")
@@ -176,9 +208,6 @@ func (e PolicyExceptionRecord) Validate() error {
 	trimmedNamespace := strings.TrimSpace(e.Namespace)
 	if trimmedNamespace == "" || len(trimmedNamespace) > MaxNamespaceLength {
 		return errors.NewValidationError("namespace must be between 1 and 63 characters")
-	}
-	if strings.TrimSpace(e.ApproverID) == "" {
-		return errors.NewValidationError("approver id must not be empty")
 	}
 	if len(strings.TrimSpace(e.Justification)) < MinJustificationLength {
 		return errors.NewValidationError("justification must be at least 10 characters")
@@ -188,10 +217,10 @@ func (e PolicyExceptionRecord) Validate() error {
 	}
 	switch e.Status {
 	case ExceptionStatusPending, ExceptionStatusActive, ExceptionStatusRevoked, ExceptionStatusExpired:
+		return nil
 	default:
 		return errors.NewValidationError("invalid exception status")
 	}
-	return nil
 }
 
 type KeysetFilterCriteria struct {
@@ -231,6 +260,16 @@ type PolicyViolationRecord struct {
 }
 
 func (v PolicyViolationRecord) Validate() error {
+	if err := v.validateRequiredFields(); err != nil {
+		return err
+	}
+	if err := v.validateBounds(); err != nil {
+		return err
+	}
+	return v.validateEnums()
+}
+
+func (v PolicyViolationRecord) validateRequiredFields() error {
 	if strings.TrimSpace(v.ID) == "" {
 		return errors.NewValidationError("violation id must not be empty")
 	}
@@ -243,6 +282,10 @@ func (v PolicyViolationRecord) Validate() error {
 	if strings.TrimSpace(v.PolicyID) == "" {
 		return errors.NewValidationError("policy id must not be empty")
 	}
+	return nil
+}
+
+func (v PolicyViolationRecord) validateBounds() error {
 	trimmedWorkload := strings.TrimSpace(v.WorkloadID)
 	if (trimmedWorkload == "") || (len(trimmedWorkload) > MaxWorkloadIDLength) {
 		return errors.NewValidationError("workload id must be between 1 and 256 characters")
@@ -255,6 +298,10 @@ func (v PolicyViolationRecord) Validate() error {
 	if (trimmedMsg == "") || (len(trimmedMsg) > 1024) {
 		return errors.NewValidationError("violation message must be between 1 and 1024 characters")
 	}
+	return nil
+}
+
+func (v PolicyViolationRecord) validateEnums() error {
 	switch v.Status {
 	case ViolationStatusActive, ViolationStatusResolved, ViolationStatusExempted:
 	default:
@@ -267,8 +314,8 @@ func (v PolicyViolationRecord) Validate() error {
 	}
 	switch v.EnforcementPoint {
 	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD:
+		return nil
 	default:
 		return errors.NewValidationError("invalid enforcement point")
 	}
-	return nil
 }

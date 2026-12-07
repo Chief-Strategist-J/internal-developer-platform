@@ -91,3 +91,173 @@ type ArgoCDIgnoreDifference struct {
 	Kind         string   `json:"kind" yaml:"kind"`
 	JSONPointers []string `json:"jsonPointers" yaml:"jsonPointers"`
 }
+
+type K8sObjectMeta struct {
+	Name      string            `yaml:"name"`
+	Namespace string            `yaml:"namespace"`
+	Labels    map[string]string `yaml:"labels"`
+}
+
+type AnalysisTemplateManifest struct {
+	APIVersion string               `yaml:"apiVersion"`
+	Kind       string               `yaml:"kind"`
+	Metadata   K8sObjectMeta        `yaml:"metadata"`
+	Spec       AnalysisTemplateSpec `yaml:"spec"`
+}
+
+type AnalysisTemplateSpec struct {
+	Metrics []AnalysisMetricSpec `yaml:"metrics"`
+}
+
+type AnalysisMetricSpec struct {
+	Name                  string                 `yaml:"name"`
+	Interval              string                 `yaml:"interval"`
+	Count                 int                    `yaml:"count"`
+	FailureLimit          int                    `yaml:"failureLimit"`
+	InconclusiveLimit     int                    `yaml:"inconclusiveLimit"`
+	ConsecutiveErrorLimit int                    `yaml:"consecutiveErrorLimit"`
+	SuccessCondition      string                 `yaml:"successCondition"`
+	Provider              AnalysisMetricProvider `yaml:"provider"`
+}
+
+type AnalysisMetricProvider struct {
+	Prometheus PrometheusProviderConfig `yaml:"prometheus"`
+}
+
+type PrometheusProviderConfig struct {
+	Address string `yaml:"address"`
+	Query   string `yaml:"query"`
+}
+
+type VirtualServiceManifest struct {
+	APIVersion string             `yaml:"apiVersion"`
+	Kind       string             `yaml:"kind"`
+	Metadata   K8sObjectMeta      `yaml:"metadata"`
+	Spec       VirtualServiceSpec `yaml:"spec"`
+}
+
+type VirtualServiceSpec struct {
+	Hosts []string          `yaml:"hosts"`
+	HTTP  []HTTPRouteConfig `yaml:"http"`
+}
+
+type HTTPRouteConfig struct {
+	Name  string            `yaml:"name"`
+	Route []HTTPRouteWeight `yaml:"route"`
+}
+
+type HTTPRouteWeight struct {
+	Destination RouteDestination `yaml:"destination"`
+	Weight      int              `yaml:"weight"`
+}
+
+type RouteDestination struct {
+	Host   string `yaml:"host"`
+	Subset string `yaml:"subset"`
+}
+
+type DestinationRuleManifest struct {
+	APIVersion string              `yaml:"apiVersion"`
+	Kind       string              `yaml:"kind"`
+	Metadata   K8sObjectMeta       `yaml:"metadata"`
+	Spec       DestinationRuleSpec `yaml:"spec"`
+}
+
+type DestinationRuleSpec struct {
+	Host          string            `yaml:"host"`
+	TrafficPolicy TrafficPolicySpec `yaml:"trafficPolicy"`
+	Subsets       []SubsetSpec      `yaml:"subsets"`
+}
+
+type TrafficPolicySpec struct {
+	TLS TLSPolicySpec `yaml:"tls"`
+}
+
+type TLSPolicySpec struct {
+	Mode string `yaml:"mode"`
+}
+
+type SubsetSpec struct {
+	Name   string            `yaml:"name"`
+	Labels map[string]string `yaml:"labels"`
+}
+
+type RolloutManifest struct {
+	APIVersion string        `yaml:"apiVersion"`
+	Kind       string        `yaml:"kind"`
+	Metadata   K8sObjectMeta `yaml:"metadata"`
+	Spec       RolloutSpec   `yaml:"spec"`
+}
+
+type RolloutSpec struct {
+	Replicas int32               `yaml:"replicas"`
+	Strategy RolloutStrategySpec `yaml:"strategy"`
+	Template PodTemplateSpec     `yaml:"template"`
+}
+
+type RolloutStrategySpec struct {
+	Canary CanaryStrategySpec `yaml:"canary"`
+}
+
+type CanaryStrategySpec struct {
+	StableService  string              `yaml:"stableService"`
+	CanaryService  string              `yaml:"canaryService"`
+	TrafficRouting TrafficRoutingSpec  `yaml:"trafficRouting"`
+	Analysis       CanaryAnalysisSpec  `yaml:"analysis"`
+	Steps          []RolloutCanaryStep `yaml:"steps"`
+}
+
+type TrafficRoutingSpec struct {
+	Istio IstioTrafficRoutingSpec `yaml:"istio"`
+}
+
+type IstioTrafficRoutingSpec struct {
+	VirtualService  IstioVirtualServiceRef  `yaml:"virtualService"`
+	DestinationRule IstioDestinationRuleRef `yaml:"destinationRule"`
+}
+
+type IstioVirtualServiceRef struct {
+	Name   string   `yaml:"name"`
+	Routes []string `yaml:"routes"`
+}
+
+type IstioDestinationRuleRef struct {
+	Name             string `yaml:"name"`
+	CanarySubsetName string `yaml:"canarySubsetName"`
+	StableSubsetName string `yaml:"stableSubsetName"`
+}
+
+type CanaryAnalysisSpec struct {
+	Templates []AnalysisTemplateRef `yaml:"templates"`
+}
+
+type AnalysisTemplateRef struct {
+	TemplateName string `yaml:"templateName"`
+}
+
+type RolloutCanaryStep struct {
+	SetWeight *int32            `yaml:"setWeight,omitempty"`
+	Pause     *RolloutPauseSpec `yaml:"pause,omitempty"`
+}
+
+type RolloutPauseSpec struct {
+	Duration string `yaml:"duration"`
+}
+
+type PodTemplateSpec struct {
+	Metadata PodTemplateMeta `yaml:"metadata"`
+	Spec     PodSpec         `yaml:"spec"`
+}
+
+type PodTemplateMeta struct {
+	Labels map[string]string `yaml:"labels"`
+}
+
+type PodSpec struct {
+	Containers []ContainerSpec `yaml:"containers"`
+}
+
+type ContainerSpec struct {
+	Name  string `yaml:"name"`
+	Image string `yaml:"image"`
+}

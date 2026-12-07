@@ -36,25 +36,16 @@ func NewDeploymentStrategiesService(
 	analysis ports.AnalysisPort,
 	drGuard ports.DRGuardPort,
 ) *DeploymentStrategiesService {
-	return NewDeploymentStrategiesServiceWithPolicy(repo, traffic, orchestrator, analysis, drGuard, contracts.CanaryPolicyConfig{
-		MinSamples: 1,
-	})
-}
-
-func NewDeploymentStrategiesServiceWithPolicy(
-	repo ports.RepositoryPort,
-	traffic ports.TrafficPort,
-	orchestrator ports.OrchestratorPort,
-	analysis ports.AnalysisPort,
-	drGuard ports.DRGuardPort,
-	policy contracts.CanaryPolicyConfig,
-) *DeploymentStrategiesService {
-	workflow := workflows.NewCanaryRolloutWorkflowWithPolicy(traffic, orchestrator, analysis, repo, drGuard, policy)
+	workflow := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
 	return &DeploymentStrategiesService{
 		repo:     repo,
 		traffic:  traffic,
 		workflow: workflow,
 	}
+}
+
+func (s *DeploymentStrategiesService) SetCanaryPolicy(policy contracts.CanaryPolicyConfig) {
+	s.workflow.SetPolicy(policy)
 }
 
 func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan contracts.RolloutPlan) error {
@@ -78,53 +69,63 @@ func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, pla
 }
 
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
-	if err := contracts.ValidateStartRolloutInput(input); err != nil {
-		return nil, errors.NewValidationError(err.Error())
-	}
-	if err := rules.ValidateExpandContractMigration(input.MigrationMetadata); err != nil {
-		return nil, errors.NewValidationError(err.Error())
-	}
-	if err := s.traffic.CheckMeshHealth(ctx, input.TenantID, input.WorkloadID); err != nil {
-		return nil, err
-	}
-	plan, err := s.repo.GetPlan(ctx, input.TenantID, input.PlanID)
-	if err != nil {
-		return nil, err
-	}
-
-	active, err := s.repo.GetActiveExecutionForWorkload(ctx, input.TenantID, input.WorkloadID)
+	plan, active, err := s.validateAndCheckActive(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	if active != nil {
-		if active.PlanID == input.PlanID && active.TargetImage == input.TargetImage {
-			return active, nil
-		}
-		return nil, errors.NewConflictError(fmt.Sprintf("rollout execution %s already active for workload %s", active.ID, input.WorkloadID))
+		return active, nil
 	}
-
-	execution := contracts.RolloutExecution{
-		ID:               fmt.Sprintf("exec-%d", time.Now().UnixNano()),
-		PublicID:         fmt.Sprintf("dexec_%026x", time.Now().UnixNano()),
-		TenantID:         input.TenantID,
-		PlanID:           plan.ID,
-		WorkloadID:       input.WorkloadID,
-		TargetImage:      input.TargetImage,
-		Status:           contracts.RolloutStatusInitializing,
-		CurrentStepIndex: 0,
-		CurrentWeightPct: 0,
-		CorrelationID:    input.CorrelationID,
-		Version:          1,
-		CreatedAt:        time.Now().UTC(),
-		UpdatedAt:        time.Now().UTC(),
-	}
-
+	execution := buildNewExecution(input, plan.ID)
 	if err := s.repo.CreateExecution(ctx, execution); err != nil {
 		return nil, err
 	}
-
 	_ = s.workflow.ExecuteStepProgression(ctx, input.TenantID, execution.ID)
 	return s.repo.GetExecution(ctx, input.TenantID, execution.ID)
+}
+
+func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutPlan, *contracts.RolloutExecution, error) {
+	if err := contracts.ValidateStartRolloutInput(input); err != nil {
+		return nil, nil, errors.NewValidationError(err.Error())
+	}
+	if err := rules.ValidateExpandContractMigration(input.MigrationMetadata); err != nil {
+		return nil, nil, errors.NewValidationError(err.Error())
+	}
+	if err := s.traffic.CheckMeshHealth(ctx, input.TenantID, input.WorkloadID); err != nil {
+		return nil, nil, err
+	}
+	plan, err := s.repo.GetPlan(ctx, input.TenantID, input.PlanID)
+	if err != nil {
+		return nil, nil, err
+	}
+	active, err := s.repo.GetActiveExecutionForWorkload(ctx, input.TenantID, input.WorkloadID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if active != nil {
+		if active.PlanID == input.PlanID && active.TargetImage == input.TargetImage {
+			return plan, active, nil
+		}
+		return nil, nil, errors.NewConflictError(fmt.Sprintf("rollout execution %s already active for workload %s", active.ID, input.WorkloadID))
+	}
+	return plan, nil, nil
+}
+
+func buildNewExecution(input contracts.StartRolloutInput, planID string) contracts.RolloutExecution {
+	now := time.Now().UTC()
+	return contracts.RolloutExecution{
+		ID:            fmt.Sprintf("exec-%d", time.Now().UnixNano()),
+		PublicID:      fmt.Sprintf("dexec_%026x", time.Now().UnixNano()),
+		TenantID:      input.TenantID,
+		PlanID:        planID,
+		WorkloadID:    input.WorkloadID,
+		TargetImage:   input.TargetImage,
+		Status:        contracts.RolloutStatusInitializing,
+		CorrelationID: input.CorrelationID,
+		Version:       1,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
 }
 
 func (s *DeploymentStrategiesService) AdvanceRolloutStep(ctx context.Context, tenantID, executionID string) error {
@@ -140,7 +141,15 @@ func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input co
 		return err
 	}
 	_ = s.traffic.SetTrafficWeight(ctx, input.TenantID, exec.WorkloadID, 0)
-	return s.repo.UpdateExecutionStatus(ctx, input.TenantID, exec.ID, contracts.RolloutStatusAborted, exec.CurrentStepIndex, 0, input.Reason, exec.Version)
+	return s.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		TenantID:        input.TenantID,
+		ExecutionID:     exec.ID,
+		Status:          contracts.RolloutStatusAborted,
+		StepIndex:       exec.CurrentStepIndex,
+		WeightPct:       0,
+		ErrorMsg:        input.Reason,
+		ExpectedVersion: exec.Version,
+	})
 }
 
 func (s *DeploymentStrategiesService) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {

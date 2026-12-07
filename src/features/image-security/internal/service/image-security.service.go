@@ -134,142 +134,143 @@ func (s *ImageSecurityService) AssessImageAdmissionWithMode(ctx context.Context,
 
 func (s *ImageSecurityService) AssessImageAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, error) {
 	return instrument.SpanResult(ctx, "image-security.service.assess_admission", func(ctx context.Context) (contracts.ImageAdmissionVerdict, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("app.feature", "image-security"),
-			attribute.String("app.role", "service"),
-			attribute.String("image.digest", cmd.ImageDigest),
-			attribute.String("namespace", cmd.Namespace),
-		)
-
+		instrument.SetAttrs(ctx, attribute.String("app.feature", "image-security"), attribute.String("app.role", "service"), attribute.String("image.digest", cmd.ImageDigest), attribute.String("namespace", cmd.Namespace))
 		if schErr := validateWithSpan(ctx, cmd); schErr != nil {
 			return contracts.ImageAdmissionVerdict{}, schErr
 		}
-
-		if s.quarantines != nil {
-			if q, qReason, qErr := s.quarantines.IsDigestQuarantined(ctx, cmd.TenantID, cmd.ImageDigest); qErr == nil && q {
-				observability.IncImageSecurityQuarantined()
-				return contracts.ImageAdmissionVerdict{
-					Admitted:        false,
-					ScanStatus:      contracts.ScanStatusBlocked,
-					BlockReason:     "RB-I1 digest quarantined: " + qReason,
-					HighestPriority: contracts.PriorityPrio0,
-				}, nil
-			}
+		if v, blocked := s.checkDigestQuarantined(ctx, cmd.TenantID, cmd.ImageDigest); blocked {
+			return v, nil
 		}
-
-		if s.scanner != nil && len(cmd.Vulnerabilities) == 0 {
-			cves, secrets, scanErr := s.scanner.ScanImage(ctx, cmd.ImageRepository, cmd.ImageDigest)
-			if scanErr != nil {
-				return contracts.ImageAdmissionVerdict{
-					Admitted:    false,
-					ScanStatus:  contracts.ScanStatusBlocked,
-					BlockReason: "scanner unavailable (fail-closed): " + scanErr.Error(),
-				}, scanErr
-			}
-			cmd.Vulnerabilities = cves
-			cmd.SecretsFound = secrets
-			if cmd.SBOM == nil {
-				sbom, sbomErr := s.scanner.GetSBOMAttestation(ctx, cmd.ImageDigest)
-				if sbomErr == nil {
-					cmd.SBOM = sbom
-				}
-			}
+		enriched, gateVerdict, gateErr := s.enrichCommandForAdmission(ctx, cmd)
+		if gateErr != nil || !gateVerdict.Admitted && gateVerdict.ScanStatus == contracts.ScanStatusBlocked {
+			return gateVerdict, gateErr
 		}
-
-		if s.verifier != nil && cmd.Provenance == nil {
-			attRes, attErr := s.verifier.VerifyImageAttestation(ctx, cmd.ImageRepository, cmd.ImageDigest)
-			if attErr != nil || !attRes.Verified {
-				reason := "attestation verification failed (fail-closed)"
-				if attErr != nil {
-					reason = "attestation verifier unavailable (fail-closed): " + attErr.Error()
-				} else if attRes.Reason != "" {
-					reason = "attestation verification failed: " + attRes.Reason
-				}
-				return contracts.ImageAdmissionVerdict{
-					Admitted:    false,
-					ScanStatus:  contracts.ScanStatusBlocked,
-					BlockReason: reason,
-				}, attErr
-			}
-		}
-
-		if s.waivers != nil && cmd.ActiveWaiver == nil && len(cmd.Vulnerabilities) > 0 {
-			for _, v := range cmd.Vulnerabilities {
-				w, wErr := s.waivers.GetActiveWaiver(ctx, cmd.TenantID, cmd.ImageDigest, v.CVEID)
-				if wErr == nil && w != nil {
-					cmd.ActiveWaiver = w
-					break
-				}
-			}
-		}
-
-		if s.vex != nil && len(cmd.VEXStatements) == 0 {
-			if vexList, vexErr := s.vex.ListActiveVEXByDigest(ctx, cmd.TenantID, cmd.ImageDigest); vexErr == nil && len(vexList) > 0 {
-				cmd.VEXStatements = vexList
-			}
-		}
-		if len(cmd.TrustedBuilders) == 0 && len(s.trustedBuilders) > 0 {
-			cmd.TrustedBuilders = s.trustedBuilders
-		}
-		if len(cmd.RepoAllowlist) == 0 && len(s.repoAllowlist) > 0 {
-			cmd.RepoAllowlist = s.repoAllowlist
-		}
-
-		verdict, wfErr := workflows.ExecuteImageSecurityWorkflow(ctx, cmd, time.Now().UTC())
-		if wfErr != nil {
-			return contracts.ImageAdmissionVerdict{}, wfErr
-		}
-		observability.RecordImageSecurityOpenVulns("PRIO_0", verdict.Prio0Count)
-		observability.RecordImageSecurityOpenVulns("PRIO_1", verdict.Prio1Count)
-		observability.RecordImageSecurityOpenVulns("PRIO_2", verdict.Prio2Count)
-		observability.RecordImageSecurityOpenVulns("PRIO_U", verdict.PrioUCount)
-
-		fromState := contracts.ScanStatusPending
-		toState, machErr := machines.TransitionScanState(fromState, machines.EventStartScan)
-		if machErr == nil {
-			instrument.AddEvent(ctx, "state.transition",
-				attribute.String("from", string(fromState)),
-				attribute.String("to", string(toState)),
-				attribute.String("event", string(machines.EventStartScan)),
-			)
-			var finalEvent machines.ImageScanEvent
-			if verdict.Admitted {
-				finalEvent = machines.EventScanPass
-			} else {
-				finalEvent = machines.EventScanFail
-			}
-			finalState, _ := machines.TransitionScanState(contracts.ScanStatusScanning, finalEvent)
-			instrument.AddEvent(ctx, "state.transition",
-				attribute.String("from", string(contracts.ScanStatusScanning)),
-				attribute.String("to", string(finalState)),
-				attribute.String("event", string(finalEvent)),
-			)
-		}
-
-		if s.scans != nil {
-			_ = s.scans.SaveScanRecord(ctx, contracts.StoredScanRecord{
-				ID:              newID("scan"),
-				PublicID:        newID("iscan"),
-				TenantID:        cmd.TenantID,
-				Namespace:       cmd.Namespace,
-				ImageRepository: cmd.ImageRepository,
-				ImageDigest:     cmd.ImageDigest,
-				Status:          verdict.ScanStatus,
-				Admitted:        verdict.Admitted,
-				BlockReason:     verdict.BlockReason,
-				HighestPriority: verdict.HighestPriority,
-				Prio0Count:      verdict.Prio0Count,
-				Prio1Count:      verdict.Prio1Count,
-				Prio2Count:      verdict.Prio2Count,
-				PrioUCount:      verdict.PrioUCount,
-				SecretsCount:    verdict.SecretsCount,
-				HasValidSBOM:    verdict.HasValidSBOM,
-				WaiverApplied:   verdict.WaiverApplied,
-				CreatedAt:       time.Now().UTC(),
-			})
-		}
-		return verdict, nil
+		return s.evaluateAndPersistVerdict(ctx, enriched)
 	})
+}
+
+func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenantID, digest string) (contracts.ImageAdmissionVerdict, bool) {
+	if s.quarantines == nil {
+		return contracts.ImageAdmissionVerdict{}, false
+	}
+	if q, qReason, qErr := s.quarantines.IsDigestQuarantined(ctx, tenantID, digest); qErr == nil && q {
+		observability.IncImageSecurityQuarantined()
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "RB-I1 digest quarantined: " + qReason, HighestPriority: contracts.PriorityPrio0}, true
+	}
+	return contracts.ImageAdmissionVerdict{}, false
+}
+
+func (s *ImageSecurityService) enrichCommandForAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageScanCommand, contracts.ImageAdmissionVerdict, error) {
+	var err error
+	if cmd, err = s.scanCommandIfEmpty(ctx, cmd); err != nil {
+		return cmd, contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "scanner unavailable (fail-closed): " + err.Error()}, err
+	}
+	if v, ok := s.verifyAttestationForCommand(ctx, cmd); !ok {
+		return cmd, v, nil
+	}
+	cmd = s.applyWaiversAndVEX(ctx, cmd)
+	return cmd, contracts.ImageAdmissionVerdict{Admitted: true}, nil
+}
+
+func (s *ImageSecurityService) scanCommandIfEmpty(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageScanCommand, error) {
+	if s.scanner == nil || len(cmd.Vulnerabilities) > 0 {
+		return cmd, nil
+	}
+	cves, secrets, err := s.scanner.ScanImage(ctx, cmd.ImageRepository, cmd.ImageDigest)
+	if err != nil {
+		return cmd, err
+	}
+	cmd.Vulnerabilities, cmd.SecretsFound = cves, secrets
+	if cmd.SBOM == nil {
+		if sbom, sbomErr := s.scanner.GetSBOMAttestation(ctx, cmd.ImageDigest); sbomErr == nil {
+			cmd.SBOM = sbom
+		}
+	}
+	return cmd, nil
+}
+
+func (s *ImageSecurityService) verifyAttestationForCommand(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, bool) {
+	if s.verifier == nil || cmd.Provenance != nil {
+		return contracts.ImageAdmissionVerdict{}, true
+	}
+	attRes, attErr := s.verifier.VerifyImageAttestation(ctx, cmd.ImageRepository, cmd.ImageDigest)
+	if attErr == nil && attRes.Verified {
+		return contracts.ImageAdmissionVerdict{}, true
+	}
+	reason := "attestation verification failed (fail-closed)"
+	if attErr != nil {
+		reason = "attestation verifier unavailable (fail-closed): " + attErr.Error()
+	} else if attRes.Reason != "" {
+		reason = "attestation verification failed: " + attRes.Reason
+	}
+	return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: reason}, false
+}
+
+func (s *ImageSecurityService) applyWaiversAndVEX(ctx context.Context, cmd contracts.ImageScanCommand) contracts.ImageScanCommand {
+	if s.waivers != nil && cmd.ActiveWaiver == nil {
+		for _, v := range cmd.Vulnerabilities {
+			if w, wErr := s.waivers.GetActiveWaiver(ctx, cmd.TenantID, cmd.ImageDigest, v.CVEID); wErr == nil && w != nil {
+				cmd.ActiveWaiver = w
+				break
+			}
+		}
+	}
+	if s.vex != nil && len(cmd.VEXStatements) == 0 {
+		if vexList, vexErr := s.vex.ListActiveVEXByDigest(ctx, cmd.TenantID, cmd.ImageDigest); vexErr == nil && len(vexList) > 0 {
+			cmd.VEXStatements = vexList
+		}
+	}
+	if len(cmd.TrustedBuilders) == 0 && len(s.trustedBuilders) > 0 {
+		cmd.TrustedBuilders = s.trustedBuilders
+	}
+	if len(cmd.RepoAllowlist) == 0 && len(s.repoAllowlist) > 0 {
+		cmd.RepoAllowlist = s.repoAllowlist
+	}
+	return cmd
+}
+
+func (s *ImageSecurityService) evaluateAndPersistVerdict(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, error) {
+	verdict, wfErr := workflows.ExecuteImageSecurityWorkflow(ctx, cmd, time.Now().UTC())
+	if wfErr != nil {
+		return contracts.ImageAdmissionVerdict{}, wfErr
+	}
+	recordOpenVulnMetrics(verdict)
+	emitScanTransitionEvents(ctx, verdict.Admitted)
+	if s.scans != nil {
+		_ = s.scans.SaveScanRecord(ctx, storedScanFromVerdict(cmd, verdict))
+	}
+	return verdict, nil
+}
+
+func recordOpenVulnMetrics(v contracts.ImageAdmissionVerdict) {
+	observability.RecordImageSecurityOpenVulns("PRIO_0", v.Prio0Count)
+	observability.RecordImageSecurityOpenVulns("PRIO_1", v.Prio1Count)
+	observability.RecordImageSecurityOpenVulns("PRIO_2", v.Prio2Count)
+	observability.RecordImageSecurityOpenVulns("PRIO_U", v.PrioUCount)
+}
+
+func emitScanTransitionEvents(ctx context.Context, admitted bool) {
+	toState, err := machines.TransitionScanState(contracts.ScanStatusPending, machines.EventStartScan)
+	if err != nil {
+		return
+	}
+	instrument.AddEvent(ctx, "state.transition", attribute.String("from", string(contracts.ScanStatusPending)), attribute.String("to", string(toState)), attribute.String("event", string(machines.EventStartScan)))
+	ev := machines.EventScanFail
+	if admitted {
+		ev = machines.EventScanPass
+	}
+	finalState, _ := machines.TransitionScanState(contracts.ScanStatusScanning, ev)
+	instrument.AddEvent(ctx, "state.transition", attribute.String("from", string(contracts.ScanStatusScanning)), attribute.String("to", string(finalState)), attribute.String("event", string(ev)))
+}
+
+func storedScanFromVerdict(cmd contracts.ImageScanCommand, v contracts.ImageAdmissionVerdict) contracts.StoredScanRecord {
+	return contracts.StoredScanRecord{
+		ID: newID("scan"), PublicID: newID("iscan"), TenantID: cmd.TenantID, Namespace: cmd.Namespace,
+		ImageRepository: cmd.ImageRepository, ImageDigest: cmd.ImageDigest, Status: v.ScanStatus,
+		Admitted: v.Admitted, BlockReason: v.BlockReason, HighestPriority: v.HighestPriority,
+		Prio0Count: v.Prio0Count, Prio1Count: v.Prio1Count, Prio2Count: v.Prio2Count, PrioUCount: v.PrioUCount,
+		SecretsCount: v.SecretsCount, HasValidSBOM: v.HasValidSBOM, WaiverApplied: v.WaiverApplied, CreatedAt: time.Now().UTC(),
+	}
 }
 
 func validateWithSpan(ctx context.Context, cmd contracts.ImageScanCommand) error {
@@ -400,34 +401,31 @@ func (s *ImageSecurityService) ListActiveVEXByDigest(ctx context.Context, tenant
 	})
 }
 
-func (s *ImageSecurityService) QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+func (s *ImageSecurityService) QuarantineDigest(ctx context.Context, req contracts.QuarantineRequest) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return instrument.SpanResult(ctx, "image-security.service.quarantine_digest", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 		if s.quarantines == nil {
 			return nil, errors.NewDownstreamUnavailableError("quarantine repository unavailable")
 		}
-		if tenantID == "" || imageDigest == "" || reason == "" || revokedBy == "" {
+		if req.TenantID == "" || req.ImageDigest == "" || req.Reason == "" || req.RevokedBy == "" {
 			return nil, errors.NewValidationError("tenantId, imageDigest, reason, and revokedBy are required")
 		}
-		if playbookRef == "" {
-			playbookRef = "RB-I1"
+		if req.PlaybookRef == "" {
+			req.PlaybookRef = "RB-I1"
 		}
-		if err := s.quarantines.QuarantineDigest(ctx, tenantID, imageDigest, reason, playbookRef, revokedBy); err != nil {
+		if err := s.quarantines.QuarantineDigest(ctx, req); err != nil {
 			return nil, err
 		}
 		if s.inventory == nil {
 			return nil, nil
 		}
-		return s.inventory.FindWorkloadsByDigest(ctx, tenantID, imageDigest)
+		return s.inventory.FindWorkloadsByDigest(ctx, req.TenantID, req.ImageDigest)
 	})
 }
 
 func (s *ImageSecurityService) TriggerStaleRescan(ctx context.Context, tenantID string, maxAge time.Duration) (int, error) {
 	return instrument.SpanResult(ctx, "image-security.service.trigger_stale_rescan", func(ctx context.Context) (int, error) {
-		if s.inventory == nil {
-			return 0, errors.NewDownstreamUnavailableError("inventory repository unavailable")
-		}
-		if tenantID == "" {
-			return 0, errors.NewValidationError("tenantId is required")
+		if err := s.validateRescanArgs(tenantID); err != nil {
+			return 0, err
 		}
 		if maxAge <= 0 {
 			maxAge = 24 * time.Hour
@@ -436,20 +434,30 @@ func (s *ImageSecurityService) TriggerStaleRescan(ctx context.Context, tenantID 
 		if err != nil {
 			return 0, err
 		}
-		cutoff := time.Now().UTC().Add(-maxAge)
-		rescanned := 0
-		for _, entry := range entries {
-			if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
-				_, _ = s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
-					ImageDigest:     entry.ImageDigest,
-					ImageRepository: entry.WorkloadName,
-					TenantID:        entry.TenantID,
-					Namespace:       entry.Namespace,
-				})
-				rescanned++
-			}
-		}
-		return rescanned, nil
+		return s.rescanExpiredEntries(ctx, entries, time.Now().UTC().Add(-maxAge)), nil
 	})
+}
+
+func (s *ImageSecurityService) validateRescanArgs(tenantID string) error {
+	if s.inventory == nil {
+		return errors.NewDownstreamUnavailableError("inventory repository unavailable")
+	}
+	if tenantID == "" {
+		return errors.NewValidationError("tenantId is required")
+	}
+	return nil
+}
+
+func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries []contracts.RuntimeDigestInventoryEntry, cutoff time.Time) int {
+	rescanned := 0
+	for _, entry := range entries {
+		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
+			_, _ = s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
+				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName, TenantID: entry.TenantID, Namespace: entry.Namespace,
+			})
+			rescanned++
+		}
+	}
+	return rescanned
 }
 

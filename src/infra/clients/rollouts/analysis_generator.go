@@ -23,7 +23,7 @@ func NewAnalysisTemplateGenerator() *AnalysisTemplateGenerator {
 	return &AnalysisTemplateGenerator{}
 }
 
-func (g *AnalysisTemplateGenerator) GenerateAnalysisTemplate(config RolloutManifestConfig) (map[string]interface{}, error) {
+func (g *AnalysisTemplateGenerator) GenerateAnalysisTemplate(config RolloutManifestConfig) (*AnalysisTemplateManifest, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
@@ -33,58 +33,49 @@ func (g *AnalysisTemplateGenerator) GenerateAnalysisTemplate(config RolloutManif
 		prometheusAddr = DefaultPrometheusAddress
 	}
 
-	templateName := fmt.Sprintf("%s-metrics-gate", config.Name)
 	errorRateQuery := fmt.Sprintf(PromQLErrorRateDeltaFormat, config.Name, config.Name, config.Name, config.Name)
 	latencyQuery := fmt.Sprintf(PromQLP99LatencyFormat, config.Name)
 
-	template := map[string]interface{}{
-		"apiVersion": RolloutAPIVersion,
-		"kind":       AnalysisTemplateKind,
-		"metadata": map[string]interface{}{
-			"name":      templateName,
-			"namespace": config.Namespace,
-			"labels": map[string]interface{}{
-				"app.kubernetes.io/name":       config.Name,
-				"app.kubernetes.io/managed-by": "argo-rollouts",
+	return &AnalysisTemplateManifest{
+		APIVersion: RolloutAPIVersion,
+		Kind:       AnalysisTemplateKind,
+		Metadata:   buildAnalysisTemplateMeta(config),
+		Spec: AnalysisTemplateSpec{
+			Metrics: []AnalysisMetricSpec{
+				buildPrometheusMetric(MetricCanaryErrorRateDelta, DefaultMaxErrorRateDeltaCondition, prometheusAddr, errorRateQuery),
+				buildPrometheusMetric(MetricCanaryP99Latency, DefaultP99LatencyCondition, prometheusAddr, latencyQuery),
 			},
 		},
-		"spec": map[string]interface{}{
-			"metrics": []interface{}{
-				map[string]interface{}{
-					"name":                  MetricCanaryErrorRateDelta,
-					"interval":              DefaultAnalysisInterval,
-					"count":                 DefaultAnalysisCount,
-					"failureLimit":          DefaultFailureLimit,
-					"inconclusiveLimit":     DefaultInconclusiveLimit,
-					"consecutiveErrorLimit": DefaultConsecutiveErrorLimit,
-					"successCondition":      DefaultMaxErrorRateDeltaCondition,
-					"provider": map[string]interface{}{
-						MetricProviderPrometheus: map[string]interface{}{
-							"address": prometheusAddr,
-							"query":   errorRateQuery,
-						},
-					},
-				},
-				map[string]interface{}{
-					"name":                  MetricCanaryP99Latency,
-					"interval":              DefaultAnalysisInterval,
-					"count":                 DefaultAnalysisCount,
-					"failureLimit":          DefaultFailureLimit,
-					"inconclusiveLimit":     DefaultInconclusiveLimit,
-					"consecutiveErrorLimit": DefaultConsecutiveErrorLimit,
-					"successCondition":      DefaultP99LatencyCondition,
-					"provider": map[string]interface{}{
-						MetricProviderPrometheus: map[string]interface{}{
-							"address": prometheusAddr,
-							"query":   latencyQuery,
-						},
-					},
-				},
+	}, nil
+}
+
+func buildAnalysisTemplateMeta(config RolloutManifestConfig) K8sObjectMeta {
+	return K8sObjectMeta{
+		Name:      fmt.Sprintf("%s-metrics-gate", config.Name),
+		Namespace: config.Namespace,
+		Labels: map[string]string{
+			"app.kubernetes.io/name":       config.Name,
+			"app.kubernetes.io/managed-by": "argo-rollouts",
+		},
+	}
+}
+
+func buildPrometheusMetric(name string, condition string, address string, query string) AnalysisMetricSpec {
+	return AnalysisMetricSpec{
+		Name:                  name,
+		Interval:              DefaultAnalysisInterval,
+		Count:                 DefaultAnalysisCount,
+		FailureLimit:          DefaultFailureLimit,
+		InconclusiveLimit:     DefaultInconclusiveLimit,
+		ConsecutiveErrorLimit: DefaultConsecutiveErrorLimit,
+		SuccessCondition:      condition,
+		Provider: AnalysisMetricProvider{
+			Prometheus: PrometheusProviderConfig{
+				Address: address,
+				Query:   query,
 			},
 		},
 	}
-
-	return template, nil
 }
 
 func (g *AnalysisTemplateGenerator) GenerateAnalysisTemplateYAML(config RolloutManifestConfig) (string, error) {

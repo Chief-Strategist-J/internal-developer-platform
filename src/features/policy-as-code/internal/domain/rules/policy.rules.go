@@ -87,34 +87,36 @@ func ValidateCELRuleExpression(expr string) error {
 	if len(trimmed) > 4096 {
 		return errors.NewValidationError("CEL rule expression exceeds maximum limit of 4096 characters")
 	}
+	return validateBalancedDelimiters(trimmed)
+}
 
-	parenCount := 0
-	bracketCount := 0
-	braceCount := 0
-
-	for _, ch := range trimmed {
-		switch ch {
-		case '(':
-			parenCount++
-		case ')':
-			parenCount--
-		case '[':
-			bracketCount++
-		case ']':
-			bracketCount--
-		case '{':
-			braceCount++
-		case '}':
-			braceCount--
-		}
-		if (parenCount < 0) || (bracketCount < 0) || (braceCount < 0) {
+func validateBalancedDelimiters(expr string) error {
+	parenCount, bracketCount, braceCount := 0, 0, 0
+	for _, ch := range expr {
+		if !stepDelimiterCounts(ch, &parenCount, &bracketCount, &braceCount) {
 			return errors.NewValidationError("CEL expression has unbalanced closing delimiter")
 		}
 	}
-
 	if (parenCount != 0) || (bracketCount != 0) || (braceCount != 0) {
 		return errors.NewValidationError("CEL expression has unclosed delimiter")
 	}
-
 	return nil
+}
+
+func stepDelimiterCounts(ch rune, paren, bracket, brace *int) bool {
+	switch ch {
+	case '(':
+		*paren++
+	case ')':
+		*paren--
+	case '[':
+		*bracket++
+	case ']':
+		*bracket--
+	case '{':
+		*brace++
+	case '}':
+		*brace--
+	}
+	return (*paren >= 0) && (*bracket >= 0) && (*brace >= 0)
 }

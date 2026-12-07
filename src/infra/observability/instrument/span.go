@@ -70,12 +70,15 @@ func recordAtOriginOrFlag(span trace.Span, err error) {
 	var marked *markedError
 	if isMarked(err, &marked) {
 		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(
-			attribute.String("error.type", errorType(err)),
-			attribute.String("app.error.origin_span_id", marked.originSpanID),
-		)
+		span.SetAttributes(attribute.String("error.type", errorType(err)), attribute.String("app.error.origin_span_id", marked.originSpanID))
 		return
 	}
+	recordOriginSpanException(span, err)
+	span.SetStatus(codes.Error, err.Error())
+	span.SetAttributes(attribute.String("error.type", errorType(err)), attribute.String("app.error.origin_span_id", span.SpanContext().SpanID().String()))
+}
+
+func recordOriginSpanException(span trace.Span, err error) {
 	var originErr *OriginError
 	if asOriginError(err, &originErr) {
 		span.RecordError(err, trace.WithAttributes(
@@ -84,15 +87,9 @@ func recordAtOriginOrFlag(span trace.Span, err error) {
 			attribute.String("code.file.path", originErr.File),
 			attribute.Int("code.line.number", originErr.Line),
 		))
-	} else {
-		span.RecordError(err)
+		return
 	}
-	span.SetStatus(codes.Error, err.Error())
-	originID := span.SpanContext().SpanID().String()
-	span.SetAttributes(
-		attribute.String("error.type", errorType(err)),
-		attribute.String("app.error.origin_span_id", originID),
-	)
+	span.RecordError(err)
 }
 
 func asOriginError(err error, out **OriginError) bool {
@@ -180,22 +177,23 @@ func SpanResultWithDepth[T any](ctx context.Context, name string, minDepth Depth
 	return val, nil
 }
 
-func WrapRole(ctx context.Context, feature, role, op string, minDepth Depth, fn func(context.Context) error, extra ...attribute.KeyValue) error {
-	if ActiveDepth(ctx) < minDepth {
+type RoleSpanSpec struct {
+	Feature  string
+	Role     string
+	Op       string
+	MinDepth Depth
+}
+
+func WrapRole(ctx context.Context, spec RoleSpanSpec, fn func(context.Context) error, extra ...attribute.KeyValue) error {
+	if ActiveDepth(ctx) < spec.MinDepth {
 		return fn(ctx)
 	}
-	attrs := append(codeAttrs(1),
-		attribute.String("app.feature", feature),
-		attribute.String("app.role", role),
-	)
+	attrs := append(codeAttrs(1), attribute.String("app.feature", spec.Feature), attribute.String("app.role", spec.Role))
 	attrs = append(attrs, extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, feature+"."+role+"."+op,
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(attrs...),
-	)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, spec.Feature+"."+spec.Role+"."+spec.Op,
+		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...))
 	defer span.End()
-	err := fn(ctx)
-	if err != nil {
+	if err := fn(ctx); err != nil {
 		recordAtOriginOrFlag(span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}

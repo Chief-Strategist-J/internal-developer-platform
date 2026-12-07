@@ -39,20 +39,20 @@ func (a *MemoryProvisioningLedgerAdapter) RecordIntent(ctx context.Context, inte
 	}, attribute.String("db.system", "memory"), attribute.String("intent.id", intent.ID))
 }
 
-func (a *MemoryProvisioningLedgerAdapter) RecordOutcome(ctx context.Context, intentID string, attempt int, status string, outcomeID string, errMsg string) error {
+func (a *MemoryProvisioningLedgerAdapter) RecordOutcome(ctx context.Context, spec contracts.OutcomeRecordSpec) error {
 	return observability.WithClientSpan(ctx, "self_service.ledger.memory.record_outcome", func(ctx context.Context) error {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		it, ok := a.Intents[intentID]
-		if !ok || it.Attempt != attempt {
+		it, ok := a.Intents[spec.IntentID]
+		if !ok || it.Attempt != spec.Attempt {
 			return errors.NewConflictError("stale attempt fencing conflict on provisioning intent")
 		}
-		it.Status = status
-		it.OutcomeID = outcomeID
-		it.ErrorMessage = errMsg
-		a.Intents[intentID] = it
+		it.Status = spec.Status
+		it.OutcomeID = spec.OutcomeID
+		it.ErrorMessage = spec.ErrMsg
+		a.Intents[spec.IntentID] = it
 		return nil
-	}, attribute.String("db.system", "memory"), attribute.String("intent.id", intentID))
+	}, attribute.String("db.system", "memory"), attribute.String("intent.id", spec.IntentID))
 }
 
 func (a *MemoryProvisioningLedgerAdapter) ListIntents(ctx context.Context, tenantID string, limit int) ([]contracts.ProvisioningIntent, error) {

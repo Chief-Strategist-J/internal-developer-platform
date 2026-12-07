@@ -424,7 +424,8 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 	analysis.SetMetricSamples(tenantID, "svc-drain", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.1, 0.1})
 	analysis.SetMetricSamples(tenantID, "svc-drain", workflows.CanaryDrainRPSQuery, []float64{12.5})
 
-	wf := workflows.NewCanaryRolloutWorkflowWithPolicy(traffic, orchestrator, analysis, repo, drGuard, contracts.CanaryPolicyConfig{
+	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
+	wf.SetPolicy(contracts.CanaryPolicyConfig{
 		AbortDrain: 5 * time.Millisecond,
 		AbortMax:   20 * time.Millisecond,
 		MinSamples: 5,
