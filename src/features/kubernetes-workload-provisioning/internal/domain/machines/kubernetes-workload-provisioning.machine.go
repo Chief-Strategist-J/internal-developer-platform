@@ -27,78 +27,51 @@ const (
 	EventCompleteDecommission WorkloadEvent = "COMPLETE_DECOMMISSION"
 )
 
+var workloadTransitions = map[contracts.WorkloadStatus]map[WorkloadEvent]contracts.WorkloadStatus{
+	contracts.StatusSubmitted: {
+		EventValidate: contracts.StatusValidated,
+		EventReject:   contracts.StatusRejected,
+	},
+	contracts.StatusValidated: {
+		EventAdmit:  contracts.StatusAdmitted,
+		EventReject: contracts.StatusRejected,
+	},
+	contracts.StatusAdmitted: {
+		EventApply:    contracts.StatusProvisioning,
+		EventActivate: contracts.StatusActive,
+		EventReject:   contracts.StatusRejected,
+	},
+	contracts.StatusProvisioning: {
+		EventReplicasReady: contracts.StatusObservedReady,
+		EventActivate:      contracts.StatusActive,
+		EventDegrade:       contracts.StatusDegraded,
+		EventReject:        contracts.StatusRejected,
+	},
+	contracts.StatusActive: {
+		EventReplicasReady: contracts.StatusObservedReady,
+		EventDegrade:       contracts.StatusDegraded,
+		EventDecommission:  contracts.StatusDecommissioning,
+		EventReject:        contracts.StatusRejected,
+	},
+	contracts.StatusObservedReady: {
+		EventDegrade:      contracts.StatusDegraded,
+		EventDecommission: contracts.StatusDecommissioning,
+		EventReject:       contracts.StatusRejected,
+	},
+	contracts.StatusDegraded: {
+		EventReplicasReady: contracts.StatusObservedReady,
+		EventDecommission:  contracts.StatusDecommissioning,
+		EventReject:        contracts.StatusRejected,
+	},
+	contracts.StatusDecommissioning: {
+		EventCompleteDecommission: contracts.StatusDecommissioned,
+		EventReject:               contracts.StatusDegraded,
+	},
+}
+
 func TransitionWorkloadState(current contracts.WorkloadStatus, event WorkloadEvent) (contracts.WorkloadStatus, error) {
-	switch current {
-	case contracts.StatusSubmitted:
-		switch event {
-		case EventValidate:
-			return contracts.StatusValidated, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusValidated:
-		switch event {
-		case EventAdmit:
-			return contracts.StatusAdmitted, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusAdmitted:
-		switch event {
-		case EventApply:
-			return contracts.StatusProvisioning, nil
-		case EventActivate:
-			return contracts.StatusActive, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusProvisioning:
-		switch event {
-		case EventReplicasReady:
-			return contracts.StatusObservedReady, nil
-		case EventActivate:
-			return contracts.StatusActive, nil
-		case EventDegrade:
-			return contracts.StatusDegraded, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusActive:
-		switch event {
-		case EventReplicasReady:
-			return contracts.StatusObservedReady, nil
-		case EventDegrade:
-			return contracts.StatusDegraded, nil
-		case EventDecommission:
-			return contracts.StatusDecommissioning, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusObservedReady:
-		switch event {
-		case EventDegrade:
-			return contracts.StatusDegraded, nil
-		case EventDecommission:
-			return contracts.StatusDecommissioning, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusDegraded:
-		switch event {
-		case EventReplicasReady:
-			return contracts.StatusObservedReady, nil
-		case EventDecommission:
-			return contracts.StatusDecommissioning, nil
-		case EventReject:
-			return contracts.StatusRejected, nil
-		}
-	case contracts.StatusDecommissioning:
-		switch event {
-		case EventCompleteDecommission:
-			return contracts.StatusDecommissioned, nil
-		case EventReject:
-			return contracts.StatusDegraded, nil
-		}
+	if next, ok := workloadTransitions[current][event]; ok {
+		return next, nil
 	}
 	return current, errors.NewConflictError(fmt.Sprintf("illegal workload transition from %s via %s", current, event))
 }

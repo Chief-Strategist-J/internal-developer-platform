@@ -23,6 +23,16 @@ var (
 )
 
 func ValidateWorkloadCommand(cmd WorkloadProvisionCommand) error {
+	if err := validateWorkloadIdentifiers(cmd); err != nil {
+		return err
+	}
+	if err := validateWorkloadResources(cmd); err != nil {
+		return err
+	}
+	return validateWorkloadOptions(cmd)
+}
+
+func validateWorkloadIdentifiers(cmd WorkloadProvisionCommand) error {
 	if cmd.ID == "" || !rxWorkloadID.MatchString(cmd.ID) {
 		return errors.NewValidationError("id must match alphanumeric identifier format")
 	}
@@ -41,6 +51,10 @@ func ValidateWorkloadCommand(cmd WorkloadProvisionCommand) error {
 	if cmd.Image == "" || !rxImageRef.MatchString(cmd.Image) {
 		return errors.NewValidationError("image must be a valid container image reference")
 	}
+	return nil
+}
+
+func validateWorkloadResources(cmd WorkloadProvisionCommand) error {
 	if cmd.CPURequest != "" && !rxCPUQuantity.MatchString(cmd.CPURequest) {
 		return errors.NewValidationError("cpuRequest format is invalid")
 	}
@@ -56,6 +70,10 @@ func ValidateWorkloadCommand(cmd WorkloadProvisionCommand) error {
 	if cmd.Replicas < 1 || cmd.Replicas > 100 {
 		return errors.NewValidationError("replicas must be between 1 and 100")
 	}
+	return nil
+}
+
+func validateWorkloadOptions(cmd WorkloadProvisionCommand) error {
 	if cmd.IdempotencyKey == "" || len(cmd.IdempotencyKey) > 256 {
 		return errors.NewValidationError("idempotencyKey must be between 1 and 256 characters")
 	}
@@ -68,10 +86,7 @@ func ValidateWorkloadCommand(cmd WorkloadProvisionCommand) error {
 	if cmd.CostCenter != "" && !rxWorkloadID.MatchString(cmd.CostCenter) {
 		return errors.NewValidationError("costCenter must match alphanumeric identifier format")
 	}
-	if err := ValidateOnCallAndRunbook(cmd.IncidentTier, cmd.OnCallPager, cmd.RunbookURL); err != nil {
-		return err
-	}
-	return nil
+	return ValidateOnCallAndRunbook(cmd.IncidentTier, cmd.OnCallPager, cmd.RunbookURL)
 }
 
 func ValidateOnCallAndRunbook(tier IncidentTier, pager, runbookURL string) error {
