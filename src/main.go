@@ -66,277 +66,158 @@ func main() {
 	os.Exit(chassis.Run(describeService(), os.Args[1:], os.Environ()))
 }
 
-func describeService() chassis.ServiceSpec {
-	return chassis.ServiceSpec{
-		Identity: func() chassis.Identity {
-			return chassis.Identity{
-				Name:    "internal-developer-platform",
-				Team:    "platform-core",
-				Tier:    "tier-1",
-				Version: "1.0.0",
-			}
-		},
-		Needs: func() chassis.InfrastructureNeeds {
-			return chassis.InfrastructureNeeds{
-				Database: true,
-				Redis:    true,
-				Producer: false,
-				Consumer: false,
-				Flags:    false,
-			}
-		},
-		DependsOn: func() []chassis.DownstreamDependency {
-			return []chassis.DownstreamDependency{
-				{Name: "kubernetes-api", Criticality: chassis.CriticalitySoft},
-				{Name: "argocd-server", Criticality: chassis.CriticalitySoft},
-			}
-		},
-		Contracts: func() chassis.ServiceContracts {
-			return chassis.ServiceContracts{
-				ApiSchemas:     []string{"contracts/openapi/v1.yaml"},
-				ProducedTopics: nil,
-				ConsumedTopics: nil,
-			}
-		},
-		BuildServices: func(deps chassis.Dependencies) (interface{}, error) {
-			if deps.DB == nil {
-				return nil, fmt.Errorf("database connection is required for production persistence")
-			}
-
-			resConfig := resilience.DefaultResilienceConfig()
-			idempotencyMW := middleware.NewIdempotencyMiddlewareWithStores(deps.DB, deps.Config.Redis.Address, deps.Config.API)
-			rbacMod := rbac.BuildModule(rbac.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-			bindings := app.CapabilityBindings{
-				Authorizer: rbacMod.Authorizer(),
-			}
-			rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer)
-
-			regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
-
-			regimeMod := platformregime.BuildModule(platformregime.ModuleDeps{
-				DB:                    deps.DB,
-				Baseline:              &regimeBaseline,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-			policyMod := policyascode.BuildModule(policyascode.ModuleDeps{
-				DB:                    deps.DB,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			gitopsBridge := bridges.NewGitopsRBACBridge(rbacMod.BridgeProvider())
-			workloadRBACBridge := bridges.NewWorkloadRBACBridge(rbacMod.BridgeProvider())
-			workloadRegimeBridge := bridges.NewWorkloadRegimeBridge(regimeMod.BridgeProvider())
-			workloadPolicyBridge := bridges.NewWorkloadPolicyBridge(policyMod.BridgeProvider())
-			imageSecMod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-			identityRBACBridge := bridges.NewIdentityRBACRevocationBridge(rbacMod.RevocationProvider())
-			identityMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				DirectoryBaseURL:      deps.Config.Identity.DirectoryBaseURL,
-				WIFBaseURL:            deps.Config.Identity.WIFBaseURL,
-				GitHostBaseURL:        deps.Config.Identity.GitHostBaseURL,
-				BearerToken:           deps.Config.Identity.ClientBearerToken,
-				DownstreamRevoker:     identityRBACBridge,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-			workloadImageSecBridge := bridges.NewWorkloadImageSecurityBridge(imageSecMod.BridgeProvider())
-			workloadIdentityBridge := bridges.NewWorkloadIdentityBridge(identityMod.BridgeProvider())
-
-			gitopsMod := gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				ResilienceCfg:         resConfig,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-				TaskLeasePort:         gitopsBridge,
-			})
-			workloadMod := kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				ResilienceCfg:         resConfig,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-				AsyncDriftPort:        workloadRBACBridge,
-				RegimeGuard:           workloadRegimeBridge,
-				PolicyGuard:           workloadPolicyBridge,
-				ImageSecGuard:         workloadImageSecBridge,
-				IdentityGuard:         workloadIdentityBridge,
-			})
-			catalogMod := servicecatalog.BuildModule(servicecatalog.ModuleDeps{
-				DB:                    deps.DB,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-			healthMod := healthchecks.BuildModule()
-			drMod := disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			selfServiceMod := selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
-				DB:                    deps.DB,
-				RedisAddr:             deps.Config.Redis.Address,
-				ResilienceCfg:         resConfig,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			autoscalingMod := autoscaling.BuildModule(autoscaling.ModuleDeps{
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			deploymentDRBridge := bridges.NewDeploymentDRBridge(drMod.BridgeProvider())
-
-			deploymentStrategiesMod := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				ResilienceCfg:         resConfig,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-				DRGuard:               deploymentDRBridge,
-			})
-
-			costCatalogBridge := bridges.NewCostCatalogBridge(catalogMod.BridgeProvider())
-
-			costAllocationMod := costallocation.BuildModule(costallocation.ModuleDeps{
-				DB:                    deps.DB,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-				CatalogBridge:         costCatalogBridge,
-			})
-
-			envMgmtMod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			orchestratorSecurityBridge := bridges.NewOrchestratorImageSecurityBridge(imageSecMod.BridgeProvider())
-			orchestratorIdentityBridge := bridges.NewOrchestratorIdentityBridge(identityMod.BridgeProvider())
-			orchestratorPolicyBridge := bridges.NewOrchestratorPolicyBridge(policyMod.BridgeProvider())
-			orchestratorEcosystemBridge := &bridges.OrchestratorEcosystemBridge{
-				Regime:       regimeMod.BridgeProvider(),
-				DR:           drMod.BridgeProvider(),
-				Health:       healthMod.BridgeProvider(),
-				Catalog:      catalogMod.BridgeProvider(),
-				Environment:  envMgmtMod.BridgeProvider(),
-				Provisioning: selfServiceMod.BridgeProvider(),
-				Workload:     workloadMod.BridgeProvider(),
-				GitOps:       gitopsMod.BridgeProvider(),
-				Strategies:   deploymentStrategiesMod.BridgeProvider(),
-				Autoscaling:  autoscalingMod.BridgeProvider(),
-				Cost:         costAllocationMod.BridgeProvider(),
-			}
-			orchestratorMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
-				DB:                    deps.DB,
-				Config:                deps.Config,
-				ResilienceCfg:         resConfig,
-				SecurityGate:          orchestratorSecurityBridge,
-				PolicyGate:            orchestratorPolicyBridge,
-				IdentityGate:          orchestratorIdentityBridge,
-				Ecosystem:             orchestratorEcosystemBridge,
-				RBACMiddleware:        rbacMW,
-				IdempotencyMiddleware: idempotencyMW,
-			})
-
-			registry := app.NewRegistry(
-				rbacMod,
-				regimeMod,
-				policyMod,
-				gitopsMod,
-				workloadMod,
-				catalogMod,
-				healthMod,
-				drMod,
-				imageSecMod,
-				identityMod,
-				selfServiceMod,
-				autoscalingMod,
-				deploymentStrategiesMod,
-				costAllocationMod,
-				envMgmtMod,
-				orchestratorMod,
-			)
-
-			return &AppServices{
-				Registry:                   registry,
-				Bindings:                   bindings,
-				RBACModule:                 rbacMod,
-				GitOpsModule:               gitopsMod,
-				WorkloadModule:             workloadMod,
-				RegimeModule:               regimeMod,
-				PolicyModule:               policyMod,
-				CatalogModule:              catalogMod,
-				HealthModule:               healthMod,
-				DRModule:                   drMod,
-				ImageSecModule:             imageSecMod,
-				IdentityModule:             identityMod,
-				SelfServiceModule:          selfServiceMod,
-				AutoscalingModule:          autoscalingMod,
-				CostAllocationModule:       costAllocationMod,
-				DeploymentStrategiesModule: deploymentStrategiesMod,
-				EnvironmentMgmtModule:      envMgmtMod,
-				OrchestratorModule:         orchestratorMod,
-			}, nil
-		},
-		RegisterApiRoutes: func(mux *http.ServeMux, services interface{}) {
-			appServices := services.(*AppServices)
-			appServices.RBACModule.RegisterRoutes(mux)
-			appServices.GitOpsModule.RegisterRoutes(mux)
-			appServices.WorkloadModule.RegisterRoutes(mux)
-			appServices.CatalogModule.RegisterRoutes(mux)
-			appServices.RegimeModule.RegisterRoutes(mux)
-			appServices.PolicyModule.RegisterRoutes(mux)
-			appServices.DRModule.RegisterRoutes(mux)
-			appServices.ImageSecModule.RegisterRoutes(mux)
-			appServices.IdentityModule.RegisterRoutes(mux)
-			appServices.SelfServiceModule.RegisterRoutes(mux)
-			appServices.AutoscalingModule.RegisterRoutes(mux)
-			appServices.CostAllocationModule.RegisterRoutes(mux)
-			appServices.DeploymentStrategiesModule.RegisterRoutes(mux)
-			appServices.EnvironmentMgmtModule.RegisterRoutes(mux)
-			appServices.OrchestratorModule.RegisterRoutes(mux)
-			appServices.HealthModule.RegisterPublicRoutes(mux)
-		},
-		RegisterAdminRoutes: func(mux *http.ServeMux, services interface{}) {
-			appServices := services.(*AppServices)
-			appServices.HealthModule.RegisterAdminRoutes(mux)
-		},
-		StartBackgroundWorkers: func(ctx context.Context, services interface{}) {
-			appServices := services.(*AppServices)
-			if appServices.Registry != nil {
-				for _, lc := range appServices.Registry.Lifecycles() {
-					startLifecycle(ctx, lc)
-				}
-			}
-		},
-		ExecuteCommand: func(ctx context.Context, command string, args []string, services interface{}) (int, bool) {
-			appServices := services.(*AppServices)
-			switch command {
-			case "dr-ctl", "dr":
-				return appServices.DRModule.ExecuteCLI(ctx, args), true
-			default:
-				fmt.Fprintf(os.Stderr, "unknown operational command: %s\n", command)
-				return 2, true
-			}
-		},
+func describeService() chassis.ServiceSpec[*AppServices] {
+	return chassis.ServiceSpec[*AppServices]{
+		Identity:               serviceIdentity,
+		Needs:                  serviceNeeds,
+		DependsOn:              serviceDependsOn,
+		Contracts:              serviceContracts,
+		BuildServices:          buildAppServices,
+		RegisterApiRoutes:      registerAppAPIRoutes,
+		RegisterAdminRoutes:    registerAppAdminRoutes,
+		StartBackgroundWorkers: startAppWorkers,
+		ExecuteCommand:         executeAppCommand,
 	}
+}
+
+func serviceIdentity() chassis.Identity {
+	return chassis.Identity{Name: "internal-developer-platform", Team: "platform-core", Tier: "tier-1", Version: "1.0.0"}
+}
+
+func serviceNeeds() chassis.InfrastructureNeeds {
+	return chassis.InfrastructureNeeds{Database: true, Redis: true}
+}
+
+func serviceDependsOn() []chassis.DownstreamDependency {
+	return []chassis.DownstreamDependency{
+		{Name: "kubernetes-api", Criticality: chassis.CriticalitySoft},
+		{Name: "argocd-server", Criticality: chassis.CriticalitySoft},
+	}
+}
+
+func serviceContracts() chassis.ServiceContracts {
+	return chassis.ServiceContracts{ApiSchemas: []string{"contracts/openapi/v1.yaml"}}
+}
+
+func buildAppServices(deps chassis.Dependencies) (*AppServices, error) {
+	if deps.DB == nil {
+		return nil, fmt.Errorf("database connection is required for production persistence")
+	}
+	resConfig := resilience.DefaultResilienceConfig()
+	idempMW := middleware.NewIdempotencyMiddlewareWithStores(deps.DB, deps.Config.Redis.Address, deps.Config.API)
+	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: deps.DB, Config: deps.Config, IdempotencyMiddleware: idempMW})
+	bindings := app.CapabilityBindings{Authorizer: rbacMod.Authorizer()}
+	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer)
+	out := &AppServices{Bindings: bindings, RBACModule: rbacMod}
+	buildCoreDomainModules(deps, resConfig, rbacMW, idempMW, out)
+	buildDeliveryModules(deps, resConfig, rbacMW, idempMW, out)
+	buildOrchestratorModule(deps, resConfig, rbacMW, idempMW, out)
+	out.Registry = buildModuleRegistry(out)
+	return out, nil
+}
+
+func buildCoreDomainModules(deps chassis.Dependencies, resCfg resilience.ResilienceConfig, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) {
+	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
+	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: deps.DB, Baseline: &regimeBaseline, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, DirectoryBaseURL: deps.Config.Identity.DirectoryBaseURL, WIFBaseURL: deps.Config.Identity.WIFBaseURL,
+		GitHostBaseURL: deps.Config.Identity.GitHostBaseURL, BearerToken: deps.Config.Identity.ClientBearerToken,
+		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
+	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.HealthModule = healthchecks.BuildModule()
+	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+}
+
+func buildDeliveryModules(deps chassis.Dependencies, resCfg resilience.ResilienceConfig, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) {
+	out.GitOpsModule = gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		TaskLeasePort: bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
+	})
+	out.WorkloadModule = kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		AsyncDriftPort: bridges.NewWorkloadRBACBridge(out.RBACModule.BridgeProvider()), RegimeGuard: bridges.NewWorkloadRegimeBridge(out.RegimeModule.BridgeProvider()),
+		PolicyGuard: bridges.NewWorkloadPolicyBridge(out.PolicyModule.BridgeProvider()), ImageSecGuard: bridges.NewWorkloadImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		IdentityGuard: bridges.NewWorkloadIdentityBridge(out.IdentityModule.BridgeProvider()),
+	})
+	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
+		DB: deps.DB, RedisAddr: deps.Config.Redis.Address, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
+	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		DRGuard: bridges.NewDeploymentDRBridge(out.DRModule.BridgeProvider()),
+	})
+	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
+		DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+	})
+	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+}
+
+func buildOrchestratorModule(deps chassis.Dependencies, resCfg resilience.ResilienceConfig, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) {
+	eco := &bridges.OrchestratorEcosystemBridge{
+		Regime: out.RegimeModule.BridgeProvider(), DR: out.DRModule.BridgeProvider(), Health: out.HealthModule.BridgeProvider(),
+		Catalog: out.CatalogModule.BridgeProvider(), Environment: out.EnvironmentMgmtModule.BridgeProvider(),
+		Provisioning: out.SelfServiceModule.BridgeProvider(), Workload: out.WorkloadModule.BridgeProvider(),
+		GitOps: out.GitOpsModule.BridgeProvider(), Strategies: out.DeploymentStrategiesModule.BridgeProvider(),
+		Autoscaling: out.AutoscalingModule.BridgeProvider(), Cost: out.CostAllocationModule.BridgeProvider(),
+	}
+	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg,
+		SecurityGate: bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
+		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
+		Ecosystem:    eco, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
+}
+
+func buildModuleRegistry(s *AppServices) *app.Registry {
+	return app.NewRegistry(
+		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
+		s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.OrchestratorModule,
+	)
+}
+
+func registerAppAPIRoutes(mux *http.ServeMux, s *AppServices) {
+	s.RBACModule.RegisterRoutes(mux)
+	s.GitOpsModule.RegisterRoutes(mux)
+	s.WorkloadModule.RegisterRoutes(mux)
+	s.CatalogModule.RegisterRoutes(mux)
+	s.RegimeModule.RegisterRoutes(mux)
+	s.PolicyModule.RegisterRoutes(mux)
+	s.DRModule.RegisterRoutes(mux)
+	s.ImageSecModule.RegisterRoutes(mux)
+	s.IdentityModule.RegisterRoutes(mux)
+	s.SelfServiceModule.RegisterRoutes(mux)
+	s.AutoscalingModule.RegisterRoutes(mux)
+	s.CostAllocationModule.RegisterRoutes(mux)
+	s.DeploymentStrategiesModule.RegisterRoutes(mux)
+	s.EnvironmentMgmtModule.RegisterRoutes(mux)
+	s.OrchestratorModule.RegisterRoutes(mux)
+	s.HealthModule.RegisterPublicRoutes(mux)
+}
+
+func registerAppAdminRoutes(mux *http.ServeMux, s *AppServices) {
+	s.HealthModule.RegisterAdminRoutes(mux)
+}
+
+func startAppWorkers(ctx context.Context, s *AppServices) {
+	if s.Registry != nil {
+		for _, lc := range s.Registry.Lifecycles() {
+			startLifecycle(ctx, lc)
+		}
+	}
+}
+
+func executeAppCommand(ctx context.Context, command string, args []string, s *AppServices) (int, bool) {
+	if command == "dr-ctl" || command == "dr" {
+		return s.DRModule.ExecuteCLI(ctx, args), true
+	}
+	fmt.Fprintf(os.Stderr, "unknown operational command: %s\n", command)
+	return 2, true
 }
 
 func startLifecycle(ctx context.Context, lc kernel.Lifecycle) {

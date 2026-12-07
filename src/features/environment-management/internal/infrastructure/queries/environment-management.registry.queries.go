@@ -196,4 +196,32 @@ const (
 
 	QueryMarkOutboxPublished = `
 		UPDATE environment_management.outbox SET published_at = $2 WHERE id = $1`
+
+	QuerySetCurrentTenant = `SELECT set_config('app.current_tenant', $1, true)`
+
+	QueryUpsertTenantProject = `
+		INSERT INTO environment_management.tenant_projects (
+			id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
+			onboarding_mode, status, enabled_apis, error_message
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
+		ON CONFLICT (tenant_id, gcp_project_id)
+		DO UPDATE SET status = EXCLUDED.status, enabled_apis = EXCLUDED.enabled_apis,
+		              error_message = EXCLUDED.error_message,
+		              version = environment_management.tenant_projects.version + 1, updated_at = NOW()`
+
+	QueryInsertOnboardingTransition = `
+		INSERT INTO environment_management.project_onboarding_transitions (
+			id, tenant_id, project_record_id, from_status, to_status, reason
+		) VALUES ($1,$2,$3,$4,$5,$6)`
+
+	QueryGetTenantProject = `
+		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
+		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
+		FROM environment_management.tenant_projects
+		WHERE tenant_id = $1 AND gcp_project_id = $2 LIMIT 1`
+
+	QueryListTenantProjects = `
+		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
+		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
+		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`
 )
