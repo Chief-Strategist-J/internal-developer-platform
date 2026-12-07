@@ -250,7 +250,7 @@ func (f *failingIntentLedger) RecordIntent(_ context.Context, _ contracts.Provis
 	return errors.NewInternalError("ledger unavailable")
 }
 
-func (f *failingIntentLedger) RecordOutcome(_ context.Context, _ string, _ int, _ string, _ string, _ string) error {
+func (f *failingIntentLedger) RecordOutcome(_ context.Context, _ contracts.OutcomeRecordSpec) error {
 	return nil
 }
 
@@ -288,11 +288,11 @@ func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected RecordIntent error: %v", err)
 	}
-	staleErr := ledger.RecordOutcome(context.Background(), "intent-fence-01", 1, "READY", "cluster-fence-01", "")
+	staleErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: "intent-fence-01", Attempt: 1, Status: "READY", OutcomeID: "cluster-fence-01"})
 	if !errors.IsConflictError(staleErr) {
 		t.Fatalf("expected conflict error for stale attempt 1, got: %v", staleErr)
 	}
-	if okErr := ledger.RecordOutcome(context.Background(), "intent-fence-01", 2, "READY", "cluster-fence-01", ""); okErr != nil {
+	if okErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: "intent-fence-01", Attempt: 2, Status: "READY", OutcomeID: "cluster-fence-01"}); okErr != nil {
 		t.Fatalf("expected attempt 2 to succeed, got: %v", okErr)
 	}
 }

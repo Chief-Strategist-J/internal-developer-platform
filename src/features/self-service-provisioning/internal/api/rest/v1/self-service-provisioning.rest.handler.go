@@ -65,28 +65,32 @@ func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *ht
 		ctx = observability.WithTenantID(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
 		if clusterID == "" {
-			clusters, listErr := h.svc.ListClusters(ctx, meta.TenantID)
-			if listErr != nil {
-				middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
-				return listErr
-			}
-			middleware.WriteSuccessEnvelope(w, r, http.StatusOK, clusters)
-			return nil
+			return h.listClusters(w, r, ctx, meta.TenantID)
 		}
 		rec, err := h.svc.GetCluster(ctx, clusterID)
 		if err != nil {
-			observability.GetLogger().Warn(ctx, "cluster not found",
-				observability.String("error.type", constants.ErrCodeNotFound),
-				observability.Int("http.status_code", http.StatusNotFound),
-				observability.String("cluster_id", clusterID),
-				observability.String("error", err.Error()),
-			)
+			observability.GetLogger().Warn(ctx, "cluster not found", observability.String("error.type", constants.ErrCodeNotFound), observability.Int("http.status_code", http.StatusNotFound), observability.String("cluster_id", clusterID), observability.String("error", err.Error()))
 			middleware.WriteProblem(w, r, http.StatusNotFound, constants.ErrCodeNotFound, err.Error())
 			return err
 		}
 		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, rec)
 		return nil
 	})
+}
+
+func (h *SelfServiceProvisioningHandler) listClusters(w http.ResponseWriter, r *http.Request, ctx context.Context, tenantID string) error {
+	clusters, listErr := h.svc.ListClusters(ctx, tenantID)
+	if listErr != nil {
+		middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
+		return listErr
+	}
+	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), clusters, func(c contracts.ClusterRecord) string { return c.Spec.ClusterID }, middleware.BuildFilterHash("tenantId="+tenantID))
+	if pErr != nil {
+		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+		return pErr
+	}
+	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
+	return nil
 }
 
 func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, r *http.Request) {

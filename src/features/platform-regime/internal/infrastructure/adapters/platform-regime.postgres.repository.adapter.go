@@ -12,10 +12,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -28,124 +33,149 @@ func NewPostgresPlatformRegimeRepositoryAdapter(db *sql.DB) *PostgresPlatformReg
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) Save(ctx context.Context, record contracts.PlatformRegimePolicyRecord) error {
-	return observability.WithSpan(ctx, "postgres.regime.save", func(ctx context.Context) error {
-		regionsJSON, err := json.Marshal(record.DataResidencyRegions)
+	start := time.Now()
+	err := instrument.ClientSpan(ctx, "db.insert platform_regime_policies", func(ctx context.Context) error {
+		if err := p.ensureReady(ctx, "INSERT", record.TenantID); err != nil {
+			return err
+		}
+		regionsJSON, err := marshalResidencyRegions(record.DataResidencyRegions)
 		if err != nil {
-			return errors.NewInternalError("failed to serialize data residency regions", err)
+			return err
 		}
-
-		tx, err := p.db.BeginTx(ctx, nil)
-		if err != nil {
-			return errors.NewInternalError("failed to begin transaction", err)
-		}
-		defer func() {
-			_ = tx.Rollback()
-		}()
-
-		_, err = tx.ExecContext(
-			ctx,
-			queries.FlowInsertRegimePolicy,
-			record.ID,
-			record.PublicID,
-			record.TenantID,
-			record.Source,
-			record.ExternalID,
-			record.CorrelationID,
-			record.Jurisdiction,
-			record.AuditRetentionDays,
-			regionsJSON,
-			record.KMSKeyCustodyMode,
-			record.RTOMinutesTier0,
-			record.RPOMinutesTier0,
-			record.RTOMinutesTier1,
-			record.RPOMinutesTier1,
-			record.ClusterMode,
-			record.PrimaryRegionCount,
-			record.StandbyRegionCount,
-			record.TenantIsolationMode,
-			record.Status,
-			record.Version,
-			record.CreatedAt,
-			record.UpdatedAt,
-		)
-		if err != nil {
-			return errors.NewConflictError("failed to insert platform regime record: " + err.Error())
-		}
-
-		if record.Status == contracts.RegimeStatusActive {
-			_, err = tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID)
-			if err != nil {
-				return errors.NewInternalError("failed to supersede previous active regime", err)
-			}
-		}
-
-		if err := tx.Commit(); err != nil {
-			return errors.NewInternalError("failed to commit transaction", err)
-		}
-
-		return nil
+		return p.saveInTx(ctx, record, regionsJSON)
 	})
+	recordDBTelemetry("save", start, err)
+	return err
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) GetActive(ctx context.Context, tenantID string) (*contracts.PlatformRegimePolicyRecord, error) {
-	return observability.RunTraced(ctx, "postgres.regime.get_active", func(ctx context.Context) (*contracts.PlatformRegimePolicyRecord, error) {
+	start := time.Now()
+	rec, err := instrument.ClientSpanResult(ctx, "db.select platform_regime_policies.active", func(ctx context.Context) (*contracts.PlatformRegimePolicyRecord, error) {
+		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
+			return nil, err
+		}
 		row := p.db.QueryRowContext(ctx, queries.FlowSelectActiveRegime, tenantID)
 		return scanRegimeRecord(row)
 	})
+	recordDBTelemetry("get_active", start, err)
+	return rec, err
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) GetByID(ctx context.Context, tenantID string, id string) (*contracts.PlatformRegimePolicyRecord, error) {
-	return observability.RunTraced(ctx, "postgres.regime.get_by_id", func(ctx context.Context) (*contracts.PlatformRegimePolicyRecord, error) {
+	start := time.Now()
+	rec, err := instrument.ClientSpanResult(ctx, "db.select platform_regime_policies.by_id", func(ctx context.Context) (*contracts.PlatformRegimePolicyRecord, error) {
+		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
+			return nil, err
+		}
 		row := p.db.QueryRowContext(ctx, queries.FlowSelectRegimeByID, tenantID, id)
 		return scanRegimeRecord(row)
 	})
+	recordDBTelemetry("get_by_id", start, err)
+	return rec, err
 }
 
-type scannable interface {
-	Scan(dest ...interface{}) error
+func (p *PostgresPlatformRegimeRepositoryAdapter) ensureReady(ctx context.Context, op string, tenantID string) error {
+	instrument.SetAttrs(ctx,
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", op),
+		attribute.String("db.sql.table", "platform_regime.platform_regime_policies"),
+		attribute.String("tenant.id", tenantID),
+	)
+	if p == nil || p.db == nil {
+		return errors.NewDownstreamUnavailableError("postgres regime repository unavailable: fail-closed")
+	}
+	return resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 0)
 }
 
-func scanRegimeRecord(row scannable) (*contracts.PlatformRegimePolicyRecord, error) {
+func recordDBTelemetry(op string, start time.Time, err error) {
+	if err != nil && !errors.IsNotFoundError(err) {
+		observability.RecordIntegrationCall("platform-regime.postgres", op, "error", "unavailable", time.Since(start))
+		return
+	}
+	observability.RecordIntegrationCall("platform-regime.postgres", op, "success", "", time.Since(start))
+}
+
+func marshalResidencyRegions(regions []string) ([]byte, error) {
+	regionsJSON, err := json.Marshal(regions)
+	if err != nil {
+		return nil, errors.NewInternalError("failed to serialize data residency regions", err)
+	}
+	return regionsJSON, nil
+}
+
+func (p *PostgresPlatformRegimeRepositoryAdapter) saveInTx(ctx context.Context, record contracts.PlatformRegimePolicyRecord, regionsJSON []byte) error {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.NewInternalError("failed to begin transaction", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := execInsertRegimePolicy(ctx, tx, record, regionsJSON); err != nil {
+		return err
+	}
+	if err := supersedePreviousActive(ctx, tx, record); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.NewInternalError("failed to commit transaction", err)
+	}
+	return nil
+}
+
+func execInsertRegimePolicy(ctx context.Context, tx *sql.Tx, record contracts.PlatformRegimePolicyRecord, regionsJSON []byte) error {
+	_, err := tx.ExecContext(ctx, queries.FlowInsertRegimePolicy,
+		record.ID, record.PublicID, record.TenantID, record.Source, record.ExternalID, record.CorrelationID,
+		record.Jurisdiction, record.AuditRetentionDays, regionsJSON, record.KMSKeyCustodyMode,
+		record.RTOMinutesTier0, record.RPOMinutesTier0, record.RTOMinutesTier1, record.RPOMinutesTier1,
+		record.ClusterMode, record.PrimaryRegionCount, record.StandbyRegionCount, record.TenantIsolationMode,
+		record.Status, record.Version, record.CreatedAt, record.UpdatedAt,
+	)
+	if err != nil {
+		return errors.NewConflictError("failed to insert platform regime record: " + err.Error())
+	}
+	return nil
+}
+
+func supersedePreviousActive(ctx context.Context, tx *sql.Tx, record contracts.PlatformRegimePolicyRecord) error {
+	if record.Status != contracts.RegimeStatusActive {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID); err != nil {
+		return errors.NewInternalError("failed to supersede previous active regime", err)
+	}
+	return nil
+}
+
+func scanRegimeRecord(row *sql.Row) (*contracts.PlatformRegimePolicyRecord, error) {
 	var rec contracts.PlatformRegimePolicyRecord
 	var regionsRaw []byte
-
 	err := row.Scan(
-		&rec.ID,
-		&rec.PublicID,
-		&rec.TenantID,
-		&rec.Source,
-		&rec.ExternalID,
-		&rec.CorrelationID,
-		&rec.Jurisdiction,
-		&rec.AuditRetentionDays,
-		&regionsRaw,
-		&rec.KMSKeyCustodyMode,
-		&rec.RTOMinutesTier0,
-		&rec.RPOMinutesTier0,
-		&rec.RTOMinutesTier1,
-		&rec.RPOMinutesTier1,
-		&rec.ClusterMode,
-		&rec.PrimaryRegionCount,
-		&rec.StandbyRegionCount,
-		&rec.TenantIsolationMode,
-		&rec.Status,
-		&rec.Version,
-		&rec.CreatedAt,
-		&rec.UpdatedAt,
+		&rec.ID, &rec.PublicID, &rec.TenantID, &rec.Source, &rec.ExternalID, &rec.CorrelationID,
+		&rec.Jurisdiction, &rec.AuditRetentionDays, &regionsRaw, &rec.KMSKeyCustodyMode,
+		&rec.RTOMinutesTier0, &rec.RPOMinutesTier0, &rec.RTOMinutesTier1, &rec.RPOMinutesTier1,
+		&rec.ClusterMode, &rec.PrimaryRegionCount, &rec.StandbyRegionCount, &rec.TenantIsolationMode,
+		&rec.Status, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
-		return nil, errors.NewNotFoundError("platform regime policy not found")
-	}
 	if err != nil {
-		return nil, errors.NewInternalError("failed to scan regime policy row", err)
+		return nil, mapRegimeScanError(err)
 	}
-
-	if len(regionsRaw) > 0 {
-		var regions []string
-		if err := json.Unmarshal(regionsRaw, &regions); err == nil {
-			rec.DataResidencyRegions = regions
-		}
-	}
-
+	rec.DataResidencyRegions = decodeResidencyRegions(regionsRaw)
 	return &rec, nil
+}
+
+func mapRegimeScanError(err error) error {
+	if err == sql.ErrNoRows {
+		return errors.NewNotFoundError("platform regime policy not found")
+	}
+	return errors.NewInternalError("failed to scan regime policy row", err)
+}
+
+func decodeResidencyRegions(regionsRaw []byte) []string {
+	if len(regionsRaw) == 0 {
+		return nil
+	}
+	var regions []string
+	if err := json.Unmarshal(regionsRaw, &regions); err == nil {
+		return regions
+	}
+	return nil
 }

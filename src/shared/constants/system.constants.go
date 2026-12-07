@@ -40,10 +40,12 @@ const (
 	CORSAllowHeadersValue = "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, X-Request-Id, X-Correlation-Id"
 	CORSAllowMethodsValue = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
-	EndpointHealthz     = "/healthz"
-	EndpointReadyz      = "/readyz"
-	EndpointHealthLive  = "/health/live"
-	EndpointHealthReady = "/health/ready"
+	EndpointHealthz      = "/healthz"
+	EndpointLivez        = "/livez"
+	EndpointReadyz       = "/readyz"
+	EndpointHealthLive   = "/health/live"
+	EndpointHealthReady  = "/health/ready"
+	EndpointHealthSystem = "/api/v1/health"
 
 	IdempotencyStateInProgress          = "in_progress"
 	IdempotencyStateCompleted           = "completed"

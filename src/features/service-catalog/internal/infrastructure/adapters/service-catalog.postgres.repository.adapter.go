@@ -32,22 +32,10 @@ func NewPostgresServiceCatalogAdapter(db *sql.DB) *PostgresServiceCatalogAdapter
 
 func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tenantID string, id string) (*catalogContracts.ServiceDescriptor, error) {
 	return observability.RunTraced(ctx, "postgres.catalog.get_by_id", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
-		var (
-			svc       catalogContracts.ServiceDescriptor
-			createdAt time.Time
-			updatedAt time.Time
-		)
-
+		var svc catalogContracts.ServiceDescriptor
+		var createdAt, updatedAt time.Time
 		err := a.db.QueryRowContext(ctx, catalogQueries.FlowSelectServiceDescriptorByID, tenantID, id).Scan(
-			&svc.ID,
-			&svc.TenantID,
-			&svc.Name,
-			&svc.Owner,
-			&svc.Lifecycle,
-			&svc.Status,
-			&svc.Version,
-			&createdAt,
-			&updatedAt,
+			&svc.ID, &svc.TenantID, &svc.Name, &svc.Owner, &svc.Lifecycle, &svc.Status, &svc.Version, &createdAt, &updatedAt,
 		)
 		if err != nil {
 			if err == sql.ErrNoRows {
@@ -55,7 +43,6 @@ func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tena
 			}
 			return nil, fmt.Errorf("database query error: %w", err)
 		}
-
 		svc.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		svc.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 		return &svc, nil
@@ -65,32 +52,26 @@ func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tena
 func (a *PostgresServiceCatalogAdapter) RegisterService(ctx context.Context, service *catalogContracts.ServiceDescriptor) error {
 	return observability.WithSpan(ctx, "postgres.catalog.register", func(ctx context.Context) error {
 		now := time.Now().UTC()
-		service.CreatedAt = now.Format(time.RFC3339)
-		service.UpdatedAt = now.Format(time.RFC3339)
+		service.CreatedAt, service.UpdatedAt = now.Format(time.RFC3339), now.Format(time.RFC3339)
 		if service.Version == 0 {
 			service.Version = 1
 		}
-
 		_, err := a.db.ExecContext(ctx, catalogQueries.FlowInsertServiceDescriptor,
-			service.ID,
-			service.TenantID,
-			service.Name,
-			service.Owner,
-			service.Lifecycle,
-			service.Status,
-			service.Version,
-			now,
-			now,
+			service.ID, service.TenantID, service.Name, service.Owner, service.Lifecycle, service.Status, service.Version, now, now,
 		)
-		if err != nil {
-			if pqErr, ok := err.(*pq.Error); ok && pqErr.Code == "23505" {
-				return errors.NewConflictError("service already exists in catalog")
-			}
-			if strings.Contains(err.Error(), "duplicate key value") || strings.Contains(err.Error(), "unique constraint") {
-				return errors.NewConflictError("service already exists in catalog")
-			}
-			return fmt.Errorf("failed to insert service descriptor into postgres: %w", err)
-		}
-		return nil
+		return mapServiceCatalogSQLError(err)
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", service.TenantID), attribute.String("service_id", service.ID))
+}
+
+func mapServiceCatalogSQLError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if pqErr, ok := err.(*pq.Error); ok && pqErr.Code == "23505" {
+		return errors.NewConflictError("service already exists in catalog")
+	}
+	if strings.Contains(err.Error(), "duplicate key value") || strings.Contains(err.Error(), "unique constraint") {
+		return errors.NewConflictError("service already exists in catalog")
+	}
+	return fmt.Errorf("failed to insert service descriptor into postgres: %w", err)
 }
