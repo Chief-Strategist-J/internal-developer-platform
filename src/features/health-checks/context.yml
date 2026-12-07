@@ -27,3 +27,33 @@ tiers: []
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: system_health_report
+    owner_feature: health-checks
+    nature: value
+    schema: none
+    tenancy: global-reference
+    distribution: local
+    history: event-log
+    consistency_boundary: system_health_report
+    fields:
+      - name: status
+        type: string
+        null: no
+        default: none
+        normalize: trim
+        constraints: [health_checks_status_ck]
+        mutability: immutable
+        data_class: internal
+      - name: components
+        type: ComponentHealth[]
+        null: no
+        default: none
+        normalize: none
+        constraints: [health_checks_components_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Overall system health degrades or fails closed whenever any critical dependency probe fails liveness or readiness checks (HC-01)"
+        enforced_by: EvaluateSystemHealth

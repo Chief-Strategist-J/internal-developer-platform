@@ -46,3 +46,161 @@ tiers: [rules, machine, workflow]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: dr_plans
+    owner_feature: disaster-recovery
+    criticality: critical
+    nature: entity
+    schema: disaster_recovery
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: dr_plans
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: "gen_random_uuid()"
+        normalize: none
+        constraints: [dr_plans_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_plans_pk]
+        mutability: immutable
+        data_class: internal
+      - name: topology
+        type: text
+        null: no
+        default: "'WARM_STANDBY'"
+        normalize: trim
+        constraints: [dr_plans_topology_fk]
+        mutability: mutable
+        data_class: internal
+      - name: target_rto_seconds
+        type: integer
+        null: no
+        default: "300"
+        normalize: none
+        constraints: [dr_plans_rto_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Primary and DR regions must differ with positive bounded RTO/RPO budgets before failover eligibility (DR-01)"
+        enforced_by: dr_plans_regions_ck
+  - entity: dr_fencing_epochs
+    owner_feature: disaster-recovery
+    criticality: critical
+    nature: entity
+    schema: disaster_recovery
+    tenancy: global-reference
+    distribution: local
+    history: temporal
+    consistency_boundary: dr_fencing_epochs
+    fields:
+      - name: dataset_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [dr_fencing_dataset_ck]
+        mutability: immutable
+        data_class: internal
+      - name: authority
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_fencing_authority_ck]
+        mutability: mutable
+        data_class: internal
+      - name: epoch
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [dr_fencing_epoch_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Split-brain authority transitions increment monotonic epoch tokens and fail-closed against stale writers (P0-12)"
+        enforced_by: dr_fencing_authority_ck
+  - entity: dr_failover_operations
+    owner_feature: disaster-recovery
+    criticality: critical
+    nature: ledger
+    schema: disaster_recovery
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: dr_plans
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: "gen_random_uuid()"
+        normalize: none
+        constraints: [dr_failover_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_failover_pk]
+        mutability: immutable
+        data_class: internal
+      - name: plan_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_failover_plan_fk]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_failover_state_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Production failovers require approved dr_incidents linkage and recorded initiator/approver separation (DR-02)"
+        enforced_by: FLOW_CHECK_DR_FAILOVER_INCIDENT
+  - entity: dr_breakglass_grants
+    owner_feature: disaster-recovery
+    criticality: critical
+    nature: entity
+    schema: disaster_recovery
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: dr_breakglass_grants
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: "gen_random_uuid()"
+        normalize: none
+        constraints: [dr_breakglass_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [dr_breakglass_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Time-bounded DR breakglass grants require requester distinct from approver and automatic expiry enforcement (DR-03)"
+        enforced_by: dr_breakglass_pk

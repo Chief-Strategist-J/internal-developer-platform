@@ -44,3 +44,103 @@ deviations:
     reason: "Persistence and ingress are deliberately not in this slice: the repository port has only the memory adapter until the Postgres adapter and its migrations land; no route is mounted"
 
 waivers: []
+
+entities:
+  - entity: allocation_runs
+    owner_feature: cost-allocation
+    criticality: critical
+    nature: entity
+    schema: cost_allocation
+    tenancy: global-reference
+    distribution: local
+    history: ledger
+    consistency_boundary: allocation_runs
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [allocation_runs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(40)
+        null: no
+        default: "carun_generated"
+        normalize: none
+        constraints: [allocation_runs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: invoice_month
+        type: char(7)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [allocation_runs_month_ck]
+        mutability: immutable
+        data_class: internal
+      - name: inputs_hash
+        type: char(64)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [allocation_runs_inputs_hash_ck]
+        mutability: immutable
+        data_class: internal
+      - name: result_hash
+        type: char(64)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [allocation_runs_result_hash_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Allocated minor totals plus difference_minor reconcile deterministically to invoice_minor for each invoice_month (CA-01)"
+        enforced_by: FLOW_CHECK_ALLOCATION_RUNS_RECONCILE
+  - entity: statement_lines
+    owner_feature: cost-allocation
+    criticality: critical
+    nature: ledger
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: allocation_runs
+    fields:
+      - name: run_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [statement_lines_run_fk]
+        mutability: immutable
+        data_class: internal
+      - name: line_no
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [statement_lines_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [statement_lines_pk]
+        mutability: immutable
+        data_class: internal
+      - name: net_minor
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [statement_lines_currency_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Each statement line belongs to an immutable allocation run keyed by (run_id, line_no) with tenant isolation (CA-02)"
+        enforced_by: statement_lines_run_fk

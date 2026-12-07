@@ -23,6 +23,109 @@ for feat in active_features:
     ctx_path = os.path.join(feat, "context.yml")
     if not os.path.isfile(ctx_path) or os.path.getsize(ctx_path) == 0:
         violations.append(f"DC-10: {ctx_path} missing or empty")
+        continue
+    ctx_lines = open(ctx_path, encoding="utf-8").read().splitlines()
+    in_entities = False
+    cur_entity = None
+    entity_count = 0
+    ent_crit = False
+    ent_hist = ""
+    section = ""
+    cur_field = None
+    field_keys = set()
+    cur_inv_text = False
+    cur_inv_enforcer = False
+    has_inv_text = False
+    req_field_keys = {"type", "null", "default", "normalize", "constraints", "mutability", "data_class"}
+
+    def flush_field():
+        if cur_field is not None:
+            missing = sorted(req_field_keys - field_keys)
+            if missing:
+                violations.append(f"DC-11: {ctx_path} {cur_entity}.{cur_field} missing {missing}")
+
+    def flush_inv():
+        if cur_inv_text and not cur_inv_enforcer:
+            violations.append(f"DC-12: {ctx_path} entity '{cur_entity}' invariant missing enforced_by")
+
+    def flush_entity():
+        flush_field()
+        flush_inv()
+        if cur_entity is not None:
+            if not has_inv_text:
+                violations.append(f"DC-12: {ctx_path} entity '{cur_entity}' missing invariants")
+            if ent_crit and ent_hist == "current-only":
+                violations.append(f"DC-18: {ctx_path} critical entity '{cur_entity}' cannot use history: current-only")
+
+    for line in ctx_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            if in_entities:
+                flush_entity()
+                cur_entity = None
+                cur_field = None
+                cur_inv_text = False
+                in_entities = False
+            if stripped == "entities:":
+                in_entities = True
+            elif stripped == "entities: []":
+                violations.append(f"DC-10: {ctx_path} entities list cannot be empty")
+            continue
+        if in_entities:
+            m_ent = re.match(r"^\s{2}-\s+entity:\s*(.+)$", line)
+            if m_ent:
+                flush_entity()
+                cur_entity = m_ent.group(1).strip().strip('"\'')
+                entity_count += 1
+                ent_crit = False
+                ent_hist = ""
+                section = ""
+                cur_field = None
+                field_keys = set()
+                cur_inv_text = False
+                cur_inv_enforcer = False
+                has_inv_text = False
+                continue
+            if cur_entity is not None:
+                if indent == 4:
+                    flush_field()
+                    flush_inv()
+                    cur_field = None
+                    cur_inv_text = False
+                    if stripped.startswith("criticality:"):
+                        ent_crit = stripped.split(":", 1)[1].strip().strip('"\'') == "critical"
+                    elif stripped.startswith("history:"):
+                        ent_hist = stripped.split(":", 1)[1].strip().strip('"\'')
+                    if stripped == "fields:":
+                        section = "fields"
+                    elif stripped == "invariants:":
+                        section = "invariants"
+                    else:
+                        section = ""
+                elif section == "fields":
+                    m_fld = re.match(r"^\s{6}-\s+name:\s*(.+)$", line)
+                    if m_fld:
+                        flush_field()
+                        cur_field = m_fld.group(1).strip().strip('"\'')
+                        field_keys = set()
+                    elif cur_field is not None and indent == 8 and ":" in stripped:
+                        field_keys.add(stripped.split(":", 1)[0].strip().strip('"\''))
+                elif section == "invariants":
+                    if stripped.startswith("- text:"):
+                        flush_inv()
+                        cur_inv_text = True
+                        cur_inv_enforcer = False
+                        has_inv_text = True
+                    elif cur_inv_text and indent == 8 and stripped.startswith("enforced_by:"):
+                        if stripped.split(":", 1)[1].strip().strip('"\''):
+                            cur_inv_enforcer = True
+    if in_entities:
+        flush_entity()
+    if entity_count == 0:
+        violations.append(f"DC-10: {ctx_path} missing populated entities section")
 
 if not os.path.isfile("integrations.yml") or os.path.getsize("integrations.yml") == 0:
     violations.append("I-01: integrations.yml missing or empty")
@@ -86,18 +189,60 @@ if not os.path.isfile("contracts/openapi/v1.yaml") or os.path.getsize("contracts
     violations.append("OpenAPI: contracts/openapi/v1.yaml missing or empty")
 
 sql_guards = [
-    ("src/features/identity-integration/database/migrations/20261202160000_create_identity_integration_schema.up.sql", True),
-    ("src/features/image-security/database/migrations/20261130163000_upgrade_image_security_v2.up.sql", False),
-    ("src/features/image-security/database/migrations/20261202140000_add_vex_and_quarantine.up.sql", True),
+    ("src/features/identity-integration/database/migrations/20261202160000_create_identity_integration_schema.up.sql", True, True, False),
+    ("src/features/image-security/database/migrations/20261130163000_upgrade_image_security_v2.up.sql", False, True, False),
+    ("src/features/image-security/database/migrations/20261202140000_add_vex_and_quarantine.up.sql", True, True, False),
+    ("src/features/environment-management/database/migrations/20261207132000_replace_em_transitions_cascade.up.sql", False, True, True),
+    ("src/features/environment-management/database/migrations/20261207132050_force_em_tenant_projects_rls.up.sql", False, True, True),
+    ("src/features/role-based-access-control/database/migrations/20261207132100_replace_rbac_user_bindings_cascade.up.sql", False, False, True),
+    ("src/features/role-based-access-control/database/migrations/20261207132200_replace_rbac_role_hierarchy_cascade.up.sql", False, False, True),
 ]
-for sql_path, require_pk in sql_guards:
+for sql_path, require_pk, require_rls, require_bundle in sql_guards:
+    if not os.path.isfile(sql_path):
+        violations.append(f"SQL: missing required migration {sql_path}")
+        continue
     sql = open(sql_path, encoding="utf-8").read()
-    if require_pk and "PRIMARY KEY (tenant_id, id)" not in sql:
+    sql_code = re.sub(r"--[^\n]*", "", re.sub(r"/\*.*?\*/", "", sql, flags=re.S))
+    if require_pk and "PRIMARY KEY (tenant_id, id)" not in sql_code:
         violations.append(f"DC-17: {sql_path} missing PRIMARY KEY (tenant_id, id)")
-    if "FORCE ROW LEVEL SECURITY" not in sql:
+    if require_rls and "FORCE ROW LEVEL SECURITY" not in sql_code:
         violations.append(f"DC-72: {sql_path} missing FORCE ROW LEVEL SECURITY")
-    if "ON DELETE CASCADE" in sql:
+    if "ON DELETE CASCADE" in sql_code.upper():
         violations.append(f"DC-18: {sql_path} contains forbidden ON DELETE CASCADE")
+    if require_bundle:
+        down_path = sql_path[:-7] + ".down.sql"
+        if not os.path.isfile(down_path) or os.path.getsize(down_path) == 0:
+            violations.append(f"DC-117: missing or empty companion {down_path}")
+        if "SET lock_timeout" not in sql_code or "SET statement_timeout" not in sql_code:
+            violations.append(f"DC-117: {sql_path} missing lock_timeout/statement_timeout")
+        if "-- lock_impact:" not in sql or "-- replica_impact:" not in sql or "-- compatibility:" not in sql:
+            violations.append(f"DC-117: {sql_path} missing lock_impact/replica_impact/compatibility metadata")
+        if "NOT VALID" not in sql_code and "FORCE ROW LEVEL SECURITY" not in sql_code:
+            violations.append(f"DC-118: {sql_path} missing NOT VALID lock-safe FK recipe")
+
+for feat in active_features:
+    ups = sorted(glob.glob(f"{feat}/database/migrations/*.up.sql"))
+    active_cascades = {}
+    for u in ups:
+        base = os.path.basename(u)
+        ts = base.split("_", 1)[0]
+        sql = open(u, encoding="utf-8").read()
+        sql_code = re.sub(r"--[^\n]*", "", re.sub(r"/\*.*?\*/", "", sql, flags=re.S))
+        if ts >= "20261207000000" and "ON DELETE CASCADE" in sql_code.upper():
+            violations.append(f"DC-18: new migration {u} contains forbidden ON DELETE CASCADE")
+        for m in re.finditer(r"CREATE TABLE(?:\s+IF NOT EXISTS)?\s+([^\s(]+)\s*\((.*?)\);", sql_code, re.S | re.I):
+            tbl = m.group(1).split(".")[-1]
+            if "ON DELETE CASCADE" in m.group(2).upper():
+                active_cascades[tbl] = u
+        for m in re.finditer(r"ALTER TABLE(?:\s+ONLY)?\s+([^\s]+)\s+(.*?);", sql_code, re.S | re.I):
+            tbl = m.group(1).split(".")[-1]
+            body = m.group(2).upper()
+            if "ON DELETE RESTRICT" in body and tbl in active_cascades:
+                del active_cascades[tbl]
+            elif "ON DELETE CASCADE" in body:
+                active_cascades[tbl] = u
+    for tbl, src_file in sorted(active_cascades.items()):
+        violations.append(f"DC-18: unresolved ON DELETE CASCADE on table '{tbl}' (from {src_file})")
 
 sql_re = re.compile(r'"\s*(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b', re.I)
 raw_go_re = re.compile(r'(^|[\s;{}])go\s+(func\b|[a-zA-Z_][a-zA-Z0-9_.]*\s*\()')

@@ -39,3 +39,124 @@ ingress:
 tiers: []
 deviations: []
 waivers: []
+
+entities:
+  - entity: provisioning_intents
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: provisioning_intents
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [provisioning_intents_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [provisioning_intents_public_id_key]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [provisioning_intents_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [provisioning_intents_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Provisioning intents transition atomically with outbox and saga_locks without leaving dangling reservations (SSP-01)"
+        enforced_by: FLOW_CHECK_SSP_SAGA_LOCKS
+  - entity: provisioning_reservations
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: provisioning_reservations
+    fields:
+      - name: id
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [provisioning_reservations_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [provisioning_reservations_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: quota_units
+        type: integer
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [provisioning_reservations_quota_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Active tenant reservations remain within tenant_capacity_ceilings and expire under sweeper leases (SSP-02)"
+        enforced_by: ssp_ceilings_quota_pos_ck
+  - entity: provisioning_approvals
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: ledger
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: provisioning_approvals
+    fields:
+      - name: id
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [provisioning_approvals_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [provisioning_approvals_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: plan_hash
+        type: text
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [provisioning_approvals_plan_hash_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Provisioning approvals cryptographically bind requester, approver, plan_hash, template_sha, and policy_sha before execution (SSP-03)"
+        enforced_by: provisioning_approvals_pkey

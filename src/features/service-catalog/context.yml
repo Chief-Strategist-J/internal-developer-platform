@@ -40,3 +40,50 @@ tiers: [rules, machine]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: service_descriptors
+    owner_feature: service-catalog
+    criticality: critical
+    nature: entity
+    schema: service_catalog
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: service_descriptors
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [service_descriptors_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [service_descriptors_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [service_descriptors_name_ck]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [service_descriptors_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Service descriptors enforce composite (tenant_id, id) identity and monotonic version optimistic concurrency (SC-01)"
+        enforced_by: service_descriptors_pkey
