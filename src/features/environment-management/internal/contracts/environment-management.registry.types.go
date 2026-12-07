@@ -115,6 +115,8 @@ type Environment struct {
 	Regions           []string          `json:"regions"`
 	ProjectIDs        map[string]string `json:"project_ids"`
 	ProjectNumbers    map[string]string `json:"project_numbers,omitempty"`
+	SubnetCIDRs       map[string]string `json:"subnet_cidrs,omitempty"`
+	KMSKeys           map[string]string `json:"kms_keys,omitempty"`
 	Identities        map[string]string `json:"identities"`
 	DataClasses       []string          `json:"data_classes,omitempty"`
 	State             EnvironmentState  `json:"state"`
@@ -129,14 +131,15 @@ type Environment struct {
 }
 
 type EnvironmentPlan struct {
-	TenantRef  string            `json:"tenant_ref"`
-	AppRef     string            `json:"app_ref"`
-	TypeRef    string            `json:"type_ref"`
-	ClassRef   string            `json:"class_ref"`
-	Regions    []string          `json:"regions"`
-	ProjectIDs map[string]string `json:"project_ids"`
-	Identities map[string]string `json:"identities"`
-	CostBand   string            `json:"cost_band"`
+	TenantRef   string            `json:"tenant_ref"`
+	AppRef      string            `json:"app_ref"`
+	TypeRef     string            `json:"type_ref"`
+	ClassRef    string            `json:"class_ref"`
+	Regions     []string          `json:"regions"`
+	ProjectIDs  map[string]string `json:"project_ids"`
+	SubnetCIDRs map[string]string `json:"subnet_cidrs,omitempty"`
+	Identities  map[string]string `json:"identities"`
+	CostBand    string            `json:"cost_band"`
 }
 
 type EphemeralPreview struct {
@@ -156,6 +159,7 @@ type EphemeralPreview struct {
 
 type CrossEnvFlow struct {
 	ID               string     `json:"id"`
+	TenantRef        string     `json:"tenant_ref,omitempty"`
 	SourceEnv        string     `json:"source_env"`
 	TargetEnv        string     `json:"target_env"`
 	Kind             FlowKind   `json:"kind"`
@@ -167,6 +171,8 @@ type CrossEnvFlow struct {
 	RenderedControls []string   `json:"rendered_controls,omitempty"`
 	Approver         string     `json:"approver,omitempty"`
 	ApprovedAt       *time.Time `json:"approved_at,omitempty"`
+	DryRunStartedAt  *time.Time `json:"dry_run_started_at,omitempty"`
+	SoakUntil        *time.Time `json:"soak_until,omitempty"`
 	ExpiresAt        time.Time  `json:"expires_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -431,6 +437,11 @@ type RegistrySettings struct {
 	RestMaxAttempts        int
 	TokenLifetimeSeconds   int64
 	TenantDefaultQuota     int
+	TFStateBucket          string
+	TFStateKMSKey          string
+	CloudDNSZone           string
+	CloudDNSProjectID      string
+	IAPBackendService      string
 }
 
 func DefaultRegistrySettings() RegistrySettings {

@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
@@ -142,15 +143,16 @@ func (p *PostgresRegistryAdapter) ListEnvTypes(ctx context.Context) ([]contracts
 
 func (p *PostgresRegistryAdapter) SaveEnvironment(ctx context.Context, env contracts.Environment) error {
 	return instrument.ClientSpan(ctx, "db.upsert environment_management.environments", func(ctx context.Context) error {
-		regJSON, projJSON, numJSON, idJSON, dcJSON, findJSON, err := marshalEnvJSON(env)
+		encoded, err := encodeEnvFields(env)
 		if err != nil {
 			return err
 		}
 		return p.withTenantTx(ctx, env.TenantRef, func(tx *sql.Tx) error {
 			_, execErr := tx.ExecContext(ctx, queries.QuerySaveEnvironment,
 				env.EnvUID, env.TenantRef, env.AppRef, env.TypeRef, env.ClassRef, string(env.Mode),
-				regJSON, projJSON, numJSON, idJSON, dcJSON, string(env.State),
-				env.PostureStatus, env.RetentionDecision, env.TerraformStack, env.ReapAt, findJSON,
+				encoded.regions, encoded.projects, encoded.numbers, encoded.cidrs, encoded.kmsKeys,
+				encoded.identities, encoded.dataClasses, string(env.State), env.PostureStatus,
+				env.RetentionDecision, env.TerraformStack, env.ReapAt, encoded.findings,
 				env.Version, env.CreatedAt, env.UpdatedAt,
 			)
 			return mapPGError(execErr)
@@ -158,29 +160,21 @@ func (p *PostgresRegistryAdapter) SaveEnvironment(ctx context.Context, env contr
 	})
 }
 
-func marshalEnvJSON(env contracts.Environment) ([]byte, []byte, []byte, []byte, []byte, []byte, error) {
-	r, err := json.Marshal(env.Regions)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
+type envEncodedJSON struct {
+	regions, projects, numbers, cidrs, kmsKeys, identities, dataClasses, findings []byte
+}
+
+func encodeEnvFields(env contracts.Environment) (envEncodedJSON, error) {
+	vals := make([][]byte, 8)
+	inputs := []any{env.Regions, env.ProjectIDs, env.ProjectNumbers, env.SubnetCIDRs, env.KMSKeys, env.Identities, env.DataClasses, env.AuditFindings}
+	for i, v := range inputs {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return envEncodedJSON{}, err
+		}
+		vals[i] = raw
 	}
-	p, err := json.Marshal(env.ProjectIDs)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
-	}
-	n, err := json.Marshal(env.ProjectNumbers)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
-	}
-	i, err := json.Marshal(env.Identities)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
-	}
-	d, err := json.Marshal(env.DataClasses)
-	if err != nil {
-		return nil, nil, nil, nil, nil, nil, err
-	}
-	f, err := json.Marshal(env.AuditFindings)
-	return r, p, n, i, d, f, err
+	return envEncodedJSON{vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6], vals[7]}, nil
 }
 
 func (p *PostgresRegistryAdapter) GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error) {
@@ -295,8 +289,8 @@ func (p *PostgresRegistryAdapter) SaveFlow(ctx context.Context, f contracts.Cros
 		return err
 	}
 	_, err = p.db.ExecContext(ctx, queries.QuerySaveFlow,
-		f.ID, f.SourceEnv, f.TargetEnv, "", string(f.Kind), svcJSON, methodsJSON, idsJSON,
-		f.Direction, string(f.State), ctrlJSON, f.Approver, f.ApprovedAt, f.ExpiresAt, f.CreatedAt, f.UpdatedAt,
+		f.ID, f.SourceEnv, f.TargetEnv, f.TenantRef, string(f.Kind), svcJSON, methodsJSON, idsJSON,
+		f.Direction, string(f.State), ctrlJSON, f.Approver, f.ApprovedAt, f.DryRunStartedAt, f.SoakUntil, f.ExpiresAt, f.CreatedAt, f.UpdatedAt,
 	)
 	return mapPGError(err)
 }
@@ -313,8 +307,51 @@ func (p *PostgresRegistryAdapter) ListExpiringFlows(ctx context.Context, warnBef
 	return p.queryFlows(ctx, queries.QueryListExpiringFlows, warnBefore)
 }
 
+func (p *PostgresRegistryAdapter) ListDryRunFlowsReadyToPromote(ctx context.Context, now time.Time) ([]contracts.CrossEnvFlow, error) {
+	return p.queryFlows(ctx, queries.QueryListSoakedFlows, now)
+}
+
 func (p *PostgresRegistryAdapter) ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error) {
 	return p.queryFlows(ctx, queries.QueryListActiveFlows)
+}
+
+func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenantRef, classRef, region, envUID string) (string, error) {
+	var allocated string
+	err := p.withTenantTx(ctx, tenantRef, func(tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.QueryListAllocatedCIDRs, classRef, region)
+		if qErr != nil {
+			return qErr
+		}
+		used := make(map[string]bool)
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err == nil {
+				used[c] = true
+			}
+		}
+		_ = rows.Close()
+		allocated = NextFreeRegionCIDR(used, classRef, region)
+		_, insErr := tx.ExecContext(ctx, queries.QueryInsertAllocatedCIDR,
+			UUIDGenerator{}.NewID(), tenantRef, classRef, region, envUID, allocated, time.Now().UTC(),
+		)
+		return mapPGError(insErr)
+	})
+	return allocated, err
+}
+
+func NextFreeRegionCIDR(used map[string]bool, classRef, region string) string {
+	secondOctet := 64
+	for _, b := range []byte(classRef + ":" + region) {
+		secondOctet = (secondOctet + int(b)) % 120
+	}
+	secondOctet += 64
+	for third := 0; third < 252; third += 4 {
+		candidate := fmt.Sprintf("10.%d.%d.0/22", secondOctet, third)
+		if !used[candidate] {
+			return candidate
+		}
+	}
+	return fmt.Sprintf("10.%d.252.0/22", secondOctet)
 }
 
 func (p *PostgresRegistryAdapter) queryFlows(ctx context.Context, query string, args ...any) ([]contracts.CrossEnvFlow, error) {
@@ -542,11 +579,11 @@ func scanEnvType(s rowScanner) (contracts.EnvironmentType, error) {
 func scanEnvironment(s rowScanner) (contracts.Environment, error) {
 	var env contracts.Environment
 	var mode, state string
-	var regJSON, projJSON, numJSON, idJSON, dcJSON, findJSON []byte
+	var regJSON, projJSON, numJSON, cidrJSON, kmsJSON, idJSON, dcJSON, findJSON []byte
 	var reapAt sql.NullTime
 	err := s.Scan(
 		&env.EnvUID, &env.TenantRef, &env.AppRef, &env.TypeRef, &env.ClassRef, &mode,
-		&regJSON, &projJSON, &numJSON, &idJSON, &dcJSON, &state,
+		&regJSON, &projJSON, &numJSON, &cidrJSON, &kmsJSON, &idJSON, &dcJSON, &state,
 		&env.PostureStatus, &env.RetentionDecision, &env.TerraformStack, &reapAt, &findJSON,
 		&env.Version, &env.CreatedAt, &env.UpdatedAt,
 	)
@@ -562,16 +599,18 @@ func scanEnvironment(s rowScanner) (contracts.Environment, error) {
 		t := reapAt.Time
 		env.ReapAt = &t
 	}
-	return decodeEnvSlices(env, [][]byte{regJSON, projJSON, numJSON, idJSON, dcJSON, findJSON}), nil
+	return decodeEnvSlices(env, [][]byte{regJSON, projJSON, numJSON, cidrJSON, kmsJSON, idJSON, dcJSON, findJSON}), nil
 }
 
 func decodeEnvSlices(env contracts.Environment, raw [][]byte) contracts.Environment {
 	_ = json.Unmarshal(raw[0], &env.Regions)
 	_ = json.Unmarshal(raw[1], &env.ProjectIDs)
 	_ = json.Unmarshal(raw[2], &env.ProjectNumbers)
-	_ = json.Unmarshal(raw[3], &env.Identities)
-	_ = json.Unmarshal(raw[4], &env.DataClasses)
-	_ = json.Unmarshal(raw[5], &env.AuditFindings)
+	_ = json.Unmarshal(raw[3], &env.SubnetCIDRs)
+	_ = json.Unmarshal(raw[4], &env.KMSKeys)
+	_ = json.Unmarshal(raw[5], &env.Identities)
+	_ = json.Unmarshal(raw[6], &env.DataClasses)
+	_ = json.Unmarshal(raw[7], &env.AuditFindings)
 	return env
 }
 
@@ -590,10 +629,10 @@ func scanFlow(s rowScanner) (contracts.CrossEnvFlow, error) {
 	var f contracts.CrossEnvFlow
 	var kind, state string
 	var svcJSON, methodsJSON, idsJSON, ctrlJSON []byte
-	var approvedAt sql.NullTime
+	var approvedAt, dryRunAt, soakUntil sql.NullTime
 	err := s.Scan(
-		&f.ID, &f.SourceEnv, &f.TargetEnv, &kind, &svcJSON, &methodsJSON, &idsJSON,
-		&f.Direction, &state, &ctrlJSON, &f.Approver, &approvedAt, &f.ExpiresAt, &f.CreatedAt, &f.UpdatedAt,
+		&f.ID, &f.TenantRef, &f.SourceEnv, &f.TargetEnv, &kind, &svcJSON, &methodsJSON, &idsJSON,
+		&f.Direction, &state, &ctrlJSON, &f.Approver, &approvedAt, &dryRunAt, &soakUntil, &f.ExpiresAt, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contracts.CrossEnvFlow{}, ErrRegistryNotFound
@@ -603,13 +642,20 @@ func scanFlow(s rowScanner) (contracts.CrossEnvFlow, error) {
 	}
 	f.Kind = contracts.FlowKind(kind)
 	f.State = contracts.FlowState(state)
-	if approvedAt.Valid {
-		t := approvedAt.Time
-		f.ApprovedAt = &t
-	}
+	f.ApprovedAt = nullableTimePtr(approvedAt)
+	f.DryRunStartedAt = nullableTimePtr(dryRunAt)
+	f.SoakUntil = nullableTimePtr(soakUntil)
 	_ = json.Unmarshal(svcJSON, &f.Services)
 	_ = json.Unmarshal(methodsJSON, &f.Methods)
 	_ = json.Unmarshal(idsJSON, &f.Identities)
 	_ = json.Unmarshal(ctrlJSON, &f.RenderedControls)
 	return f, nil
+}
+
+func nullableTimePtr(nt sql.NullTime) *time.Time {
+	if !nt.Valid {
+		return nil
+	}
+	t := nt.Time
+	return &t
 }
