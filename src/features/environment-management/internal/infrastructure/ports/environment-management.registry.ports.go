@@ -84,6 +84,7 @@ type ControlPlanePort interface {
 	CheckDryRunViolations(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) (bool, error)
 	RevokeFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
 	ExecuteStep(ctx context.Context, targetID, stepID string) error
+	ExecuteTerraformPlanStep(ctx context.Context, targetID, mode string) (string, error)
 	ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error
 	EnsureRegionalKMSAndCluster(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error)
 	CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error

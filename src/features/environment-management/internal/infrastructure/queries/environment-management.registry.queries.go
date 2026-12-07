@@ -14,27 +14,31 @@ const (
 		INSERT INTO environment_management.env_classes (
 			id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
 			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
-			guardrail_bundle_version, max_quota_per_tenant, version, effective_from, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
+			version, effective_from, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (id) DO UPDATE SET
 			name=EXCLUDED.name, folder_id=EXCLUDED.folder_id, allowed_regions=EXCLUDED.allowed_regions,
 			perimeter_id=EXCLUDED.perimeter_id, shared_vpc_host_by_region=EXCLUDED.shared_vpc_host_by_region,
 			approver_roles=EXCLUDED.approver_roles, freeze_calendar_ref=EXCLUDED.freeze_calendar_ref,
 			ttl_max_seconds=EXCLUDED.ttl_max_seconds, data_policy=EXCLUDED.data_policy,
 			guardrail_bundle_version=EXCLUDED.guardrail_bundle_version,
-			max_quota_per_tenant=EXCLUDED.max_quota_per_tenant, version=EXCLUDED.version,
-			effective_from=EXCLUDED.effective_from, updated_at=EXCLUDED.updated_at`
+			max_quota_per_tenant=EXCLUDED.max_quota_per_tenant,
+			tf_state_bucket=EXCLUDED.tf_state_bucket, tf_state_kms_key_by_region=EXCLUDED.tf_state_kms_key_by_region,
+			version=EXCLUDED.version, effective_from=EXCLUDED.effective_from, updated_at=EXCLUDED.updated_at`
 
 	QueryGetEnvClass = `
 		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
 			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
-			guardrail_bundle_version, max_quota_per_tenant, version, effective_from, created_at, updated_at
+			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
+			version, effective_from, created_at, updated_at
 		FROM environment_management.env_classes WHERE id = $1 OR name = $1 LIMIT 1`
 
 	QueryListEnvClasses = `
 		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
 			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
-			guardrail_bundle_version, max_quota_per_tenant, version, effective_from, created_at, updated_at
+			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
+			version, effective_from, created_at, updated_at
 		FROM environment_management.env_classes ORDER BY name ASC`
 
 	QueryUpsertEnvType = `
@@ -187,14 +191,14 @@ const (
 
 	QuerySaveOperation = `
 		INSERT INTO environment_management.operation_ledger (
-			id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, status, error_message, request_id, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, plan_hash, status, error_message, request_id, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT (id) DO UPDATE SET
-			external_op_name=EXCLUDED.external_op_name, step=EXCLUDED.step,
+			external_op_name=EXCLUDED.external_op_name, step=EXCLUDED.step, plan_hash=EXCLUDED.plan_hash,
 			status=EXCLUDED.status, error_message=EXCLUDED.error_message, updated_at=EXCLUDED.updated_at`
 
 	QueryGetOperationByKey = `
-		SELECT id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, status, error_message, request_id, created_at, updated_at
+		SELECT id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, plan_hash, status, error_message, request_id, created_at, updated_at
 		FROM environment_management.operation_ledger WHERE idempotency_key = $1 LIMIT 1`
 
 	QueryAppendOutbox = `
