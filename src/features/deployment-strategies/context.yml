@@ -44,3 +44,132 @@ ingress:
 tiers: [rules, machine, workflow]
 deviations: []
 waivers: []
+
+entities:
+  - entity: rollout_plans
+    owner_feature: deployment-strategies
+    criticality: critical
+    nature: entity
+    schema: deployment_strategies
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: rollout_plans
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rollout_plans_pkey, ds_plans_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ds_plans_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: strategy_type
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [ds_plans_strategy_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Canary weights and step tolerances remain bounded monotonically within declared failure_threshold (DS-01)"
+        enforced_by: rollout_plan_transition
+  - entity: rollout_executions
+    owner_feature: deployment-strategies
+    criticality: critical
+    nature: entity
+    schema: deployment_strategies
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: rollout_executions
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rollout_executions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ds_exec_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: plan_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ds_exec_plan_fk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ds_exec_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Active rollout executions abort fail-closed whenever DR fencing bridge reports active fencing (P0-12)"
+        enforced_by: FLOW_CHECK_ROLLOUT_DR_FENCE
+  - entity: rollout_analysis_runs
+    owner_feature: deployment-strategies
+    criticality: critical
+    nature: ledger
+    schema: deployment_strategies
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: rollout_executions
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rollout_analysis_runs_pkey, ds_analysis_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ds_analysis_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: execution_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ds_analysis_exec_fk]
+        mutability: immutable
+        data_class: internal
+      - name: verdict
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ds_analysis_verdict_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Prometheus metric verdicts are immutable post-evaluation and bind strictly to measured_value vs threshold_value (DS-02)"
+        enforced_by: ds_analysis_verdict_ck

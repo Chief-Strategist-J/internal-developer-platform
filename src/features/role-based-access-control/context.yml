@@ -74,3 +74,174 @@ tiers: [rules, machine]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: rbac_roles
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: lookup
+    schema: role_based_access_control
+    tenancy: global-reference
+    distribution: local
+    history: temporal
+    consistency_boundary: rbac_roles
+    fields:
+      - name: name
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_roles_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: permissions
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: [rbac_roles_permissions_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Roles in rbac_roles cannot be deleted while referenced by bindings or hierarchy edges via ON DELETE RESTRICT (DC-18)"
+        enforced_by: rbac_user_bindings_role_name_fk
+  - entity: rbac_user_bindings
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: rbac_user_bindings
+    fields:
+      - name: subject_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_user_bindings_pkey, rbac_user_bindings_subject_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_user_bindings_pkey, rbac_user_bindings_tenant_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: role_name
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_user_bindings_pkey, rbac_user_bindings_role_name_fk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "User role bindings enforce tenant RLS, optimistic version locking, and ON DELETE RESTRICT role references (DC-18)"
+        enforced_by: rbac_user_bindings_role_name_fk
+  - entity: rbac_role_hierarchy
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: global-reference
+    distribution: local
+    history: temporal
+    consistency_boundary: rbac_role_hierarchy
+    fields:
+      - name: parent_role
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_role_hierarchy_pkey, rbac_role_hierarchy_parent_role_fk, rbac_role_hierarchy_no_self_ck]
+        mutability: immutable
+        data_class: internal
+      - name: child_role
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rbac_role_hierarchy_pkey, rbac_role_hierarchy_child_role_fk, rbac_role_hierarchy_no_self_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Role hierarchy edges forbid self-loops and protect role graph integrity with ON DELETE RESTRICT foreign keys (DC-18)"
+        enforced_by: rbac_role_hierarchy_no_self_ck
+  - entity: access_grants
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: access_grants
+    fields:
+      - name: id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [access_grants_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_grants_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [access_grants_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Ephemeral elevated access grants require approver attribution, idempotency_key, and bounded expires_at (RBAC-01)"
+        enforced_by: access_grants_pkey
+  - entity: rbac_audit_outbox
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: ledger
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: rbac_audit_outbox
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rbac_audit_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: [rbac_audit_outbox_tenant_nonempty_ck]
+        mutability: immutable
+        data_class: internal
+      - name: decision
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rbac_audit_outbox_decision_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every authorization decision emits an immutable outbox record for PERMIT, DENY, or ELEVATED_PERMIT (RBAC-02)"
+        enforced_by: rbac_audit_outbox_pkey
