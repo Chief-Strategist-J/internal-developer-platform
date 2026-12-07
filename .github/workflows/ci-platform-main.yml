@@ -52,6 +52,9 @@ jobs:
       - name: Verify Dependencies
         run: go mod verify
 
+      - name: Repo-Wide Contract Gates & Static Analysis
+        run: bash scripts/check/check-all-contracts.sh
+
       - name: Full Test Suite
         run: go test -v -race -timeout 300s ./...
 

@@ -17,6 +17,7 @@ import (
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const defaultAuditRelayInterval = 5 * time.Second
@@ -55,7 +56,7 @@ func (l *AuditOutboxRelayLifecycle) Name() string {
 func (l *AuditOutboxRelayLifecycle) Start(ctx context.Context) error {
 	child, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
-	go l.run(child)
+	instrument.Launch(child, l.run)
 	return nil
 }
 
