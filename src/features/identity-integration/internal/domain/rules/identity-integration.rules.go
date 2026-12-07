@@ -26,7 +26,7 @@ func ComputePKCES256Challenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer, expectedNonce string, skew time.Duration, now time.Time) error {
+func validateOIDCIssuerAndAudience(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer) error {
 	if strings.TrimSpace(claims.Issuer) != strings.TrimSpace(issuer.IssuerURL) {
 		return errors.NewUnauthorizedError("ID-05 violation: token issuer mismatch")
 	}
@@ -46,19 +46,28 @@ func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.
 	if len(claims.Audiences) > 1 && claims.AZP != issuer.ClientID {
 		return errors.NewUnauthorizedError("ID-05 violation: azp must match client ID for multi-audience token")
 	}
+	return nil
+}
+
+func validateOIDCAlgorithm(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer) error {
 	algUpper := strings.ToUpper(strings.TrimSpace(claims.Alg))
 	if algUpper == "" || algUpper == "NONE" || strings.HasPrefix(algUpper, "HS") {
 		return errors.NewUnauthorizedError("ID-05 violation: insecure JWT algorithm rejected")
 	}
-	algAllowed := false
 	for _, allowed := range issuer.AllowedAlgs {
 		if strings.EqualFold(allowed, claims.Alg) {
-			algAllowed = true
-			break
+			return nil
 		}
 	}
-	if !algAllowed {
-		return errors.NewUnauthorizedError("ID-05 violation: signing algorithm not in issuer allowlist")
+	return errors.NewUnauthorizedError("ID-05 violation: signing algorithm not in issuer allowlist")
+}
+
+func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer, expectedNonce string, skew time.Duration, now time.Time) error {
+	if err := validateOIDCIssuerAndAudience(claims, issuer); err != nil {
+		return err
+	}
+	if err := validateOIDCAlgorithm(claims, issuer); err != nil {
+		return err
 	}
 	if !claims.ExpiresAt.After(now.Add(-skew)) {
 		return errors.NewUnauthorizedError("ID-05 violation: token expired")

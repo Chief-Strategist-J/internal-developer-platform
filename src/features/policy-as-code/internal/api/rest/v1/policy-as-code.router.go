@@ -46,49 +46,23 @@ func (r *PolicyAsCodeRouter) wrapIdem(routeTpl string, next http.HandlerFunc) ht
 }
 
 func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
-	collectionHandler := r.wrapIdem(constants.EndpointPolicies, r.buildCollectionHandler())
-	subresourceHandler := r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourceHandler())
 	admissionHandler := r.buildAdmissionHandler()
 	if r.idempMiddle != nil {
 		admissionHandler = r.idempMiddle.Wrap(admissionHandler)
 	}
-	auditScanHandler := r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler())
-	reconcileHandler := r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler())
+	r.registerRoute(mux, constants.EndpointPoliciesEvaluate, authz.ActionRead, admissionHandler)
+	r.registerRoute(mux, constants.EndpointPoliciesAuditScan, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler()))
+	r.registerRoute(mux, constants.EndpointPoliciesReconcileExceptions, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler()))
+	r.registerRoute(mux, constants.EndpointPolicies, authz.ActionWrite, r.wrapIdem(constants.EndpointPolicies, r.buildCollectionHandler()))
+	r.registerRoute(mux, constants.EndpointPoliciesPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourceHandler()))
+}
 
+func (r *PolicyAsCodeRouter) registerRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
 	if r.rbacMiddle != nil {
-		mux.HandleFunc(constants.EndpointPoliciesEvaluate, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionRead,
-			admissionHandler,
-		))
-		mux.HandleFunc(constants.EndpointPoliciesAuditScan, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			auditScanHandler,
-		))
-		mux.HandleFunc(constants.EndpointPoliciesReconcileExceptions, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			reconcileHandler,
-		))
-		mux.HandleFunc(constants.EndpointPolicies, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			collectionHandler,
-		))
-		mux.HandleFunc(constants.EndpointPoliciesPrefix, r.rbacMiddle.RequirePermission(
-			authz.ResourceInfrastructure,
-			authz.ActionWrite,
-			subresourceHandler,
-		))
+		mux.HandleFunc(pattern, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, h))
 		return
 	}
-
-	mux.HandleFunc(constants.EndpointPoliciesEvaluate, admissionHandler)
-	mux.HandleFunc(constants.EndpointPoliciesAuditScan, auditScanHandler)
-	mux.HandleFunc(constants.EndpointPoliciesReconcileExceptions, reconcileHandler)
-	mux.HandleFunc(constants.EndpointPolicies, collectionHandler)
-	mux.HandleFunc(constants.EndpointPoliciesPrefix, subresourceHandler)
+	mux.HandleFunc(pattern, h)
 }
 
 func (r *PolicyAsCodeRouter) buildCollectionHandler() http.HandlerFunc {

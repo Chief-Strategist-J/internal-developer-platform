@@ -43,28 +43,27 @@ func allowMethod(method string, fn http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (r *RBACRouter) guard(res authz.Resource, act authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	return r.rbacMiddle.RequirePermission(res, act, next)
+}
+
 func (r *RBACRouter) RegisterRoutes(mux *http.ServeMux) {
+	r.registerAuthRoutes(mux)
+	r.registerBindingRoutes(mux)
+	r.registerPolicyGovernanceRoutes(mux)
+}
+
+func (r *RBACRouter) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointAuthToken, allowMethod(http.MethodPost, r.handler.IssueToken))
+	mux.HandleFunc(constants.EndpointAuthMe, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodGet, r.handler.GetCallerIdentity)))
+	mux.HandleFunc(constants.EndpointAuthRevoke, r.guard(authz.ResourceAll, authz.ActionAll, r.wrapIdem(constants.EndpointAuthRevoke, allowMethod(http.MethodPost, r.handler.RevokeSession))))
+	mux.HandleFunc(constants.EndpointAuthEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluatePolicy)))
+	mux.HandleFunc(constants.EndpointAuthJITGrants, r.guard(authz.ResourceAuth, authz.ActionRead, r.wrapIdem(constants.EndpointAuthJITGrants, r.jitGrantDispatch())))
+	mux.HandleFunc(constants.EndpointAuthJITGrantsPrefix, r.guard(authz.ResourceAll, authz.ActionAll, r.wrapIdem(constants.EndpointAuthJITGrantsPrefix, allowMethod(http.MethodPost, r.handler.RevokeJITAccess))))
+}
 
-	mux.HandleFunc(constants.EndpointAuthMe, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodGet, r.handler.GetCallerIdentity),
-	))
-
-	mux.HandleFunc(constants.EndpointAuthRevoke, r.rbacMiddle.RequirePermission(
-		authz.ResourceAll,
-		authz.ActionAll,
-		r.wrapIdem(constants.EndpointAuthRevoke, allowMethod(http.MethodPost, r.handler.RevokeSession)),
-	))
-
-	mux.HandleFunc(constants.EndpointAuthEvaluate, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.EvaluatePolicy),
-	))
-
-	jitHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+func (r *RBACRouter) jitGrantDispatch() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
 			r.handler.RequestJITAccess(w, req)
@@ -73,20 +72,17 @@ func (r *RBACRouter) RegisterRoutes(mux *http.ServeMux) {
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-	})
-	mux.HandleFunc(constants.EndpointAuthJITGrants, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		r.wrapIdem(constants.EndpointAuthJITGrants, jitHandler),
-	))
+	}
+}
 
-	mux.HandleFunc(constants.EndpointAuthJITGrantsPrefix, r.rbacMiddle.RequirePermission(
-		authz.ResourceAll,
-		authz.ActionAll,
-		r.wrapIdem(constants.EndpointAuthJITGrantsPrefix, allowMethod(http.MethodPost, r.handler.RevokeJITAccess)),
-	))
+func (r *RBACRouter) registerBindingRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointAuthBindings, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthBindings, r.bindingDispatch())))
+	mux.HandleFunc(constants.EndpointAuthBindingsClaim, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthBindingsClaim, allowMethod(http.MethodPost, r.handler.ClaimExclusiveRoleBinding))))
+	mux.HandleFunc(constants.EndpointAuthBindingsPrefix, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodGet, r.handler.GetUserRoles)))
+}
 
-	bindingHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+func (r *RBACRouter) bindingDispatch() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
 			r.handler.BindUserRole(w, req)
@@ -97,76 +93,17 @@ func (r *RBACRouter) RegisterRoutes(mux *http.ServeMux) {
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPost)
 		}
-	})
-	mux.HandleFunc(constants.EndpointAuthBindings, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionWrite,
-		r.wrapIdem(constants.EndpointAuthBindings, bindingHandler),
-	))
+	}
+}
 
-	mux.HandleFunc(constants.EndpointAuthBindingsClaim, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionWrite,
-		r.wrapIdem(constants.EndpointAuthBindingsClaim, allowMethod(http.MethodPost, r.handler.ClaimExclusiveRoleBinding)),
-	))
-
-	mux.HandleFunc(constants.EndpointAuthBindingsPrefix, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodGet, r.handler.GetUserRoles),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACAuthorize, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.Authorize),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACValidateHierarchy, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionWrite,
-		allowMethod(http.MethodPost, r.handler.ValidateRoleHierarchy),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACSidecarEvaluate, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.EvaluateSidecarPDP),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACLeastPrivilege, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.AnalyzeLeastPrivilege),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACLeastPrivPrune, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionWrite,
-		r.wrapIdem(constants.EndpointRBACLeastPrivPrune, allowMethod(http.MethodPost, r.handler.PruneLeastPrivilege)),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACEBPFEnforce, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionWrite,
-		r.wrapIdem(constants.EndpointRBACEBPFEnforce, allowMethod(http.MethodPost, r.handler.EnforceEBPFHook)),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACLeasesEvaluate, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.EvaluateTaskLease),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACJobsEvaluateDrift, r.rbacMiddle.RequirePermission(
-		authz.ResourceAuth,
-		authz.ActionRead,
-		allowMethod(http.MethodPost, r.handler.EvaluateAsyncJobDrift),
-	))
-
-	mux.HandleFunc(constants.EndpointRBACSessionsStream, r.rbacMiddle.RequirePermission(
-		authz.ResourceInfrastructure,
-		authz.ActionExecute,
-		allowMethod(http.MethodGet, r.handler.StreamTerminalSession),
-	))
+func (r *RBACRouter) registerPolicyGovernanceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointRBACAuthorize, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.Authorize)))
+	mux.HandleFunc(constants.EndpointRBACValidateHierarchy, r.guard(authz.ResourceAuth, authz.ActionWrite, allowMethod(http.MethodPost, r.handler.ValidateRoleHierarchy)))
+	mux.HandleFunc(constants.EndpointRBACSidecarEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateSidecarPDP)))
+	mux.HandleFunc(constants.EndpointRBACLeastPrivilege, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.AnalyzeLeastPrivilege)))
+	mux.HandleFunc(constants.EndpointRBACLeastPrivPrune, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACLeastPrivPrune, allowMethod(http.MethodPost, r.handler.PruneLeastPrivilege))))
+	mux.HandleFunc(constants.EndpointRBACEBPFEnforce, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACEBPFEnforce, allowMethod(http.MethodPost, r.handler.EnforceEBPFHook))))
+	mux.HandleFunc(constants.EndpointRBACLeasesEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateTaskLease)))
+	mux.HandleFunc(constants.EndpointRBACJobsEvaluateDrift, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateAsyncJobDrift)))
+	mux.HandleFunc(constants.EndpointRBACSessionsStream, r.guard(authz.ResourceInfrastructure, authz.ActionExecute, allowMethod(http.MethodGet, r.handler.StreamTerminalSession)))
 }
