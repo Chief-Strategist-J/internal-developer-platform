@@ -218,4 +218,7 @@ entities:
         constraints: [do_trans_to_ck]
         mutability: immutable
         data_class: internal
+    invariants:
+      - text: "Every transition references an existing deployment_runs record (do_trans_run_fk) with valid state transition order (DC-12)"
+        enforced_by: FlowCheckDeploymentRunsWithoutTransitions
     owner: "@platform-core"

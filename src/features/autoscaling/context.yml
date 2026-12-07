@@ -39,3 +39,43 @@ deviations:
   - rule: XI.1 ingress path contracts/openapi/<feature>/v1/openapi.yaml
     reason: "API rule Guardrail 10 mandates the single package contract contracts/openapi/v1.yaml"
 waivers: []
+
+entities:
+  - entity: scaling_plan
+    owner_feature: autoscaling
+    nature: value
+    schema: none
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: scaling_plan
+    fields:
+      - name: workload_ref
+        type: WorkloadRef
+        null: no
+        default: none
+        normalize: trim
+        constraints: [autoscaling_workload_ref_ck]
+        mutability: immutable
+        data_class: internal
+      - name: min_replicas
+        type: int32
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [autoscaling_min_replicas_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_replicas
+        type: int32
+        null: no
+        default: none
+        normalize: none
+        constraints: [autoscaling_max_replicas_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Scaling plans enforce tier safety ceilings and PodDisruptionBudget floors fail-closed before approval (AS-01)"
+        enforced_by: EvaluateAutoscalingPlan
+      - text: "Cluster capacity, DB connection scaling, and IP CIDR ceilings cannot be exceeded during evaluation (AS-02)"
+        enforced_by: EvaluateAutoscalingPlan
