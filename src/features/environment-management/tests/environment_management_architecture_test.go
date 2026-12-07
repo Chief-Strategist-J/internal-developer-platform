@@ -156,11 +156,10 @@ var allowedEnvMgmtFiles = map[string]bool{
 	"environment-management.registry.service.go":            true,
 	"environment-management.ports.go":                       true,
 	"environment-management.registry.ports.go":              true,
-	"environment-management.memory.adapter.go":              true,
-	"environment-management.memory.registry.adapter.go":     true,
 	"environment-management.postgres.repository.adapter.go": true,
 	"environment-management.postgres.registry.adapter.go":   true,
 	"environment-management.gcp.http.adapter.go":            true,
+	"environment-management.githost.http.adapter.go":        true,
 	"environment-management.controlplane.http.adapter.go":   true,
 	"environment-management.registry.queries.go":            true,
 	"environment-management.reaper.lifecycle.go":            true,
@@ -228,5 +227,34 @@ func TestEnvironmentManagementArchitecture_BusinessLogicCoreInvariants(t *testin
 		if err != nil {
 			t.Fatalf("walk %s: %v", dir, err)
 		}
+	}
+}
+
+func TestEnvironmentManagementArchitecture_NoProdMemoryAndNoHardcodedEndpoints(t *testing.T) {
+	markers := []string{"https://", "http://", "/v1/", "/v2/", "/v3/", "/compute/v1/", "/repos/", "/api/v4/"}
+	for _, path := range listFeatureGoFiles(t) {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if strings.Contains(string(raw), "NewMemory") {
+			t.Errorf("P0: production file %s references NewMemory", path)
+		}
+		fset, file := parseASTFile(t, path, 0)
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			for _, m := range markers {
+				if strings.Contains(lit.Value, m) {
+					t.Errorf("G-09/S-03: hardcoded endpoint literal %s in %s:%d", lit.Value, path, fset.Position(lit.Pos()).Line)
+				}
+			}
+			return true
+		})
 	}
 }

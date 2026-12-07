@@ -1,9 +1,11 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261207132200",
+  "last_migration": "20261207152500",
   "checksums": {
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
+    "cost-allocation/20261207152500_create_tenant_billing_accounts.down.sql": "2a41187d902c5c52e769e6cc0d5930712b778a8e9a6e5044918172c382b22f81",
+    "cost-allocation/20261207152500_create_tenant_billing_accounts.up.sql": "14bc6dbfb3c86ceb3c45f4ffa5e650e7b79be0c2eabdb104edce0c6cf6bc01c9",
     "deployment-orchestrator/20261201180000_create_deployment_orchestrator_schema.down.sql": "542ae92ca5bbb634a995a4220911694b14fa3f3d27cfe7e5f5cbcf1101a01096",
     "deployment-orchestrator/20261201180000_create_deployment_orchestrator_schema.up.sql": "4a008c8a4ac3dc6e83358efb1faccc9a9b21b67382377862011d6766e9c787d2",
     "deployment-strategies/20261128160000_create_deployment_strategies_schema.down.sql": "895ef9774e260df7e5fa7ca6ec2c80e09deebc4d5781cf3c32b88c1c62a22e17",

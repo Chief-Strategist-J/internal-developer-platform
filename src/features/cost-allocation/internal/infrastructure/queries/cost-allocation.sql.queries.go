@@ -35,3 +35,16 @@ const FlowSelectAllocationRunExistsByID = `
 SELECT 1 FROM cost_allocation.allocation_runs WHERE id = $1`
 
 const FlowSetStatementScopePlatform = `SELECT set_config('app.statement_scope', 'platform', true)`
+
+const FlowSetCurrentTenantCost = `SELECT set_config('app.current_tenant_id', $1, true)`
+
+const FlowSelectTenantBillingAccount = `
+SELECT billing_account_id FROM cost_allocation.tenant_billing_accounts WHERE tenant_id = $1 AND status = 'ACTIVE'`
+
+const FlowUpsertTenantBillingAccount = `
+INSERT INTO cost_allocation.tenant_billing_accounts (tenant_id, id, billing_account_id, currency, status)
+VALUES ($1, $2, $3, 'USD', 'ACTIVE')
+ON CONFLICT (tenant_id) DO UPDATE SET
+    billing_account_id = EXCLUDED.billing_account_id,
+    updated_at = NOW(),
+    version = cost_allocation.tenant_billing_accounts.version + 1`

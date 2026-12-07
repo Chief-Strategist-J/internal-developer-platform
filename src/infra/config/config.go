@@ -159,6 +159,18 @@ type EnvironmentManagementConfig struct {
 	PAMBaseURL              string `yaml:"pam_base_url"`
 	GitHostBaseURL          string `yaml:"git_host_base_url"`
 	CIRunnerBaseURL         string `yaml:"ci_runner_base_url"`
+	ControlPlaneFailMode    string `yaml:"control_plane_fail_mode"`
+	GitProvider             string `yaml:"git_provider"`
+	GitHubOwner             string `yaml:"github_owner"`
+	GitHubRepo              string `yaml:"github_repo"`
+	GitHubBaseBranch        string `yaml:"github_base_branch"`
+	GitLabProjectID         string `yaml:"gitlab_project_id"`
+	CloudBuildProjectID     string `yaml:"cloud_build_project_id"`
+	AssetInventoryBaseURL   string `yaml:"asset_inventory_base_url"`
+	IAMDenyBaseURL          string `yaml:"iam_deny_base_url"`
+	ComputeBaseURL          string `yaml:"compute_base_url"`
+	LoggingBaseURL          string `yaml:"logging_base_url"`
+	IAMBaseURL              string `yaml:"iam_base_url"`
 	BearerToken             string `yaml:"bearer_token"`
 }
 
@@ -182,8 +194,10 @@ type RouteMap struct {
 }
 
 type EndpointsConfig struct {
-	BasePath string              `yaml:"base_path"`
-	Routes   map[string]RouteMap `yaml:"routes"`
+	BasePath   string                       `yaml:"base_path"`
+	Routes     map[string]RouteMap          `yaml:"routes"`
+	RoutePaths map[string]map[string]string `yaml:"-"`
+	External   map[string]map[string]string `yaml:"external"`
 }
 
 type APIIdempotencyConfig struct {
@@ -310,6 +324,7 @@ func LoadConfig(configPathOrDir string) (*AppConfig, error) {
 	}
 	loadOptionalYAML(fmt.Sprintf("%s/feature-flags.yaml", configDir), &cfg.FeatureFlags)
 	loadOptionalYAML(fmt.Sprintf("%s/endpoints.yaml", configDir), &cfg.Endpoints)
+	loadOptionalRoutePaths(fmt.Sprintf("%s/endpoints.yaml", configDir), &cfg.Endpoints)
 	applyEnvironmentOverrides(&cfg)
 	if err := validateConfig(&cfg); err != nil {
 		return nil, fmt.Errorf("config validation failed: %w", err)
@@ -320,6 +335,17 @@ func LoadConfig(configPathOrDir string) (*AppConfig, error) {
 func loadOptionalYAML[T any](path string, dst *T) {
 	if data, err := os.ReadFile(path); err == nil {
 		_ = yaml.Unmarshal(data, dst)
+	}
+}
+
+func loadOptionalRoutePaths(path string, dst *EndpointsConfig) {
+	if data, err := os.ReadFile(path); err == nil {
+		var raw struct {
+			Routes map[string]map[string]string `yaml:"routes"`
+		}
+		if yaml.Unmarshal(data, &raw) == nil && len(raw.Routes) > 0 {
+			dst.RoutePaths = raw.Routes
+		}
 	}
 }
 
@@ -562,25 +588,24 @@ func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 }
 
 func applyEnvMgmtOverrides(cfg *AppConfig) {
-	if v := os.Getenv("ENV_MGMT_RM_BASE_URL"); v != "" {
-		cfg.EnvironmentManagement.ResourceManagerBaseURL = v
+	em := &cfg.EnvironmentManagement
+	for _, b := range []strEnvBinding{
+		{"ENV_MGMT_RM_BASE_URL", &em.ResourceManagerBaseURL}, {"ENV_MGMT_SU_BASE_URL", &em.ServiceUsageBaseURL},
+		{"ENV_MGMT_CB_BASE_URL", &em.CloudBillingBaseURL}, {"ENV_MGMT_GIT_BASE_URL", &em.GitHostBaseURL},
+		{"ENV_MGMT_CI_BASE_URL", &em.CIRunnerBaseURL}, {"ENV_MGMT_ASSET_INVENTORY_BASE_URL", &em.AssetInventoryBaseURL},
+		{"ENV_MGMT_IAM_DENY_BASE_URL", &em.IAMDenyBaseURL}, {"ENV_MGMT_COMPUTE_BASE_URL", &em.ComputeBaseURL},
+		{"ENV_MGMT_LOGGING_BASE_URL", &em.LoggingBaseURL}, {"ENV_MGMT_IAM_BASE_URL", &em.IAMBaseURL},
+		{"ENV_MGMT_CONTROL_PLANE_FAIL_MODE", &em.ControlPlaneFailMode}, {"ENV_MGMT_GIT_PROVIDER", &em.GitProvider},
+		{"ENV_MGMT_GITHUB_OWNER", &em.GitHubOwner}, {"ENV_MGMT_GITHUB_REPO", &em.GitHubRepo},
+		{"ENV_MGMT_GITHUB_BASE_BRANCH", &em.GitHubBaseBranch}, {"ENV_MGMT_GITLAB_PROJECT_ID", &em.GitLabProjectID},
+		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID}, {"ENV_MGMT_BEARER_TOKEN", &em.BearerToken},
+	} {
+		if v := os.Getenv(b.env); v != "" {
+			*b.dst = v
+		}
 	}
-	if v := os.Getenv("ENV_MGMT_SU_BASE_URL"); v != "" {
-		cfg.EnvironmentManagement.ServiceUsageBaseURL = v
-	}
-	if v := os.Getenv("ENV_MGMT_CB_BASE_URL"); v != "" {
-		cfg.EnvironmentManagement.CloudBillingBaseURL = v
-	}
-	if v := os.Getenv("ENV_MGMT_GIT_BASE_URL"); v != "" {
-		cfg.EnvironmentManagement.GitHostBaseURL = v
-	}
-	if v := os.Getenv("ENV_MGMT_CI_BASE_URL"); v != "" {
-		cfg.EnvironmentManagement.CIRunnerBaseURL = v
-	}
-	if v := os.Getenv("ENV_MGMT_BEARER_TOKEN"); v != "" {
-		cfg.EnvironmentManagement.BearerToken = v
-	} else if cfg.EnvironmentManagement.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
-		cfg.EnvironmentManagement.BearerToken = cfg.GCP.OAuthAccessToken
+	if em.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
+		em.BearerToken = cfg.GCP.OAuthAccessToken
 	}
 }
 

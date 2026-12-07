@@ -164,3 +164,42 @@ func (a *PostgresRepositoryAdapter) classifyMissingUpdate(ctx context.Context, r
 	}
 	return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "state changed concurrently"}
 }
+
+func (a *PostgresRepositoryAdapter) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
+	return observability.RunTracedClient(ctx, "cost_allocation.postgres.resolve_billing_account", func(ctx context.Context) (string, error) {
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return "", mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantCost, tenantID); err != nil {
+			return "", mapToPortError(err)
+		}
+		var acct string
+		if err := tx.QueryRowContext(ctx, queries.FlowSelectTenantBillingAccount, tenantID).Scan(&acct); err != nil {
+			return "", mapToPortError(err)
+		}
+		return acct, mapToPortError(tx.Commit())
+	})
+}
+
+func (a *PostgresRepositoryAdapter) UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error {
+	return observability.WithClientSpan(ctx, "cost_allocation.postgres.upsert_billing_account", func(ctx context.Context) error {
+		id, err := mapToPublicID()
+		if err != nil {
+			return err
+		}
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.FlowSetStatementScopePlatform); err != nil {
+			return mapToPortError(err)
+		}
+		if _, err := tx.ExecContext(ctx, queries.FlowUpsertTenantBillingAccount, tenantID, id, billingAccountID); err != nil {
+			return mapToPortError(err)
+		}
+		return mapToPortError(tx.Commit())
+	})
+}

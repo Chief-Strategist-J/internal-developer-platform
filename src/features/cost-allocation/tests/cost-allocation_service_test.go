@@ -140,3 +140,21 @@ func TestSchema_RejectsMalformedInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestService_TenantBillingAccountRoundtripAndFailClosed(t *testing.T) {
+	svc := newService()
+	ctx := context.Background()
+	if _, err := svc.ResolveTenantBillingAccount(ctx, "tenant-missing"); err == nil {
+		t.Fatal("expected error for unknown tenant billing account")
+	}
+	if err := svc.UpsertTenantBillingAccount(ctx, "", "012345-6789AB-CDEF01"); statusOf(err) != 400 {
+		t.Fatalf("expected 400 for empty tenantID, got %v", err)
+	}
+	if err := svc.UpsertTenantBillingAccount(ctx, "tenant-a", "012345-6789AB-CDEF01"); err != nil {
+		t.Fatalf("upsert failed: %v", err)
+	}
+	acct, err := svc.ResolveTenantBillingAccount(ctx, "tenant-a")
+	if err != nil || acct != "012345-6789AB-CDEF01" {
+		t.Fatalf("expected 012345-6789AB-CDEF01, got acct=%q err=%v", acct, err)
+	}
+}

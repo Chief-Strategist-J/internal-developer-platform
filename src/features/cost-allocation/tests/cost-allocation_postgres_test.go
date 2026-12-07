@@ -105,10 +105,32 @@ func runStateConformance(t *testing.T, repo ports.RepositoryPort, prefix string)
 	}
 }
 
+func runBillingConformance(t *testing.T, repo ports.RepositoryPort, tenant string) {
+	ctx := context.Background()
+	if _, err := repo.ResolveTenantBillingAccount(ctx, tenant+"-absent"); portKind(err) != kernel.PortErrorNotFound {
+		t.Fatalf("absent billing must be not_found, got %v", err)
+	}
+	if err := repo.UpsertTenantBillingAccount(ctx, tenant, "012345-6789AB-CDEF01"); err != nil {
+		t.Fatalf("upsert billing: %v", err)
+	}
+	got, err := repo.ResolveTenantBillingAccount(ctx, tenant)
+	if err != nil || got != "012345-6789AB-CDEF01" {
+		t.Fatalf("resolve billing mismatch: got=%q err=%v", got, err)
+	}
+	if err := repo.UpsertTenantBillingAccount(ctx, tenant, "012345-NEWNEW-999999"); err != nil {
+		t.Fatalf("upsert update billing: %v", err)
+	}
+	got, err = repo.ResolveTenantBillingAccount(ctx, tenant)
+	if err != nil || got != "012345-NEWNEW-999999" {
+		t.Fatalf("updated billing mismatch: got=%q err=%v", got, err)
+	}
+}
+
 func TestPortConformance_MemoryAdapter(t *testing.T) {
 	repo := adapters.NewMemoryRepositoryAdapter()
 	runRepositoryConformance(t, repo, "mem")
 	runStateConformance(t, repo, "mem")
+	runBillingConformance(t, repo, "mem-tenant")
 }
 
 func TestPortConformance_PostgresAdapter(t *testing.T) {
@@ -117,6 +139,7 @@ func TestPortConformance_PostgresAdapter(t *testing.T) {
 	prefix := "pg" + rules.EvaluateInputsHash(compliantInput())[:8] + randomSuffix()
 	runRepositoryConformance(t, repo, prefix)
 	runStateConformance(t, repo, prefix)
+	runBillingConformance(t, repo, prefix+"-tenant")
 }
 
 func TestMachineTransitionsMatchDatabaseTable(t *testing.T) {
