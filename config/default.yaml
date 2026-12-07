@@ -119,7 +119,7 @@ environment_management:
   wif_audience: ""
   runtime_oidc_token: ""
   git_host_token: ""
-  tf_state_bucket: ""
+  tf_state_bucket: "idp-platform-tfstate"
   tf_state_kms_key: ""
   cloud_dns_zone: ""
   cloud_dns_project_id: ""

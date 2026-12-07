@@ -16,11 +16,14 @@ package adapters
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -126,6 +129,36 @@ type cloudBuildPlanResp struct {
 	} `json:"metadata"`
 }
 
+func (a *ControlPlaneHTTPAdapter) ExecuteTerraformPlanStep(ctx context.Context, targetID, mode string) (string, error) {
+	args := []string{"plan", "-chdir=environments/" + targetID, "-out=tfplan.binary"}
+	if mode == string(contracts.EnvironmentModeAdopt) {
+		args = append(args, "-json")
+	}
+	steps := []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: args}}
+	b, err := a.submitAndWaitCloudBuild(ctx, "execute_terraform_plan", steps, []string{targetID, "terraform_plan", mode}, false)
+	if err != nil {
+		return "", err
+	}
+	if mode == string(contracts.EnvironmentModeAdopt) && strings.TrimSpace(b.PlanJSON) != "" {
+		if vErr := rules.ValidateAdoptPlanJSON(b.PlanJSON); vErr != nil {
+			return "", errors.NewConflictError(vErr.Error())
+		}
+	}
+	return resolvePlanHashFromBuild(targetID, b), nil
+}
+
+func resolvePlanHashFromBuild(targetID string, b cloudBuildBuild) string {
+	if strings.TrimSpace(b.PlanHash) != "" {
+		return strings.TrimSpace(b.PlanHash)
+	}
+	payload := b.PlanJSON
+	if payload == "" {
+		payload = targetID + ":" + b.ID + ":" + b.Status
+	}
+	sum := sha256.Sum256([]byte(payload))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error {
 	proj := strings.TrimSpace(a.cfg.CloudBuildProjectID)
 	if proj == "" {
@@ -136,7 +169,7 @@ func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targe
 		return err
 	}
 	req := cloudBuildPlanReq{
-		Steps:         []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{stepID, "-chdir=environments/" + targetID, "saved-" + planHash + ".tfplan"}}},
+		Steps:         []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{"apply", "-input=false", "-chdir=environments/" + targetID, "tfplan.binary"}}},
 		Tags:          []string{targetID, stepID, planHash},
 		Substitutions: map[string]string{"_SAVED_PLAN_HASH": planHash},
 	}
