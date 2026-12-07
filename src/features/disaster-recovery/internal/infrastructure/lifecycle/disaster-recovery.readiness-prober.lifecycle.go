@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const defaultProberInterval = 30 * time.Second
@@ -45,7 +46,7 @@ func (l *ReadinessProberLifecycle) Name() string {
 func (l *ReadinessProberLifecycle) Start(ctx context.Context) error {
 	child, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
-	go l.run(child)
+	instrument.Launch(child, l.run)
 	return nil
 }
 

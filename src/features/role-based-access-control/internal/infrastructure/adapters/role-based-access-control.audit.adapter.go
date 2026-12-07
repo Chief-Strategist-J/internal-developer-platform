@@ -27,6 +27,7 @@ import (
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	rbacQueries "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
@@ -194,7 +195,7 @@ func NewHTTPBreakGlassTicketAdapter(pdEndpoint string, pdToken string, jiraEndpo
 		pagerDutyToken:    pdToken,
 		jiraEndpoint:      strings.TrimRight(jiraEndpoint, "/"),
 		jiraToken:         jiraToken,
-		httpClient:        &http.Client{Timeout: 5 * time.Second},
+		httpClient:        resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
 	}
 }
 
@@ -301,7 +302,7 @@ func NewHTTPSIEMAlertAdapter(webhookURL string, apiToken string) *HTTPSIEMAlertA
 	return &HTTPSIEMAlertAdapter{
 		webhookURL: strings.TrimSpace(webhookURL),
 		apiToken:   apiToken,
-		httpClient: &http.Client{Timeout: 5 * time.Second},
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
 	}
 }
 
@@ -346,7 +347,7 @@ func NewHTTPOIDCIntrospectorAdapter(endpoint string, clientID string, clientSecr
 		endpoint:     strings.TrimSpace(endpoint),
 		clientID:     clientID,
 		clientSecret: clientSecret,
-		httpClient:   &http.Client{Timeout: 5 * time.Second},
+		httpClient:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
 	}
 }
 

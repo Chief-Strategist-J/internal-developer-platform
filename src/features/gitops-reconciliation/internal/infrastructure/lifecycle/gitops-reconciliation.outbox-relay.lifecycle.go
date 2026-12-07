@@ -17,6 +17,7 @@ import (
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/service"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const defaultGitOpsRelayInterval = 5 * time.Second
@@ -48,7 +49,7 @@ func (l *GitOpsOutboxRelayLifecycle) Name() string {
 func (l *GitOpsOutboxRelayLifecycle) Start(ctx context.Context) error {
 	child, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
-	go l.run(child)
+	instrument.Launch(child, l.run)
 	return nil
 }
 

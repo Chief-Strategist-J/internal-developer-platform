@@ -13,6 +13,7 @@ import (
 	"time"
 
 	drContracts "internal-developer-platform/src/features/disaster-recovery/internal/contracts"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -59,9 +60,9 @@ func NewDisasterRecoveryCLIHandler() *DisasterRecoveryCLIHandler {
 
 func NewDisasterRecoveryCLIHandlerWithConfig(baseURL, tenantID, token string) *DisasterRecoveryCLIHandler {
 	return &DisasterRecoveryCLIHandler{
-		httpClient: &http.Client{
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout: 30 * time.Second,
-		},
+		}),
 		defaultBaseURL: baseURL,
 		defaultTenant:  tenantID,
 		defaultToken:   token,
