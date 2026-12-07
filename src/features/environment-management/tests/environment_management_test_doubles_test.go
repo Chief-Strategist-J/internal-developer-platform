@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -110,9 +111,12 @@ type memoryControlPlaneAdapter struct {
 	DryRunStagedFlows  map[string]bool
 	DryRunViolations   map[string]bool
 	CleanedPreviewEdge map[string]bool
-	ProvisionedClusters map[string]string
-	ExecutedPlanHashes []string
-	AppliedFlows       map[string][]string
+	ProvisionedClusters  map[string]string
+	ExecutedPlanHashes   []string
+	AdoptPlanJSON        string
+	PlanHashOverride     string
+	ExpectedPlanHashFail bool
+	AppliedFlows         map[string][]string
 	RevokedFlows       map[string]bool
 	ExecutedSteps   []string
 	PublishedEvents []contracts.OutboxEvent
@@ -260,9 +264,30 @@ func (m *memoryControlPlaneAdapter) ExecuteStepWithPlan(_ context.Context, targe
 	if m.Disabled {
 		return sharedErrors.NewDownstreamUnavailableError("step executor disabled")
 	}
+	if m.ExpectedPlanHashFail {
+		return sharedErrors.NewConflictError("saved plan_hash mismatch against ledger plan")
+	}
 	m.ExecutedSteps = append(m.ExecutedSteps, targetID+":"+stepID)
 	m.ExecutedPlanHashes = append(m.ExecutedPlanHashes, planHash)
 	return nil
+}
+
+func (m *memoryControlPlaneAdapter) ExecuteTerraformPlanStep(_ context.Context, targetID, mode string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return "", sharedErrors.NewDownstreamUnavailableError("plan executor disabled")
+	}
+	if mode == string(contracts.EnvironmentModeAdopt) && m.AdoptPlanJSON != "" {
+		if err := rules.ValidateAdoptPlanJSON(m.AdoptPlanJSON); err != nil {
+			return "", sharedErrors.NewConflictError(err.Error())
+		}
+	}
+	m.ExecutedSteps = append(m.ExecutedSteps, targetID+":terraform_plan")
+	if m.PlanHashOverride != "" {
+		return m.PlanHashOverride, nil
+	}
+	return "sha256:tfplan-" + targetID, nil
 }
 
 func (m *memoryControlPlaneAdapter) EnsureRegionalKMSAndCluster(_ context.Context, projectID, region, envUID, subnetCIDR string) (string, error) {
