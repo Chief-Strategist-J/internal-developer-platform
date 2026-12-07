@@ -50,3 +50,111 @@ tiers: [rules, machine, workflow]
 
 deviations: []
 waivers: []
+
+entities:
+  - entity: workload_provisions
+    owner_feature: kubernetes-workload-provisioning
+    criticality: critical
+    nature: entity
+    schema: kubernetes_workload_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: workload_provisions
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [workload_provisions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [workload_provisions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: service_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [workload_provisions_service_ck]
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [workload_provisions_ns_ck]
+        mutability: immutable
+        data_class: internal
+      - name: workload_name
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [workload_provisions_name_ck]
+        mutability: immutable
+        data_class: internal
+      - name: strategy
+        type: varchar(32)
+        null: no
+        default: "'Canary'"
+        normalize: trim
+        constraints: [workload_provisions_strategy_fk]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [workload_provisions_status_fk]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Workload provisioning enforces spec_hash approval, platform-regime compliance, and async job token drift checks before apply (KW-01)"
+        enforced_by: FLOW_CHECK_WORKLOAD_DRIFT_AND_REGIME
+  - entity: incident_timeline_events
+    owner_feature: kubernetes-workload-provisioning
+    criticality: standard
+    nature: ledger
+    schema: kubernetes_workload_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: workload_provisions
+    fields:
+      - name: id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_events_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [incident_timeline_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: workload_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_workload_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Incident timeline records are append-only per tenant workload execution (KW-02)"
+        enforced_by: incident_timeline_events_pkey
