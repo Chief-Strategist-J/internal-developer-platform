@@ -846,6 +846,8 @@ type cloudBuildBuild struct {
 	Status   string   `json:"status"`
 	ExitCode int      `json:"exitCode"`
 	Findings []string `json:"findings"`
+	PlanHash string   `json:"planHash,omitempty"`
+	PlanJSON string   `json:"planJson,omitempty"`
 }
 
 type cloudBuildOpResp struct {
@@ -854,6 +856,8 @@ type cloudBuildOpResp struct {
 	Status   string `json:"status"`
 	ExitCode int    `json:"exitCode"`
 	Findings []string `json:"findings"`
+	PlanHash string `json:"planHash,omitempty"`
+	PlanJSON string `json:"planJson,omitempty"`
 	Metadata struct {
 		Build cloudBuildBuild `json:"build"`
 	} `json:"metadata"`
@@ -1003,6 +1007,12 @@ func normalizeBuildFromOp(op cloudBuildOpResp) cloudBuildBuild {
 	}
 	if len(b.Findings) == 0 {
 		b.Findings = op.Findings
+	}
+	if b.PlanHash == "" {
+		b.PlanHash = op.PlanHash
+	}
+	if b.PlanJSON == "" {
+		b.PlanJSON = op.PlanJSON
 	}
 	return b
 }

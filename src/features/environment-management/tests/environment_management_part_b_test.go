@@ -60,7 +60,8 @@ func seedClassAndTypes(t *testing.T, svc *service.EnvironmentRegistryService, cl
 	ttl := int64(3600)
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: classID, Name: classID, FolderID: "folders/1", AllowedRegions: regions,
-		PerimeterID: "perim-1", SharedVPCHostByRegion: map[string]string{regions[0]: "host-net-proj"},
+		PerimeterID: "perim-1", TFStateBucket: "tfstate-" + classID,
+		SharedVPCHostByRegion: map[string]string{regions[0]: "host-net-proj"},
 		TTLMaxSeconds: &ttl, GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
@@ -218,6 +219,12 @@ func TestPartB_FullHCLJSONTerraform_And_PlanHashRollout(t *testing.T) {
 	settings.TFStateKMSKey = "projects/sec/locations/us-central1/keyRings/tf/cryptoKeys/state"
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 	seedClassAndTypes(t, svc, "prod", []string{"us-central1"})
+	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID: "prod", Name: "prod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		PerimeterID: "perim-1", SharedVPCHostByRegion: map[string]string{"us-central1": "host-net-proj"},
+		GuardrailBundleVersion: "v1",
+	})
+	require.NoError(t, err)
 
 	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
 		TenantRef: "t-1", AppRef: "billing", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
@@ -556,4 +563,81 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 	require.Len(t, nineRes.Accounts, 9)
 	require.Equal(t, "PLANNED", nineRes.Accounts[0].Status)
 	require.Len(t, nineRes.ServiceAccountsMap, 9)
+}
+
+func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *testing.T) {
+	ctx := context.Background()
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
+	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+
+	_, err := rules.RenderTerraformConfigWithSettings(contracts.Environment{EnvUID: "e1", Regions: []string{"us-central1"}, ProjectIDs: map[string]string{"us-central1": "p1"}}, contracts.EnvironmentClass{}, nil, contracts.DefaultRegistrySettings())
+	require.ErrorIs(t, err, rules.ErrTerraformStateBucketMissing)
+
+	_, err = svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
+		ID: "cls-hcl", Name: "prod", FolderID: "folders/hcl", AllowedRegions: []string{"us-central1"},
+		PerimeterID: "perim-hcl", SharedVPCHostByRegion: map[string]string{"us-central1": "host-vpc-1"},
+		TFStateBucket: "org-strict-state-bucket",
+		TFStateKMSKeyByRegion: map[string]string{
+			"us-central1": "projects/sec/locations/us-central1/keyRings/tf/cryptoKeys/state-cmek",
+		},
+		GuardrailBundleVersion: "v1",
+	})
+	require.NoError(t, err)
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{
+		ID: "typ-hcl", Name: "prod", ClassRef: "cls-hcl", RequiredAPIs: []string{"spanner.googleapis.com"},
+	})
+	require.NoError(t, err)
+
+	env, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "t-hcl", AppRef: "ledger", TypeRef: "typ-hcl", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateReady, env.State)
+
+	prJSON := cp.CommittedPRs[env.TerraformStack]
+	var prDoc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(prJSON), &prDoc))
+	require.Contains(t, prDoc, "terraform")
+	require.Contains(t, prDoc, "resource")
+	require.NotContains(t, prDoc, "stack_name")
+	require.NotContains(t, prDoc, "env_uid")
+	require.NotContains(t, prDoc, "active_flow_count")
+
+	tfBlock := prDoc["terraform"].(map[string]any)["backend"].(map[string]any)["gcs"].(map[string]any)
+	require.Equal(t, "org-strict-state-bucket", tfBlock["bucket"])
+	require.Equal(t, "envs/"+env.EnvUID, tfBlock["prefix"])
+	require.Equal(t, "projects/sec/locations/us-central1/keyRings/tf/cryptoKeys/state-cmek", tfBlock["kms_encryption_key"])
+
+	resMap := prDoc["resource"].(map[string]any)
+	svcMap := resMap["google_project_service"].(map[string]any)
+	require.GreaterOrEqual(t, len(svcMap), len(contracts.DefaultRequiredGCPAPIs)+1)
+	require.Contains(t, svcMap, "env_us_central1_spanner_googleapis_com")
+	require.Contains(t, svcMap, "env_us_central1_container_googleapis_com")
+	require.Contains(t, svcMap, "env_us_central1_cloudbilling_googleapis_com")
+
+	op, err := regRepo.GetOperationByKey(ctx, "env-create:"+env.EnvUID)
+	require.NoError(t, err)
+	require.Equal(t, "sha256:tfplan-"+env.EnvUID, op.PlanHash)
+	require.Contains(t, cp.ExecutedPlanHashes, op.PlanHash)
+
+	cp.AdoptPlanJSON = `{"resource_changes":[{"address":"google_project.env_us_central1","type":"google_project","change":{"actions":["delete","create"]}}]}`
+	blockedAdopt, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
+		TenantRef: "t-hcl", AppRef: "legacy", TypeRef: "typ-hcl", Mode: contracts.EnvironmentModeAdopt,
+		Regions: []string{"us-central1"}, ExistingProjectIDs: map[string]string{"us-central1": "legacy-hcl-proj"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateFailedNeedsHuman, blockedAdopt.State)
+	require.NotEmpty(t, blockedAdopt.AuditFindings)
+
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"cb-1","status":"SUCCESS","planJson":"{\"resource_changes\":[{\"address\":\"google_sql_database_instance.db\",\"change\":{\"actions\":[\"delete\"]}}]}"}`))
+	}))
+	defer httpSrv.Close()
+	httpCP := adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
+		CIRunnerBaseURL: httpSrv.URL, CloudBuildProjectID: "cb-proj", Endpoints: loadTestExternalEndpoints(t),
+	})
+	_, httpErr := httpCP.ExecuteTerraformPlanStep(ctx, "env-x", "adopt")
+	require.Error(t, httpErr)
+	require.Contains(t, httpErr.Error(), "delete/replace")
 }

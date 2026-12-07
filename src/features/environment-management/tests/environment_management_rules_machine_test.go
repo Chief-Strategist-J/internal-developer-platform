@@ -74,6 +74,7 @@ func TestAdoptionAudit_ConfigGuard_AndTerraformPlanPolicies(t *testing.T) {
 		FolderID:       "folders/prod",
 		AllowedRegions: []string{"us-central1"},
 		PerimeterID:    "p-prod",
+		TFStateBucket:  "tfstate-rules-test",
 	}
 
 	tfCfg, err := rules.RenderTerraformConfig(env, cls, nil)
@@ -131,6 +132,7 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 		FolderID:               "folders/1",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "p-np",
+		TFStateBucket:          "tfstate-machine-test",
 		TTLMaxSeconds:          &ttl,
 		GuardrailBundleVersion: "v1",
 	})
