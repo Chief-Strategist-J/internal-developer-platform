@@ -14,92 +14,70 @@ func NewMeshRouterGenerator() *MeshRouterGenerator {
 	return &MeshRouterGenerator{}
 }
 
-func (g *MeshRouterGenerator) GenerateVirtualService(config RolloutManifestConfig) (map[string]interface{}, error) {
+func (g *MeshRouterGenerator) GenerateVirtualService(config RolloutManifestConfig) (*VirtualServiceManifest, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 
-	vs := map[string]interface{}{
-		"apiVersion": IstioAPIVersion,
-		"kind":       VirtualServiceKind,
-		"metadata": map[string]interface{}{
-			"name":      config.VirtualServiceName,
-			"namespace": config.Namespace,
-			"labels": map[string]interface{}{
-				"app.kubernetes.io/name": config.Name,
-			},
+	return &VirtualServiceManifest{
+		APIVersion: IstioAPIVersion,
+		Kind:       VirtualServiceKind,
+		Metadata: K8sObjectMeta{
+			Name:      config.VirtualServiceName,
+			Namespace: config.Namespace,
+			Labels:    map[string]string{"app.kubernetes.io/name": config.Name},
 		},
-		"spec": map[string]interface{}{
-			"hosts": []interface{}{
-				config.VirtualServiceName,
-			},
-			"http": []interface{}{
-				map[string]interface{}{
-					"name": DefaultRouteName,
-					"route": []interface{}{
-						map[string]interface{}{
-							"destination": map[string]interface{}{
-								"host":   config.StableServiceName,
-								"subset": DefaultStableSubset,
-							},
-							"weight": 100,
-						},
-						map[string]interface{}{
-							"destination": map[string]interface{}{
-								"host":   config.CanaryServiceName,
-								"subset": DefaultCanarySubset,
-							},
-							"weight": 0,
-						},
-					},
-				},
-			},
-		},
-	}
-
-	return vs, nil
+		Spec: buildVirtualServiceSpec(config),
+	}, nil
 }
 
-func (g *MeshRouterGenerator) GenerateDestinationRule(config RolloutManifestConfig) (map[string]interface{}, error) {
+func buildVirtualServiceSpec(config RolloutManifestConfig) VirtualServiceSpec {
+	return VirtualServiceSpec{
+		Hosts: []string{config.VirtualServiceName},
+		HTTP: []HTTPRouteConfig{
+			{
+				Name: DefaultRouteName,
+				Route: []HTTPRouteWeight{
+					{
+						Destination: RouteDestination{Host: config.StableServiceName, Subset: DefaultStableSubset},
+						Weight:      100,
+					},
+					{
+						Destination: RouteDestination{Host: config.CanaryServiceName, Subset: DefaultCanarySubset},
+						Weight:      0,
+					},
+				},
+			},
+		},
+	}
+}
+
+func (g *MeshRouterGenerator) GenerateDestinationRule(config RolloutManifestConfig) (*DestinationRuleManifest, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 
-	dr := map[string]interface{}{
-		"apiVersion": IstioAPIVersion,
-		"kind":       DestinationRuleKind,
-		"metadata": map[string]interface{}{
-			"name":      config.Name,
-			"namespace": config.Namespace,
-			"labels": map[string]interface{}{
-				"app.kubernetes.io/name": config.Name,
-			},
+	return &DestinationRuleManifest{
+		APIVersion: IstioAPIVersion,
+		Kind:       DestinationRuleKind,
+		Metadata: K8sObjectMeta{
+			Name:      config.Name,
+			Namespace: config.Namespace,
+			Labels:    map[string]string{"app.kubernetes.io/name": config.Name},
 		},
-		"spec": map[string]interface{}{
-			"host": config.VirtualServiceName,
-			"trafficPolicy": map[string]interface{}{
-				"tls": map[string]interface{}{
-					"mode": IstioMutualTLSMode,
-				},
-			},
-			"subsets": []interface{}{
-				map[string]interface{}{
-					"name": DefaultStableSubset,
-					"labels": map[string]interface{}{
-						"role": DefaultStableSubset,
-					},
-				},
-				map[string]interface{}{
-					"name": DefaultCanarySubset,
-					"labels": map[string]interface{}{
-						"role": DefaultCanarySubset,
-					},
-				},
-			},
+		Spec: buildDestinationRuleSpec(config),
+	}, nil
+}
+
+func buildDestinationRuleSpec(config RolloutManifestConfig) DestinationRuleSpec {
+	return DestinationRuleSpec{
+		Host:          config.VirtualServiceName,
+		TrafficPolicy: TrafficPolicySpec{TLS: TLSPolicySpec{Mode: IstioMutualTLSMode}},
+		Subsets: []SubsetSpec{
+			{Name: DefaultStableSubset, Labels: map[string]string{"role": DefaultStableSubset}},
+			{Name: DefaultCanarySubset, Labels: map[string]string{"role": DefaultCanarySubset}},
 		},
 	}
-
-	return dr, nil
 }
 
 func (g *MeshRouterGenerator) GenerateVirtualServiceYAML(config RolloutManifestConfig) (string, error) {

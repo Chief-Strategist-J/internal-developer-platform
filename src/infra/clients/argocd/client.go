@@ -54,60 +54,13 @@ func (c *ArgoCDClient) TriggerSync(ctx context.Context, appName string, revision
 		return nil, apperrors.NewValidationError("appName is required")
 	}
 
-	url := fmt.Sprintf("%s"+EndpointApplicationSync, c.baseURL, appName)
-	payload := SyncRequestPayload{
-		Revision: revision,
-		Prune:    prune,
-		DryRun:   dryRun,
-	}
-
-	rawBody, err := json.Marshal(payload)
+	rawBody, idempotencyKey, err := buildSyncPayloadAndKey(appName, revision, prune, dryRun)
 	if err != nil {
-		return nil, apperrors.NewValidationError("failed to serialize sync request payload: " + err.Error())
+		return nil, err
 	}
 
-	h := sha256.New()
-	h.Write([]byte(appName + ":" + revision + fmt.Sprintf(":%t:%t", prune, dryRun)))
-	idempotencyKey := hex.EncodeToString(h.Sum(nil))
-
-	var statusResp ApplicationStatusResponse
-	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		req, reqErr := http.NewRequestWithContext(opCtx, http.MethodPost, url, bytes.NewReader(rawBody))
-		if reqErr != nil {
-			return apperrors.NewConflictError("failed to construct http request: " + reqErr.Error())
-		}
-
-		c.attachHeaders(req, idempotencyKey)
-
-		resp, respErr := c.httpClient.Do(req)
-		if respErr != nil {
-			return apperrors.NewDownstreamUnavailableError("argocd api network failure: " + respErr.Error())
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return c.mapHTTPError(resp)
-		}
-
-		bodyBytes, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			return apperrors.NewDownstreamUnavailableError("failed to read response body: " + readErr.Error())
-		}
-
-		if len(bodyBytes) > 0 {
-			if parseErr := json.Unmarshal(bodyBytes, &statusResp); parseErr != nil {
-				return apperrors.NewDownstreamUnavailableError("failed to parse argocd response: " + parseErr.Error())
-			}
-		}
-
-		return nil
-	})
-
-	if execErr != nil {
-		return nil, execErr
-	}
-
-	return &statusResp, nil
+	url := fmt.Sprintf("%s"+EndpointApplicationSync, c.baseURL, appName)
+	return c.doStatusRequest(ctx, http.MethodPost, url, idempotencyKey, rawBody)
 }
 
 func (c *ArgoCDClient) GetApplication(ctx context.Context, appName string) (*ApplicationStatusResponse, error) {
@@ -116,43 +69,81 @@ func (c *ArgoCDClient) GetApplication(ctx context.Context, appName string) (*App
 	}
 
 	url := fmt.Sprintf("%s"+EndpointApplicationGet, c.baseURL, appName)
+	return c.doStatusRequest(ctx, http.MethodGet, url, "", nil)
+}
+
+func buildSyncPayloadAndKey(appName string, revision string, prune bool, dryRun bool) ([]byte, string, error) {
+	payload := SyncRequestPayload{
+		Revision: revision,
+		Prune:    prune,
+		DryRun:   dryRun,
+	}
+
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return nil, "", apperrors.NewValidationError("failed to serialize sync request payload: " + err.Error())
+	}
+
+	h := sha256.New()
+	h.Write([]byte(appName + ":" + revision + fmt.Sprintf(":%t:%t", prune, dryRun)))
+	return rawBody, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (c *ArgoCDClient) doStatusRequest(ctx context.Context, method string, url string, idempotencyKey string, rawBody []byte) (*ApplicationStatusResponse, error) {
 	var statusResp ApplicationStatusResponse
-
 	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		req, reqErr := http.NewRequestWithContext(opCtx, http.MethodGet, url, nil)
+		req, reqErr := c.newRequest(opCtx, method, url, idempotencyKey, rawBody)
 		if reqErr != nil {
-			return apperrors.NewConflictError("failed to construct http request: " + reqErr.Error())
+			return reqErr
 		}
-
-		c.attachHeaders(req, "")
-
-		resp, respErr := c.httpClient.Do(req)
-		if respErr != nil {
-			return apperrors.NewDownstreamUnavailableError("argocd api network failure: " + respErr.Error())
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return c.mapHTTPError(resp)
-		}
-
-		bodyBytes, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			return apperrors.NewDownstreamUnavailableError("failed to read response body: " + readErr.Error())
-		}
-
-		if parseErr := json.Unmarshal(bodyBytes, &statusResp); parseErr != nil {
-			return apperrors.NewDownstreamUnavailableError("failed to parse argocd response: " + parseErr.Error())
-		}
-
-		return nil
+		return c.executeAndDecode(req, &statusResp, rawBody != nil)
 	})
 
 	if execErr != nil {
 		return nil, execErr
 	}
-
 	return &statusResp, nil
+}
+
+func (c *ArgoCDClient) newRequest(ctx context.Context, method string, url string, idempotencyKey string, rawBody []byte) (*http.Request, error) {
+	var bodyReader io.Reader
+	if rawBody != nil {
+		bodyReader = bytes.NewReader(rawBody)
+	}
+
+	req, reqErr := http.NewRequestWithContext(ctx, method, url, bodyReader)
+	if reqErr != nil {
+		return nil, apperrors.NewConflictError("failed to construct http request: " + reqErr.Error())
+	}
+
+	c.attachHeaders(req, idempotencyKey)
+	return req, nil
+}
+
+func (c *ArgoCDClient) executeAndDecode(req *http.Request, statusResp *ApplicationStatusResponse, allowEmpty bool) error {
+	resp, respErr := c.httpClient.Do(req)
+	if respErr != nil {
+		return apperrors.NewDownstreamUnavailableError("argocd api network failure: " + respErr.Error())
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return c.mapHTTPError(resp)
+	}
+
+	bodyBytes, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return apperrors.NewDownstreamUnavailableError("failed to read response body: " + readErr.Error())
+	}
+
+	if allowEmpty && len(bodyBytes) == 0 {
+		return nil
+	}
+
+	if parseErr := json.Unmarshal(bodyBytes, statusResp); parseErr != nil {
+		return apperrors.NewDownstreamUnavailableError("failed to parse argocd response: " + parseErr.Error())
+	}
+	return nil
 }
 
 func (c *ArgoCDClient) attachHeaders(req *http.Request, idempotencyKey string) {

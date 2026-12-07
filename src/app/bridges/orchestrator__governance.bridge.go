@@ -45,154 +45,146 @@ type OrchestratorEcosystemBridge struct {
 	Cost         costallocation.CostBridgeProvider
 }
 
-func (b *OrchestratorEcosystemBridge) EvaluatePreDeployGovernance(
-	ctx context.Context,
-	req deploymentorchestrator.EcosystemRequest,
-) ([]deploymentorchestrator.EcosystemStageReport, string, error) {
+func (b *OrchestratorEcosystemBridge) EvaluatePreDeployGovernance(ctx context.Context, req deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, string, error) {
 	reports := make([]deploymentorchestrator.EcosystemStageReport, 0, 3)
 	var blockReason string
-
 	err := observability.WithClientSpan(ctx, "bridge.orchestrator_ecosystem.pre_deploy", func(spanCtx context.Context) error {
-		if b.Regime != nil {
-			allowed, violations, regErr := b.Regime.EvaluateWorkloadCompliance(spanCtx, req.TenantID, platformregime.WorkloadComplianceEvalInput{
-				Namespace:           req.Namespace,
-				AuditRetentionDays:  365,
-				HasEncryptedSecrets: true,
-			})
-			if regErr != nil {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "platform-regime", Allowed: false, Status: "FAILED", Message: regErr.Error(),
-				})
-				return regErr
-			}
-			if !allowed {
-				msg := "platform-regime compliance blocked"
-				if len(violations) > 0 {
-					msg = violations[0].Rule + ": " + violations[0].Message
-				}
-				blockReason = msg
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "platform-regime", Allowed: false, Status: "BLOCKED", Message: msg,
-				})
-			} else {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "platform-regime", Allowed: true, Status: "PASSED", Message: "regime compliance verified",
-				})
-			}
-		}
-
-		if b.DR != nil {
-			fenced, drErr := b.DR.IsWorkloadFenced(spanCtx, req.TenantID, req.ServiceName)
-			if drErr != nil {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "disaster-recovery", Allowed: false, Status: "FAILED", Message: drErr.Error(),
-				})
-				return drErr
-			}
-			if fenced {
-				blockReason = "disaster-recovery workload fencing active"
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "disaster-recovery", Allowed: false, Status: "BLOCKED", Message: blockReason,
-				})
-			} else {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "disaster-recovery", Allowed: true, Status: "PASSED", Message: "not fenced",
-				})
-			}
-		}
-
-		if b.Health != nil {
-			ready := b.Health.CheckReadiness(spanCtx)
-			status := "PASSED"
-			msg := "control plane ready"
-			if !ready {
-				status = "BLOCKED"
-				msg = "control plane readiness probe returned false"
-				blockReason = msg
-			}
-			reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-				Module: "health-checks", Allowed: ready, Status: status, Message: msg,
-			})
-		}
-		return nil
+		return b.runPreDeployChecks(spanCtx, req, &reports, &blockReason)
 	}, attribute.String("tenant.id", req.TenantID), attribute.String("service.name", req.ServiceName))
-
 	return reports, blockReason, err
 }
 
-func (b *OrchestratorEcosystemBridge) EvaluatePostDeployGovernance(
-	ctx context.Context,
-	req deploymentorchestrator.EcosystemRequest,
-) ([]deploymentorchestrator.EcosystemStageReport, error) {
+func (b *OrchestratorEcosystemBridge) runPreDeployChecks(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) error {
+	if err := b.checkPreDeployRegime(ctx, req, reports, blockReason); err != nil {
+		return err
+	}
+	if err := b.checkPreDeployDR(ctx, req, reports, blockReason); err != nil {
+		return err
+	}
+	b.checkPreDeployHealth(ctx, reports, blockReason)
+	return nil
+}
+
+func (b *OrchestratorEcosystemBridge) checkPreDeployRegime(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) error {
+	if b.Regime == nil {
+		return nil
+	}
+	allowed, violations, err := b.Regime.EvaluateWorkloadCompliance(ctx, req.TenantID, platformregime.WorkloadComplianceEvalInput{
+		Namespace: req.Namespace, AuditRetentionDays: 365, HasEncryptedSecrets: true,
+	})
+	if err != nil {
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "platform-regime", Allowed: false, Status: "FAILED", Message: err.Error()})
+		return err
+	}
+	if !allowed {
+		msg := "platform-regime compliance blocked"
+		if len(violations) > 0 {
+			msg = violations[0].Rule + ": " + violations[0].Message
+		}
+		*blockReason = msg
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "platform-regime", Allowed: false, Status: "BLOCKED", Message: msg})
+		return nil
+	}
+	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "platform-regime", Allowed: true, Status: "PASSED", Message: "regime compliance verified"})
+	return nil
+}
+
+func (b *OrchestratorEcosystemBridge) checkPreDeployDR(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) error {
+	if b.DR == nil {
+		return nil
+	}
+	fenced, err := b.DR.IsWorkloadFenced(ctx, req.TenantID, req.ServiceName)
+	if err != nil {
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "disaster-recovery", Allowed: false, Status: "FAILED", Message: err.Error()})
+		return err
+	}
+	if fenced {
+		*blockReason = "disaster-recovery workload fencing active"
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "disaster-recovery", Allowed: false, Status: "BLOCKED", Message: *blockReason})
+		return nil
+	}
+	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "disaster-recovery", Allowed: true, Status: "PASSED", Message: "not fenced"})
+	return nil
+}
+
+func (b *OrchestratorEcosystemBridge) checkPreDeployHealth(ctx context.Context, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) {
+	if b.Health == nil {
+		return
+	}
+	ready := b.Health.CheckReadiness(ctx)
+	status, msg := "PASSED", "control plane ready"
+	if !ready {
+		status, msg = "BLOCKED", "control plane readiness probe returned false"
+		*blockReason = msg
+	}
+	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "health-checks", Allowed: ready, Status: status, Message: msg})
+}
+
+func (b *OrchestratorEcosystemBridge) EvaluatePostDeployGovernance(ctx context.Context, req deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, error) {
 	reports := make([]deploymentorchestrator.EcosystemStageReport, 0, 8)
-
 	err := observability.WithClientSpan(ctx, "bridge.orchestrator_ecosystem.post_deploy", func(spanCtx context.Context) error {
-		if b.Catalog != nil {
-			summary, catErr := b.Catalog.GetServiceOwner(spanCtx, req.TenantID, req.ServiceName)
-			if catErr != nil {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "service-catalog", Allowed: true, Status: "PASSED", Message: "unregistered service (advisory)",
-				})
-			} else {
-				reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-					Module: "service-catalog", Allowed: true, Status: "PASSED", Message: "owner=" + summary.Owner,
-				})
-			}
-		}
-
-		if b.Environment != nil {
-			cnt, envErr := b.Environment.CountTenantProjects(spanCtx, req.TenantID)
-			reports = append(reports, countReport("environment-management", "projects", cnt, envErr))
-		}
-		if b.Provisioning != nil {
-			cnt, provErr := b.Provisioning.CountTenantClusters(spanCtx, req.TenantID)
-			reports = append(reports, countReport("self-service-provisioning", "clusters", cnt, provErr))
-		}
-		if b.Workload != nil {
-			cnt, wrkErr := b.Workload.CountTenantWorkloads(spanCtx, req.TenantID)
-			reports = append(reports, countReport("kubernetes-workload-provisioning", "workloads", cnt, wrkErr))
-		}
-		if b.GitOps != nil {
-			cnt, goErr := b.GitOps.CountTenantReconciliations(spanCtx, req.TenantID)
-			reports = append(reports, countReport("gitops-reconciliation", "reconciliations", cnt, goErr))
-		}
-		if b.Strategies != nil {
-			exists, stErr := b.Strategies.CheckRolloutPlanExists(spanCtx, req.TenantID, req.ServiceName)
-			msg := "standard rolling rollout"
-			if exists {
-				msg = "custom rollout plan matched"
-			}
-			if stErr != nil {
-				msg = stErr.Error()
-			}
-			reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-				Module: "deployment-strategies", Allowed: stErr == nil, Status: "PASSED", Message: msg,
-			})
-		}
-		if b.Autoscaling != nil {
-			allowed, violations, asErr := b.Autoscaling.EvaluateWorkloadPlan(spanCtx, req.TenantID, req.Namespace, req.ServiceName, req.Replicas)
-			msg := fmt.Sprintf("autoscaling allowed=%t violations=%d", allowed, violations)
-			if asErr != nil {
-				msg = asErr.Error()
-			}
-			reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-				Module: "autoscaling", Allowed: asErr == nil, Status: "PASSED", Message: msg,
-			})
-		}
-		if b.Cost != nil {
-			exists, costErr := b.Cost.CheckAllocationRunExists(spanCtx, req.RunID)
-			msg := fmt.Sprintf("cost allocation hook ready (run_tracked=%t)", exists)
-			if costErr != nil {
-				msg = costErr.Error()
-			}
-			reports = append(reports, deploymentorchestrator.EcosystemStageReport{
-				Module: "cost-allocation", Allowed: costErr == nil, Status: "PASSED", Message: msg,
-			})
-		}
+		b.appendPostDeployCatalogAndCounts(spanCtx, req, &reports)
+		b.appendPostDeployPolicyAndCost(spanCtx, req, &reports)
 		return nil
 	}, attribute.String("tenant.id", req.TenantID), attribute.String("service.name", req.ServiceName))
-
 	return reports, err
+}
+
+func (b *OrchestratorEcosystemBridge) appendPostDeployCatalogAndCounts(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport) {
+	if b.Catalog != nil {
+		summary, err := b.Catalog.GetServiceOwner(ctx, req.TenantID, req.ServiceName)
+		msg := "unregistered service (advisory)"
+		if err == nil {
+			msg = "owner=" + summary.Owner
+		}
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "service-catalog", Allowed: true, Status: "PASSED", Message: msg})
+	}
+	if b.Environment != nil {
+		cnt, err := b.Environment.CountTenantProjects(ctx, req.TenantID)
+		*reports = append(*reports, countReport("environment-management", "projects", cnt, err))
+	}
+	if b.Provisioning != nil {
+		cnt, err := b.Provisioning.CountTenantClusters(ctx, req.TenantID)
+		*reports = append(*reports, countReport("self-service-provisioning", "clusters", cnt, err))
+	}
+	if b.Workload != nil {
+		cnt, err := b.Workload.CountTenantWorkloads(ctx, req.TenantID)
+		*reports = append(*reports, countReport("kubernetes-workload-provisioning", "workloads", cnt, err))
+	}
+	if b.GitOps != nil {
+		cnt, err := b.GitOps.CountTenantReconciliations(ctx, req.TenantID)
+		*reports = append(*reports, countReport("gitops-reconciliation", "reconciliations", cnt, err))
+	}
+}
+
+func (b *OrchestratorEcosystemBridge) appendPostDeployPolicyAndCost(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport) {
+	if b.Strategies != nil {
+		exists, err := b.Strategies.CheckRolloutPlanExists(ctx, req.TenantID, req.ServiceName)
+		msg := "standard rolling rollout"
+		if exists {
+			msg = "custom rollout plan matched"
+		}
+		if err != nil {
+			msg = err.Error()
+		}
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "deployment-strategies", Allowed: err == nil, Status: "PASSED", Message: msg})
+	}
+	if b.Autoscaling != nil {
+		allowed, violations, err := b.Autoscaling.EvaluateWorkloadPlan(ctx, req.TenantID, req.Namespace, req.ServiceName, req.Replicas)
+		msg := fmt.Sprintf("autoscaling allowed=%t violations=%d", allowed, violations)
+		if err != nil {
+			msg = err.Error()
+		}
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "autoscaling", Allowed: err == nil, Status: "PASSED", Message: msg})
+	}
+	if b.Cost != nil {
+		exists, err := b.Cost.CheckAllocationRunExists(ctx, req.RunID)
+		msg := fmt.Sprintf("cost allocation hook ready (run_tracked=%t)", exists)
+		if err != nil {
+			msg = err.Error()
+		}
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "cost-allocation", Allowed: err == nil, Status: "PASSED", Message: msg})
+	}
 }
 
 func countReport(module string, label string, count int, err error) deploymentorchestrator.EcosystemStageReport {

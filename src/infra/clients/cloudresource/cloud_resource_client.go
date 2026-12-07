@@ -3,6 +3,7 @@ package cloudresource
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,14 @@ type CloudResourceClient struct {
 	mu       sync.RWMutex
 	ledger   map[string]ResourceLedgerRecord
 	executor *resilience.ResilienceExecutor
+}
+
+type provisionParams struct {
+	resourceID         string
+	resourceType       ResourceType
+	manifest           string
+	deletionProtection bool
+	metadata           ResourceMetadata
 }
 
 func NewCloudResourceClient(resConfig resilience.ResilienceConfig) *CloudResourceClient {
@@ -29,38 +38,12 @@ func (c *CloudResourceClient) ProvisionWorkloadIdentity(ctx context.Context, spe
 		return nil, err
 	}
 
-	resourceID := fmt.Sprintf("wi-%s-%s", spec.Namespace, spec.KSAName)
-	now := time.Now().UTC()
-
-	var result *ManifestResult
-	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		c.mu.Lock()
-		c.ledger[resourceID] = ResourceLedgerRecord{
-			ResourceID:         resourceID,
-			ResourceType:       ResourceTypeWorkloadIdentity,
-			WorkloadID:         spec.Metadata.WorkloadID,
-			Status:             ResourceStatusActive,
-			DeletionProtection: false,
-			Metadata:           spec.Metadata,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		c.mu.Unlock()
-
-		result = &ManifestResult{
-			ResourceID:   resourceID,
-			ResourceType: ResourceTypeWorkloadIdentity,
-			ManifestYAML: manifest,
-			Metadata:     spec.Metadata,
-			CreatedAt:    now,
-		}
-		return nil
+	return c.recordProvisionedResource(ctx, provisionParams{
+		resourceID:   fmt.Sprintf("wi-%s-%s", spec.Namespace, spec.KSAName),
+		resourceType: ResourceTypeWorkloadIdentity,
+		manifest:     manifest,
+		metadata:     spec.Metadata,
 	})
-
-	if execErr != nil {
-		return nil, execErr
-	}
-	return result, nil
 }
 
 func (c *CloudResourceClient) ProvisionDNSRecord(ctx context.Context, spec DNSRecordSpec) (*ManifestResult, error) {
@@ -69,39 +52,13 @@ func (c *CloudResourceClient) ProvisionDNSRecord(ctx context.Context, spec DNSRe
 		return nil, err
 	}
 
-	sanitizedName := stringsReplaceAll(stringsTrimSuffix(spec.RecordName, "."), ".", "-")
-	resourceID := fmt.Sprintf("dns-%s-%s", spec.ZoneName, sanitizedName)
-	now := time.Now().UTC()
-
-	var result *ManifestResult
-	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		c.mu.Lock()
-		c.ledger[resourceID] = ResourceLedgerRecord{
-			ResourceID:         resourceID,
-			ResourceType:       ResourceTypeDNSRecord,
-			WorkloadID:         spec.Metadata.WorkloadID,
-			Status:             ResourceStatusActive,
-			DeletionProtection: false,
-			Metadata:           spec.Metadata,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		c.mu.Unlock()
-
-		result = &ManifestResult{
-			ResourceID:   resourceID,
-			ResourceType: ResourceTypeDNSRecord,
-			ManifestYAML: manifest,
-			Metadata:     spec.Metadata,
-			CreatedAt:    now,
-		}
-		return nil
+	sanitizedName := strings.ReplaceAll(strings.TrimSuffix(spec.RecordName, "."), ".", "-")
+	return c.recordProvisionedResource(ctx, provisionParams{
+		resourceID:   fmt.Sprintf("dns-%s-%s", spec.ZoneName, sanitizedName),
+		resourceType: ResourceTypeDNSRecord,
+		manifest:     manifest,
+		metadata:     spec.Metadata,
 	})
-
-	if execErr != nil {
-		return nil, execErr
-	}
-	return result, nil
 }
 
 func (c *CloudResourceClient) ProvisionCloudSQLBinding(ctx context.Context, spec CloudSQLBindingSpec) (*ManifestResult, error) {
@@ -110,38 +67,48 @@ func (c *CloudResourceClient) ProvisionCloudSQLBinding(ctx context.Context, spec
 		return nil, err
 	}
 
-	resourceID := fmt.Sprintf("sql-%s-%s", spec.InstanceID, spec.DatabaseName)
-	now := time.Now().UTC()
+	return c.recordProvisionedResource(ctx, provisionParams{
+		resourceID:         fmt.Sprintf("sql-%s-%s", spec.InstanceID, spec.DatabaseName),
+		resourceType:       ResourceTypeCloudSQLBinding,
+		manifest:           manifest,
+		deletionProtection: spec.DeletionProtection,
+		metadata:           spec.Metadata,
+	})
+}
 
+func (c *CloudResourceClient) recordProvisionedResource(ctx context.Context, params provisionParams) (*ManifestResult, error) {
+	now := time.Now().UTC()
 	var result *ManifestResult
 	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		c.mu.Lock()
-		c.ledger[resourceID] = ResourceLedgerRecord{
-			ResourceID:         resourceID,
-			ResourceType:       ResourceTypeCloudSQLBinding,
-			WorkloadID:         spec.Metadata.WorkloadID,
-			Status:             ResourceStatusActive,
-			DeletionProtection: spec.DeletionProtection,
-			Metadata:           spec.Metadata,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		c.mu.Unlock()
-
+		c.storeLedgerRecord(params, now)
 		result = &ManifestResult{
-			ResourceID:   resourceID,
-			ResourceType: ResourceTypeCloudSQLBinding,
-			ManifestYAML: manifest,
-			Metadata:     spec.Metadata,
+			ResourceID:   params.resourceID,
+			ResourceType: params.resourceType,
+			ManifestYAML: params.manifest,
+			Metadata:     params.metadata,
 			CreatedAt:    now,
 		}
 		return nil
 	})
-
 	if execErr != nil {
 		return nil, execErr
 	}
 	return result, nil
+}
+
+func (c *CloudResourceClient) storeLedgerRecord(params provisionParams, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ledger[params.resourceID] = ResourceLedgerRecord{
+		ResourceID:         params.resourceID,
+		ResourceType:       params.resourceType,
+		WorkloadID:         params.metadata.WorkloadID,
+		Status:             ResourceStatusActive,
+		DeletionProtection: params.deletionProtection,
+		Metadata:           params.metadata,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
 }
 
 func (c *CloudResourceClient) TeardownResource(ctx context.Context, resourceID string, force bool) error {
@@ -166,40 +133,46 @@ func (c *CloudResourceClient) TeardownResource(ctx context.Context, resourceID s
 }
 
 func (c *CloudResourceClient) ReconcileLedger(ctx context.Context, activeWorkloadIDs []string) (*LedgerReconciliationReport, error) {
-	activeMap := make(map[string]bool, len(activeWorkloadIDs))
-	for _, id := range activeWorkloadIDs {
-		activeMap[id] = true
-	}
-
+	activeMap := buildActiveWorkloadMap(activeWorkloadIDs)
 	var report LedgerReconciliationReport
 	execErr := c.executor.Execute(ctx, false, func(opCtx context.Context) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-
-		report.TotalManaged = len(c.ledger)
-		for id, record := range c.ledger {
-			if record.Status == ResourceStatusTornDown {
-				continue
-			}
-
-			if !activeMap[record.WorkloadID] {
-				record.Status = ResourceStatusOrphaned
-				record.UpdatedAt = time.Now().UTC()
-				c.ledger[id] = record
-
-				report.OrphanedCount++
-				report.OrphanedResourceIDs = append(report.OrphanedResourceIDs, id)
-			} else {
-				report.ActiveCount++
-			}
-		}
+		report = c.reconcileLedgerLocked(activeMap)
 		return nil
 	})
-
 	if execErr != nil {
 		return nil, execErr
 	}
 	return &report, nil
+}
+
+func buildActiveWorkloadMap(activeWorkloadIDs []string) map[string]bool {
+	activeMap := make(map[string]bool, len(activeWorkloadIDs))
+	for _, id := range activeWorkloadIDs {
+		activeMap[id] = true
+	}
+	return activeMap
+}
+
+func (c *CloudResourceClient) reconcileLedgerLocked(activeMap map[string]bool) LedgerReconciliationReport {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	report := LedgerReconciliationReport{TotalManaged: len(c.ledger)}
+	for id, record := range c.ledger {
+		if record.Status == ResourceStatusTornDown {
+			continue
+		}
+		if !activeMap[record.WorkloadID] {
+			record.Status = ResourceStatusOrphaned
+			record.UpdatedAt = time.Now().UTC()
+			c.ledger[id] = record
+			report.OrphanedCount++
+			report.OrphanedResourceIDs = append(report.OrphanedResourceIDs, id)
+		} else {
+			report.ActiveCount++
+		}
+	}
+	return report
 }
 
 func (c *CloudResourceClient) GetResource(ctx context.Context, resourceID string) (*ResourceLedgerRecord, error) {
@@ -224,23 +197,4 @@ func (c *CloudResourceClient) ListResourcesByWorkload(ctx context.Context, workl
 		}
 	}
 	return records, nil
-}
-
-func stringsReplaceAll(s, old, replacement string) string {
-	res := make([]byte, 0, len(s))
-	for i := 0; i < len(s); i++ {
-		if string(s[i]) == old {
-			res = append(res, []byte(replacement)...)
-		} else {
-			res = append(res, s[i])
-		}
-	}
-	return string(res)
-}
-
-func stringsTrimSuffix(s, suffix string) string {
-	if len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix {
-		return s[:len(s)-len(suffix)]
-	}
-	return s
 }

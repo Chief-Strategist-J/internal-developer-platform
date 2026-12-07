@@ -27,44 +27,64 @@ func NewResilienceExecutor(config ResilienceConfig) *ResilienceExecutor {
 }
 
 func (e *ResilienceExecutor) Execute(ctx context.Context, isIdempotent bool, operation func(ctx context.Context) error) error {
-	if err := ValidateDeadlineBudget(ctx, e.config.MinDeadlineMargin, e.config.ConnectTimeout); err != nil {
+	release, err := e.prepareExecution(ctx)
+	if err != nil {
 		return err
-	}
-
-	if !e.circuitBreaker.Allow() {
-		return errors.NewDownstreamUnavailableError("circuit breaker open for downstream call")
-	}
-
-	release, acquired := e.bulkhead.TryAcquire()
-	if !acquired {
-		return errors.NewDownstreamRateLimitedError("bulkhead capacity saturated for downstream call")
 	}
 	defer release()
 
 	e.retryBudget.RecordRequest()
+	return e.runAttemptLoop(ctx, isIdempotent, operation)
+}
 
-	var lastErr error
-	maxAttempts := 1
-	if isIdempotent {
-		maxAttempts = e.config.MaxRetries
-		if maxAttempts < 1 {
-			maxAttempts = 1
-		}
+func (e *ResilienceExecutor) prepareExecution(ctx context.Context) (func(), error) {
+	if err := ValidateDeadlineBudget(ctx, e.config.MinDeadlineMargin, e.config.ConnectTimeout); err != nil {
+		return nil, err
 	}
+	if !e.circuitBreaker.Allow() {
+		return nil, errors.NewDownstreamUnavailableError("circuit breaker open for downstream call")
+	}
+	release, acquired := e.bulkhead.TryAcquire()
+	if !acquired {
+		return nil, errors.NewDownstreamRateLimitedError("bulkhead capacity saturated for downstream call")
+	}
+	return release, nil
+}
+
+func (e *ResilienceExecutor) maxAttemptCount(isIdempotent bool) int {
+	if !isIdempotent || e.config.MaxRetries < 1 {
+		return 1
+	}
+	return e.config.MaxRetries
+}
+
+func (e *ResilienceExecutor) executeRetryWait(ctx context.Context, attempt int) (bool, error) {
+	if !e.retryBudget.TryAcquireRetryToken() {
+		return false, nil
+	}
+	if err := ValidateDeadlineBudget(ctx, e.config.MinDeadlineMargin, e.config.ConnectTimeout); err != nil {
+		return false, err
+	}
+	select {
+	case <-time.After(e.calculateBackoff(attempt)):
+		return true, nil
+	case <-ctx.Done():
+		return false, errors.NewDeadlineExceededError("operation context expired during backoff")
+	}
+}
+
+func (e *ResilienceExecutor) runAttemptLoop(ctx context.Context, isIdempotent bool, operation func(ctx context.Context) error) error {
+	var lastErr error
+	maxAttempts := e.maxAttemptCount(isIdempotent)
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
-			if !e.retryBudget.TryAcquireRetryToken() {
+			cont, waitErr := e.executeRetryWait(ctx, attempt)
+			if waitErr != nil {
+				return waitErr
+			}
+			if !cont {
 				break
-			}
-			if err := ValidateDeadlineBudget(ctx, e.config.MinDeadlineMargin, e.config.ConnectTimeout); err != nil {
-				return err
-			}
-			backoff := e.calculateBackoff(attempt)
-			select {
-			case <-time.After(backoff):
-			case <-ctx.Done():
-				return errors.NewDeadlineExceededError("operation context expired during backoff")
 			}
 		}
 
@@ -73,9 +93,7 @@ func (e *ResilienceExecutor) Execute(ctx context.Context, isIdempotent bool, ope
 			e.circuitBreaker.RecordSuccess()
 			return nil
 		}
-
 		lastErr = err
-
 		if !e.isRetryable(err) || !isIdempotent {
 			e.circuitBreaker.RecordFailure()
 			return err

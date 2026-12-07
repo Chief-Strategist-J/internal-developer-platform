@@ -16,9 +16,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	identityintegration "internal-developer-platform/src/features/identity-integration"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -44,50 +41,25 @@ func (b *WorkloadIdentityBridge) SetDisabled(disabled bool) {
 }
 
 func (b *WorkloadIdentityBridge) VerifyWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (bool, string, error) {
-	start := time.Now()
-	bound := false
-	detail := "workload identity bridge unavailable"
-	err := observability.WithClientSpan(ctx, "bridge.workload_identity.resolve", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("workload identity bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.provider == nil {
-			return errors.NewDownstreamUnavailableError("workload identity bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		res, callErr := b.provider.ResolveWorkloadIdentity(callCtx, identityintegration.WorkloadIdentityRequest{
-			TenantID: tenantID,
-			AppName:  appName,
-			EnvUID:   envUID,
+	type wifOutcome struct{ bound bool; detail string }
+	spec := bridgeCallSpec{
+		spanName: "bridge.workload_identity.resolve", integrationID: workloadIdentityIntegrationID,
+		operation: "resolve_workload_identity", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.provider == nil, providerName: "workload identity",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("app.name", appName)},
+	}
+	fallback := wifOutcome{bound: false, detail: "workload identity bridge unavailable"}
+	res, err := runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (wifOutcome, error) {
+		r, callErr := b.provider.ResolveWorkloadIdentity(callCtx, identityintegration.WorkloadIdentityRequest{
+			TenantID: tenantID, AppName: appName, EnvUID: envUID,
 		})
 		if callErr != nil {
-			return callErr
+			return fallback, callErr
 		}
-		if !res.Bound {
-			bound = false
-			detail = "no workload identity binding registered for app=" + appName
-			return nil
+		if !r.Bound {
+			return wifOutcome{bound: false, detail: "no workload identity binding registered for app=" + appName}, nil
 		}
-		bound = true
-		detail = res.K8sSA + " -> " + res.GCPSA
-		return nil
-	},
-		attribute.String("integration.id", workloadIdentityIntegrationID),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("app.name", appName),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(workloadIdentityIntegrationID, "resolve_workload_identity", "error", "unavailable", time.Since(start))
-		return false, detail, err
-	}
-	observability.RecordIntegrationCall(workloadIdentityIntegrationID, "resolve_workload_identity", "success", "", time.Since(start))
-	return bound, detail, nil
+		return wifOutcome{bound: true, detail: r.K8sSA + " -> " + r.GCPSA}, nil
+	})
+	return res.bound, res.detail, err
 }
