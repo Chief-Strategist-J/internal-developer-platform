@@ -17,6 +17,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -186,19 +187,19 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 		&http.Server{Addr: cfg.MetricsBindAddress(), Handler: metricsMux, ReadTimeout: ht, WriteTimeout: ht}
 }
 
-func startServerListener(srv *http.Server, name string, fatalChan chan<- error) {
-	go func() {
+func startServerListener(ctx context.Context, srv *http.Server, name string, fatalChan chan<- error) {
+	instrument.Launch(ctx, func(_ context.Context) {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			fatalChan <- fmt.Errorf("%s listener failed: %w", name, err)
 		}
-	}()
+	})
 }
 
 func runLongLived[S any](rootCtx context.Context, app *composedApp[S], logger *observability.Logger) string {
 	fatalChan := make(chan error, 3)
-	startServerListener(app.adminServer, "admin", fatalChan)
-	startServerListener(app.metricsServer, "metrics", fatalChan)
-	startServerListener(app.publicServer, "public", fatalChan)
+	startServerListener(rootCtx, app.adminServer, "admin", fatalChan)
+	startServerListener(rootCtx, app.metricsServer, "metrics", fatalChan)
+	startServerListener(rootCtx, app.publicServer, "public", fatalChan)
 	logger.Info(rootCtx, "chassis servers running",
 		observability.String("public_addr", app.config.PublicBindAddress()),
 		observability.String("admin_addr", app.config.AdminBindAddress()),

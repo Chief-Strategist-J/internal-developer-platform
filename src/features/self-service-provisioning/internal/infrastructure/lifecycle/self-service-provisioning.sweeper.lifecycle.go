@@ -21,6 +21,7 @@ import (
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -61,7 +62,7 @@ func (l *SelfServiceSweeperLifecycle) Name() string {
 func (l *SelfServiceSweeperLifecycle) Start(ctx context.Context) error {
 	child, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
-	go l.run(child)
+	instrument.Launch(child, l.run)
 	return nil
 }
 

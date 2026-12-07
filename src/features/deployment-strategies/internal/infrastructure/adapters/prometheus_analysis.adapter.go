@@ -84,7 +84,11 @@ func NewPrometheusAnalysisAdapter(cfg PrometheusAdapterConfig, resCfg resilience
 	return &PrometheusAnalysisAdapter{
 		baseURL:    trimmed,
 		parsedHost: parsed.Host,
-		httpClient: buildPrometheusHTTPClient(parsed.Host, timeout),
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:      timeout,
+			SameHostOnly: parsed.Host,
+			MaxRedirects: 3,
+		}),
 		executor:   resilience.NewResilienceExecutor(resCfg),
 		limiter:    rate.NewLimiter(rate.Limit(rps), burst),
 	}, nil
@@ -104,24 +108,6 @@ func normalizePrometheusConfig(cfg PrometheusAdapterConfig) (time.Duration, floa
 		burst = promDefaultBurst
 	}
 	return timeout, rps, burst
-}
-
-func buildPrometheusHTTPClient(targetHost string, timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			req.Header.Del("Authorization")
-			req.Header.Del("Cookie")
-			req.Header.Del("X-API-Key")
-			if req.URL.Host != targetHost {
-				return fmt.Errorf("cross-host redirect blocked from %s to %s", targetHost, req.URL.Host)
-			}
-			if len(via) >= 3 {
-				return fmt.Errorf("too many redirects")
-			}
-			return nil
-		},
-	}
 }
 
 func (a *PrometheusAnalysisAdapter) SetDisabled(disabled bool) {

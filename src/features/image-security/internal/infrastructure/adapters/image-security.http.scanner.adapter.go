@@ -59,12 +59,11 @@ func NewHTTPScannerAdapter(baseURL string, timeout time.Duration) *HTTPScannerAd
 	}
 	return &HTTPScannerAdapter{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		client: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return errors.NewDownstreamUnavailableError("scanner HTTP redirect blocked per I-146")
-			},
-		},
+		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:            timeout,
+			BlockRedirects:     true,
+			RedirectErrMessage: "scanner HTTP redirect blocked per I-146",
+		}),
 		tokens:      30,
 		lastRefill:  time.Now(),
 		rpsLimit:    30,
