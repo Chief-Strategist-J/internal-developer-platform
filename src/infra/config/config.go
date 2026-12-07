@@ -219,8 +219,9 @@ type APIRateLimitConfig struct {
 }
 
 type APIPageConfig struct {
-	DefaultLimit int `yaml:"default_limit"`
-	MaxLimit     int `yaml:"max_limit"`
+	DefaultLimit int    `yaml:"default_limit"`
+	MaxLimit     int    `yaml:"max_limit"`
+	CursorSecret string `yaml:"cursor_secret"`
 }
 
 type APIBatchConfig struct {
@@ -571,6 +572,12 @@ func applyAPIDefaults(cfg *AppConfig) {
 	}
 	if cfg.API.Page.MaxLimit <= 0 {
 		cfg.API.Page.MaxLimit = 200
+	}
+	if v := os.Getenv("API_PAGE_CURSOR_SECRET"); v != "" {
+		cfg.API.Page.CursorSecret = v
+	}
+	if strings.TrimSpace(cfg.API.Page.CursorSecret) == "" {
+		cfg.API.Page.CursorSecret = "idp-dev-cursor-hmac-secret-override-in-prod"
 	}
 	if cfg.API.Batch.MaxItems <= 0 {
 		cfg.API.Batch.MaxItems = 100

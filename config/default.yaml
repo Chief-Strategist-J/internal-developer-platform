@@ -127,6 +127,7 @@ api:
   page:
     default_limit: 50
     max_limit: 200
+    cursor_secret: "idp-dev-cursor-hmac-secret-override-in-prod"
   batch:
     max_items: 100
   cors:
