@@ -149,7 +149,7 @@ echo "--------------------------------------------------------------------------
 AS_UNKNOWN_RESP=$(as_post "${ADMIN_TOKEN}" "unknown" '{"plan":{},"unexpected":true}')
 echo "${AS_UNKNOWN_RESP}"
 echo "${AS_UNKNOWN_RESP}" | grep -q "400 Bad Request" || as_fail "Expected 400 for unknown field"
-echo "${AS_UNKNOWN_RESP}" | grep -q '"INVALID_PAYLOAD"' || as_fail "Expected INVALID_PAYLOAD error code"
+echo "${AS_UNKNOWN_RESP}" | grep -q '"VALIDATION_FAILED"' || as_fail "Expected VALIDATION_FAILED error code"
 as_pass "Unknown field rejected (additionalProperties: false)"
 
 echo ""

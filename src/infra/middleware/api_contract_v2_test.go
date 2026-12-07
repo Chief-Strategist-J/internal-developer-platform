@@ -15,6 +15,7 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -104,6 +107,15 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 	okHandler.ServeHTTP(badAcceptRec, badAcceptReq)
 	if badAcceptRec.Code != http.StatusNotAcceptable {
 		t.Fatalf("expected 406 NOT_ACCEPTABLE, got %d", badAcceptRec.Code)
+	}
+
+	badCTReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader("plain"))
+	badCTReq.RemoteAddr = "10.0.0.15:1234"
+	badCTReq.Header.Set("Content-Type", "text/plain")
+	badCTRec := httptest.NewRecorder()
+	okHandler.ServeHTTP(badCTRec, badCTReq)
+	if badCTRec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 UNSUPPORTED_MEDIA_TYPE, got %d", badCTRec.Code)
 	}
 
 	badReqID := httptest.NewRequest(http.MethodGet, "/api/v1/deployments", nil)
@@ -381,5 +393,27 @@ func TestPagination_SignedCursor_And_LimitValidation(t *testing.T) {
 	_, _, limErr := PaginateSlice(badLimit, items, func(s string) string { return s }, fh)
 	if limErr == nil {
 		t.Fatalf("expected VALIDATION_FAILED when limit > max_limit")
+	}
+}
+
+func TestIdempotencyMiddleware_FailsClosedOnPostgresError(t *testing.T) {
+	db, err := sql.Open("postgres", "postgres://127.0.0.1:1/bad?sslmode=disable")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	_ = db.Close()
+
+	mw := NewIdempotencyMiddlewareWithStores(db, "", defaultAPIConfig())
+	called := false
+	h := mw.WrapRequired("/api/v1/plans", func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		WriteSuccessEnvelope(w, r, http.StatusCreated, nil)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/plans", strings.NewReader(`{"a":1}`))
+	req.Header.Set("Idempotency-Key", "k-db-down")
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	if called || rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), constants.ErrCodeDependencyUnavailable) {
+		t.Fatalf("expected fail-closed 503 DEPENDENCY_UNAVAILABLE without handler call, got called=%v status=%d body=%s", called, rec.Code, rec.Body.String())
 	}
 }
