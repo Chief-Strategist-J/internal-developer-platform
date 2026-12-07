@@ -280,29 +280,21 @@ func buildGatewayManifests(cmd contracts.WorkloadProvisionCommand) (string, stri
 	bp, _ := ag.GenerateGCPBackendPolicyYAML(gateway.GCPBackendPolicyConfig{
 		Name: fmt.Sprintf("%s-backend-policy", cmd.WorkloadName), Namespace: cmd.Namespace, TargetServiceName: cmd.WorkloadName, SecurityPolicyName: "platform-edge-security-policy", TimeoutSec: 30, LoggingEnabled: true,
 	})
-	sp, _ := ag.GenerateComputeSecurityPolicyYAML(gateway.ComputeSecurityPolicyConfig{
+	sp, _ := ag.GenerateComputeSecurityPolicyYAML(buildEdgeArmorPolicyConfig(cmd))
+	return rt, bp, sp
+}
+
+func buildEdgeArmorPolicyConfig(cmd contracts.WorkloadProvisionCommand) gateway.ComputeSecurityPolicyConfig {
+	return gateway.ComputeSecurityPolicyConfig{
 		Name:        "platform-edge-security-policy",
 		Namespace:   cmd.Namespace,
 		ProjectID:   cmd.TenantID,
 		Description: "Enterprise Cloud Armor Edge Security Policy with rate limiting and WAF rules",
 		Rules: []gateway.CloudArmorRule{
-			{
-				Priority:    1000,
-				Action:      gateway.ActionAllow,
-				Description: "Default allow ingress traffic",
-				SrcIPRanges: []string{gateway.MatchAnySrcIP},
-			},
-			{
-				Priority:             2000,
-				Action:               gateway.ActionRateBasedBan,
-				Description:          "Anti-DDoS and brute-force rate limit",
-				SrcIPRanges:          []string{gateway.MatchAnySrcIP},
-				RateLimitThreshold:   1000,
-				RateLimitIntervalSec: 60,
-			},
+			{Priority: 1000, Action: gateway.ActionAllow, Description: "Default allow ingress traffic", SrcIPRanges: []string{gateway.MatchAnySrcIP}},
+			{Priority: 2000, Action: gateway.ActionRateBasedBan, Description: "Anti-DDoS and brute-force rate limit", SrcIPRanges: []string{gateway.MatchAnySrcIP}, RateLimitThreshold: 1000, RateLimitIntervalSec: 60},
 		},
-	})
-	return rt, bp, sp
+	}
 }
 
 func buildCertificateYAML(cmd contracts.WorkloadProvisionCommand) string {
@@ -356,68 +348,70 @@ data:
 
 func (k *KubernetesClientAdapter) GenerateManifestBundle(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) (*contracts.ManifestBundle, error) {
 	return observability.RunTraced(ctx, "k8s.manifest.generate_bundle", func(ctx context.Context) (*contracts.ManifestBundle, error) {
-		vsYAML, drYAML := buildMeshManifests(cmd)
-		wiYAML, sqlYAML := buildCloudManifests(cmd)
-		rtYAML, bpYAML, spYAML := buildGatewayManifests(cmd)
-		rolloutCfg := rules.EvaluateDefaultRolloutConfig(cmd)
-		var pdbYAML string
-		if mutations.PDBRequired {
-			pdbYAML = buildPDBYAML(cmd.WorkloadName, cmd.Namespace, mutations.MinAvailable)
-		}
-		var backupPlanYAML, restorePlanYAML string
-		if cmd.BackupPlan.Enabled {
-			backupPlanYAML, _ = backup.GenerateBackupPlanYAML(backup.BackupPlanConfig{
-				Name:              cmd.WorkloadName,
-				Namespace:         cmd.Namespace,
-				Cluster:           cmd.BackupPlan.Cluster,
-				Location:          cmd.BackupPlan.Location,
-				CronSchedule:      cmd.BackupPlan.CronSchedule,
-				RetentionDays:     cmd.BackupPlan.RetentionDays,
-				LockedRetention:   cmd.BackupPlan.LockedRetention,
-				IncludeSecrets:    cmd.BackupPlan.IncludeSecrets,
-				IncludeVolumeData: cmd.BackupPlan.IncludeVolumeData,
-				TargetNamespaces:  []string{cmd.Namespace},
-				EncryptionKeyKMS:  cmd.BackupPlan.EncryptionKeyKMS,
-			})
-			if cmd.RestorePlan.Enabled {
-				restorePlanYAML, _ = backup.GenerateRestorePlanYAML(backup.RestorePlanConfig{
-					Name:               cmd.WorkloadName,
-					Namespace:          cmd.Namespace,
-					TargetCluster:      cmd.RestorePlan.TargetCluster,
-					SourceBackupPlan:   cmd.RestorePlan.SourceBackupPlan,
-					ConflictPolicy:     cmd.RestorePlan.ConflictPolicy,
-					SelectedNamespaces: []string{cmd.Namespace},
-				})
-			}
-		}
-		return &contracts.ManifestBundle{
-			NamespaceYAML:           buildNamespaceYAML(cmd.Namespace, mutations.NamespaceLabels),
-			ResourceQuotaYAML:       buildResourceQuotaYAML(cmd.Namespace, mutations.ResourceQuota),
-			LimitRangeYAML:          buildLimitRangeYAML(cmd.Namespace, mutations.LimitRange),
-			NetworkPolicyYAML:       buildNetworkPolicyYAML(cmd.WorkloadName, cmd.Namespace),
-			DeploymentYAML:          buildDeploymentYAML(cmd, mutations),
-			PDBYAML:                 pdbYAML,
-			ArgoCDApplicationYAML:   rules.GenerateArgoCDApplicationYAML(cmd, contracts.GitOpsAppConfig{}),
-			RolloutYAML:             rules.GenerateArgoRolloutYAML(cmd, mutations, rolloutCfg),
-			AnalysisTemplateYAML:    rules.GenerateAnalysisTemplateYAML(cmd, rolloutCfg.AnalysisMetrics),
-			AuthorizationPolicyYAML: rules.GenerateMeshAuthorizationPolicyYAML(cmd, contracts.MeshSecurityConfig{MtlsMode: "STRICT"}),
-			VirtualServiceYAML:      vsYAML,
-			DestinationRuleYAML:     drYAML,
-			WorkloadIdentityYAML:    wiYAML,
-			DatabaseYAML:            sqlYAML,
-			HTTPRouteYAML:           rtYAML,
-			BackendPolicyYAML:       bpYAML,
-			SecurityPolicyYAML:      spYAML,
-			CertificateYAML:         buildCertificateYAML(cmd),
-			SecretYAML:              buildSecretYAML(cmd),
-			PeerAuthenticationYAML:  rules.GeneratePeerAuthenticationYAML(cmd.Namespace, cmd.WorkloadName, cmd.MeshSecurity.MtlsMode),
-			ServiceEntryYAML:        rules.GenerateServiceEntryYAML(cmd),
-			LogSinkYAML:             rules.GenerateLogSinkYAML(cmd),
-			LoggingBucketYAML:       rules.GenerateLoggingBucketYAML(cmd),
-			BackupPlanYAML:          backupPlanYAML,
-			RestorePlanYAML:         restorePlanYAML,
-		}, nil
+		return assembleManifestBundle(cmd, mutations), nil
 	}, attribute.String("workload.name", cmd.WorkloadName), attribute.String("namespace", cmd.Namespace))
+}
+
+func assembleManifestBundle(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) *contracts.ManifestBundle {
+	vsYAML, drYAML := buildMeshManifests(cmd)
+	rtYAML, bpYAML, spYAML := buildGatewayManifests(cmd)
+	var pdbYAML string
+	if mutations.PDBRequired {
+		pdbYAML = buildPDBYAML(cmd.WorkloadName, cmd.Namespace, mutations.MinAvailable)
+	}
+	bundle := &contracts.ManifestBundle{
+		NamespaceYAML:          buildNamespaceYAML(cmd.Namespace, mutations.NamespaceLabels),
+		ResourceQuotaYAML:      buildResourceQuotaYAML(cmd.Namespace, mutations.ResourceQuota),
+		LimitRangeYAML:         buildLimitRangeYAML(cmd.Namespace, mutations.LimitRange),
+		NetworkPolicyYAML:      buildNetworkPolicyYAML(cmd.WorkloadName, cmd.Namespace),
+		DeploymentYAML:         buildDeploymentYAML(cmd, mutations),
+		PDBYAML:                pdbYAML,
+		VirtualServiceYAML:     vsYAML,
+		DestinationRuleYAML:    drYAML,
+		HTTPRouteYAML:          rtYAML,
+		BackendPolicyYAML:      bpYAML,
+		SecurityPolicyYAML:     spYAML,
+		CertificateYAML:        buildCertificateYAML(cmd),
+		SecretYAML:             buildSecretYAML(cmd),
+		PeerAuthenticationYAML: rules.GeneratePeerAuthenticationYAML(cmd.Namespace, cmd.WorkloadName, cmd.MeshSecurity.MtlsMode),
+	}
+	populateAddonManifests(cmd, mutations, bundle)
+	return bundle
+}
+
+func populateAddonManifests(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, b *contracts.ManifestBundle) {
+	rolloutCfg := rules.EvaluateDefaultRolloutConfig(cmd)
+	b.WorkloadIdentityYAML, b.DatabaseYAML = buildCloudManifests(cmd)
+	b.BackupPlanYAML, b.RestorePlanYAML = generateBackupManifests(cmd)
+	b.ArgoCDApplicationYAML = rules.GenerateArgoCDApplicationYAML(cmd, contracts.GitOpsAppConfig{})
+	b.RolloutYAML = rules.GenerateArgoRolloutYAML(cmd, mutations, rolloutCfg)
+	b.AnalysisTemplateYAML = rules.GenerateAnalysisTemplateYAML(cmd, rolloutCfg.AnalysisMetrics)
+	b.AuthorizationPolicyYAML = rules.GenerateMeshAuthorizationPolicyYAML(cmd, contracts.MeshSecurityConfig{MtlsMode: "STRICT"})
+	b.ServiceEntryYAML = rules.GenerateServiceEntryYAML(cmd)
+	b.LogSinkYAML = rules.GenerateLogSinkYAML(cmd)
+	b.LoggingBucketYAML = rules.GenerateLoggingBucketYAML(cmd)
+}
+
+func generateBackupManifests(cmd contracts.WorkloadProvisionCommand) (string, string) {
+	if !cmd.BackupPlan.Enabled {
+		return "", ""
+	}
+	backupYAML, _ := backup.GenerateBackupPlanYAML(backup.BackupPlanConfig{
+		Name: cmd.WorkloadName, Namespace: cmd.Namespace, Cluster: cmd.BackupPlan.Cluster,
+		Location: cmd.BackupPlan.Location, CronSchedule: cmd.BackupPlan.CronSchedule,
+		RetentionDays: cmd.BackupPlan.RetentionDays, LockedRetention: cmd.BackupPlan.LockedRetention,
+		IncludeSecrets: cmd.BackupPlan.IncludeSecrets, IncludeVolumeData: cmd.BackupPlan.IncludeVolumeData,
+		TargetNamespaces: []string{cmd.Namespace}, EncryptionKeyKMS: cmd.BackupPlan.EncryptionKeyKMS,
+	})
+	if !cmd.RestorePlan.Enabled {
+		return backupYAML, ""
+	}
+	restoreYAML, _ := backup.GenerateRestorePlanYAML(backup.RestorePlanConfig{
+		Name: cmd.WorkloadName, Namespace: cmd.Namespace, TargetCluster: cmd.RestorePlan.TargetCluster,
+		SourceBackupPlan: cmd.RestorePlan.SourceBackupPlan, ConflictPolicy: cmd.RestorePlan.ConflictPolicy,
+		SelectedNamespaces: []string{cmd.Namespace},
+	})
+	return backupYAML, restoreYAML
 }
 
 func (k *KubernetesClientAdapter) ApplyDeployment(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) error {
@@ -462,61 +456,48 @@ func (k *KubernetesClientAdapter) applyLiveDeployment(ctx context.Context, cmd c
 
 func buildDeploymentObject(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) *appsv1.Deployment {
 	replicasInt32 := int32(cmd.Replicas)
-	runAsNonRoot := mutations.SecurityContext.RunAsNonRoot
-	allowPrivilegeEscalation := mutations.SecurityContext.AllowPrivilegeEscalation
+	labels := map[string]string{
+		constants.LabelAppName:      cmd.WorkloadName,
+		constants.LabelAppPartOf:    cmd.TenantID,
+		constants.LabelAppManagedBy: constants.DefaultManagerValue,
+	}
 	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      cmd.WorkloadName,
-			Namespace: cmd.Namespace,
-			Labels: map[string]string{
-				constants.LabelAppName:      cmd.WorkloadName,
-				constants.LabelAppPartOf:    cmd.TenantID,
-				constants.LabelAppManagedBy: constants.DefaultManagerValue,
-			},
-		},
+		ObjectMeta: metav1.ObjectMeta{Name: cmd.WorkloadName, Namespace: cmd.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicasInt32,
-			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					constants.LabelAppName: cmd.WorkloadName,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{constants.LabelAppName: cmd.WorkloadName}},
+			Template: buildDeploymentTemplate(cmd, mutations),
+		},
+	}
+}
+
+func buildDeploymentTemplate(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) corev1.PodTemplateSpec {
+	runAsNonRoot := mutations.SecurityContext.RunAsNonRoot
+	allowPrivEsc := mutations.SecurityContext.AllowPrivilegeEscalation
+	return corev1.PodTemplateSpec{
+		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{constants.LabelAppName: cmd.WorkloadName}},
+		Spec: corev1.PodSpec{
+			SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: &runAsNonRoot},
+			Containers: []corev1.Container{{
+				Name:  cmd.WorkloadName,
+				Image: cmd.Image,
+				SecurityContext: &corev1.SecurityContext{
+					AllowPrivilegeEscalation: &allowPrivEsc,
+					RunAsNonRoot:             &runAsNonRoot,
+					ReadOnlyRootFilesystem:   &mutations.SecurityContext.ReadOnlyRootFilesystem,
+					Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{constants.DefaultCapabilityDropAll}},
 				},
-			},
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						constants.LabelAppName: cmd.WorkloadName,
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse(mutations.CPURequest),
+						corev1.ResourceMemory: resource.MustParse(mutations.MemoryRequest),
+					},
+					Limits: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse(mutations.CPULimit),
+						corev1.ResourceMemory: resource.MustParse(mutations.MemoryLimit),
 					},
 				},
-				Spec: corev1.PodSpec{
-					SecurityContext: &corev1.PodSecurityContext{
-						RunAsNonRoot: &runAsNonRoot,
-					},
-					Containers: []corev1.Container{
-						{
-							Name:  cmd.WorkloadName,
-							Image: cmd.Image,
-							SecurityContext: &corev1.SecurityContext{
-								AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-								RunAsNonRoot:             &runAsNonRoot,
-								ReadOnlyRootFilesystem:   &mutations.SecurityContext.ReadOnlyRootFilesystem,
-								Capabilities: &corev1.Capabilities{
-									Drop: []corev1.Capability{constants.DefaultCapabilityDropAll},
-								},
-							},
-							Resources: corev1.ResourceRequirements{
-								Requests: corev1.ResourceList{
-									corev1.ResourceCPU:    resource.MustParse(mutations.CPURequest),
-									corev1.ResourceMemory: resource.MustParse(mutations.MemoryRequest),
-								},
-								Limits: corev1.ResourceList{
-									corev1.ResourceCPU:    resource.MustParse(mutations.CPULimit),
-									corev1.ResourceMemory: resource.MustParse(mutations.MemoryLimit),
-								},
-							},
-						},
-					},
-				},
-			},
+			}},
 		},
 	}
 }
