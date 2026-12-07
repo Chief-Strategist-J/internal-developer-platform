@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -42,6 +43,7 @@ type GCPHTTPProvisionerAdapter struct {
 	serviceUsageBaseURL    string
 	cloudBillingBaseURL    string
 	bearerToken            string
+	endpoints              map[string]string
 	client                 *http.Client
 	executor               *resilience.ResilienceExecutor
 	disabled               atomic.Bool
@@ -56,6 +58,7 @@ func NewGCPHTTPProvisionerAdapter(rmBase, suBase, cbBase, bearerToken string, ti
 		serviceUsageBaseURL:    strings.TrimRight(strings.TrimSpace(suBase), "/"),
 		cloudBillingBaseURL:    strings.TrimRight(strings.TrimSpace(cbBase), "/"),
 		bearerToken:            strings.TrimSpace(bearerToken),
+		endpoints:              make(map[string]string),
 		executor:               resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig()),
 		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout:            timeout,
@@ -63,6 +66,23 @@ func NewGCPHTTPProvisionerAdapter(rmBase, suBase, cbBase, bearerToken string, ti
 			RedirectErrMessage: "GCP HTTP redirect blocked per I-146",
 		}),
 	}
+}
+
+func (a *GCPHTTPProvisionerAdapter) SetEndpoints(endpoints map[string]string) {
+	if endpoints != nil {
+		a.endpoints = endpoints
+	}
+}
+
+func (a *GCPHTTPProvisionerAdapter) endpointURL(baseURL, key string, args ...any) (string, error) {
+	path, err := resolveConfiguredEndpoint(a.endpoints, key, args...)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		return "", errors.NewDownstreamUnavailableError("GCP base URL not configured for " + key)
+	}
+	return baseURL + path, nil
 }
 
 func (a *GCPHTTPProvisionerAdapter) SetDisabled(disabled bool) {
@@ -212,11 +232,15 @@ type gcpLROOp struct {
 }
 
 func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID string, parentResource string) error {
+	createURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPProjectsCreate)
+	if uErr != nil {
+		return uErr
+	}
 	body := createProjectReq{ProjectID: projectID, DisplayName: projectID, Parent: parentResource}
 	var op gcpLROOp
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[createProjectReq, gcpLROOp]{
 		integrationID: resourceManagerIntegrationID, op: "create_project", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: &body, dest: &op,
+		fullURL: createURL, reqBody: &body, dest: &op,
 	}); err != nil {
 		return err
 	}
@@ -227,12 +251,16 @@ func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID
 }
 
 func (a *GCPHTTPProvisionerAdapter) WaitOperation(ctx context.Context, operationName string) error {
-	clean := strings.TrimPrefix(strings.TrimPrefix(operationName, "/v3/"), "/")
+	clean := strings.TrimPrefix(strings.TrimPrefix(operationName, "/"), "v3/")
+	pollURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPOperationPoll, clean)
+	if uErr != nil {
+		return uErr
+	}
 	for attempt := 0; attempt < 5; attempt++ {
 		var op gcpLROOp
 		if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, gcpLROOp]{
 			integrationID: resourceManagerIntegrationID, op: "poll_lro", method: http.MethodGet,
-			fullURL: a.resourceManagerBaseURL + "/v3/" + clean, dest: &op,
+			fullURL: pollURL, dest: &op,
 		}); err != nil {
 			return err
 		}
@@ -283,13 +311,20 @@ type batchEnableAPIsReq struct {
 }
 
 func (a *GCPHTTPProvisionerAdapter) trySetIAMBindingOnce(ctx context.Context, projectID, member, role string) error {
+	getURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPProjectGetIAMPolicy, projectID)
+	if uErr != nil {
+		return uErr
+	}
+	setURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPProjectSetIAMPolicy, projectID)
+	if uErr != nil {
+		return uErr
+	}
 	var iamReq iamGetPolicyReq
 	iamReq.Options.RequestedPolicyVersion = 3
 	var policy iamPolicyPayload
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
 		integrationID: resourceManagerIntegrationID, op: "get_iam_policy", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":getIamPolicy",
-		reqBody: &iamReq, dest: &policy,
+		fullURL: getURL, reqBody: &iamReq, dest: &policy,
 	}); err != nil {
 		return err
 	}
@@ -301,23 +336,29 @@ func (a *GCPHTTPProvisionerAdapter) trySetIAMBindingOnce(ctx context.Context, pr
 	setReq := iamSetPolicyReq{Policy: policy}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[iamSetPolicyReq, struct{}]{
 		integrationID: resourceManagerIntegrationID, op: "set_iam_policy", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":setIamPolicy",
-		reqBody: &setReq,
+		fullURL: setURL, reqBody: &setReq,
 	})
 }
 
 func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, projectID string) error {
+	getURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPProjectGet, projectID)
+	if uErr != nil {
+		return uErr
+	}
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, struct{}]{
-		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID,
+		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet, fullURL: getURL,
 	}); err != nil {
 		return err
+	}
+	testURL, uErr := a.endpointURL(a.resourceManagerBaseURL, constants.ExtEndpointKeyGCPProjectTestIAM, projectID)
+	if uErr != nil {
+		return uErr
 	}
 	permReq := testIAMPermissionsPayload{Permissions: []string{"resourcemanager.projects.get", "serviceusage.services.enable"}}
 	var permResp testIAMPermissionsPayload
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[testIAMPermissionsPayload, testIAMPermissionsPayload]{
 		integrationID: resourceManagerIntegrationID, op: "test_iam_permissions", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":testIamPermissions", reqBody: &permReq, dest: &permResp,
+		fullURL: testURL, reqBody: &permReq, dest: &permResp,
 	}); err != nil {
 		return err
 	}
@@ -328,20 +369,28 @@ func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, p
 }
 
 func (a *GCPHTTPProvisionerAdapter) LinkBillingAccount(ctx context.Context, projectID string, billingAccountID string) error {
+	billURL, uErr := a.endpointURL(a.cloudBillingBaseURL, constants.ExtEndpointKeyGCPProjectBilling, projectID)
+	if uErr != nil {
+		return uErr
+	}
 	body := billingLinkReq{
 		BillingAccountName: "billingAccounts/" + strings.TrimPrefix(billingAccountID, "billingAccounts/"),
 		BillingEnabled:     true,
 	}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[billingLinkReq, struct{}]{
 		integrationID: cloudBillingIntegrationID, op: "link_billing", method: http.MethodPut,
-		fullURL: a.cloudBillingBaseURL + "/v1/projects/" + projectID + "/billingInfo", reqBody: &body,
+		fullURL: billURL, reqBody: &body,
 	})
 }
 
 func (a *GCPHTTPProvisionerAdapter) BatchEnableAPIs(ctx context.Context, projectID string, apis []string) error {
+	suURL, uErr := a.endpointURL(a.serviceUsageBaseURL, constants.ExtEndpointKeyGCPServiceUsageBatch, projectID)
+	if uErr != nil {
+		return uErr
+	}
 	body := batchEnableAPIsReq{ServiceIDs: apis}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[batchEnableAPIsReq, struct{}]{
 		integrationID: serviceUsageIntegrationID, op: "batch_enable_apis", method: http.MethodPost,
-		fullURL: a.serviceUsageBaseURL + "/v1/projects/" + projectID + "/services:batchEnable", reqBody: &body,
+		fullURL: suURL, reqBody: &body,
 	})
 }

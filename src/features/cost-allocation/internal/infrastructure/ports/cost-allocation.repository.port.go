@@ -22,4 +22,6 @@ type RepositoryPort interface {
 	SaveRun(ctx context.Context, run contracts.Run) error
 	GetRun(ctx context.Context, runID string) (contracts.Run, error)
 	UpdateState(ctx context.Context, runID string, from, to contracts.StatementState) (contracts.Run, error)
+	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+	UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error
 }

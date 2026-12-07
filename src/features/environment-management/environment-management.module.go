@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 	"time"
 
 	restv1 "internal-developer-platform/src/features/environment-management/internal/api/rest/v1"
@@ -21,8 +22,12 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/clients/argocd"
+	"internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -34,8 +39,13 @@ type ModuleDeps struct {
 	CloudBillingBaseURL    string
 	GCPBearerToken         string
 	HTTPTimeout            time.Duration
+	ProjectRepo            ports.ProjectRepositoryPort
+	RegistryRepo           ports.EnvironmentRegistryRepositoryPort
 	Provisioner            ports.GCPProjectProvisionerPort
 	ControlPlane           ports.ControlPlanePort
+	BillingBridge          TenantBillingBridge
+	K8sClient              *kubernetes.KubernetesClient
+	ArgoClient             *argocd.ArgoCDClient
 	RBACMiddleware         *middleware.RBACMiddleware
 	IdempotencyMiddleware  *middleware.IdempotencyMiddleware
 }
@@ -49,31 +59,54 @@ type EnvironmentManagementModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *EnvironmentManagementModule {
-	repo, regRepo := buildRepositories(deps.DB)
+	mod, err := BuildModuleWithError(deps)
+	if err != nil {
+		panic(err.Error())
+	}
+	return mod
+}
+
+func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error) {
+	if err := validateControlPlaneBootConfig(deps); err != nil {
+		return nil, err
+	}
+	repo, regRepo, err := buildRepositories(deps)
+	if err != nil {
+		return nil, err
+	}
 	provisioner := buildProvisioner(deps)
 	cp := buildControlPlane(deps)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
-	handler := restv1.NewEnvironmentManagementHandler(svc)
-	regHandler := restv1.NewEnvironmentRegistryHandler(regSvc)
-	router := restv1.NewEnvironmentManagementRouter(handler, regHandler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	if deps.BillingBridge != nil {
+		regSvc.SetBillingPort(deps.BillingBridge)
+	}
+	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
+}
+
+func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings) *EnvironmentManagementModule {
+	router := restv1.NewEnvironmentManagementRouter(restv1.NewEnvironmentManagementHandler(svc), restv1.NewEnvironmentRegistryHandler(regSvc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	if deps.Config != nil {
+		router.SetRoutePaths(deps.Config.Endpoints.RoutePaths["environment_management"])
+	}
 	lc := lifecycle.NewPreviewReaperLifecycle(regSvc, time.Duration(settings.ReaperIntervalSeconds)*time.Second)
 	lc.SetDriftInterval(time.Duration(settings.DriftIntervalSeconds) * time.Second)
+	k8s, argo := resolveInfraClients(deps)
+	lc.SetInfraClients(k8s, argo)
 	return &EnvironmentManagementModule{
-		svc:        svc,
-		regSvc:     regSvc,
-		router:     router,
-		routes:     router.KernelRoutes(),
-		lifecycles: []kernel.Lifecycle{lc},
+		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc},
 	}
 }
 
-func buildRepositories(db *sql.DB) (ports.ProjectRepositoryPort, ports.EnvironmentRegistryRepositoryPort) {
-	if db != nil {
-		return adapters.NewPostgresRepositoryAdapter(db), adapters.NewPostgresRegistryAdapter(db)
+func buildRepositories(deps ModuleDeps) (ports.ProjectRepositoryPort, ports.EnvironmentRegistryRepositoryPort, error) {
+	if deps.DB != nil {
+		return adapters.NewPostgresRepositoryAdapter(deps.DB), adapters.NewPostgresRegistryAdapter(deps.DB), nil
 	}
-	return adapters.NewMemoryRepositoryAdapter(), adapters.NewMemoryRegistryAdapter()
+	if deps.ProjectRepo != nil && deps.RegistryRepo != nil {
+		return deps.ProjectRepo, deps.RegistryRepo, nil
+	}
+	return nil, nil, sharedErrors.NewInternalError("postgresql DB is required for environment-management: fail-closed")
 }
 
 func buildProvisioner(deps ModuleDeps) ports.GCPProjectProvisionerPort {
@@ -81,10 +114,11 @@ func buildProvisioner(deps ModuleDeps) ports.GCPProjectProvisionerPort {
 		return deps.Provisioner
 	}
 	rm, su, cb, tok, timeout := resolveGCPEndpoints(deps)
-	if rm != "" || su != "" || cb != "" {
-		return adapters.NewGCPHTTPProvisionerAdapter(rm, su, cb, tok, timeout)
+	p := adapters.NewGCPHTTPProvisionerAdapter(rm, su, cb, tok, timeout)
+	if deps.Config != nil {
+		p.SetEndpoints(deps.Config.Endpoints.External["environment_management"])
 	}
-	return adapters.NewMemoryProjectProvisionerAdapter()
+	return p
 }
 
 func resolveGCPEndpoints(deps ModuleDeps) (string, string, string, string, time.Duration) {
@@ -110,27 +144,95 @@ func resolveGCPEndpoints(deps ModuleDeps) (string, string, string, string, time.
 	return rm, su, cb, tok, timeout
 }
 
+func validateControlPlaneBootConfig(deps ModuleDeps) error {
+	if deps.Config == nil || strings.ToLower(strings.TrimSpace(deps.Config.EnvironmentManagement.ControlPlaneFailMode)) != "fail_boot" {
+		return nil
+	}
+	em := deps.Config.EnvironmentManagement
+	if deps.Provisioner == nil && hasEmptyString(em.ResourceManagerBaseURL, em.ServiceUsageBaseURL, em.CloudBillingBaseURL) {
+		return sharedErrors.NewInternalError("fail_boot: environment-management GCP provisioner base URLs are required")
+	}
+	if deps.ControlPlane == nil {
+		if hasEmptyString(em.OrgPolicyBaseURL, em.AccessContextBaseURL, em.IAMDenyBaseURL, em.ComputeBaseURL, em.LoggingBaseURL, em.AssetInventoryBaseURL, em.IAMBaseURL) {
+			return sharedErrors.NewInternalError("fail_boot: environment-management GCP posture/audit URLs are required")
+		}
+		if err := validateGitAndCIBootConfig(em); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateGitAndCIBootConfig(em config.EnvironmentManagementConfig) error {
+	if hasEmptyString(em.GitHostBaseURL, em.CIRunnerBaseURL, em.CloudBuildProjectID) {
+		return sharedErrors.NewInternalError("fail_boot: environment-management Git/CloudBuild URLs and project are required")
+	}
+	if strings.EqualFold(strings.TrimSpace(em.GitProvider), "gitlab") {
+		if strings.TrimSpace(em.GitLabProjectID) == "" {
+			return sharedErrors.NewInternalError("fail_boot: gitlab_project_id is required when git_provider=gitlab")
+		}
+		return nil
+	}
+	if hasEmptyString(em.GitHubOwner, em.GitHubRepo) {
+		return sharedErrors.NewInternalError("fail_boot: github_owner and github_repo are required when git_provider=github")
+	}
+	return nil
+}
+
+func hasEmptyString(vals ...string) bool {
+	for _, v := range vals {
+		if strings.TrimSpace(v) == "" {
+			return true
+		}
+	}
+	return false
+}
+
 func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
 	if deps.ControlPlane != nil {
 		return deps.ControlPlane
 	}
+	var cfg adapters.ControlPlaneHTTPConfig
 	if deps.Config != nil {
-		em := deps.Config.EnvironmentManagement
-		return adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
-			STSBaseURL:             em.STSBaseURL,
-			IAMCredentialsURL:      em.IAMCredentialsBaseURL,
-			OrgPolicyBaseURL:       em.OrgPolicyBaseURL,
-			AccessContextBaseURL:   em.AccessContextBaseURL,
-			ResourceManagerBaseURL: em.ResourceManagerBaseURL,
-			CloudBillingBaseURL:    em.CloudBillingBaseURL,
-			PAMBaseURL:             em.PAMBaseURL,
-			GitHostBaseURL:         em.GitHostBaseURL,
-			CIRunnerBaseURL:        em.CIRunnerBaseURL,
-			BearerToken:            em.BearerToken,
-			Timeout:                time.Duration(em.ClientTimeoutSeconds) * time.Second,
-		})
+		cfg = mapControlPlaneConfig(deps.Config)
 	}
-	return adapters.NewMemoryControlPlaneAdapter()
+	cfg.K8sClient, cfg.ArgoClient = resolveInfraClients(deps)
+	return adapters.NewControlPlaneHTTPAdapter(cfg)
+}
+
+func resolveInfraClients(deps ModuleDeps) (*kubernetes.KubernetesClient, *argocd.ArgoCDClient) {
+	k8s := deps.K8sClient
+	if k8s == nil && deps.Config != nil && (deps.Config.Kubernetes.KubeconfigPath != "" || deps.Config.Kubernetes.Endpoint != "") {
+		if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, resilience.DefaultResilienceConfig()); err == nil {
+			k8s = realK8s
+		}
+	}
+	argo := deps.ArgoClient
+	if argo == nil && deps.Config != nil && deps.Config.ArgoCD.Endpoint != "" {
+		argo = argocd.NewArgoCDClient(argocd.ArgoCDClientConfig{
+			BaseURL: deps.Config.ArgoCD.Endpoint, AuthToken: deps.Config.ArgoCD.Token,
+		}, resilience.DefaultResilienceConfig())
+	}
+	return k8s, argo
+}
+
+func mapControlPlaneConfig(cfg *config.AppConfig) adapters.ControlPlaneHTTPConfig {
+	em := cfg.EnvironmentManagement
+	return adapters.ControlPlaneHTTPConfig{
+		STSBaseURL: em.STSBaseURL, IAMCredentialsURL: em.IAMCredentialsBaseURL,
+		OrgPolicyBaseURL: em.OrgPolicyBaseURL, AccessContextBaseURL: em.AccessContextBaseURL,
+		ResourceManagerBaseURL: em.ResourceManagerBaseURL, CloudBillingBaseURL: em.CloudBillingBaseURL,
+		PAMBaseURL: em.PAMBaseURL, AssetInventoryBaseURL: em.AssetInventoryBaseURL,
+		IAMDenyBaseURL: em.IAMDenyBaseURL, ComputeBaseURL: em.ComputeBaseURL,
+		LoggingBaseURL: em.LoggingBaseURL, IAMBaseURL: em.IAMBaseURL,
+		GitHostBaseURL: em.GitHostBaseURL, CIRunnerBaseURL: em.CIRunnerBaseURL,
+		GitProvider: em.GitProvider, GitHubOwner: em.GitHubOwner,
+		GitHubRepo: em.GitHubRepo, GitHubBaseBranch: em.GitHubBaseBranch,
+		GitLabProjectID: em.GitLabProjectID, CloudBuildProjectID: em.CloudBuildProjectID,
+		FailMode: em.ControlPlaneFailMode, BearerToken: em.BearerToken,
+		Endpoints: cfg.Endpoints.External["environment_management"],
+		Timeout:   time.Duration(em.ClientTimeoutSeconds) * time.Second,
+	}
 }
 
 func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {

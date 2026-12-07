@@ -34,6 +34,12 @@ func TestLoadConfigDefault(t *testing.T) {
 	if cfg.ArgoCD.Endpoint != "https://argocd.internal:443" {
 		t.Errorf("expected default argocd endpoint, got %s", cfg.ArgoCD.Endpoint)
 	}
+	if len(cfg.Endpoints.External["environment_management"]) < 25 {
+		t.Errorf("expected environment_management external endpoints loaded from endpoints.yaml, got %d", len(cfg.Endpoints.External["environment_management"]))
+	}
+	if cfg.Endpoints.RoutePaths["environment_management"]["download_config_suffix"] != ":download-config" {
+		t.Errorf("expected download_config_suffix in route paths, got %q", cfg.Endpoints.RoutePaths["environment_management"]["download_config_suffix"])
+	}
 }
 
 func TestLoadConfigEnvironmentOverrides(t *testing.T) {

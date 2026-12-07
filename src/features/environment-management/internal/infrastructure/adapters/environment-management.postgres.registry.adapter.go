@@ -22,6 +22,8 @@ import (
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
+var ErrRegistryNotFound = errors.New("registry record not found")
+
 type PostgresRegistryAdapter struct {
 	db *sql.DB
 }

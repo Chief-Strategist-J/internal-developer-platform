@@ -144,3 +144,56 @@ entities:
     invariants:
       - text: "Each statement line belongs to an immutable allocation run keyed by (run_id, line_no) with tenant isolation (CA-02)"
         enforced_by: statement_lines_run_fk
+  - entity: tenant_billing_accounts
+    owner_feature: cost-allocation
+    criticality: critical
+    nature: entity
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: tenant_billing_accounts
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ca_billing_accounts_pk, ca_billing_accounts_tenant_uk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ca_billing_accounts_pk, ca_billing_accounts_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: billing_account_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ca_billing_accounts_acct_ck]
+        mutability: mutable
+        data_class: internal
+      - name: currency
+        type: char(3)
+        null: no
+        default: "'USD'"
+        normalize: upper_trim
+        constraints: [ca_billing_accounts_currency_ck]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [ca_billing_accounts_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Each tenant has at most one active durable billing account ID protected by RLS and composite PK (CA-03)"
+        enforced_by: ca_billing_tenant_isolation

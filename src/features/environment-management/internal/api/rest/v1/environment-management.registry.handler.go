@@ -10,10 +10,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY REST HANDLER (V.3 role 
 package restv1
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
@@ -213,6 +216,10 @@ func (h *EnvironmentRegistryHandler) HandleEnvironmentByID(w http.ResponseWriter
 }
 
 func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r *http.Request, path string) bool {
+	if r.Method == http.MethodGet && strings.HasSuffix(path, constants.EndpointConfigDownloadSuffix) {
+		h.handleDownloadConfig(w, r, strings.TrimSuffix(path, constants.EndpointConfigDownloadSuffix))
+		return true
+	}
 	if r.Method != http.MethodPost {
 		return false
 	}
@@ -220,7 +227,7 @@ func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r 
 		suffix string
 		fn     func(http.ResponseWriter, *http.Request, string)
 	}{
-		{":retire", h.handleRetireEnv},
+		{constants.EndpointEnvRetireSuffix, h.handleRetireEnv},
 		{constants.EndpointTerraformSuffix, h.handleRenderTerraform},
 		{constants.EndpointPostureSuffix, h.handleVerifyPosture},
 		{constants.EndpointConfigRenderSuffix, h.handleRenderConfig},
@@ -315,22 +322,77 @@ func (h *EnvironmentRegistryHandler) handleRenderConfig(w http.ResponseWriter, r
 	writeEnvelope(w, r, http.StatusOK, res)
 }
 
+func (h *EnvironmentRegistryHandler) handleDownloadConfig(w http.ResponseWriter, r *http.Request, envUID string) {
+	bundle, err := h.svc.BuildDownloadConfigBundle(r.Context(), envUID)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
+		return
+	}
+	if err := verifyPrincipalMatch(r, bundle.TenantRef); err != nil {
+		writeProblem(w, r, http.StatusForbidden, constants.ErrCodeTenantMismatch, err.Error())
+		return
+	}
+	w.Header().Set("X-Config-Digest-SHA256", bundle.ConfigDigestHash)
+	w.Header().Set("Cache-Control", "no-store")
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "zip") {
+		h.writeDownloadZip(w, r, bundle)
+		return
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="env-%s-config.json"`, bundle.EnvUID))
+	writeEnvelope(w, r, http.StatusOK, bundle)
+}
+
+func (h *EnvironmentRegistryHandler) writeDownloadZip(w http.ResponseWriter, r *http.Request, bundle contracts.DownloadConfigBundle) {
+	rawZip, err := encodeBundleZip(bundle.Files)
+	if err != nil {
+		writeProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="env-%s-config.zip"`, bundle.EnvUID))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(rawZip)
+}
+
+func encodeBundleZip(files map[string]string) ([]byte, error) {
+	names := make([]string, 0, len(files))
+	for k := range files {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, name := range names {
+		f, err := zw.Create(name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := f.Write([]byte(files[name])); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func (h *EnvironmentRegistryHandler) dispatchEnvSubresource(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	if len(parts) != 2 {
 		return false
 	}
 	envUID, sub := parts[0], parts[1]
 	switch {
-	case sub == "audit" && r.Method == http.MethodGet:
+	case sub == constants.SubresourceEnvAudit && r.Method == http.MethodGet:
 		h.handleGetAudit(w, r, envUID)
 		return true
-	case sub == "promotions" && r.Method == http.MethodPost:
+	case sub == constants.SubresourceEnvPromotions && r.Method == http.MethodPost:
 		h.handleCreatePromo(w, r, envUID)
 		return true
-	case sub == "access-requests" && r.Method == http.MethodPost:
+	case sub == constants.SubresourceEnvAccessRequests && r.Method == http.MethodPost:
 		h.handleCreateAccess(w, r, envUID)
 		return true
-	case sub == "access" && r.Method == http.MethodGet:
+	case sub == constants.SubresourceEnvAccess && r.Method == http.MethodGet:
 		h.handleListAccess(w, r, envUID)
 		return true
 	}
@@ -458,30 +520,51 @@ func (h *EnvironmentRegistryHandler) HandlePreviews(w http.ResponseWriter, r *ht
 
 func (h *EnvironmentRegistryHandler) HandlePreviewByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointPreviewsPrefix)
-	if strings.HasSuffix(path, ":extend") && r.Method == http.MethodPost {
-		var req contracts.ExtendPreviewRequest
-		if st, code, err := decodeStrictJSON(r, &req); err != nil {
-			writeProblem(w, r, st, code, err.Error())
-			return
-		}
-		preview, err := h.svc.ExtendPreview(r.Context(), strings.TrimSuffix(path, ":extend"), req)
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
-			return
-		}
-		writeEnvelope(w, r, http.StatusOK, preview)
+	if r.Method == http.MethodGet {
+		h.handleGetPreview(w, r, path)
+		return
+	}
+	if strings.HasSuffix(path, constants.EndpointPreviewExtendSuffix) && r.Method == http.MethodPost {
+		h.handleExtendPreview(w, r, strings.TrimSuffix(path, constants.EndpointPreviewExtendSuffix))
 		return
 	}
 	if r.Method == http.MethodDelete {
-		preview, err := h.svc.DeletePreview(r.Context(), path)
-		if err != nil {
-			writeRegistryErr(w, r, err, http.StatusNotFound)
-			return
-		}
-		writeEnvelope(w, r, http.StatusAccepted, preview)
+		h.handleDeletePreview(w, r, path)
 		return
 	}
-	middleware.WriteMethodNotAllowed(w, r, http.MethodPost, http.MethodDelete)
+	middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost, http.MethodDelete)
+}
+
+func (h *EnvironmentRegistryHandler) handleGetPreview(w http.ResponseWriter, r *http.Request, id string) {
+	preview, err := h.svc.GetPreview(r.Context(), id)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusNotFound)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, preview)
+}
+
+func (h *EnvironmentRegistryHandler) handleExtendPreview(w http.ResponseWriter, r *http.Request, id string) {
+	var req contracts.ExtendPreviewRequest
+	if st, code, err := decodeStrictJSON(r, &req); err != nil {
+		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	preview, err := h.svc.ExtendPreview(r.Context(), id, req)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, preview)
+}
+
+func (h *EnvironmentRegistryHandler) handleDeletePreview(w http.ResponseWriter, r *http.Request, id string) {
+	preview, err := h.svc.DeletePreview(r.Context(), id)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusNotFound)
+		return
+	}
+	writeEnvelope(w, r, http.StatusAccepted, preview)
 }
 
 func (h *EnvironmentRegistryHandler) HandleFlows(w http.ResponseWriter, r *http.Request) {
@@ -522,16 +605,8 @@ func (h *EnvironmentRegistryHandler) handleListFlows(w http.ResponseWriter, r *h
 
 func (h *EnvironmentRegistryHandler) HandleFlowByID(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, constants.EndpointFlowsPrefix)
-	if r.Method != http.MethodPost {
-		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
-		return
-	}
-	if strings.HasSuffix(path, ":approve") {
-		h.handleApproveFlow(w, r, strings.TrimSuffix(path, ":approve"))
-		return
-	}
-	if strings.HasSuffix(path, ":revoke") {
-		flow, err := h.svc.RevokeFlow(r.Context(), strings.TrimSuffix(path, ":revoke"))
+	if r.Method == http.MethodGet {
+		flow, err := h.svc.GetFlow(r.Context(), path)
 		if err != nil {
 			writeRegistryErr(w, r, err, http.StatusNotFound)
 			return
@@ -539,7 +614,24 @@ func (h *EnvironmentRegistryHandler) HandleFlowByID(w http.ResponseWriter, r *ht
 		writeEnvelope(w, r, http.StatusOK, flow)
 		return
 	}
-	writeProblem(w, r, http.StatusNotFound, "NOT_FOUND", "flow action not found")
+	if r.Method != http.MethodPost {
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
+		return
+	}
+	if strings.HasSuffix(path, constants.EndpointFlowApproveSuffix) {
+		h.handleApproveFlow(w, r, strings.TrimSuffix(path, constants.EndpointFlowApproveSuffix))
+		return
+	}
+	if strings.HasSuffix(path, constants.EndpointFlowRevokeSuffix) {
+		flow, err := h.svc.RevokeFlow(r.Context(), strings.TrimSuffix(path, constants.EndpointFlowRevokeSuffix))
+		if err != nil {
+			writeRegistryErr(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeEnvelope(w, r, http.StatusOK, flow)
+		return
+	}
+	writeProblem(w, r, http.StatusNotFound, constants.ErrCodeNotFound, "flow action not found")
 }
 
 func (h *EnvironmentRegistryHandler) handleApproveFlow(w http.ResponseWriter, r *http.Request, id string) {

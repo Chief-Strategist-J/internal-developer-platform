@@ -5,9 +5,9 @@
 
 - **Languages:** go (primary), , bash, cmake, contract, cpp, dockerfile, gitignore, graphql, hcl, helm, json, makefile, markdown, mcp_config, rust, sql, toml, ts, tsx, typescript, yaml
 - **Entry points:** `cpp-modules/src/main.cpp`, `examples/demo-service/main.go`, `rust-modules/src/main.rs`, `src/cmd/idp/main.go`, `src/main.go`
-- **Most-referenced symbols:** `string` (3198 usages), `error` (1157 usages), `go.opentelemetry.io/otel/attribute` (615 usages), `bool` (527 usages), `NewValidationError` (498 usages), `len` (497 usages), `int` (458 usages), `Sprintf` (456 usages), `append` (386 usages), `Now` (369 usages)
-- **Graph size:** 48769 nodes, 167424 edges
-- **Breakdown:** 37 builtins, 832 closures, 915 columns, 101 config_keys, 1359 constants, 382 contracts, 5987 docs, 3736 fields, 1410 files, 1763 functions, 12 generic_params, 29 images, 2881 imports, 152 interfaces, 19 kustomizations, 8489 locals, 1578 methods, 38 migrations, 172 modules, 22 packages, 5302 params, 74 resources, 172 strings, 100 tables, 2 todos, 1135 types, 12070 variables
+- **Most-referenced symbols:** `string` (3707 usages), `error` (1387 usages), `bool` (633 usages), `int` (569 usages), `len` (534 usages), `go.opentelemetry.io/otel/attribute` (532 usages), `NewValidationError` (459 usages), `Sprintf` (430 usages), `append` (370 usages), `TrimSpace` (332 usages)
+- **Graph size:** 53388 nodes, 187800 edges
+- **Breakdown:** 37 builtins, 841 closures, 910 columns, 101 config_keys, 1469 constants, 335 contracts, 6041 docs, 5 enum_members, 4331 fields, 1465 files, 2260 functions, 44 generic_params, 29 images, 2975 imports, 153 interfaces, 19 kustomizations, 9540 locals, 1868 methods, 39 migrations, 176 modules, 22 packages, 6814 params, 74 resources, 163 strings, 101 tables, 2 todos, 1306 types, 12268 variables
 
 ## MANDATORY: Use Gortex MCP tools instead of Read/Grep/Glob
 
