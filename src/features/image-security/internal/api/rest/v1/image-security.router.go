@@ -41,98 +41,41 @@ func (r *ImageSecurityRouter) wrapUnsafe(routeTpl string, next http.HandlerFunc)
 	return r.idempMiddle.WrapRequired(routeTpl, next)
 }
 
-func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
-	assess := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssess, r.handler.HandleAssessScan))
-	assessSelfHosted := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssessSelfHosted, r.handler.HandleAssessSelfHosted))
-	assessCloudGCP := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssessCloudGCP, r.handler.HandleAssessCloudGCP))
-	backends := r.guard(authz.ActionRead, r.handler.HandleBackends)
-	waiver := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityWaivers, r.handler.HandleCreateWaiver))
-	invRead := r.guard(authz.ActionRead, r.handler.HandleInventory)
-	invWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityInventory, r.handler.HandleInventory))
-	invByDigest := r.guard(authz.ActionRead, r.handler.HandleInventoryByDigest)
-	vexRead := r.guard(authz.ActionRead, r.handler.HandleVEX)
-	vexWrite := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityVEX, r.handler.HandleVEX))
-	quarantine := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityQuarantine, r.handler.HandleQuarantine))
-	rescan := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityTriggerRescan, r.handler.HandleTriggerRescan))
+func allowSingleMethod(method string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != method {
+			middleware.WriteMethodNotAllowed(w, req, method)
+			return
+		}
+		next(w, req)
+	}
+}
 
-	mux.HandleFunc(constants.EndpointImageSecurityAssess, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		assess(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityWaivers, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		waiver(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityInventory, func(w http.ResponseWriter, req *http.Request) {
+func allowReadWrite(readFn, writeFn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodGet {
-			invRead(w, req)
+			readFn(w, req)
 			return
 		}
 		if req.Method == http.MethodPost {
-			invWrite(w, req)
+			writeFn(w, req)
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityInventoryByDigest, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
-			return
-		}
-		invByDigest(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityVEX, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			vexRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			vexWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityQuarantine, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		quarantine(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityTriggerRescan, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		rescan(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityAssessSelfHosted, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		assessSelfHosted(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityAssessCloudGCP, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
-			return
-		}
-		assessCloudGCP(w, req)
-	})
-	mux.HandleFunc(constants.EndpointImageSecurityBackends, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
-			return
-		}
-		backends(w, req)
-	})
+	}
+}
+
+func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointImageSecurityAssess, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssess, r.handler.HandleAssessScan))))
+	mux.HandleFunc(constants.EndpointImageSecurityAssessSelfHosted, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssessSelfHosted, r.handler.HandleAssessSelfHosted))))
+	mux.HandleFunc(constants.EndpointImageSecurityAssessCloudGCP, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityAssessCloudGCP, r.handler.HandleAssessCloudGCP))))
+	mux.HandleFunc(constants.EndpointImageSecurityBackends, allowSingleMethod(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleBackends)))
+	mux.HandleFunc(constants.EndpointImageSecurityWaivers, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityWaivers, r.handler.HandleCreateWaiver))))
+	mux.HandleFunc(constants.EndpointImageSecurityInventory, allowReadWrite(r.guard(authz.ActionRead, r.handler.HandleInventory), r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityInventory, r.handler.HandleInventory))))
+	mux.HandleFunc(constants.EndpointImageSecurityInventoryByDigest, allowSingleMethod(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleInventoryByDigest)))
+	mux.HandleFunc(constants.EndpointImageSecurityVEX, allowReadWrite(r.guard(authz.ActionRead, r.handler.HandleVEX), r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityVEX, r.handler.HandleVEX))))
+	mux.HandleFunc(constants.EndpointImageSecurityQuarantine, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityQuarantine, r.handler.HandleQuarantine))))
+	mux.HandleFunc(constants.EndpointImageSecurityTriggerRescan, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityTriggerRescan, r.handler.HandleTriggerRescan))))
 }
 
 func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {

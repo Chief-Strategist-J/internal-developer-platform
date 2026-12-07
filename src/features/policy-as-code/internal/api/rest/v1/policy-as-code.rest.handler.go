@@ -40,6 +40,12 @@ type LifecycleTransitionRequest struct {
 	ActiveViolations int    `json:"activeViolations"`
 }
 
+type ResolveViolationResponse struct {
+	PolicyID    string `json:"policyId"`
+	ViolationID string `json:"violationId"`
+	Status      string `json:"status"`
+}
+
 func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.create_policy", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
@@ -48,25 +54,22 @@ func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Reques
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-
 		if (p.TenantID == "") && (meta.TenantID != "") {
 			p.TenantID = meta.TenantID
 		}
 		if err := middleware.VerifyPrincipalMatch(r, p.TenantID); err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
 		if (p.CorrelationID == "") && (meta.CorrelationID != "") {
 			p.CorrelationID = meta.CorrelationID
 		}
-
 		created, err := h.service.CreatePolicy(ctx, p)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusCreated, created, meta)
+		writeSuccessResponse(w, r, http.StatusCreated, created)
 		return nil
 	})
 }
@@ -74,29 +77,21 @@ func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Reques
 func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.get_policy", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId query parameter or header is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		policyID, err := extractPolicyID(r.URL.Path)
 		if err != nil {
-			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
-
 		record, err := h.service.GetPolicy(ctx, tenantID, policyID)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, record, meta)
+		writeSuccessResponse(w, r, http.StatusOK, record)
 		return nil
 	})
 }
@@ -104,29 +99,21 @@ func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) 
 func (h *PolicyAsCodeHandler) ListActivePolicies(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.list_active", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId query parameter or header is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		records, err := h.service.ListActivePolicies(ctx, tenantID)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
 		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), records, func(p contracts.PolicyRecord) string { return p.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
 		if pErr != nil {
-			h.handleError(w, r, meta, pErr)
+			h.handleError(w, r, pErr)
 			return pErr
 		}
-
-		h.writeSuccessResponse(w, pageReq, http.StatusOK, paged, meta)
+		writeSuccessResponse(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }
@@ -134,36 +121,27 @@ func (h *PolicyAsCodeHandler) ListActivePolicies(w http.ResponseWriter, r *http.
 func (h *PolicyAsCodeHandler) TransitionLifecycle(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.transition_lifecycle", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		policyID, err := extractPolicySubID(r.URL.Path, "lifecycle")
 		if err != nil {
-			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
-
 		var req LifecycleTransitionRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-
 		event := machines.PolicyLifecycleEvent(strings.ToUpper(strings.TrimSpace(req.Event)))
 		updated, err := h.service.TransitionPolicyLifecycle(ctx, tenantID, policyID, event, req.ActiveViolations)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, updated, meta)
+		writeSuccessResponse(w, r, http.StatusOK, updated)
 		return nil
 	})
 }
@@ -173,34 +151,38 @@ func (h *PolicyAsCodeHandler) RequestException(w http.ResponseWriter, r *http.Re
 		meta := middleware.ExtractIngressMetadata(r)
 		policyID, err := extractPolicySubID(r.URL.Path, "exceptions")
 		if err != nil {
-			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
-
-		var exc contracts.PolicyExceptionRecord
-		if status, code, err := middleware.DecodeStrictJSON(r, &exc); err != nil {
-			middleware.WriteProblem(w, r, status, code, err.Error())
+		exc, err := h.decodeExceptionInput(w, r, meta, policyID)
+		if err != nil {
 			return err
 		}
-
-		exc.PolicyID = policyID
-		if (exc.TenantID == "") && (meta.TenantID != "") {
-			exc.TenantID = meta.TenantID
-		}
-		if err := middleware.VerifyPrincipalMatch(r, exc.TenantID); err != nil {
-			h.handleError(w, r, meta, err)
-			return err
-		}
-
 		saved, err := h.service.RequestException(ctx, exc)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusCreated, saved, meta)
+		writeSuccessResponse(w, r, http.StatusCreated, saved)
 		return nil
 	})
+}
+
+func (h *PolicyAsCodeHandler) decodeExceptionInput(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, policyID string) (contracts.PolicyExceptionRecord, error) {
+	var exc contracts.PolicyExceptionRecord
+	if status, code, err := middleware.DecodeStrictJSON(r, &exc); err != nil {
+		middleware.WriteProblem(w, r, status, code, err.Error())
+		return exc, err
+	}
+	exc.PolicyID = policyID
+	if (exc.TenantID == "") && (meta.TenantID != "") {
+		exc.TenantID = meta.TenantID
+	}
+	if err := middleware.VerifyPrincipalMatch(r, exc.TenantID); err != nil {
+		h.handleError(w, r, err)
+		return exc, err
+	}
+	return exc, nil
 }
 
 func (h *PolicyAsCodeHandler) EvaluateAdmission(w http.ResponseWriter, r *http.Request) {
@@ -211,22 +193,19 @@ func (h *PolicyAsCodeHandler) EvaluateAdmission(w http.ResponseWriter, r *http.R
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-
 		if (input.TenantID == "") && (meta.TenantID != "") {
 			input.TenantID = meta.TenantID
 		}
 		if err := middleware.VerifyPrincipalMatch(r, input.TenantID); err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
 		verdict, err := h.service.EvaluateAdmission(ctx, input)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, verdict, meta)
+		writeSuccessResponse(w, r, http.StatusOK, verdict)
 		return nil
 	})
 }
@@ -238,35 +217,26 @@ type ResolveViolationRequest struct {
 func (h *PolicyAsCodeHandler) ListViolations(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.list_violations", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		policyID, err := extractPolicySubID(r.URL.Path, "violations")
 		if err != nil {
-			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
-
 		violations, err := h.service.ListActiveViolations(ctx, tenantID, policyID)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
 		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), violations, func(v contracts.PolicyViolationRecord) string { return v.ID }, middleware.BuildFilterHash("policyId="+policyID, "tenantId="+tenantID))
 		if pErr != nil {
-			h.handleError(w, r, meta, pErr)
+			h.handleError(w, r, pErr)
 			return pErr
 		}
-
-		h.writeSuccessResponse(w, pageReq, http.StatusOK, paged, meta)
+		writeSuccessResponse(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }
@@ -274,39 +244,25 @@ func (h *PolicyAsCodeHandler) ListViolations(w http.ResponseWriter, r *http.Requ
 func (h *PolicyAsCodeHandler) ResolveViolation(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.resolve_violation", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		policyID, violationID, err := extractPolicyViolationResolveIDs(r.URL.Path)
 		if err != nil {
-			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error(), meta)
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
 			return err
 		}
-
 		var req ResolveViolationRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-
-		err = h.service.ResolveViolation(ctx, tenantID, violationID, req.Version)
-		if err != nil {
-			h.handleError(w, r, meta, err)
+		if err := h.service.ResolveViolation(ctx, tenantID, violationID, req.Version); err != nil {
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, map[string]string{
-			"policyId":    policyID,
-			"violationId": violationID,
-			"status":      "RESOLVED",
-		}, meta)
+		writeSuccessResponse(w, r, http.StatusOK, ResolveViolationResponse{PolicyID: policyID, ViolationID: violationID, Status: "RESOLVED"})
 		return nil
 	})
 }
@@ -319,22 +275,19 @@ func (h *PolicyAsCodeHandler) ExecuteAuditScan(w http.ResponseWriter, r *http.Re
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-
 		if (input.TenantID == "") && (meta.TenantID != "") {
 			input.TenantID = meta.TenantID
 		}
 		if err := middleware.VerifyPrincipalMatch(r, input.TenantID); err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
 		report, err := h.service.ExecuteAuditScan(ctx, input)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, report, meta)
+		writeSuccessResponse(w, r, http.StatusOK, report)
 		return nil
 	})
 }
@@ -346,36 +299,46 @@ type ReconcileExceptionsResponse struct {
 func (h *PolicyAsCodeHandler) ReconcileExceptions(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.reconcile_exceptions", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		tenantID := r.URL.Query().Get("tenantId")
-		if tenantID == "" {
-			tenantID = meta.TenantID
-		}
-		if tenantID == "" {
-			err := appErrors.NewValidationError("tenantId is required")
-			h.handleError(w, r, meta, err)
+		tenantID, err := h.resolveQueryTenant(w, r, meta)
+		if err != nil {
 			return err
 		}
-
 		count, err := h.service.ReconcileExpiredExceptions(ctx, tenantID)
 		if err != nil {
-			h.handleError(w, r, meta, err)
+			h.handleError(w, r, err)
 			return err
 		}
-
-		h.writeSuccessResponse(w, r, http.StatusOK, ReconcileExceptionsResponse{ReconciledCount: count}, meta)
+		writeSuccessResponse(w, r, http.StatusOK, ReconcileExceptionsResponse{ReconciledCount: count})
 		return nil
 	})
 }
 
-func (h *PolicyAsCodeHandler) handleError(w http.ResponseWriter, r *http.Request, _ utils.IngressMetadata, err error) {
+func (h *PolicyAsCodeHandler) resolveQueryTenant(w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata) (string, error) {
+	tenantID := r.URL.Query().Get("tenantId")
+	if tenantID == "" {
+		tenantID = meta.TenantID
+	}
+	if tenantID == "" {
+		err := appErrors.NewValidationError("tenantId is required")
+		h.handleError(w, r, err)
+		return "", err
+	}
+	if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+		h.handleError(w, r, err)
+		return "", err
+	}
+	return tenantID, nil
+}
+
+func (h *PolicyAsCodeHandler) handleError(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 }
 
-func (h *PolicyAsCodeHandler) writeSuccessResponse(w http.ResponseWriter, r *http.Request, status int, data any, _ utils.IngressMetadata) {
+func writeSuccessResponse[T any](w http.ResponseWriter, r *http.Request, status int, data T) {
 	middleware.WriteSuccessEnvelope(w, r, status, data)
 }
 
-func (h *PolicyAsCodeHandler) writeErrorResponse(w http.ResponseWriter, r *http.Request, status int, code, msg string, _ utils.IngressMetadata) {
+func (h *PolicyAsCodeHandler) writeErrorResponse(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
 	middleware.WriteProblem(w, r, status, code, msg)
 }
 

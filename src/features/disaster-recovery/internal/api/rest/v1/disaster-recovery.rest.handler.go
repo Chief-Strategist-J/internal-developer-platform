@@ -91,100 +91,55 @@ func (h *DisasterRecoveryHandler) HandleSinglePlan(w http.ResponseWriter, r *htt
 func (h *DisasterRecoveryHandler) HandleDeclareIncident(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.declare_incident", func(ctx context.Context) error {
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		if !requirePostMethod(w, r) {
 			return nil
 		}
-
 		var cmd contracts.DeclareIncidentCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		inc, err := h.service.DeclareIncident(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusAccepted, inc)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DRIncidentRecord]{http.StatusAccepted, inc, err})
 	})
 }
 
 func (h *DisasterRecoveryHandler) HandleApproveIncident(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.approve_incident", func(ctx context.Context) error {
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		if !requirePostMethod(w, r) {
 			return nil
 		}
-
-		path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRIncidentsApprovePrefix)
-		incidentID := strings.TrimSuffix(path, ":approve")
-
 		var cmd contracts.ApproveIncidentCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		cmd.IncidentID = incidentID
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		cmd.IncidentID = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointDRIncidentsApprovePrefix), ":approve")
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		inc, err := h.service.ApproveIncident(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusOK, inc)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DRIncidentRecord]{http.StatusOK, inc, err})
 	})
 }
 
 func (h *DisasterRecoveryHandler) HandleFailovers(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.failovers", func(ctx context.Context) error {
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		if !requirePostMethod(w, r) {
 			return nil
 		}
-
 		var cmd contracts.InitiateFailoverCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		op, err := h.service.InitiateFailover(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusAccepted, op)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DRFailoverOperationRecord]{http.StatusAccepted, op, err})
 	})
 }
 
@@ -192,24 +147,18 @@ func (h *DisasterRecoveryHandler) HandleSingleFailover(w http.ResponseWriter, r 
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.single_failover", func(ctx context.Context) error {
 		path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRFailoversPrefix)
-
 		if strings.HasSuffix(path, ":approve") && r.Method == http.MethodPost {
-			opID := strings.TrimSuffix(path, ":approve")
-			h.approveFailover(w, r, ctx, meta, opID)
+			h.approveFailover(w, r, ctx, meta, strings.TrimSuffix(path, ":approve"))
 			return nil
 		}
-
 		if strings.HasSuffix(path, ":abort") && r.Method == http.MethodPost {
-			opID := strings.TrimSuffix(path, ":abort")
-			h.abortFailover(w, r, ctx, meta, opID)
+			h.abortFailover(w, r, ctx, meta, strings.TrimSuffix(path, ":abort"))
 			return nil
 		}
-
 		if r.Method == http.MethodGet {
 			h.getFailoverOperation(w, r, ctx, meta, path)
 			return nil
 		}
-
 		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
@@ -218,40 +167,22 @@ func (h *DisasterRecoveryHandler) HandleSingleFailover(w http.ResponseWriter, r 
 func (h *DisasterRecoveryHandler) HandleFailback(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.failback", func(ctx context.Context) error {
-		if r.Method == http.MethodGet {
-			path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRFailbacksPrefix)
-			if path != "" && path != r.URL.Path {
-				h.getFailbackOperation(w, r, ctx, meta, path)
-				return nil
-			}
-		}
-
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
+		if id, ok := extractGetSuffix(r, constants.EndpointDRFailbacksPrefix); ok {
+			h.getFailbackOperation(w, r, ctx, meta, id)
 			return nil
 		}
-
+		if !requireGetOrPost(w, r) {
+			return nil
+		}
 		var cmd contracts.ExecuteFailbackCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		op, err := h.service.ExecuteFailback(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusOK, op)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DRFailbackOperationRecord]{http.StatusOK, op, err})
 	})
 }
 
@@ -259,19 +190,14 @@ func (h *DisasterRecoveryHandler) HandleDatasets(w http.ResponseWriter, r *http.
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.datasets", func(ctx context.Context) error {
 		path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRDatasetsPrefix)
-
 		if strings.HasSuffix(path, ":fence") && r.Method == http.MethodPost {
-			datasetID := strings.TrimSuffix(path, ":fence")
-			h.fenceDataset(w, r, ctx, meta, datasetID)
+			h.fenceDataset(w, r, ctx, meta, strings.TrimSuffix(path, ":fence"))
 			return nil
 		}
-
 		if strings.HasSuffix(path, "/epoch") && r.Method == http.MethodGet {
-			datasetID := strings.TrimSuffix(path, "/epoch")
-			h.getDatasetEpoch(w, r, ctx, meta, datasetID)
+			h.getDatasetEpoch(w, r, ctx, meta, strings.TrimSuffix(path, "/epoch"))
 			return nil
 		}
-
 		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
 		return nil
 	})
@@ -280,80 +206,44 @@ func (h *DisasterRecoveryHandler) HandleDatasets(w http.ResponseWriter, r *http.
 func (h *DisasterRecoveryHandler) HandleDrills(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.drills", func(ctx context.Context) error {
-		if r.Method == http.MethodGet {
-			path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRDrillsPrefix)
-			if path != "" && path != r.URL.Path {
-				h.getDrillRun(w, r, ctx, meta, path)
-				return nil
-			}
-		}
-
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
+		if id, ok := extractGetSuffix(r, constants.EndpointDRDrillsPrefix); ok {
+			h.getDrillRun(w, r, ctx, meta, id)
 			return nil
 		}
-
+		if !requireGetOrPost(w, r) {
+			return nil
+		}
 		var cmd contracts.RunDrillCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		rec, err := h.service.RunDrill(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusOK, rec)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DrillRunRecord]{http.StatusOK, rec, err})
 	})
 }
 
 func (h *DisasterRecoveryHandler) HandleRestores(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.restores", func(ctx context.Context) error {
-		if r.Method == http.MethodGet {
-			path := strings.TrimPrefix(r.URL.Path, constants.EndpointDRRestoresPrefix)
-			if path != "" && path != r.URL.Path {
-				h.getRestoreOperation(w, r, ctx, meta, path)
-				return nil
-			}
-		}
-
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
+		if id, ok := extractGetSuffix(r, constants.EndpointDRRestoresPrefix); ok {
+			h.getRestoreOperation(w, r, ctx, meta, id)
 			return nil
 		}
-
+		if !requireGetOrPost(w, r) {
+			return nil
+		}
 		var cmd contracts.InitiateRestoreCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		rec, err := h.service.InitiateRestore(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusAccepted, rec)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.DRRestoreOperationRecord]{http.StatusAccepted, rec, err})
 	})
 }
 
@@ -364,13 +254,11 @@ func (h *DisasterRecoveryHandler) HandleEvidence(w http.ResponseWriter, r *http.
 			middleware.WriteMethodNotAllowed(w, r, http.MethodGet)
 			return nil
 		}
-
 		path := strings.TrimPrefix(r.URL.Path, constants.EndpointDREvidencePrefix)
 		if path == "" || path == r.URL.Path {
 			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "missing evidence runId")
 			return nil
 		}
-
 		h.getEvidenceBundle(w, r, ctx, meta, path)
 		return nil
 	})
@@ -379,33 +267,70 @@ func (h *DisasterRecoveryHandler) HandleEvidence(w http.ResponseWriter, r *http.
 func (h *DisasterRecoveryHandler) HandleBreakglass(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = observability.WithSpan(r.Context(), "disaster_recovery.handler.breakglass", func(ctx context.Context) error {
-		if r.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		if !requirePostMethod(w, r) {
 			return nil
 		}
-
 		var cmd contracts.ActivateBreakglassCommand
 		if err := h.decodeStrict(ctx, w, r, &cmd); err != nil {
 			return err
 		}
-
-		if cmd.TenantID == "" {
-			cmd.TenantID = meta.TenantID
+		if !h.bindAndMatchTenant(ctx, w, r, meta, &cmd.TenantID) {
+			return nil
 		}
-		if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
 		rec, err := h.service.ActivateBreakglass(ctx, cmd)
-		if err != nil {
-			h.writeError(ctx, w, r, meta, err)
-			return err
-		}
-
-		h.writeSuccess(w, r, meta, http.StatusOK, rec)
-		return nil
+		return writeTypedResult(h, w, r.WithContext(ctx), actionOutcome[*contracts.BreakglassGrantRecord]{http.StatusOK, rec, err})
 	})
+}
+
+func requirePostMethod(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		return false
+	}
+	return true
+}
+
+func requireGetOrPost(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPost)
+		return false
+	}
+	return true
+}
+
+func extractGetSuffix(r *http.Request, prefix string) (string, bool) {
+	if r.Method != http.MethodGet {
+		return "", false
+	}
+	id := strings.TrimPrefix(r.URL.Path, prefix)
+	return id, id != "" && id != r.URL.Path
+}
+
+func (h *DisasterRecoveryHandler) bindAndMatchTenant(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, tenantID *string) bool {
+	if *tenantID == "" {
+		*tenantID = meta.TenantID
+	}
+	if err := middleware.VerifyPrincipalMatch(r, *tenantID); err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return false
+	}
+	return true
+}
+
+type actionOutcome[T any] struct {
+	status int
+	data   T
+	err    error
+}
+
+func writeTypedResult[T any](h *DisasterRecoveryHandler, w http.ResponseWriter, r *http.Request, res actionOutcome[T]) error {
+	meta := middleware.ExtractIngressMetadata(r)
+	if res.err != nil {
+		h.writeError(r.Context(), w, r, meta, res.err)
+		return res.err
+	}
+	h.writeSuccess(w, r, meta, res.status, res.data)
+	return nil
 }
 
 func (h *DisasterRecoveryHandler) createPlan(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata) {

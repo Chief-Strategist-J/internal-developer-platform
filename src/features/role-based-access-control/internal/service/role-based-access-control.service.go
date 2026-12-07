@@ -267,24 +267,8 @@ func (s *RBACService) SetSidecarPDP(pdp ports.SidecarPDPPort) {
 
 func (s *RBACService) EvaluateWithSidecarPDP(ctx context.Context, req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, error) {
 	now := time.Now().UTC()
-	if s.revocationStore != nil {
-		revoked, err := s.revocationStore.IsRevoked(ctx, req.Subject.ID, req.Subject.JTI)
-		if err != nil {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "revocation store unavailable; failing closed",
-				ViolationCode: "ERR_REVOCATION_CHECK_FAILED",
-			}, nil
-		}
-		if revoked {
-			denied := rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "subject or token revoked",
-				ViolationCode: "ERR_SUBJECT_REVOKED",
-			}
-			s.recordSidecarAudit(ctx, req, denied, now)
-			return denied, nil
-		}
+	if denied, stop := s.checkSidecarRevocation(ctx, req, now); stop {
+		return denied, nil
 	}
 	cacheKey := buildPermitCacheKey(req)
 	if !shouldBypassPermitCache(req) && s.permitCache != nil {
@@ -292,20 +276,7 @@ func (s *RBACService) EvaluateWithSidecarPDP(ctx context.Context, req rbacContra
 			return cached, nil
 		}
 	}
-	var sidecarResult *rbacContracts.SidecarDecisionResult
-	if s.sidecarPDP != nil {
-		res, err := s.sidecarPDP.EvaluateSidecar(ctx, rbacContracts.SidecarDecisionRequest{
-			SubjectID:   req.Subject.ID,
-			TenantID:    req.TargetTenantID,
-			Resource:    req.Resource,
-			Action:      req.Action,
-			Environment: req.TargetEnvironment,
-		})
-		if err == nil {
-			sidecarResult = &res
-		}
-	}
-	result := rules.EvaluateSidecarPDPFallback(sidecarResult, req, now)
+	result := rules.EvaluateSidecarPDPFallback(s.evalSidecarPort(ctx, req), req, now)
 	if result.Granted {
 		if !shouldBypassPermitCache(req) && s.permitCache != nil {
 			s.permitCache.set(cacheKey, req.Subject.ID, result, now)
@@ -314,6 +285,36 @@ func (s *RBACService) EvaluateWithSidecarPDP(ctx context.Context, req rbacContra
 		s.recordSidecarAudit(ctx, req, result, now)
 	}
 	return result, nil
+}
+
+func (s *RBACService) checkSidecarRevocation(ctx context.Context, req rbacContracts.EvaluationRequest, now time.Time) (rbacContracts.EvaluationResult, bool) {
+	if s.revocationStore == nil {
+		return rbacContracts.EvaluationResult{}, false
+	}
+	revoked, err := s.revocationStore.IsRevoked(ctx, req.Subject.ID, req.Subject.JTI)
+	if err != nil {
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "revocation store unavailable; failing closed", ViolationCode: "ERR_REVOCATION_CHECK_FAILED"}, true
+	}
+	if revoked {
+		denied := rbacContracts.EvaluationResult{Granted: false, Reason: "subject or token revoked", ViolationCode: "ERR_SUBJECT_REVOKED"}
+		s.recordSidecarAudit(ctx, req, denied, now)
+		return denied, true
+	}
+	return rbacContracts.EvaluationResult{}, false
+}
+
+func (s *RBACService) evalSidecarPort(ctx context.Context, req rbacContracts.EvaluationRequest) *rbacContracts.SidecarDecisionResult {
+	if s.sidecarPDP == nil {
+		return nil
+	}
+	res, err := s.sidecarPDP.EvaluateSidecar(ctx, rbacContracts.SidecarDecisionRequest{
+		SubjectID: req.Subject.ID, TenantID: req.TargetTenantID, Resource: req.Resource,
+		Action: req.Action, Environment: req.TargetEnvironment,
+	})
+	if err != nil {
+		return nil
+	}
+	return &res
 }
 
 func (s *RBACService) recordSidecarAudit(ctx context.Context, req rbacContracts.EvaluationRequest, res rbacContracts.EvaluationResult, now time.Time) {
@@ -545,36 +546,54 @@ func (s *RBACService) RevokeJTI(ctx context.Context, jti string) error {
 
 func (s *RBACService) ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
 	return observability.WithSpan(ctx, rbacSpanPrefix+".force_revoke_identity_session", func(ctx context.Context) error {
-		if subjectID != "" {
-			if err := s.RevokeSubject(ctx, subjectID); err != nil {
-				return err
-			}
-			if s.grantRepo != nil && tenantID != "" {
-				if grants, gErr := s.grantRepo.ListActiveGrants(ctx, tenantID, subjectID); gErr == nil {
-					for _, g := range grants {
-						_ = s.persistRevokeGrant(ctx, tenantID, g.ID)
-					}
-				}
-			}
+		if err := s.revokeSubjectAndGrants(ctx, tenantID, subjectID); err != nil {
+			return err
 		}
 		if sessionID != "" {
 			_ = s.RevokeJTI(ctx, sessionID)
 		}
-		s.streamingSessions.Range(func(key, value interface{}) bool {
-			sid, okKey := key.(string)
-			sess, okVal := value.(activeStreamingSession)
-			if !okKey || !okVal {
-				return true
-			}
-			if (sessionID != "" && sid == sessionID) || (subjectID != "" && strings.Contains(sid, subjectID)) {
-				_ = sess.conn.Close()
-				s.streamingSessions.Delete(sid)
-			}
-			return true
+		s.closeMatchingStreams(subjectID, sessionID)
+		_ = s.dispatchLifecycleAudit(ctx, lifecycleAuditSpec{
+			tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
+			action: rbacContracts.ActionWrite, decision: "DENY", reason: "identity revocation cascade: " + reason,
 		})
-		_ = s.dispatchLifecycleAudit(ctx, tenantID, subjectID, rbacContracts.ResourceAuth, rbacContracts.ActionWrite, "DENY", "identity revocation cascade: "+reason)
 		return nil
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject.id", subjectID), attribute.String("session.id", sessionID))
+}
+
+func (s *RBACService) revokeSubjectAndGrants(ctx context.Context, tenantID, subjectID string) error {
+	if subjectID == "" {
+		return nil
+	}
+	if err := s.RevokeSubject(ctx, subjectID); err != nil {
+		return err
+	}
+	if s.grantRepo == nil || tenantID == "" {
+		return nil
+	}
+	grants, gErr := s.grantRepo.ListActiveGrants(ctx, tenantID, subjectID)
+	if gErr != nil {
+		return nil
+	}
+	for _, g := range grants {
+		_ = s.persistRevokeGrant(ctx, tenantID, g.ID)
+	}
+	return nil
+}
+
+func (s *RBACService) closeMatchingStreams(subjectID, sessionID string) {
+	s.streamingSessions.Range(func(key, value interface{}) bool {
+		sid, okKey := key.(string)
+		sess, okVal := value.(activeStreamingSession)
+		if !okKey || !okVal {
+			return true
+		}
+		if (sessionID != "" && sid == sessionID) || (subjectID != "" && strings.Contains(sid, subjectID)) {
+			_ = sess.conn.Close()
+			s.streamingSessions.Delete(sid)
+		}
+		return true
+	})
 }
 
 func (s *RBACService) InvalidateLocalCache(subjectID string) {
@@ -596,7 +615,10 @@ func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.Ac
 			if err := s.persistGrant(txCtx, record); err != nil {
 				return err
 			}
-			return s.dispatchLifecycleAudit(txCtx, record.TenantID, record.SubjectID, rbacContracts.ResourceAuth, rbacContracts.ActionWrite, "PERMIT", "jit access grant created")
+			return s.dispatchLifecycleAudit(txCtx, lifecycleAuditSpec{
+				tenantID: record.TenantID, subjectID: record.SubjectID, resource: rbacContracts.ResourceAuth,
+				action: rbacContracts.ActionWrite, decision: "PERMIT", reason: "jit access grant created",
+			})
 		})
 		if err != nil {
 			return nil, err
@@ -614,25 +636,32 @@ func (s *RBACService) RevokeJITAccess(ctx context.Context, tenantID, grantID str
 			return errors.NewValidationError("tenantId and grantId are required")
 		}
 		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
-			grant, err := s.loadGrant(txCtx, tenantID, grantID)
-			if err != nil {
-				return err
-			}
-			if grant != nil {
-				if _, err := transitionGrantForRevoke(grant.Status); err != nil {
-					return err
-				}
-			}
-			if err := s.persistRevokeGrant(txCtx, tenantID, grantID); err != nil {
-				return err
-			}
-			subjectID := grantID
-			if grant != nil && grant.SubjectID != "" {
-				subjectID = grant.SubjectID
-			}
-			return s.dispatchLifecycleAudit(txCtx, tenantID, subjectID, rbacContracts.ResourceAuth, rbacContracts.ActionDelete, "PERMIT", "jit access grant revoked")
+			return s.revokeGrantTx(txCtx, tenantID, grantID)
 		})
 	}, attribute.String("tenant_id", tenantID), attribute.String("grant_id", grantID))
+}
+
+func (s *RBACService) revokeGrantTx(txCtx context.Context, tenantID, grantID string) error {
+	grant, err := s.loadGrant(txCtx, tenantID, grantID)
+	if err != nil {
+		return err
+	}
+	if grant != nil {
+		if _, err := transitionGrantForRevoke(grant.Status); err != nil {
+			return err
+		}
+	}
+	if err := s.persistRevokeGrant(txCtx, tenantID, grantID); err != nil {
+		return err
+	}
+	subjectID := grantID
+	if grant != nil && grant.SubjectID != "" {
+		subjectID = grant.SubjectID
+	}
+	return s.dispatchLifecycleAudit(txCtx, lifecycleAuditSpec{
+		tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
+		action: rbacContracts.ActionDelete, decision: "PERMIT", reason: "jit access grant revoked",
+	})
 }
 
 func (s *RBACService) ListActiveGrants(ctx context.Context, tenantID, subjectID string) ([]rbacContracts.AccessGrantRecord, error) {
@@ -687,7 +716,10 @@ func (s *RBACService) BindUserRole(ctx context.Context, binding rbacContracts.Us
 			if err := s.persistUserBinding(txCtx, binding); err != nil {
 				return err
 			}
-			return s.dispatchLifecycleAudit(txCtx, binding.TenantID, binding.SubjectID, rbacContracts.ResourceAuth, rbacContracts.ActionWrite, "PERMIT", "user role bound")
+			return s.dispatchLifecycleAudit(txCtx, lifecycleAuditSpec{
+				tenantID: binding.TenantID, subjectID: binding.SubjectID, resource: rbacContracts.ResourceAuth,
+				action: rbacContracts.ActionWrite, decision: "PERMIT", reason: "user role bound",
+			})
 		})
 	}, attribute.String("tenant_id", binding.TenantID), attribute.String("subject_id", binding.SubjectID), attribute.String("role", string(binding.RoleName)))
 }
@@ -710,7 +742,10 @@ func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subje
 			if err := s.removeUserBinding(txCtx, tenantID, subjectID, role); err != nil {
 				return err
 			}
-			return s.dispatchLifecycleAudit(txCtx, tenantID, subjectID, rbacContracts.ResourceAuth, rbacContracts.ActionDelete, "PERMIT", "user role unbound")
+			return s.dispatchLifecycleAudit(txCtx, lifecycleAuditSpec{
+				tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
+				action: rbacContracts.ActionDelete, decision: "PERMIT", reason: "user role unbound",
+			})
 		})
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject_id", subjectID), attribute.String("role", string(role)))
 }
@@ -736,63 +771,73 @@ func (s *RBACService) AuthorizeWithContext(ctx context.Context, req rbacContract
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return rbacContracts.EvaluationResult{}, err
 		}
-		now := time.Now()
-		if req.GlobalAuthorityDown {
-			isMutation := req.Action == rbacContracts.ActionWrite || req.Action == rbacContracts.ActionDelete || req.Action == rbacContracts.ActionUpdate || req.Action == rbacContracts.ActionAll
-			sbRes, sbErr := s.EvaluateSplitBrain(ctx, false, isMutation, time.Duration(req.PolicySnapshotAgeSec)*time.Second)
-			if sbErr != nil || !sbRes.Granted {
-				return rbacContracts.EvaluationResult{
-					Granted:       false,
-					Reason:        sbRes.Reason,
-					ViolationCode: sbRes.ViolationCode,
-				}, errors.NewForbiddenError(sbRes.Reason)
-			}
-		}
-		req = s.enrichEvaluationRequest(ctx, req)
-		bypassCache := shouldBypassPermitCache(req)
-		cacheKey := buildPermitCacheKey(req)
-		if !bypassCache && s.permitCache != nil {
-			if cached, ok := s.permitCache.get(cacheKey, now); ok {
-				_ = s.dispatchAuditDecision(ctx, req, "PERMIT", cached)
-				return cached, nil
-			}
-		}
-		decision := rules.EvaluateAuthorization(req, now)
-		if !decision.Granted {
-			observability.GetLogger().Warn(ctx, "rbac authorization denied",
-				observability.String("subject_id", req.Subject.ID),
-				observability.String("resource", string(req.Resource)),
-				observability.String("action", string(req.Action)),
-				observability.String("violation_code", decision.ViolationCode),
-				observability.String("reason", decision.Reason),
-			)
-			if err := s.dispatchAuditDecision(ctx, req, "DENY", decision); err != nil {
-				s.writeDenyFailoverLog(ctx, req, decision, err)
-			}
-			return decision, errors.NewForbiddenError(decision.Reason)
-		}
-		if decision.ElevatedPermit {
-			if err := s.dispatchAuditDecision(ctx, req, "ELEVATED_PERMIT", decision); err != nil {
-				observability.GetLogger().Error(ctx, "rbac break-glass audit guarantee failed",
-					observability.String("subject_id", req.Subject.ID),
-					observability.String("resource", string(req.Resource)),
-					observability.String("error", err.Error()),
-				)
-				return rbacContracts.EvaluationResult{
-					Granted:       false,
-					Reason:        "cannot grant break-glass access without audit guarantee",
-					ViolationCode: "ERR_AUDIT_UNAVAILABLE",
-				}, errors.NewForbiddenError("cannot grant break-glass access without audit guarantee")
-			}
-			s.emitBreakGlassSIEMAlert(ctx, req, decision)
-			return decision, nil
-		}
-		if !bypassCache && s.permitCache != nil {
-			s.permitCache.set(cacheKey, req.Subject.ID, decision, now)
-		}
-		_ = s.dispatchAuditDecision(ctx, req, "PERMIT", decision)
-		return decision, nil
+		return s.authorizeTraced(ctx, req, time.Now())
 	}, attribute.String("subject.id", req.Subject.ID), attribute.String("target_tenant", req.TargetTenantID), attribute.String("resource", string(req.Resource)), attribute.String("action", string(req.Action)))
+}
+
+func (s *RBACService) authorizeTraced(ctx context.Context, req rbacContracts.EvaluationRequest, now time.Time) (rbacContracts.EvaluationResult, error) {
+	if res, err := s.checkSplitBrainForAuth(ctx, req); err != nil {
+		return res, err
+	}
+	req = s.enrichEvaluationRequest(ctx, req)
+	bypassCache, cacheKey := shouldBypassPermitCache(req), buildPermitCacheKey(req)
+	if !bypassCache && s.permitCache != nil {
+		if cached, ok := s.permitCache.get(cacheKey, now); ok {
+			_ = s.dispatchAuditDecision(ctx, req, "PERMIT", cached)
+			return cached, nil
+		}
+	}
+	return s.evaluateAndFinalizeAuth(ctx, req, now, cacheKey, !bypassCache)
+}
+
+func (s *RBACService) checkSplitBrainForAuth(ctx context.Context, req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, error) {
+	if !req.GlobalAuthorityDown {
+		return rbacContracts.EvaluationResult{}, nil
+	}
+	isMutation := req.Action == rbacContracts.ActionWrite || req.Action == rbacContracts.ActionDelete || req.Action == rbacContracts.ActionUpdate || req.Action == rbacContracts.ActionAll
+	sbRes, sbErr := s.EvaluateSplitBrain(ctx, false, isMutation, time.Duration(req.PolicySnapshotAgeSec)*time.Second)
+	if sbErr == nil && sbRes.Granted {
+		return rbacContracts.EvaluationResult{}, nil
+	}
+	return rbacContracts.EvaluationResult{Granted: false, Reason: sbRes.Reason, ViolationCode: sbRes.ViolationCode}, errors.NewForbiddenError(sbRes.Reason)
+}
+
+func (s *RBACService) evaluateAndFinalizeAuth(ctx context.Context, req rbacContracts.EvaluationRequest, now time.Time, cacheKey string, cacheable bool) (rbacContracts.EvaluationResult, error) {
+	decision := rules.EvaluateAuthorization(req, now)
+	if !decision.Granted {
+		return s.handleAuthDeny(ctx, req, decision)
+	}
+	if decision.ElevatedPermit {
+		return s.handleBreakGlassPermit(ctx, req, decision)
+	}
+	if cacheable && s.permitCache != nil {
+		s.permitCache.set(cacheKey, req.Subject.ID, decision, now)
+	}
+	_ = s.dispatchAuditDecision(ctx, req, "PERMIT", decision)
+	return decision, nil
+}
+
+func (s *RBACService) handleAuthDeny(ctx context.Context, req rbacContracts.EvaluationRequest, decision rbacContracts.EvaluationResult) (rbacContracts.EvaluationResult, error) {
+	observability.GetLogger().Warn(ctx, "rbac authorization denied",
+		observability.String("subject_id", req.Subject.ID), observability.String("resource", string(req.Resource)),
+		observability.String("action", string(req.Action)), observability.String("violation_code", decision.ViolationCode),
+		observability.String("reason", decision.Reason),
+	)
+	if err := s.dispatchAuditDecision(ctx, req, "DENY", decision); err != nil {
+		s.writeDenyFailoverLog(ctx, req, decision, err)
+	}
+	return decision, errors.NewForbiddenError(decision.Reason)
+}
+
+func (s *RBACService) handleBreakGlassPermit(ctx context.Context, req rbacContracts.EvaluationRequest, decision rbacContracts.EvaluationResult) (rbacContracts.EvaluationResult, error) {
+	if err := s.dispatchAuditDecision(ctx, req, "ELEVATED_PERMIT", decision); err != nil {
+		observability.GetLogger().Error(ctx, "rbac break-glass audit guarantee failed",
+			observability.String("subject_id", req.Subject.ID), observability.String("resource", string(req.Resource)), observability.String("error", err.Error()),
+		)
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "cannot grant break-glass access without audit guarantee", ViolationCode: "ERR_AUDIT_UNAVAILABLE"}, errors.NewForbiddenError("cannot grant break-glass access without audit guarantee")
+	}
+	s.emitBreakGlassSIEMAlert(ctx, req, decision)
+	return decision, nil
 }
 
 func (s *RBACService) PermitCacheSize() int {
@@ -920,6 +965,20 @@ func (s *RBACService) runInUnitOfWork(ctx context.Context, fn func(txCtx context
 }
 
 func (s *RBACService) enrichEvaluationRequest(ctx context.Context, req rbacContracts.EvaluationRequest) rbacContracts.EvaluationRequest {
+	req = s.enrichDefaultsAndBreakGlass(ctx, req)
+	if s.roleDefRepo != nil && len(req.ResolvedRolePermissions) == 0 {
+		if defs, err := s.roleDefRepo.LoadRolePermissions(ctx); err == nil && len(defs) > 0 {
+			edges, _ := s.roleDefRepo.GetRoleHierarchyEdges(ctx)
+			req.ResolvedRolePermissions = rules.FlattenRoleHierarchyPermissions(req.Subject.Roles, req.Subject.GroupMemberships, defs, edges)
+		}
+	}
+	if len(req.Subject.FlattenedPermissions) == 0 {
+		req.Subject.FlattenedPermissions = flattenSubjectPermissions(req)
+	}
+	return req
+}
+
+func (s *RBACService) enrichDefaultsAndBreakGlass(ctx context.Context, req rbacContracts.EvaluationRequest) rbacContracts.EvaluationRequest {
 	if req.FederationHMACSecret == "" {
 		req.FederationHMACSecret = s.federationHMACSecret
 	}
@@ -937,25 +996,19 @@ func (s *RBACService) enrichEvaluationRequest(ctx context.Context, req rbacContr
 			req.BreakGlass = &bgCopy
 		}
 	}
-	if s.roleDefRepo != nil && len(req.ResolvedRolePermissions) == 0 {
-		if defs, err := s.roleDefRepo.LoadRolePermissions(ctx); err == nil && len(defs) > 0 {
-			edges, _ := s.roleDefRepo.GetRoleHierarchyEdges(ctx)
-			req.ResolvedRolePermissions = rules.FlattenRoleHierarchyPermissions(req.Subject.Roles, req.Subject.GroupMemberships, defs, edges)
-		}
-	}
-	if len(req.Subject.FlattenedPermissions) == 0 {
-		roleDefs := req.ResolvedRolePermissions
-		if len(roleDefs) == 0 {
-			roleDefs = rules.DefaultRoleDefinitions
-		}
-		var merged []rbacContracts.Permission
-		merged = append(merged, req.Subject.Permissions...)
-		for _, r := range req.Subject.Roles {
-			merged = append(merged, roleDefs[r]...)
-		}
-		req.Subject.FlattenedPermissions = rules.BuildPermissionHashset(merged)
-	}
 	return req
+}
+
+func flattenSubjectPermissions(req rbacContracts.EvaluationRequest) map[string]struct{} {
+	roleDefs := req.ResolvedRolePermissions
+	if len(roleDefs) == 0 {
+		roleDefs = rules.DefaultRoleDefinitions
+	}
+	merged := append([]rbacContracts.Permission(nil), req.Subject.Permissions...)
+	for _, r := range req.Subject.Roles {
+		merged = append(merged, roleDefs[r]...)
+	}
+	return rules.BuildPermissionHashset(merged)
 }
 
 func (s *RBACService) IssueSignedTaskLease(subjectID string, taskID string, ttl time.Duration) (string, error) {
@@ -1018,7 +1071,10 @@ func (s *RBACService) ClaimExclusiveRoleBinding(ctx context.Context, tenantID st
 			if err := s.exclusiveClaimRepo.ClaimExclusiveRoleBinding(txCtx, tenantID, subjectID, role); err != nil {
 				return err
 			}
-			return s.dispatchLifecycleAudit(txCtx, tenantID, subjectID, rbacContracts.ResourceAuth, rbacContracts.ActionWrite, "PERMIT", "exclusive role binding claimed")
+			return s.dispatchLifecycleAudit(txCtx, lifecycleAuditSpec{
+				tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
+				action: rbacContracts.ActionWrite, decision: "PERMIT", reason: "exclusive role binding claimed",
+			})
 		})
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject_id", subjectID), attribute.String("role", string(role)))
 }
@@ -1151,19 +1207,22 @@ func (s *RBACService) dispatchAuditDecision(ctx context.Context, req rbacContrac
 	}, attribute.String("rbac.decision", decisionLabel), attribute.String("subject.id", subjectID), attribute.String("target.tenant_id", tenantID))
 }
 
-func (s *RBACService) dispatchLifecycleAudit(ctx context.Context, tenantID string, subjectID string, resource rbacContracts.Resource, action rbacContracts.Action, decision string, reason string) error {
-	if s.auditOutbox == nil || tenantID == "" || subjectID == "" {
+type lifecycleAuditSpec struct {
+	tenantID  string
+	subjectID string
+	resource  rbacContracts.Resource
+	action    rbacContracts.Action
+	decision  string
+	reason    string
+}
+
+func (s *RBACService) dispatchLifecycleAudit(ctx context.Context, spec lifecycleAuditSpec) error {
+	if s.auditOutbox == nil || spec.tenantID == "" || spec.subjectID == "" {
 		return nil
 	}
 	return s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
-		ID:         fmt.Sprintf("rbac-aud-%d", time.Now().UnixNano()),
-		TenantID:   tenantID,
-		SubjectID:  subjectID,
-		Resource:   resource,
-		Action:     action,
-		Decision:   decision,
-		Reason:     reason,
-		OccurredAt: time.Now().UTC(),
+		ID: fmt.Sprintf("rbac-aud-%d", time.Now().UnixNano()), TenantID: spec.tenantID, SubjectID: spec.subjectID,
+		Resource: spec.resource, Action: spec.action, Decision: spec.decision, Reason: spec.reason, OccurredAt: time.Now().UTC(),
 	})
 }
 

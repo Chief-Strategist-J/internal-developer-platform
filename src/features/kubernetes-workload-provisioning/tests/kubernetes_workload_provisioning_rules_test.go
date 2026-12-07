@@ -529,7 +529,10 @@ func TestValidateEphemeralDebugContainer_DigestAndRegistry(t *testing.T) {
 }
 
 func TestGenerateJITRoleBindingYAML(t *testing.T) {
-	yaml := rules.GenerateJITRoleBindingYAML("g-123", "ns-payments", "usr-alice", "DeveloperDebug", "PlatformAdmin", "incident triage", "2026-11-20T22:00:00Z")
+	yaml := rules.GenerateJITRoleBindingYAML(rules.JITRoleBindingSpec{
+		GrantID: "g-123", Namespace: "ns-payments", SubjectID: "usr-alice",
+		Role: "DeveloperDebug", ApprovedBy: "PlatformAdmin", Reason: "incident triage", ExpiresAt: "2026-11-20T22:00:00Z",
+	})
 	if !strings.Contains(yaml, "kind: RoleBinding") || !strings.Contains(yaml, "jit-grant-g-123") || !strings.Contains(yaml, "ns-payments") {
 		t.Fatalf("generated RoleBinding YAML missing expected fields: %s", yaml)
 	}

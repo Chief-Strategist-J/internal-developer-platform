@@ -175,27 +175,30 @@ func (a *RedisRevocationAdapter) PublishInvalidationWithAck(ctx context.Context,
 		if err := a.client.Publish(ctx, constants.RBACInvalidationChannel, subjectID).Err(); err != nil {
 			return 0, fmt.Errorf("redis publish invalidation failed: %w", err)
 		}
-		timer := time.NewTimer(ackTimeout)
-		defer timer.Stop()
-		acks := 0
-		ch := ackSub.Channel()
-		for acks < expectedNodes {
-			select {
-			case <-ctx.Done():
-				return acks, ctx.Err()
-			case <-timer.C:
+		return awaitInvalidationAcks(ctx, ackSub.Channel(), subjectID, expectedNodes, ackTimeout)
+	})
+}
+
+func awaitInvalidationAcks(ctx context.Context, ch <-chan *redis.Message, subjectID string, expectedNodes int, ackTimeout time.Duration) (int, error) {
+	timer := time.NewTimer(ackTimeout)
+	defer timer.Stop()
+	acks := 0
+	for acks < expectedNodes {
+		select {
+		case <-ctx.Done():
+			return acks, ctx.Err()
+		case <-timer.C:
+			return acks, nil
+		case msg, ok := <-ch:
+			if !ok {
 				return acks, nil
-			case msg, ok := <-ch:
-				if !ok {
-					return acks, nil
-				}
-				if msg.Payload == subjectID {
-					acks++
-				}
+			}
+			if msg.Payload == subjectID {
+				acks++
 			}
 		}
-		return acks, nil
-	})
+	}
+	return acks, nil
 }
 
 func (a *RedisRevocationAdapter) TryAcquireLeaderLease(ctx context.Context, leaseKey string, ttl time.Duration) (bool, error) {

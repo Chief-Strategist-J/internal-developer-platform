@@ -28,7 +28,7 @@ type CloudResourceProvisionerPort interface {
 
 type ProvisioningLedgerPort interface {
 	RecordIntent(ctx context.Context, intent contracts.ProvisioningIntent) error
-	RecordOutcome(ctx context.Context, intentID string, attempt int, status string, outcomeID string, errMsg string) error
+	RecordOutcome(ctx context.Context, spec contracts.OutcomeRecordSpec) error
 	ListIntents(ctx context.Context, tenantID string, limit int) ([]contracts.ProvisioningIntent, error)
 }
 

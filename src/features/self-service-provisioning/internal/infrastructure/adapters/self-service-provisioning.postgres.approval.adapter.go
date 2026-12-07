@@ -67,37 +67,44 @@ func (a *PostgresProvisioningApprovalAdapter) VerifyAndConsumeApproval(ctx conte
 		if a.db == nil {
 			return errors.NewInternalError("provisioning approval database connection is nil")
 		}
-		tx, err := a.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("failed to begin approval transaction: %w", err)
-		}
-		defer func() {
-			_ = tx.Rollback()
-		}()
-
-		var rec contracts.ApprovalRecord
-		if err := tx.QueryRowContext(ctx, queries.SelectApprovalForUpdateSQL, approvalID).Scan(
-			&rec.ID, &rec.PublicID, &rec.TenantID, &rec.RequesterID, &rec.ApproverID,
-			&rec.PlanHash, &rec.TemplateSHA, &rec.PolicySHA, &rec.BudgetUnits, &rec.Status, &rec.ExpiresAt,
-		); err != nil {
-			if stderrors.Is(err, sql.ErrNoRows) {
-				return errors.NewNotFoundError("approval record not found")
-			}
-			return err
-		}
-
-		var periodUsed int
-		if err := tx.QueryRowContext(ctx, queries.SumConsumedApprovalBudget30dSQL, rec.TenantID).Scan(&periodUsed); err != nil {
-			return err
-		}
-
-		if err := rules.ValidateApprovalAndPin(rec, expectedPlan, periodUsed, maxPeriodBudget, time.Now()); err != nil {
-			return err
-		}
-
-		if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID); err != nil {
-			return err
-		}
-		return tx.Commit()
+		return a.consumeApprovalTx(ctx, approvalID, expectedPlan, maxPeriodBudget)
 	}, attribute.String("db.system", "postgresql"), attribute.String("approval.id", approvalID))
+}
+
+func (a *PostgresProvisioningApprovalAdapter) consumeApprovalTx(ctx context.Context, approvalID string, expectedPlan contracts.PinnedPlan, maxPeriodBudget int) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin approval transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	rec, err := loadApprovalForUpdate(ctx, tx, approvalID)
+	if err != nil {
+		return err
+	}
+	var periodUsed int
+	if err := tx.QueryRowContext(ctx, queries.SumConsumedApprovalBudget30dSQL, rec.TenantID).Scan(&periodUsed); err != nil {
+		return err
+	}
+	if err := rules.ValidateApprovalAndPin(rec, expectedPlan, periodUsed, maxPeriodBudget, time.Now()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func loadApprovalForUpdate(ctx context.Context, tx *sql.Tx, approvalID string) (contracts.ApprovalRecord, error) {
+	var rec contracts.ApprovalRecord
+	err := tx.QueryRowContext(ctx, queries.SelectApprovalForUpdateSQL, approvalID).Scan(
+		&rec.ID, &rec.PublicID, &rec.TenantID, &rec.RequesterID, &rec.ApproverID,
+		&rec.PlanHash, &rec.TemplateSHA, &rec.PolicySHA, &rec.BudgetUnits, &rec.Status, &rec.ExpiresAt,
+	)
+	if err == nil {
+		return rec, nil
+	}
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return rec, errors.NewNotFoundError("approval record not found")
+	}
+	return rec, err
 }

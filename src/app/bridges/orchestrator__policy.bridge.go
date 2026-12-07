@@ -17,9 +17,6 @@ import (
 
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const orchestratorPolicyIntegrationID = "deployment-orchestrator-policy-as-code"
@@ -42,42 +39,22 @@ func (b *OrchestratorPolicyBridge) SetDisabled(disabled bool) {
 }
 
 func (b *OrchestratorPolicyBridge) CheckWorkloadPolicy(ctx context.Context, req deploymentorchestrator.PolicyGateRequest) (deploymentorchestrator.PolicyGateResult, error) {
-	start := time.Now()
-	out := deploymentorchestrator.PolicyGateResult{Allowed: false, BlockReason: "policy-as-code bridge unavailable"}
-	err := observability.WithClientSpan(ctx, "bridge.orchestrator_policy.check", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("policy-as-code bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.provider == nil {
-			return errors.NewDownstreamUnavailableError("policy-as-code bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
+	fallback := deploymentorchestrator.PolicyGateResult{Allowed: false, BlockReason: "policy-as-code bridge unavailable"}
+	spec := bridgeCallSpec{
+		spanName: "bridge.orchestrator_policy.check", integrationID: orchestratorPolicyIntegrationID,
+		operation: "check_workload_policy", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.provider == nil, providerName: "policy-as-code",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", req.TenantID), attribute.String("workload.name", req.WorkloadName)},
+	}
+	return runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (deploymentorchestrator.PolicyGateResult, error) {
 		exc, callErr := b.provider.GetActiveExceptionForWorkload(callCtx, req.TenantID, req.Namespace, req.WorkloadName)
 		if callErr != nil {
-			return callErr
+			return fallback, callErr
 		}
-		out = deploymentorchestrator.PolicyGateResult{Allowed: true}
+		out := deploymentorchestrator.PolicyGateResult{Allowed: true}
 		if exc != nil {
 			out.ExceptionID = exc.PublicID
 		}
-		return nil
-	},
-		attribute.String("integration.id", orchestratorPolicyIntegrationID),
-		attribute.String("tenant.id", req.TenantID),
-		attribute.String("workload.name", req.WorkloadName),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(orchestratorPolicyIntegrationID, "check_workload_policy", "error", "unavailable", time.Since(start))
-		return out, err
-	}
-	observability.RecordIntegrationCall(orchestratorPolicyIntegrationID, "check_workload_policy", "success", "", time.Since(start))
-	return out, nil
+		return out, nil
+	})
 }

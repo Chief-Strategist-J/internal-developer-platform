@@ -268,44 +268,35 @@ func buildInitialRecord(cmd contracts.WorkloadProvisionCommand, mutations rules.
 	}
 	specHash := contracts.ComputeWorkloadSpecHash(cmd)
 	approvedHash, approverRole := resolveApprovalBinding(cmd, specHash)
+	now := time.Now().UTC()
+	rec := contracts.WorkloadProvisionRecord{
+		ID: cmd.ID, PublicID: derivePublicID(cmd.PublicID, cmd.ID), TenantID: cmd.TenantID,
+		Source: deriveFallback(cmd.Source, "api"), ExternalID: deriveFallback(cmd.ExternalID, cmd.ID),
+		CorrelationID: deriveCorrelationID(cmd.CorrelationID), SpecHash: specHash,
+		ApprovedSpecHash: approvedHash, ApproverRole: approverRole, ImagePullPolicy: mutations.ImagePullPolicy,
+		BreakglassJustification: cmd.BreakglassJustification, ServiceID: cmd.ServiceID,
+		Namespace: cmd.Namespace, WorkloadName: cmd.WorkloadName,
+		CPURequest: mutations.CPURequest, CPULimit: mutations.CPULimit,
+		MemoryRequest: mutations.MemoryRequest, MemoryLimit: mutations.MemoryLimit,
+		Replicas: cmd.Replicas, Strategy: strategy, Status: contracts.StatusSubmitted,
+		IdempotencyKey: cmd.IdempotencyKey, Version: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	applyAuditAndIncidentDefaults(&rec, cmd)
+	return rec
+}
+
+func applyAuditAndIncidentDefaults(rec *contracts.WorkloadProvisionRecord, cmd contracts.WorkloadProvisionCommand) {
 	tier := cmd.IncidentTier
 	if tier == "" {
 		tier = contracts.IncidentTier2
 	}
-	return contracts.WorkloadProvisionRecord{
-		ID:                      cmd.ID,
-		PublicID:                derivePublicID(cmd.PublicID, cmd.ID),
-		TenantID:                cmd.TenantID,
-		Source:                  deriveFallback(cmd.Source, "api"),
-		ExternalID:              deriveFallback(cmd.ExternalID, cmd.ID),
-		CorrelationID:           deriveCorrelationID(cmd.CorrelationID),
-		SpecHash:                specHash,
-		ApprovedSpecHash:        approvedHash,
-		ApproverRole:            approverRole,
-		ImagePullPolicy:         mutations.ImagePullPolicy,
-		BreakglassJustification: cmd.BreakglassJustification,
-		ServiceID:               cmd.ServiceID,
-		Namespace:               cmd.Namespace,
-		WorkloadName:            cmd.WorkloadName,
-		CPURequest:              mutations.CPURequest,
-		CPULimit:                mutations.CPULimit,
-		MemoryRequest:           mutations.MemoryRequest,
-		MemoryLimit:             mutations.MemoryLimit,
-		Replicas:                cmd.Replicas,
-		Strategy:                strategy,
-		Status:                  contracts.StatusSubmitted,
-		EnableDataAccessLogs:    cmd.AuditLogging.EnableDataAccessLogs,
-		AuditDestinationBucket:  cmd.AuditLogging.DestinationBucket,
-		AuditRetentionDays:      cmd.AuditLogging.RetentionDays,
-		AuditLockedRetention:    cmd.AuditLogging.LockedRetention,
-		OnCallPager:             cmd.OnCallPager,
-		RunbookURL:              cmd.RunbookURL,
-		IncidentTier:            tier,
-		IdempotencyKey:          cmd.IdempotencyKey,
-		Version:                 1,
-		CreatedAt:               time.Now().UTC(),
-		UpdatedAt:               time.Now().UTC(),
-	}
+	rec.EnableDataAccessLogs = cmd.AuditLogging.EnableDataAccessLogs
+	rec.AuditDestinationBucket = cmd.AuditLogging.DestinationBucket
+	rec.AuditRetentionDays = cmd.AuditLogging.RetentionDays
+	rec.AuditLockedRetention = cmd.AuditLogging.LockedRetention
+	rec.OnCallPager = cmd.OnCallPager
+	rec.RunbookURL = cmd.RunbookURL
+	rec.IncidentTier = tier
 }
 
 func deriveCorrelationID(correlationID string) string {
@@ -384,41 +375,49 @@ func (s *WorkloadProvisioningService) executePipeline(ctx context.Context, cmd c
 
 func (s *WorkloadProvisioningService) ProvisionWorkload(ctx context.Context, cmd contracts.WorkloadProvisionCommand) (*contracts.WorkloadProvisionResult, error) {
 	return observability.RunTraced(ctx, "kubernetes.workload.provision", func(ctx context.Context) (*contracts.WorkloadProvisionResult, error) {
-		if err := contracts.ValidateWorkloadCommand(cmd); err != nil {
-			return nil, err
-		}
-		if err := rules.ValidateSpecApproval(cmd); err != nil {
-			return nil, err
-		}
-		if err := rules.ValidateBackupPlanRules(cmd); err != nil {
+		if err := validateProvisionInputs(cmd); err != nil {
 			return nil, err
 		}
 		if replay, err := s.checkIdempotencyReplay(ctx, cmd); replay != nil || err != nil {
 			return replay, err
 		}
 		mutations := rules.EvaluateWorkloadMutations(cmd)
-		if err := s.verifyQuotaHeadroom(ctx, cmd, mutations); err != nil {
-			return nil, err
-		}
-		report, err := s.evaluateAdmission(ctx, cmd, mutations)
+		report, err := s.runProvisionGuards(ctx, &cmd, mutations)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.validatePlatformRegime(ctx, cmd); err != nil {
-			return nil, err
-		}
-		if err := s.validateImageSecurity(ctx, cmd); err != nil {
-			return nil, err
-		}
-		if err := s.validateIdentityBinding(ctx, cmd); err != nil {
-			return nil, err
-		}
-		if err := s.encryptWorkloadSecrets(ctx, &cmd); err != nil {
-			return nil, err
-		}
-
 		return s.executePipeline(ctx, cmd, mutations, report)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("workload.name", cmd.WorkloadName))
+}
+
+func validateProvisionInputs(cmd contracts.WorkloadProvisionCommand) error {
+	if err := contracts.ValidateWorkloadCommand(cmd); err != nil {
+		return err
+	}
+	if err := rules.ValidateSpecApproval(cmd); err != nil {
+		return err
+	}
+	return rules.ValidateBackupPlanRules(cmd)
+}
+
+func (s *WorkloadProvisioningService) runProvisionGuards(ctx context.Context, cmd *contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) (contracts.AdmissionReport, error) {
+	if err := s.verifyQuotaHeadroom(ctx, *cmd, mutations); err != nil {
+		return contracts.AdmissionReport{}, err
+	}
+	report, err := s.evaluateAdmission(ctx, *cmd, mutations)
+	if err != nil {
+		return contracts.AdmissionReport{}, err
+	}
+	if err := s.validatePlatformRegime(ctx, *cmd); err != nil {
+		return contracts.AdmissionReport{}, err
+	}
+	if err := s.validateImageSecurity(ctx, *cmd); err != nil {
+		return contracts.AdmissionReport{}, err
+	}
+	if err := s.validateIdentityBinding(ctx, *cmd); err != nil {
+		return contracts.AdmissionReport{}, err
+	}
+	return report, s.encryptWorkloadSecrets(ctx, cmd)
 }
 
 func (s *WorkloadProvisioningService) validateImageSecurity(ctx context.Context, cmd contracts.WorkloadProvisionCommand) error {
@@ -619,65 +618,52 @@ func (s *WorkloadProvisioningService) DecommissionWorkload(ctx context.Context, 
 		if err := rules.ValidateDecommissionDecision(cmd); err != nil {
 			return nil, err
 		}
-
-		records, err := s.store.List(ctx, contracts.FilterCriteria{
-			TenantID: cmd.TenantID,
-			Limit:    100,
-		})
+		targetRecord, err := s.findDecommissionTarget(ctx, cmd)
 		if err != nil {
 			return nil, err
 		}
-
-		var targetRecord *contracts.WorkloadProvisionRecord
-		for _, r := range records {
-			if r.Namespace == cmd.Namespace && r.WorkloadName == cmd.WorkloadName {
-				rec := r
-				targetRecord = &rec
-				break
-			}
-		}
-
-		if targetRecord == nil {
-			return nil, errors.NewNotFoundError(fmt.Sprintf("workload %s/%s not found for decommissioning", cmd.Namespace, cmd.WorkloadName))
-		}
-
-		decommStatus, err := machines.TransitionWorkloadState(targetRecord.Status, machines.EventDecommission)
-		if err != nil {
+		if err := s.advanceDecommissionState(ctx, targetRecord, machines.EventDecommission); err != nil {
 			return nil, err
 		}
-		targetRecord.Status = decommStatus
-		targetRecord.Version++
-		targetRecord.UpdatedAt = time.Now().UTC()
-		if err := s.store.Update(ctx, *targetRecord); err != nil {
-			return nil, err
-		}
-
 		executedSteps, err := workflows.ExecuteDecommissionDAG(ctx, cmd)
 		if err != nil {
 			_, _ = machines.TransitionWorkloadState(targetRecord.Status, machines.EventReject)
 			return nil, err
 		}
-
-		finalStatus, err := machines.TransitionWorkloadState(targetRecord.Status, machines.EventCompleteDecommission)
-		if err != nil {
+		if err := s.advanceDecommissionState(ctx, targetRecord, machines.EventCompleteDecommission); err != nil {
 			return nil, err
 		}
-		targetRecord.Status = finalStatus
-		targetRecord.Version++
-		targetRecord.UpdatedAt = time.Now().UTC()
-		if err := s.store.Update(ctx, *targetRecord); err != nil {
-			return nil, err
-		}
-
-		auditRecordID := fmt.Sprintf("decomm-audit-%s", uuid.New().String())
 		return &contracts.DecommissionExecutionResult{
-			WorkloadName:  cmd.WorkloadName,
-			Namespace:     cmd.Namespace,
-			Status:        finalStatus,
-			StepsExecuted: executedSteps,
-			AuditRecordID: auditRecordID,
+			WorkloadName: cmd.WorkloadName, Namespace: cmd.Namespace,
+			Status: targetRecord.Status, StepsExecuted: executedSteps,
+			AuditRecordID: fmt.Sprintf("decomm-audit-%s", uuid.New().String()),
 		}, nil
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("workload.name", cmd.WorkloadName))
+}
+
+func (s *WorkloadProvisioningService) findDecommissionTarget(ctx context.Context, cmd contracts.WorkloadDecommissionCommand) (*contracts.WorkloadProvisionRecord, error) {
+	records, err := s.store.List(ctx, contracts.FilterCriteria{TenantID: cmd.TenantID, Limit: 100})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range records {
+		if r.Namespace == cmd.Namespace && r.WorkloadName == cmd.WorkloadName {
+			rec := r
+			return &rec, nil
+		}
+	}
+	return nil, errors.NewNotFoundError(fmt.Sprintf("workload %s/%s not found for decommissioning", cmd.Namespace, cmd.WorkloadName))
+}
+
+func (s *WorkloadProvisioningService) advanceDecommissionState(ctx context.Context, rec *contracts.WorkloadProvisionRecord, ev machines.WorkloadEvent) error {
+	next, err := machines.TransitionWorkloadState(rec.Status, ev)
+	if err != nil {
+		return err
+	}
+	rec.Status = next
+	rec.Version++
+	rec.UpdatedAt = time.Now().UTC()
+	return s.store.Update(ctx, *rec)
 }
 
 func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Context, event contracts.IncidentTimelineEvent) error {

@@ -171,13 +171,14 @@ func (m *MemoryRepositoryAdapter) RevokeSession(_ context.Context, tenantID, ses
 	return nil
 }
 
-func (m *MemoryRepositoryAdapter) RevokeSubjectSessions(_ context.Context, tenantID, issuer, subject, reason string, revokedAt time.Time) error {
+func (m *MemoryRepositoryAdapter) RevokeSubjectSessions(_ context.Context, req contracts.RevokeSubjectSessionsRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, s := range m.sessions {
-		if s.TenantID == tenantID && s.Issuer == issuer && s.Subject == subject && s.RevokedAt == nil {
+		if s.TenantID == req.TenantID && s.Issuer == req.Issuer && s.Subject == req.Subject && s.RevokedAt == nil {
+			revokedAt := req.RevokedAt
 			s.RevokedAt = &revokedAt
-			s.RevokeReason = reason
+			s.RevokeReason = req.Reason
 			s.Version++
 			m.sessions[k] = s
 		}

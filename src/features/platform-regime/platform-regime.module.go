@@ -13,12 +13,16 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/platform-regime/internal/api/rest/v1"
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/platform-regime/internal/service"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -34,23 +38,33 @@ type regimeBridgeAdapter struct {
 }
 
 func (a *regimeBridgeAdapter) EvaluateWorkloadCompliance(ctx context.Context, tenantID string, input WorkloadComplianceEvalInput) (bool, []WorkloadComplianceEvalViolation, error) {
-	ok, violations, err := a.svc.EvaluateWorkloadCompliance(ctx, tenantID, contracts.WorkloadComplianceInput{
-		Namespace:           input.Namespace,
-		AuditRetentionDays:  input.AuditRetentionDays,
-		HasEncryptedSecrets: input.HasEncryptedSecrets,
-		KMSKeyURI:           input.KMSKeyURI,
-	})
-	if err != nil {
+	start := time.Now()
+	if a == nil || a.svc == nil {
+		observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "error", "unavailable", time.Since(start))
+		return false, nil, errors.NewDownstreamUnavailableError("platform-regime service unavailable: fail-closed")
+	}
+	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 0); err != nil {
+		observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "error", "deadline", time.Since(start))
 		return false, nil, err
 	}
+	ok, violations, err := a.svc.EvaluateWorkloadCompliance(ctx, tenantID, contracts.WorkloadComplianceInput{
+		Namespace: input.Namespace, AuditRetentionDays: input.AuditRetentionDays,
+		HasEncryptedSecrets: input.HasEncryptedSecrets, KMSKeyURI: input.KMSKeyURI,
+	})
+	if err != nil {
+		observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "error", "unavailable", time.Since(start))
+		return false, nil, err
+	}
+	observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "success", "", time.Since(start))
+	return ok, mapEvalViolations(violations), nil
+}
+
+func mapEvalViolations(violations []contracts.ComplianceViolation) []WorkloadComplianceEvalViolation {
 	out := make([]WorkloadComplianceEvalViolation, 0, len(violations))
 	for _, v := range violations {
-		out = append(out, WorkloadComplianceEvalViolation{
-			Rule:    v.Rule,
-			Message: v.Message,
-		})
+		out = append(out, WorkloadComplianceEvalViolation{Rule: v.Rule, Message: v.Message})
 	}
-	return ok, out, nil
+	return out
 }
 
 type PlatformRegimeModule struct {
@@ -61,11 +75,25 @@ type PlatformRegimeModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *PlatformRegimeModule {
+	baseline := buildBaselinePolicyRecord(deps)
+	repo := adapters.NewPostgresPlatformRegimeRepositoryAdapter(deps.DB)
+	svc := service.NewPlatformRegimeService(repo, baseline)
+	handler := restv1.NewPlatformRegimeHandler(svc)
+	router := restv1.NewPlatformRegimeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return &PlatformRegimeModule{
+		svc:     svc,
+		bridge:  &regimeBridgeAdapter{svc: svc},
+		handler: handler,
+		router:  router,
+	}
+}
+
+func buildBaselinePolicyRecord(deps ModuleDeps) contracts.PlatformRegimePolicyRecord {
 	cfg := DefaultBaselinePolicyConfig()
 	if deps.Baseline != nil {
 		cfg = *deps.Baseline
 	}
-	baseline := contracts.PlatformRegimePolicyRecord{
+	return contracts.PlatformRegimePolicyRecord{
 		ID:                   cfg.ID,
 		Jurisdiction:         cfg.Jurisdiction,
 		AuditRetentionDays:   cfg.AuditRetentionDays,
@@ -80,16 +108,6 @@ func BuildModule(deps ModuleDeps) *PlatformRegimeModule {
 		StandbyRegionCount:   cfg.StandbyRegionCount,
 		TenantIsolationMode:  contracts.TenancyMode(cfg.TenantIsolationMode),
 		Status:               contracts.RegimePolicyStatus(cfg.Status),
-	}
-	repo := adapters.NewPostgresPlatformRegimeRepositoryAdapter(deps.DB)
-	svc := service.NewPlatformRegimeService(repo, baseline)
-	handler := restv1.NewPlatformRegimeHandler(svc)
-	router := restv1.NewPlatformRegimeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &PlatformRegimeModule{
-		svc:     svc,
-		bridge:  &regimeBridgeAdapter{svc: svc},
-		handler: handler,
-		router:  router,
 	}
 }
 

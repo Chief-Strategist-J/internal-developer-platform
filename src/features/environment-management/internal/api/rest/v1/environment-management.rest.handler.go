@@ -27,11 +27,11 @@ func NewEnvironmentManagementHandler(svc *service.EnvironmentManagementService) 
 	return &EnvironmentManagementHandler{svc: svc}
 }
 
-func writeEnvelope(w http.ResponseWriter, r *http.Request, status int, data any) {
+func writeEnvelope[T any](w http.ResponseWriter, r *http.Request, status int, data T) {
 	middleware.WriteSuccessEnvelope(w, r, status, data)
 }
 
-func writeVersionedEnvelope(w http.ResponseWriter, r *http.Request, status int, data any, version int) {
+func writeVersionedEnvelope[T any](w http.ResponseWriter, r *http.Request, status int, data T, version int) {
 	middleware.WriteVersionedSuccessEnvelope(w, r, status, data, int64(version))
 }
 
@@ -63,7 +63,7 @@ func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.WriteProblem(w, r, status, code, err.Error())
 }
 
-func decodeStrictJSON(r *http.Request, dst any) (int, string, error) {
+func decodeStrictJSON[T any](r *http.Request, dst *T) (int, string, error) {
 	return middleware.DecodeStrictJSON(r, dst)
 }
 

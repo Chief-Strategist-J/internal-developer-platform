@@ -54,26 +54,7 @@ func (a *JWTTokenVerifierAdapter) IssueToken(subject rbacContracts.Subject) (str
 		if len(a.secretKey) == 0 {
 			return "", errors.NewUnauthorizedError("jwt signing secret is not configured")
 		}
-		expTime := subject.ExpiresAt
-		if expTime.IsZero() {
-			expTime = time.Now().Add(2 * time.Hour)
-		}
-		claims := JWTClaims{
-			TenantID:         subject.TenantID,
-			Roles:            subject.Roles,
-			GroupMemberships: subject.GroupMemberships,
-			ClientType:       subject.ClientType,
-			Permissions:      subject.Permissions,
-			MFAVerified:      subject.MFAVerified,
-			Classification:   subject.Classification,
-			RegisteredClaims: jwt.RegisteredClaims{
-				Subject:   subject.ID,
-				Issuer:    a.issuer,
-				ExpiresAt: jwt.NewNumericDate(expTime),
-				IssuedAt:  jwt.NewNumericDate(time.Now().UTC()),
-				ID:        subject.JTI,
-			},
-		}
+		claims := buildJWTClaims(subject, a.issuer)
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 		signed, err := token.SignedString(a.secretKey)
 		if err != nil {
@@ -81,6 +62,29 @@ func (a *JWTTokenVerifierAdapter) IssueToken(subject rbacContracts.Subject) (str
 		}
 		return signed, nil
 	})
+}
+
+func buildJWTClaims(subject rbacContracts.Subject, issuer string) JWTClaims {
+	expTime := subject.ExpiresAt
+	if expTime.IsZero() {
+		expTime = time.Now().Add(2 * time.Hour)
+	}
+	return JWTClaims{
+		TenantID:         subject.TenantID,
+		Roles:            subject.Roles,
+		GroupMemberships: subject.GroupMemberships,
+		ClientType:       subject.ClientType,
+		Permissions:      subject.Permissions,
+		MFAVerified:      subject.MFAVerified,
+		Classification:   subject.Classification,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   subject.ID,
+			Issuer:    issuer,
+			ExpiresAt: jwt.NewNumericDate(expTime),
+			IssuedAt:  jwt.NewNumericDate(time.Now().UTC()),
+			ID:        subject.JTI,
+		},
+	}
 }
 
 func (a *JWTTokenVerifierAdapter) VerifyToken(ctx context.Context, rawToken string) (*rbacContracts.Subject, error) {
@@ -104,22 +108,26 @@ func (a *JWTTokenVerifierAdapter) VerifyToken(ctx context.Context, rawToken stri
 		if err != nil || !parsed.Valid {
 			return nil, errors.NewUnauthorizedError("invalid or expired jwt token")
 		}
-		var expTime time.Time
-		if claims.ExpiresAt != nil {
-			expTime = claims.ExpiresAt.Time
-		}
-		return &rbacContracts.Subject{
-			ID:               claims.Subject,
-			TenantID:         claims.TenantID,
-			Roles:            claims.Roles,
-			GroupMemberships: claims.GroupMemberships,
-			ClientType:       claims.ClientType,
-			Permissions:      claims.Permissions,
-			MFAVerified:      claims.MFAVerified,
-			Classification:   claims.Classification,
-			Issuer:           claims.Issuer,
-			ExpiresAt:        expTime,
-			JTI:              claims.ID,
-		}, nil
+		return claimsToSubject(claims), nil
 	})
+}
+
+func claimsToSubject(claims *JWTClaims) *rbacContracts.Subject {
+	var expTime time.Time
+	if claims.ExpiresAt != nil {
+		expTime = claims.ExpiresAt.Time
+	}
+	return &rbacContracts.Subject{
+		ID:               claims.Subject,
+		TenantID:         claims.TenantID,
+		Roles:            claims.Roles,
+		GroupMemberships: claims.GroupMemberships,
+		ClientType:       claims.ClientType,
+		Permissions:      claims.Permissions,
+		MFAVerified:      claims.MFAVerified,
+		Classification:   claims.Classification,
+		Issuer:           claims.Issuer,
+		ExpiresAt:        expTime,
+		JTI:              claims.ID,
+	}
 }
