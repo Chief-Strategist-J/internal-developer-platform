@@ -280,3 +280,48 @@ flowchart LR
     Svc --> FKs["PostgreSQL Tables (rbac_roles <- ON DELETE RESTRICT -> rbac_user_bindings / rbac_role_hierarchy)"]
 ```
 
+---
+
+## 8. Runtime Ingress Call Stack & Cross-Instance Revocation Invalidation
+
+```mermaid
+flowchart TD
+    REQ["Incoming Protected API Request"] --> CC["ContractChain (recover -> cors -> rejectChainViolations -> MaxBytesReader)"]
+    CC --> MW["RBACMiddleware.RequirePermission (instrument.Span middleware.authorize)"]
+    MW --> AUTH["RBACAuthzProvider.AuthenticateAndAuthorizeHTTP"]
+    AUTH --> JWT["JWTTokenVerifierAdapter (golang-jwt/v5 Claims + Exp)"]
+    JWT --> REDIS["RedisRevocationAdapter (JTI + Subject Blacklist Check)"]
+    REDIS -->|"Revoked or Redis Error"| DENY401["401 UNAUTHENTICATED (Fail-Closed)"]
+    REDIS -->|"Valid"| PDP["RBACService.AuthorizeWithContext (FlattenRoleHierarchy + Tenant Isolation + ABAC)"]
+    PDP -->|"Allowed"| NEXT["Inject SubjectContextKey -> Route IdempotencyMiddleware -> Feature Handler"]
+    PDP -->|"Denied"| DENY403["403 FORBIDDEN + Audit Event"]
+
+    REV_API["POST /api/v1/auth/revoke"] --> PUB["Redis Pub/Sub (rbac:cache:invalidate)"]
+    PUB --> SUB["InvalidationLifecycle across All API Replicas"]
+    SUB --> PURGE["Purge Local PermitCache Entries"]
+```
+
+---
+
+## 9. Hybrid Sidecar PDP (OPA / Cedar) & Fallback Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Handler as "RBACHandler.EvaluateSidecarPDP"
+    participant Svc as "RBACService"
+    participant Sidecar as "HTTPSidecarPDPAdapter (OPA / Cedar)"
+    participant Rules as "EvaluateSidecarPDPFallback (Core PDP)"
+
+    Handler->>Svc: "EvaluateWithSidecarPDP(ctx, req)"
+    Svc->>Sidecar: "POST /v1/data/rbac/allow or /v1/is_authorized"
+    alt "Sidecar Reachable"
+        Sidecar-->>Svc: "Decision + PolicyVersion"
+    else "Sidecar Unreachable (Non-Strict Env)"
+        Sidecar--xSvc: "Transport Error / Timeout"
+        Svc->>Rules: "EvaluateSidecarPDPFallback(req)"
+        Rules-->>Svc: "Deterministic Core RBAC Decision"
+    end
+    Svc-->>Handler: "EvaluationResult + Audit Record"
+```
+

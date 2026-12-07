@@ -167,7 +167,100 @@ flowchart LR
   - `POST /v1/environments/bootstrap:gcp` — Config-driven Go GCP SA/IAM API bootstrapper (`dual` / `nine_role`, `dry_run`, ETag retry).
   - `POST /v1/environments/{env_uid}:re-audit` — Re-runs `AuditProject` (including GCS `.tfstate` scan) on quarantined `ADOPTION_BLOCKED` environments and resumes provisioning.
   - `GET /v1/environments/{env_uid}:download-config` (`?format=json|zip`) — Serves verified pure HCL-JSON `main.tf.json`, `terraform.auto.tfvars.json`, `k8s-namespace.yaml`, and `import.tf.json` with `X-Config-Digest-SHA256`.
+
+---
+
+## Appendix C: End-to-End Runtime Call Stacks
+
+Every path below reflects the exact runtime composition in `src/main.go`, `src/infra/middleware/`, `src/app/bridges/`, `src/cmd/idp/`, and `src/features/environment-management/`.
+
+### C.1 HTTP Environment Create / Adopt Runtime Call Stack (`POST /v1/environments`)
+
+```text
+main() [src/main.go]
+ └─► chassis.Run(describeService(), os.Args[1:], os.Environ()) [src/app/bootstrap]
+      ├─► buildAppServices -> buildCoreDomainModules -> buildEnvironmentRegistry(...)
+      │    └─► env__cost.bridge.go: NewEnvCostBridge(CostAllocationModule.BridgeProvider())
+      └─► registerAppAPIRoutes -> EnvironmentManagementRouter.RegisterRoutes(mux)
+           │
+           ▼ [Incoming HTTP POST /v1/environments]
+ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+ ├─► recoverMiddleware -> corsMiddleware
+ ├─► rejectChainViolations (context.DeadlineExceeded / MaxHeaderBytes / preAuthLimiter / Accept: application/json / Content-Type: application/json 415)
+ └─► http.MaxBytesReader
+      │
+      ▼ [Matched Route: EndpointEnvironments]
+EnvironmentManagementRouter.methodSplit -> HandleEnvironments [environment-management.router.go]
+ ├─► RBACMiddleware.RequirePermission(authz.ResourceEnvironments, authz.ActionWrite, ...) [rbac.middleware.go]
+ │    └─► RBACAuthzProvider.AuthenticateAndAuthorizeHTTP -> RedisRevocationAdapter -> PostgresRBACAdapter
+ └─► IdempotencyMiddleware.Wrap -> PostgresIdempotencyStore / Redis [idempotency.middleware.go]
+      └─► EnvironmentRegistryHandler.HandleEnvironments -> handleCreateEnv [environment-management.registry.handler.go]
+           └─► decodeStrictJSON[CreateEnvironmentRequest] -> verifyPrincipalMatch(r, req.TenantID)
+                └─► EnvironmentRegistryService.CreateOrAdoptEnvironment(ctx, req) [environment-management.registry.service.go]
+                     ├─► PlanEnvironment -> ValidateDataClassesForRegions -> AllocateRegionCIDR (PG cidr_allocations)
+                     ├─► resolveExpectedBilling -> EnvCostBridge.ResolveTenantBillingAccount [2s hop timeout + OTel span]
+                     ├─► resolveAdoptionAudit -> ControlPlaneHTTPAdapter.AuditProject (GCS .tfstate scan + IAM + billing check)
+                     │    └─► [If findings > 0] SaveEnvironment(state = ADOPTION_BLOCKED) + outbox event
+                     └─► [If clean] provisionWithControlPlane(ctx, &env, &op)
+                          ├─► provisionRegionalInfra -> ControlPlaneHTTPAdapter.EnsureRegionalKMSAndCluster (KMS KeyRing/Key + Private GKE)
+                          ├─► renderPRMainHCL -> RenderEnvironmentTerraform -> rules.RenderTerraformMainHCL (HCL-JSON + backend.gcs + kms_encryption_key)
+                          ├─► ControlPlaneHTTPAdapter.CommitTerraformAndOpenPR (GitHub App RS256 JWT / GitLab PAT)
+                          └─► executeProvisionStepsWithPlan
+                               ├─► [step == terraform_plan] ControlPlaneHTTPAdapter.ExecuteTerraformPlanStep (-out=tfplan.binary, -json adopt check via ValidateAdoptPlanJSON) -> op.PlanHash
+                               └─► [step == terraform_apply] verify op.PlanHash != "" -> ExecuteStepWithPlan(ctx, envUID, "terraform_apply", op.PlanHash)
+```
+
+### C.2 Adoption Remediation & Resume Stack (`POST /v1/environments/{env_uid}:re-audit`)
+
+```text
+ContractChain -> RBACMiddleware(ActionWrite) -> IdempotencyMiddleware
+ └─► EnvironmentRegistryHandler.HandleEnvByUID -> handleReAuditEnv
+      └─► EnvironmentRegistryService.ReAuditEnvironment(ctx, envUID, in)
+           └─► executeReAudit(ctx, env, in)
+                ├─► Verify env.State == ADOPTION_BLOCKED (else 409 CONFLICT)
+                ├─► resolveExpectedBilling -> EnvCostBridge.ResolveTenantBillingAccount
+                ├─► ControlPlaneHTTPAdapter.AuditProject (TokenForSARole("verifier") -> WIF -> STS -> SA impersonation)
+                │    └─► checkExistingGCSState (gcp_gcs_objects_list_path envs/<project_id>)
+                ├─► [Findings still > 0] SaveEnvironment(ADOPTION_BLOCKED, findings)
+                └─► [Zero findings] Transition ADOPTION_BLOCKED -> PROVISIONING -> provisionWithControlPlane -> VerifyPosture -> READY
+```
+
+### C.3 Terminal GCP Control-Plane Bootstrapper Stack (`idp install --bootstrap-gcp`)
+
+```text
+main() [src/cmd/idp/main.go]
+ └─► runInstallWithArgs(args) [src/cmd/idp/gcp_bootstrap.go]
+      └─► runGCPBootstrapCLI(args)
+           ├─► parseGCPBootstrapFlags -> confirmTerminalPrompt("[y/N]", unless --dry-run / --yes)
+           ├─► resolveCLIAdminToken -> config.LoadConfig -> google.DefaultTokenSource(scope)
+           └─► invokeBootstrapEndpoint -> POST /v1/environments/bootstrap:gcp (resilience.NewHTTPClient, Idempotency-Key)
+                │
+                ▼ [API Server]
+           ContractChain -> RBACMiddleware(ActionWrite) -> IdempotencyMiddleware
+            └─► EnvironmentRegistryHandler.HandleBootstrapGCP
+                 └─► EnvironmentRegistryService.BootstrapGCPControlPlane
+                      └─► GCPBootstrapHTTPAdapter.BootstrapControlPlane [environment-management.bootstrap.http.adapter.go]
+                           ├─► Read config/default.yaml bootstrap_profiles (dual | nine_role)
+                           ├─► POST /v1/projects/{proj}/serviceAccounts (409 Conflict -> GET)
+                           ├─► POST /v3/{folder}:getIamPolicy -> Merge bindings -> :setIamPolicy (3x ETag retry)
+                           └─► Bind roles/iam.serviceAccountTokenCreator for runtime_sa -> return ServiceAccountsMap
+```
+
+### C.4 Preview Reaper, Soak Promotion, & Ordered Teardown Stack
+
+```text
+startAppWorkers [src/main.go] -> PreviewReaperLifecycle.Start(ctx) [environment-management.reaper.lifecycle.go]
+ └─► instrument.Launch(runCtx, l.runLoop) -> ticker.C -> l.runOnce(loopCtx)
+      ├─► EnvironmentRegistryService.ReapExpiredPreviews -> DeletePreview(ctx, id)
+      │    ├─► CleanupPreviewEdgeResources (Cloud DNS RRSet DELETE -> IAP getIamPolicy/strip/setIamPolicy)
+      │    ├─► ControlPlaneHTTPAdapter.ExecuteStep (tearing_down / preview_cloud)
+      │    ├─► ArgoCDClient.TriggerSync(prune=true) -> KubernetesClient.DeleteNamespace("preview-" + prRef)
+      │    └─► Transition Preview & Environment -> RETIRED + AppendOutbox
+      ├─► PreviewReaperLifecycle.reapOrphanPreviewNamespaces (K8s scan -> CleanupOrphanPreviewEdge -> teardown)
+      └─► EnvironmentRegistryService.PromoteSoakedFlows -> CheckDryRunViolations -> ACTIVE or auto-REVOKED
+```
+
 - **Related Documentation:**
-  - Sequence, State Machine, Teardown, & ER Diagrams → [`diagrams.md`](./diagrams.md)
+  - Sequence, State Machine, Teardown, Cross-Feature & Call-Stack Diagrams → [`diagrams.md`](./diagrams.md)
   - Production Failure Modes & Recovery Playbooks → [`failure-cases.md`](./failure-cases.md)
 

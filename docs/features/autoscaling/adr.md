@@ -69,3 +69,31 @@
 | AS-19 | AS-INV-22 (and AS-INV-02) | Scale-to-zero safety; sync production services keep the tier floor |
 | AS-20 | AS-INV-19, AS-INV-20, AS-INV-23 | Ingestion: partition cap, Pub/Sub floor and dual metric, signal and dead-letter |
 | EC-16 (edge case, no AS id) | AS-INV-21 | Transaction pooler incompatible with session state |
+
+---
+
+## ADR-002: Context Entity Parity & Fail-Closed Idempotent Plan Evaluation (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#128`, `#134`, Commit `da816c0`)
+- **Context:** `autoscaling` lacked a Data Contract `context.yml` declaration (`DC-10`/`DC-11`/`DC-12`) and required explicit idempotent protection on `POST /api/v1/autoscaling/evaluate-plan`.
+- **Decision:**
+  1. Add `src/features/autoscaling/context.yml` documenting ingress contracts, zero-table statefulness, and `authz` capability requirements (`da816c0`).
+  2. Enforce `ContractChain` (`415` JSON media check, `406`), `RBACMiddleware`, and `IdempotencyMiddleware.WrapRequired(constants.EndpointAutoscalingEvaluatePlan, ...)` across `AutoscalingRouter.RegisterRoutes`.
+- **Consequences:** All autoscaling evaluation requests obey platform-wide authz, idempotency, and Data Contract CI gates.
+
+---
+
+## Appendix A: Runtime Call Stack
+
+### A.1 Autoscaling Plan Evaluation Stack (`POST /api/v1/autoscaling/evaluate-plan`)
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      ├─► recoverMiddleware -> corsMiddleware -> rejectChainViolations (406 / 415 / rate) -> MaxBytesReader
+      └─► AutoscalingRouter.RegisterRoutes(mux) [autoscaling.router.go]
+           ├─► RBACMiddleware.RequirePermission(..., authz.ActionWrite)
+           └─► IdempotencyMiddleware.WrapRequired(constants.EndpointAutoscalingEvaluatePlan, ...)
+                └─► AutoscalingHandler.HandleEvaluatePlan [autoscaling.rest.handler.go]
+                     └─► AutoscalingService.EvaluatePlan(ctx, input) [autoscaling.service.go]
+                          └─► Evaluates AS-INV-01..23 invariants -> contracts.Evaluation
+```

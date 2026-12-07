@@ -348,6 +348,40 @@
   4. Expose REST ingress endpoints `POST /api/v1/workloads/timeline` and `GET /api/v1/workloads/timeline` in `WorkloadProvisioningHandler` and `WorkloadRouter`.
 - **Consequences**: Every operational incident, canary failure, or automated rollback is permanently recorded with actor attribution and metadata in PostgreSQL, providing an immutable audit timeline for incident response.
 
+---
+
+## ADR-003: Cross-Feature Admission Bridge Composition, `context.yml` Parity, & Contract Refactoring (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#134`, Commits `da816c0`, `47b8e25`)
+- **Context:** Workload provisioning coordinates 5 cross-feature runtime bridges (`regime`, `policy`, `imagesecurity`, `identity`, `rbac` async drift) plus KMS encryption and GitOps delivery, and required strict `<=30L`/`<=5p` compliance across large rule/adapter files plus `context.yml` DB entity parity (`DC-10`/`11`/`12`/`18`).
+- **Decision:**
+  1. Refactor `kubernetes-workload-provisioning.{schema,machine,rules,workflow,service,k8s.adapter,module}.go` to strict `<=30L`/`<=5p` helper functions (`47b8e25`).
+  2. Synchronize `src/features/kubernetes-workload-provisioning/context.yml` entities (`da816c0`).
+- **Consequences:** All admission rules, mutation pipelines, and Kubernetes client-go operations execute via composable, contract-compliant functions with full bridge traceability.
+
+---
+
+## Appendix A: Runtime Call Stacks
+
+### A.1 Workload Provisioning & Admission Pipeline (`POST /api/v1/workloads`)
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      └─► KubernetesWorkloadRouter.RegisterRoutes(mux) [kubernetes-workload-provisioning.router.go]
+           ├─► RBACMiddleware.RequirePermission(..., authz.ActionWrite)
+           └─► wrapIdem -> IdempotencyMiddleware -> KubernetesWorkloadHandler.ProvisionWorkload
+                └─► WorkloadProvisioningService [kubernetes-workload-provisioning.service.go]
+                     ├─► checkIdempotencyReplay -> verifyQuotaHeadroom -> evaluateAdmission:
+                     │    ├─► RegimeGuardPort (workload__regime.bridge.go)
+                     │    ├─► PolicyExceptionGuardPort (workload__policy.bridge.go)
+                     │    ├─► ImageSecurityGuardPort (workload__imagesecurity.bridge.go)
+                     │    ├─► IdentityGuardPort (workload__identity.bridge.go)
+                     │    └─► AsyncJobDriftPort (workload__rbac.bridge.go)
+                     ├─► KMSEncryptionAdapter -> GitOpsDeliveryAdapter
+                     ├─► KubernetesClientAdapter (client-go workload apply)
+                     └─► PostgresWorkloadRepositoryAdapter (workload_provisions + timeline)
+```
+
 
 
 

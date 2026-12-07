@@ -206,3 +206,88 @@ erDiagram
         timestamptz expires_at
     }
 ```
+
+---
+
+## 7. Full Cross-Layer Runtime Call Stack Topology
+
+```mermaid
+flowchart TD
+    HTTP["HTTP Request (/v1/environments)"] --> CC["ContractChain (recover -> cors -> rejectChainViolations -> MaxBytesReader)"]
+    CC --> RBAC["RBACMiddleware.RequirePermission (authz.Authorizer -> Redis/Postgres)"]
+    RBAC --> IDEM["IdempotencyMiddleware.Wrap (PostgresIdempotencyStore / Redis Lock)"]
+    IDEM --> RTR["EnvironmentManagementRouter (methodSplit / guard)"]
+    RTR --> HDL["EnvironmentRegistryHandler (decodeStrictJSON / verifyPrincipalMatch)"]
+    HDL --> SVC["EnvironmentRegistryService"]
+
+    SVC --> DOM["Domain Rules & State Machines (RenderTerraformMainHCL / ValidateDataClassesForRegions / ValidateAdoptPlanJSON)"]
+    SVC --> BRG["EnvCostBridge (src/app/bridges/env__cost.bridge.go -> 2s Hop + OTel)"]
+    SVC --> PG["PostgresEnvironmentRegistryAdapter (RLS + cidr_allocations + operation_ledger + outbox)"]
+    SVC --> CP["ControlPlaneHTTPAdapter & GCPBootstrapHTTPAdapter (WIF -> STS -> SA Impersonation / Cloud Build / KMS / GKE / GitHub App)"]
+    SVC --> EDGE["DNS / IAP / ArgoCD / Kubernetes Clients (Edge-First Preview Teardown)"]
+```
+
+---
+
+## 8. Adoption Quarantine & Self-Service `:re-audit` Decision Flow
+
+```mermaid
+flowchart TD
+    START["POST /v1/environments (mode=adopt)"] --> BILL["EnvCostBridge.ResolveTenantBillingAccount (cost_allocation.tenant_billing_accounts)"]
+    BILL --> AUDIT["AuditProject (IAM Bindings + SA Keys + External IP + Folder/Billing + GCS envs/project_id/*.tfstate)"]
+    AUDIT --> CHK{"Any Audit Finding?"}
+    CHK -->|"Yes (iam:*, billing:*, terraform:existing_state_conflict)"| QUAR["Persist ADOPTION_BLOCKED Quarantine"]
+    QUAR --> REM["Operator Remediates GCP Project / Billing / State"]
+    REM --> REAUD["POST /v1/environments/{env_uid}:re-audit (HandleEnvByUID -> ReAuditEnvironment)"]
+    REAUD --> AUDIT
+    CHK -->|"No (Zero Findings)"| INFRA["EnsureRegionalKMSAndCluster + RenderTerraformMainHCL (main.tf.json)"]
+    INFRA --> PR["CommitTerraformAndOpenPR (RS256 GitHub App JWT / GitLab PAT)"]
+    PR --> PLAN["Cloud Build ExecuteTerraformPlanStep (-out=tfplan.binary -json)"]
+    PLAN --> DELCHK{"ValidateAdoptPlanJSON: Any delete or delete+create?"}
+    DELCHK -->|"Yes"| ABORT["Abort Plan -> FAILED_NEEDS_HUMAN (EC-E25)"]
+    DELCHK -->|"No"| APPLY["Persist operation_ledger.plan_hash -> ExecuteStepWithPlan -> VerifyPosture -> READY"]
+```
+
+---
+
+## 9. Native Terraform HCL-JSON Resource & Backend Assembly Topology
+
+```mermaid
+flowchart LR
+    CFG["EnvironmentClass + EnvironmentType + settings"] --> RES_BK{"class.TFStateBucket or settings.TFStateBucket set?"}
+    RES_BK -->|"Empty"| FAIL_BK["422 ErrTerraformStateBucketMissing (Fail-Closed)"]
+    RES_BK -->|"Set"| KMS_RES["Resolve kms_encryption_key (class.TFStateKMSKeyByRegion -> settings -> env.KMSKeys)"]
+    KMS_RES --> TF_BLK["terraform.backend.gcs (bucket, prefix=envs/env_uid, kms_encryption_key)"]
+
+    RES["Additive Resource Blocks (EM-19)"] --> R1["google_project (folder_id, billing_account)"]
+    RES --> R2["google_project_service (DefaultRequiredGCPAPIs + envType.RequiredAPIs)"]
+    RES --> R3["google_compute_shared_vpc_service_project (host_project when SharedVPCHosts set)"]
+    RES --> R4["google_project_iam_member (Strictly Additive, Never _policy or _binding)"]
+    IMP["Optional import Block (When mode=adopt)"] --> OUT["main.tf.json (Zero Non-Standard Top-Level Keys)"]
+    TF_BLK --> OUT
+    R1 --> OUT
+    R2 --> OUT
+    R3 --> OUT
+    R4 --> OUT
+```
+
+---
+
+## 10. Cross-Feature Module & Bridge Dependency Graph
+
+```mermaid
+flowchart LR
+    MAIN["src/main.go (Composition Root)"] --> MOD_ENV["environment-management.module.go"]
+    MAIN --> MOD_COST["cost-allocation.module.go"]
+    MAIN --> MOD_RBAC["role-based-access-control.module.go"]
+    MAIN --> MOD_CAT["service-catalog.module.go"]
+
+    MOD_ENV -->|"ports.TenantBillingPort"| BR_EC["EnvCostBridge (env__cost.bridge.go)"]
+    BR_EC -->|"CostBridgeProvider (2s Hop)"| MOD_COST
+
+    MOD_COST -->|"CatalogLabelBridge"| BR_CC["CostCatalogBridge (cost__catalog.bridge.go)"]
+    BR_CC -->|"CatalogBridgeProvider (2s Hop)"| MOD_CAT
+
+    MOD_ENV -.->|"Router middleware.RBACMiddleware"| MOD_RBAC
+    MOD_COST -.->|"Router middleware.RBACMiddleware"| MOD_RBAC
+```

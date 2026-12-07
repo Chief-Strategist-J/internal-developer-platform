@@ -194,3 +194,35 @@ sequenceDiagram
         end
     end
 ```
+
+---
+
+## 4. End-to-End Runtime Call Stack & Fail-Closed Delivery Boundaries
+
+```mermaid
+flowchart TD
+    REQ["HTTP /api/v1/deployment-strategies/*"] --> CC["ContractChain (415 / RateLimit / MaxBytesReader)"]
+    CC --> RBAC["RBACMiddleware"]
+    RBAC --> IDEM["IdempotencyMiddleware (PostgresIdempotencyStore)"]
+    IDEM --> HDL["DeploymentStrategiesHandler (HandleCreatePlan / HandleStartRollout / HandleGetRollout)"]
+    HDL --> SVC["DeploymentStrategiesService"]
+    SVC --> DR["DRGuardBridge (src/app/bridges/deployment__dr.bridge.go -> Fail-Closed)"]
+    DR --> ARGO["ArgoRolloutsAdapter (client-go Server-Side Apply)"]
+    DR --> MESH["MeshTrafficAdapter (Traffic Weight Split)"]
+    DR --> PROM["PrometheusAnalysisAdapter (resilience.NewHTTPClient)"]
+    SVC --> PG["PostgresRepositoryAdapter"]
+```
+
+---
+
+## 5. Rollout Execution State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> INITIALIZING: "StartRollout"
+    INITIALIZING --> PROGRESSING: "DRFence == false & Baseline Ready"
+    PROGRESSING --> ANALYZING: "PrometheusAnalysisAdapter Metric Window"
+    ANALYZING --> PROGRESSING: "SLO Healthy -> AdvanceStep"
+    ANALYZING --> ABORTED: "SLO Breach or DR Fence Active -> Weight 0%"
+    PROGRESSING --> COMPLETED: "100% Stable Promoted"
+```
