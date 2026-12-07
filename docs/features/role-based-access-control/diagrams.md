@@ -266,3 +266,17 @@ curl -X POST http://127.0.0.1:8080/api/v1/auth/revoke \
   -H "Content-Type: application/json" \
   -d '{"subjectId": "usr_101", "jti": "tok-jti-123", "reason": "offboarding"}'
 ```
+
+---
+
+## 7. Referential Integrity (`DC-18 ON DELETE RESTRICT`) & Fail-Closed Middleware Chain (`2026-12-07`)
+
+```mermaid
+flowchart LR
+    Req["Incoming HTTP Mutation"] --> Media["Content-Type == application/json (else 415)"]
+    Media --> Auth["RBACMiddleware: JWT Verify + Redis Revocation Check + Tenant Match"]
+    Auth --> Idem["IdempotencyMiddleware -> PostgresIdempotencyStore (No Memory Fallback -> 503 if DB Down)"]
+    Idem --> Svc["RBACService -> UnitOfWork"]
+    Svc --> FKs["PostgreSQL Tables (rbac_roles <- ON DELETE RESTRICT -> rbac_user_bindings / rbac_role_hierarchy)"]
+```
+

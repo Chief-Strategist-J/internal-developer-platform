@@ -149,3 +149,25 @@ flowchart LR
 ```
 
 - **Consequences:** Native Terraform CLI and Cloud Build can initialize, plan, verify, and apply generated stacks directly without custom wrapper modules; unconfigured state buckets fail fast; adoption plans cannot silently destroy or recreate pre-existing cloud resources.
+
+---
+
+## Appendix A: Migration Ledger Shipped on `2026-12-07`
+
+| Migration Version | Target Tables & Changes | Safety / Data Contract Invariants |
+|---|---|---|
+| `20261207132000` | `project_onboarding_transitions` FK `em_trans_project_fk` switched from `ON DELETE CASCADE` to `ON DELETE RESTRICT` | `DC-18` (no cascading audit loss), `DC-118` (`NOT VALID` → `VALIDATE CONSTRAINT`, `lock_timeout = 3s`) |
+| `20261207132050` | `tenant_projects` RLS hardening (`FORCE ROW LEVEL SECURITY`) | `DC-72` (tenant boundary enforced even for table owners) |
+| `20261207164500` | `cidr_allocations` table + `environments.subnet_cidrs`, `environments.kms_keys`, `cross_env_flows.dry_run_started_at`, `cross_env_flows.soak_until` | Composite `PRIMARY KEY (tenant_id, id)`, `UNIQUE (env_class_id, region, cidr)`, `ON DELETE RESTRICT`, `FORCE ROW LEVEL SECURITY` |
+| `20261207184500` | `env_classes.tf_state_bucket`, `env_classes.tf_state_kms_key_by_region`, `operation_ledger.plan_hash` | Backward-compatible `ADD COLUMN IF NOT EXISTS` metadata-only DDL (`lock_timeout = 3s`) |
+
+## Appendix B: New & Hardened Endpoints, Configuration, & Cross-References
+
+- **API Endpoints Added / Hardened Today:**
+  - `POST /v1/environments/bootstrap:gcp` — Config-driven Go GCP SA/IAM API bootstrapper (`dual` / `nine_role`, `dry_run`, ETag retry).
+  - `POST /v1/environments/{env_uid}:re-audit` — Re-runs `AuditProject` (including GCS `.tfstate` scan) on quarantined `ADOPTION_BLOCKED` environments and resumes provisioning.
+  - `GET /v1/environments/{env_uid}:download-config` (`?format=json|zip`) — Serves verified pure HCL-JSON `main.tf.json`, `terraform.auto.tfvars.json`, `k8s-namespace.yaml`, and `import.tf.json` with `X-Config-Digest-SHA256`.
+- **Related Documentation:**
+  - Sequence, State Machine, Teardown, & ER Diagrams → [`diagrams.md`](./diagrams.md)
+  - Production Failure Modes & Recovery Playbooks → [`failure-cases.md`](./failure-cases.md)
+
