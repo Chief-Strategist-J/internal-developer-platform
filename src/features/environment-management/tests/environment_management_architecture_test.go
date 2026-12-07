@@ -160,6 +160,7 @@ var allowedEnvMgmtFiles = map[string]bool{
 	"environment-management.postgres.registry.adapter.go":   true,
 	"environment-management.gcp.http.adapter.go":            true,
 	"environment-management.githost.http.adapter.go":        true,
+	"environment-management.dnsiap.http.adapter.go":         true,
 	"environment-management.controlplane.http.adapter.go":   true,
 	"environment-management.registry.queries.go":            true,
 	"environment-management.reaper.lifecycle.go":            true,

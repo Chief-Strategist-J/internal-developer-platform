@@ -98,6 +98,12 @@ environment_management:
   compute_base_url: "https://compute.googleapis.com"
   logging_base_url: "https://logging.googleapis.com"
   iam_base_url: "https://iam.googleapis.com"
+  metadata_server_base_url: "http://metadata.google.internal"
+  gcs_base_url: "https://storage.googleapis.com"
+  kms_base_url: "https://cloudkms.googleapis.com"
+  gke_base_url: "https://container.googleapis.com"
+  cloud_dns_base_url: "https://dns.googleapis.com"
+  iap_base_url: "https://iap.googleapis.com"
   git_host_base_url: ""
   ci_runner_base_url: ""
   control_plane_fail_mode: "fail_503"
@@ -107,6 +113,15 @@ environment_management:
   github_base_branch: "main"
   gitlab_project_id: ""
   cloud_build_project_id: ""
+  wif_audience: ""
+  runtime_oidc_token: ""
+  git_host_token: ""
+  tf_state_bucket: ""
+  tf_state_kms_key: ""
+  cloud_dns_zone: ""
+  cloud_dns_project_id: ""
+  iap_backend_service: ""
+  service_accounts: {}
   bearer_token: ""
 
 endpoints:

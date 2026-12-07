@@ -52,7 +52,10 @@ type EnvironmentRegistryRepositoryPort interface {
 	GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error)
 	ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error)
 	ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error)
+	ListDryRunFlowsReadyToPromote(ctx context.Context, now time.Time) ([]contracts.CrossEnvFlow, error)
 	ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error)
+
+	AllocateRegionCIDR(ctx context.Context, tenantRef, classRef, region, envUID string) (string, error)
 
 	SavePromotion(ctx context.Context, p contracts.Promotion) error
 	GetPromotion(ctx context.Context, id string) (contracts.Promotion, error)
@@ -77,8 +80,13 @@ type ControlPlanePort interface {
 	CommitTerraformAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error)
 	TriggerTerraformDrift(ctx context.Context, stackName string) (contracts.TerraformDriftResult, error)
 	ApplyFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
+	StageDryRunFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
+	CheckDryRunViolations(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) (bool, error)
 	RevokeFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error
 	ExecuteStep(ctx context.Context, targetID, stepID string) error
+	ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error
+	EnsureRegionalKMSAndCluster(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error)
+	CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error
 	PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error
 	RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error
 }
