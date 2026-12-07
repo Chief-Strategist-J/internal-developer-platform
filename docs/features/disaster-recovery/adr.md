@@ -116,5 +116,39 @@
   3. **Dual-Ingress Parity**: Every command in the CLI maps 1-to-1 to the underlying HTTP REST API endpoints (`/api/v1/dr/...`), reading environment variables (`DR_API_BASE_URL`, `DR_TENANT_ID`, `DR_AUTH_TOKEN`) with clean fallback defaults for local development.
 - **Consequences**: Eliminates brittle environment coupling; enables seamless runbook automation by SREs and platform engineers in emergency scenarios through both standard curl/REST API clients and the interactive CLI.
 
+---
+
+## ADR-005: Resilience Client Hardening, Lifecycle Propagation, `context.yml` Parity, & Size Compliance (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#132`, `#134`, Commits `da816c0`, `5be28aa`, `67bcb63`)
+- **Context:** `DisasterRecoveryCLIHandler`, `GoogleCloudDRAdapter`, and `ReadinessProberLifecycle` needed unified hardened HTTP transport (`resilience.NewHTTPClient`) and trace-propagated worker startup (`instrument.Launch`), while core DR services/handlers/workflows required `<=30L`/`<=5p` compliance and `context.yml` schema entity parity (`DC-10`/`11`/`12`/`18`).
+- **Decision:**
+  1. Route HTTP transports in `disaster-recovery.cli.handler.go` and `disaster-recovery.gcp.adapter.go` through `resilience.NewHTTPClient`, and spawn `ReadinessProberLifecycle` via `instrument.Launch` (`5be28aa`).
+  2. Refactor `disaster-recovery.{cli.handler,rest.handler,router,machine,workflow,gcp.adapter,postgres.repository.adapter,service}.go` to strict `<=30L`/`<=5p` helpers (`67bcb63`).
+  3. Synchronize `src/features/disaster-recovery/context.yml` entity models (`da816c0`).
+- **Consequences:** Dual CLI/HTTP ingress paths, continuous readiness probing, and GCP DR adapters enforce identical timeouts, SSRF protections, and fail-closed fencing guarantees.
+
+---
+
+## Appendix A: Runtime Call Stacks
+
+### A.1 DR Plans, Incident Approval, Failover, & Failback Stack (`/api/v1/dr/...`)
+
+```text
+[REST] main() -> ContractChain(cfg.API, mux) -> DisasterRecoveryRouter.RegisterRoutes [disaster-recovery.router.go]
+        └─► RBACMiddleware -> IdempotencyMiddleware -> DisasterRecoveryHandler [disaster-recovery.rest.handler.go]
+[CLI]  DisasterRecoveryCLIHandler (resilience.NewHTTPClient -> /api/v1/dr/...) [disaster-recovery.cli.handler.go]
+        │
+        ▼
+DisasterRecoveryService [disaster-recovery.service.go]
+ ├─► CreatePlan / CheckReadiness (runCoreReadinessProbes / runExtendedReadinessProbes)
+ ├─► DeclareIncident -> ApproveIncident (dual-control Requester != Approver)
+ ├─► InitiateFailover / ExecuteFailback -> disaster-recovery.machine.go & workflow
+ ├─► GoogleCloudDRAdapter / CloudProviderDRAdapter (resilience.NewHTTPClient)
+ └─► PostgresDRRepositoryAdapter -> disaster_recovery tables (RLS)
+
+[Bridge] DeploymentStrategiesService -> src/app/bridges/deployment__dr.bridge.go -> DRBridgeProvider (fencing check)
+[Worker] ReadinessProberLifecycle.Start [disaster-recovery.readiness-prober.lifecycle.go] -> instrument.Launch -> ProbeAllPlansOnce
+```
+
 
 

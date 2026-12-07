@@ -181,3 +181,20 @@ flowchart TD
     GRAF --> D3
     GRAF --> D4
 ```
+
+---
+
+## End-to-End Runtime Call Stack & Reservation / CNRM Pipeline
+
+```mermaid
+flowchart TD
+    REQ["HTTP (/api/v1/clusters, /api/v1/cloud-resources)"] --> CC["ContractChain + RBACMiddleware + IdempotencyMiddleware"]
+    CC --> HDL["SelfServiceProvisioningHandler (VerifyPrincipalMatch)"]
+    HDL --> SVC["SelfServiceProvisioningService (prepare -> execute -> finalize / failure)"]
+    SVC --> RES["PostgresProvisioningReservationAdapter (Capacity & CIDR Lock)"]
+    SVC --> GOV["PostgresProvisioningGovernanceAdapter"]
+    SVC --> LED["PostgresProvisioningLedgerAdapter"]
+    SVC --> GKE["GKEClusterClientAdapter"]
+    SVC --> CNRM["CloudResourceClientAdapter (Config Connector)"]
+    SWEEP["SelfServiceSweeperLifecycle (instrument.Launch)"] --> SVC
+```

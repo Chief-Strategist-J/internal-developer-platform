@@ -111,3 +111,34 @@
   5. **Ad-Hoc / Unregistered Policy Evaluation Guard (Option A)**: To strictly prevent relational foreign key violations (`policy_violations_policy_fk`), `PolicyAsCodeService.EvaluateAdmission` and `ExecuteAuditScan` verify policy existence via `GetPolicyByID` prior to invoking `SaveViolation`. When ad-hoc or unregistered policies are evaluated for admission decisions, in-memory validation executes and returns the correct admission verdict (e.g. HTTP 403 / 400), but relational violation persistence is bypassed, eliminating `23503` constraint errors while maintaining zero cross-tenant contamination.
 - **Consequences**: Guarantees zero blind spots for long-running non-compliant workloads, enforces safe staged policy rollout without production outages, prevents relational foreign key errors during ad-hoc rule evaluations, and maintains 100% compliance with platform database architecture standards.
 
+---
+
+## ADR-005: Context Entity Parity & Strict Function / Typing Hardening (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#134`, Commits `da816c0`, `e4a34bf`)
+- **Context:** `policy-as-code` required full `context.yml` entity definitions matching PostgreSQL tables (`policies`, `policy_exceptions`, `policy_violations`, `DC-10`/`11`/`12`/`18`) and `<=30L`/`<=5p`/typed payload refactoring across admission workflows and Postgres adapters.
+- **Decision:**
+  1. Refactor `policy-as-code.{rest.handler,router,service}`, `policy.{contracts,machine,rules}`, `audit-scan.workflow.go`, `policy-evaluation.workflow.go`, and `policy.postgres.repository.adapter.go` to strict `<=30L`/`<=5p` helpers (`e4a34bf`).
+  2. Synchronize `src/features/policy-as-code/context.yml` entity definitions (`da816c0`).
+- **Consequences:** Admission evaluations, continuous audit scans, and exception reconciliations conform cleanly to contract gates and cross-feature bridges (`orchestrator__policy`, `workload__policy`).
+
+---
+
+## Appendix A: Runtime Call Stacks
+
+### A.1 Policy Lifecycle, Admission Evaluation, & Audit Scan Stack (`/api/v1/policies/...`)
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      └─► PolicyAsCodeRouter.RegisterRoutes(mux) [policy-as-code.router.go]
+           ├─► RBACMiddleware.RequirePermission(authz.ResourceInfrastructure, action, ...)
+           └─► wrapIdem -> IdempotencyMiddleware -> PolicyAsCodeHandler (CreatePolicy / TransitionLifecycle / RequestException / EvaluateAdmission / ListViolations)
+                └─► PolicyAsCodeService [policy-as-code.service.go]
+                     ├─► populateAdmissionContext -> policy-evaluation.workflow.go -> policy.rules.go / policy.machine.go
+                     ├─► audit-scan.workflow.go (Continuous Audit Scanner)
+                     └─► PostgresPolicyRepositoryAdapter [policy.postgres.repository.adapter.go]
+
+[Bridges] WorkloadProvisioningService / DeploymentOrchestratorService
+           └─► src/app/bridges/{workload,orchestrator}__policy.bridge.go -> policyBridgeAdapter [policy-as-code.module.go]
+```
+

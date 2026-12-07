@@ -254,3 +254,22 @@ erDiagram
    - Mandatory field trimming: `CHECK (name = btrim(name) AND name <> '')` prevents whitespace pollution.
    - Closed domain sets: `CHECK (enforcement_point IN ('CEL', 'PSA', 'PC', 'BA', 'ORG', 'CI', 'ACD'))` ensures no untyped or invalid enforcement targets enter the platform.
    - Future expiration invariant: `CHECK (expires_at > created_at)` eliminates zero-day or retroactive exception bugs.
+
+---
+
+## Cross-Layer Runtime Call Stack & Admission Bridges
+
+```mermaid
+flowchart TD
+    REQ["HTTP (/api/v1/policies/*)"] --> CC["ContractChain + RBACMiddleware + IdempotencyMiddleware"]
+    CC --> HDL["PolicyAsCodeHandler"]
+    HDL --> SVC["PolicyAsCodeService"]
+    SVC --> WF1["policy-evaluation.workflow.go + policy.rules.go"]
+    SVC --> WF2["audit-scan.workflow.go"]
+    SVC --> FSM["policy.machine.go (DRAFT -> CI_ONLY -> AUDIT -> WARN -> DENY)"]
+    SVC --> PG["PostgresPolicyRepositoryAdapter (policies / policy_exceptions / policy_violations)"]
+
+    WP["WorkloadProvisioningService"] -->|"workload__policy.bridge.go"| BR["policyBridgeAdapter"]
+    DO["DeploymentOrchestratorService"] -->|"orchestrator__policy.bridge.go"| BR
+    BR --> SVC
+```
