@@ -17,41 +17,17 @@ const (
 	EventRevokeWaiver ImageScanEvent = "REVOKE_WAIVER"
 )
 
+var scanTransitionTable = map[contracts.ScanStatus]map[ImageScanEvent]contracts.ScanStatus{
+	contracts.ScanStatusPending:   {EventStartScan: contracts.ScanStatusScanning},
+	contracts.ScanStatusScanning:  {EventScanPass: contracts.ScanStatusPassed, EventScanFail: contracts.ScanStatusBlocked, EventGrantWaiver: contracts.ScanStatusException},
+	contracts.ScanStatusBlocked:   {EventGrantWaiver: contracts.ScanStatusException, EventStartScan: contracts.ScanStatusScanning},
+	contracts.ScanStatusException: {EventRevokeWaiver: contracts.ScanStatusBlocked, EventStartScan: contracts.ScanStatusScanning},
+	contracts.ScanStatusPassed:    {EventStartScan: contracts.ScanStatusScanning},
+}
+
 func TransitionScanState(current contracts.ScanStatus, event ImageScanEvent) (contracts.ScanStatus, error) {
-	switch current {
-	case contracts.ScanStatusPending:
-		switch event {
-		case EventStartScan:
-			return contracts.ScanStatusScanning, nil
-		}
-	case contracts.ScanStatusScanning:
-		switch event {
-		case EventScanPass:
-			return contracts.ScanStatusPassed, nil
-		case EventScanFail:
-			return contracts.ScanStatusBlocked, nil
-		case EventGrantWaiver:
-			return contracts.ScanStatusException, nil
-		}
-	case contracts.ScanStatusBlocked:
-		switch event {
-		case EventGrantWaiver:
-			return contracts.ScanStatusException, nil
-		case EventStartScan:
-			return contracts.ScanStatusScanning, nil
-		}
-	case contracts.ScanStatusException:
-		switch event {
-		case EventRevokeWaiver:
-			return contracts.ScanStatusBlocked, nil
-		case EventStartScan:
-			return contracts.ScanStatusScanning, nil
-		}
-	case contracts.ScanStatusPassed:
-		switch event {
-		case EventStartScan:
-			return contracts.ScanStatusScanning, nil
-		}
+	if next, ok := scanTransitionTable[current][event]; ok {
+		return next, nil
 	}
 	return current, errors.NewConflictError(fmt.Sprintf("illegal scan state transition from %s via %s", current, event))
 }

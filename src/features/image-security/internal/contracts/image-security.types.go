@@ -200,3 +200,11 @@ type AttestationVerifyResult struct {
 	KeyID    string `json:"keyId"`
 	Reason   string `json:"reason,omitempty"`
 }
+
+type QuarantineRequest struct {
+	TenantID    string `json:"tenantId"`
+	ImageDigest string `json:"imageDigest"`
+	Reason      string `json:"reason"`
+	PlaybookRef string `json:"playbookRef"`
+	RevokedBy   string `json:"revokedBy"`
+}

@@ -64,19 +64,24 @@ func ValidateRolloutPlan(plan RolloutPlan) error {
 		return fmt.Errorf("%w: %s", ErrInvalidStrategyType, plan.StrategyType)
 	}
 	if plan.StrategyType == StrategyTypeCanary {
-		if len(plan.Steps) == 0 {
-			return ErrEmptySteps
+		return validateCanarySteps(plan.Steps)
+	}
+	return nil
+}
+
+func validateCanarySteps(steps []CanaryStep) error {
+	if len(steps) == 0 {
+		return ErrEmptySteps
+	}
+	previousWeight := 0
+	for idx, step := range steps {
+		if step.WeightPct < 1 || step.WeightPct > 100 {
+			return fmt.Errorf("%w at index %d: %d", ErrInvalidStepWeight, idx, step.WeightPct)
 		}
-		previousWeight := 0
-		for idx, step := range plan.Steps {
-			if step.WeightPct < 1 || step.WeightPct > 100 {
-				return fmt.Errorf("%w at index %d: %d", ErrInvalidStepWeight, idx, step.WeightPct)
-			}
-			if step.WeightPct <= previousWeight {
-				return fmt.Errorf("%w: step %d (%d) <= step %d (%d)", ErrNonMonotonicSteps, idx, step.WeightPct, idx-1, previousWeight)
-			}
-			previousWeight = step.WeightPct
+		if step.WeightPct <= previousWeight {
+			return fmt.Errorf("%w: step %d (%d) <= step %d (%d)", ErrNonMonotonicSteps, idx, step.WeightPct, idx-1, previousWeight)
 		}
+		previousWeight = step.WeightPct
 	}
 	return nil
 }

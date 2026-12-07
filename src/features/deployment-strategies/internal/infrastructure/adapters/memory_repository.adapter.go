@@ -94,21 +94,21 @@ func (m *MemoryRepositoryAdapter) GetActiveExecutionForWorkload(_ context.Contex
 	return nil, nil
 }
 
-func (m *MemoryRepositoryAdapter) UpdateExecutionStatus(_ context.Context, tenantID, executionID string, status contracts.RolloutStatus, stepIndex, weightPct int, errorMsg string, expectedVersion int64) error {
+func (m *MemoryRepositoryAdapter) UpdateExecutionStatus(_ context.Context, upd contracts.ExecutionStatusUpdate) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := fmt.Sprintf("%s:%s", tenantID, executionID)
+	key := fmt.Sprintf("%s:%s", upd.TenantID, upd.ExecutionID)
 	exec, exists := m.executions[key]
 	if !exists {
 		return errors.NewNotFoundError("execution not found")
 	}
-	if exec.Version != expectedVersion {
+	if exec.Version != upd.ExpectedVersion {
 		return errors.NewConflictError("optimistic concurrency conflict: version mismatch")
 	}
-	exec.Status = status
-	exec.CurrentStepIndex = stepIndex
-	exec.CurrentWeightPct = weightPct
-	exec.ErrorMessage = errorMsg
+	exec.Status = upd.Status
+	exec.CurrentStepIndex = upd.StepIndex
+	exec.CurrentWeightPct = upd.WeightPct
+	exec.ErrorMessage = upd.ErrorMsg
 	exec.Version++
 	exec.UpdatedAt = time.Now().UTC()
 	m.executions[key] = exec

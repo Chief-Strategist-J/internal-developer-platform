@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
@@ -53,13 +54,7 @@ func extractDigestFromImageRef(ref string) string {
 
 func (a *K8sRuntimeInventoryAdapter) CollectRunningPodDigests(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	start := time.Now()
-	if a.disabled.Load() {
-		err := errors.NewDownstreamUnavailableError(k8sInventoryIntegrationID + " disabled by runtime kill switch")
-		observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "error", "disabled", time.Since(start))
-		return nil, err
-	}
-	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-		observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "error", "budget", time.Since(start))
+	if err := a.preflightInventory(ctx, start); err != nil {
 		return nil, err
 	}
 	pods, err := a.client.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
@@ -70,52 +65,49 @@ func (a *K8sRuntimeInventoryAdapter) CollectRunningPodDigests(ctx context.Contex
 	observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "success", "", time.Since(start))
 	out := make([]contracts.RuntimeDigestInventoryEntry, 0, len(pods.Items))
 	for _, pod := range pods.Items {
-		tenantID := pod.Labels["idp.tenant"]
-		if tenantID == "" {
-			tenantID = "default"
-		}
-		for _, c := range pod.Spec.Containers {
-			out = append(out, contracts.RuntimeDigestInventoryEntry{
-				TenantID:     tenantID,
-				ClusterID:    a.clusterID,
-				Namespace:    pod.Namespace,
-				WorkloadName: pod.Name,
-				Slot:         contracts.SlotPrimaryContainer,
-				ImageDigest:  extractDigestFromImageRef(c.Image),
-			})
-		}
-		for _, c := range pod.Spec.InitContainers {
-			out = append(out, contracts.RuntimeDigestInventoryEntry{
-				TenantID:     tenantID,
-				ClusterID:    a.clusterID,
-				Namespace:    pod.Namespace,
-				WorkloadName: pod.Name,
-				Slot:         contracts.SlotInitContainer,
-				ImageDigest:  extractDigestFromImageRef(c.Image),
-			})
-		}
-		for _, c := range pod.Spec.EphemeralContainers {
-			out = append(out, contracts.RuntimeDigestInventoryEntry{
-				TenantID:     tenantID,
-				ClusterID:    a.clusterID,
-				Namespace:    pod.Namespace,
-				WorkloadName: pod.Name,
-				Slot:         contracts.SlotEphemeralDebug,
-				ImageDigest:  extractDigestFromImageRef(c.Image),
-			})
-		}
-		for _, v := range pod.Spec.Volumes {
-			if v.Image != nil && v.Image.Reference != "" {
-				out = append(out, contracts.RuntimeDigestInventoryEntry{
-					TenantID:     tenantID,
-					ClusterID:    a.clusterID,
-					Namespace:    pod.Namespace,
-					WorkloadName: pod.Name,
-					Slot:         contracts.SlotImageVolume,
-					ImageDigest:  extractDigestFromImageRef(v.Image.Reference),
-				})
-			}
-		}
+		out = append(out, a.collectPodEntries(pod)...)
 	}
 	return out, nil
+}
+
+func (a *K8sRuntimeInventoryAdapter) preflightInventory(ctx context.Context, start time.Time) error {
+	if a.disabled.Load() {
+		err := errors.NewDownstreamUnavailableError(k8sInventoryIntegrationID + " disabled by runtime kill switch")
+		observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "error", "disabled", time.Since(start))
+		return err
+	}
+	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+		observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "error", "budget", time.Since(start))
+		return err
+	}
+	return nil
+}
+
+func (a *K8sRuntimeInventoryAdapter) collectPodEntries(pod corev1.Pod) []contracts.RuntimeDigestInventoryEntry {
+	tenantID := pod.Labels["idp.tenant"]
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	var out []contracts.RuntimeDigestInventoryEntry
+	addEntry := func(slot contracts.PodContainerSlot, image string) {
+		out = append(out, contracts.RuntimeDigestInventoryEntry{
+			TenantID: tenantID, ClusterID: a.clusterID, Namespace: pod.Namespace,
+			WorkloadName: pod.Name, Slot: slot, ImageDigest: extractDigestFromImageRef(image),
+		})
+	}
+	for _, c := range pod.Spec.Containers {
+		addEntry(contracts.SlotPrimaryContainer, c.Image)
+	}
+	for _, c := range pod.Spec.InitContainers {
+		addEntry(contracts.SlotInitContainer, c.Image)
+	}
+	for _, c := range pod.Spec.EphemeralContainers {
+		addEntry(contracts.SlotEphemeralDebug, c.Image)
+	}
+	for _, v := range pod.Spec.Volumes {
+		if v.Image != nil && v.Image.Reference != "" {
+			addEntry(contracts.SlotImageVolume, v.Image.Reference)
+		}
+	}
+	return out
 }

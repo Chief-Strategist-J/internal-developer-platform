@@ -77,11 +77,7 @@ func (h *DeploymentStrategiesHandler) HandleStartRollout(w http.ResponseWriter, 
 		}
 		exec, err := h.svc.StartRollout(ctx, input)
 		if err != nil {
-			status := http.StatusConflict
-			if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
-				status = appErr.StatusCode
-			}
-			middleware.WriteDomainError(w, r, err, status)
+			writeRolloutError(w, r, err, http.StatusConflict)
 			return err
 		}
 		middleware.WriteSuccessEnvelope(w, r, http.StatusAccepted, exec)
@@ -97,13 +93,24 @@ func (h *DeploymentStrategiesHandler) HandleGetRollout(w http.ResponseWriter, r 
 			middleware.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "missing executionId")
 			return nil
 		}
-		executionID := parts[len(parts)-1]
-		exec, err := h.svc.GetExecution(ctx, meta.TenantID, executionID)
+		exec, err := h.svc.GetExecution(ctx, meta.TenantID, parts[len(parts)-1])
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusNotFound)
+			return err
+		}
+		if err := middleware.VerifyPrincipalMatch(r, exec.TenantID); err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 			return err
 		}
 		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, exec)
 		return nil
 	})
+}
+
+func writeRolloutError(w http.ResponseWriter, r *http.Request, err error, fallbackStatus int) {
+	status := fallbackStatus
+	if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
+		status = appErr.StatusCode
+	}
+	middleware.WriteDomainError(w, r, err, status)
 }

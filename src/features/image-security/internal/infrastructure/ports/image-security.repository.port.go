@@ -46,6 +46,6 @@ type DigestVEXRepositoryPort interface {
 }
 
 type DigestQuarantineRepositoryPort interface {
-	QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) error
+	QuarantineDigest(ctx context.Context, req contracts.QuarantineRequest) error
 	IsDigestQuarantined(ctx context.Context, tenantID, imageDigest string) (bool, string, error)
 }

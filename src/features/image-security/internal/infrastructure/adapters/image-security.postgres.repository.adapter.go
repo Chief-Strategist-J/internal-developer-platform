@@ -138,70 +138,59 @@ func (a *PostgresRepositoryAdapter) SaveScanRecord(ctx context.Context, record c
 		if record.PublicID == "" {
 			record.PublicID = generatePublicID("iscan")
 		}
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "INSERT"),
-			attribute.String("db.sql.table", "image_security.image_scans"),
-			attribute.String("tenant.id", record.TenantID),
-		)
+		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT"), attribute.String("db.sql.table", "image_security.image_scans"), attribute.String("tenant.id", record.TenantID))
 		return a.withTenantTx(ctx, record.TenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, queries.InsertImageScan,
-				record.ID, record.PublicID, record.TenantID, record.Namespace, record.ImageRepository, record.ImageDigest,
-				string(record.Status), record.Admitted, record.BlockReason, string(record.HighestPriority),
-				record.Prio0Count, record.Prio1Count, record.Prio2Count, record.PrioUCount,
-				record.SecretsCount, record.HasValidSBOM, record.WaiverApplied)
-			if err != nil {
-				return mapPGError(err)
-			}
-			_, err = tx.ExecContext(ctx, queries.InsertImageScanTransition,
-				generatePublicID("itran"), record.TenantID, record.ID, string(contracts.ScanStatusScanning), string(record.Status), record.BlockReason)
-			if err != nil {
-				return mapPGError(err)
-			}
-			instrument.AddEvent(ctx, "snapshot.repository",
-				attribute.String("db.statement", "INSERT image_scans + image_scan_transitions"),
-				attribute.Int("db.rows_affected", 2),
-			)
-			return nil
+			return insertScanAndTransitionTx(ctx, tx, record)
 		})
 	})
 }
 
+func insertScanAndTransitionTx(ctx context.Context, tx *sql.Tx, rec contracts.StoredScanRecord) error {
+	_, err := tx.ExecContext(ctx, queries.InsertImageScan,
+		rec.ID, rec.PublicID, rec.TenantID, rec.Namespace, rec.ImageRepository, rec.ImageDigest,
+		string(rec.Status), rec.Admitted, rec.BlockReason, string(rec.HighestPriority),
+		rec.Prio0Count, rec.Prio1Count, rec.Prio2Count, rec.PrioUCount, rec.SecretsCount, rec.HasValidSBOM, rec.WaiverApplied)
+	if err != nil {
+		return mapPGError(err)
+	}
+	if _, err = tx.ExecContext(ctx, queries.InsertImageScanTransition, generatePublicID("itran"), rec.TenantID, rec.ID, string(contracts.ScanStatusScanning), string(rec.Status), rec.BlockReason); err != nil {
+		return mapPGError(err)
+	}
+	instrument.AddEvent(ctx, "snapshot.repository", attribute.String("db.statement", "INSERT image_scans + image_scan_transitions"), attribute.Int("db.rows_affected", 2))
+	return nil
+}
+
 func (a *PostgresRepositoryAdapter) GetLatestScanByDigest(ctx context.Context, tenantID string, imageDigest string) (*contracts.StoredScanRecord, error) {
 	return instrument.ClientSpanResult(ctx, "db.select image_scans", func(ctx context.Context) (*contracts.StoredScanRecord, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "image_security.image_scans"),
-			attribute.String("tenant.id", tenantID),
-		)
+		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"), attribute.String("db.sql.table", "image_security.image_scans"), attribute.String("tenant.id", tenantID))
 		var rec contracts.StoredScanRecord
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			row := tx.QueryRowContext(ctx, queries.SelectLatestScanByDigest, tenantID, imageDigest)
-			var statusStr, prioStr string
-			scanErr := row.Scan(
-				&rec.ID, &rec.PublicID, &rec.TenantID, &rec.Namespace, &rec.ImageRepository, &rec.ImageDigest,
-				&statusStr, &rec.Admitted, &rec.BlockReason, &prioStr,
-				&rec.Prio0Count, &rec.Prio1Count, &rec.Prio2Count, &rec.PrioUCount,
-				&rec.SecretsCount, &rec.HasValidSBOM, &rec.WaiverApplied, &rec.CreatedAt)
-			if errors.Is(scanErr, sql.ErrNoRows) {
-				return nil
-			}
-			if scanErr != nil {
-				return mapPGError(scanErr)
-			}
-			rec.Status = contracts.ScanStatus(statusStr)
-			rec.HighestPriority = contracts.PriorityClass(prioStr)
-			return nil
+			return scanLatestScanRow(ctx, tx, tenantID, imageDigest, &rec)
 		})
-		if err != nil {
+		if err != nil || rec.ID == "" {
 			return nil, err
-		}
-		if rec.ID == "" {
-			return nil, nil
 		}
 		return &rec, nil
 	})
+}
+
+func scanLatestScanRow(ctx context.Context, tx *sql.Tx, tenantID, imageDigest string, rec *contracts.StoredScanRecord) error {
+	row := tx.QueryRowContext(ctx, queries.SelectLatestScanByDigest, tenantID, imageDigest)
+	var statusStr, prioStr string
+	err := row.Scan(
+		&rec.ID, &rec.PublicID, &rec.TenantID, &rec.Namespace, &rec.ImageRepository, &rec.ImageDigest,
+		&statusStr, &rec.Admitted, &rec.BlockReason, &prioStr,
+		&rec.Prio0Count, &rec.Prio1Count, &rec.Prio2Count, &rec.PrioUCount,
+		&rec.SecretsCount, &rec.HasValidSBOM, &rec.WaiverApplied, &rec.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return mapPGError(err)
+	}
+	rec.Status = contracts.ScanStatus(statusStr)
+	rec.HighestPriority = contracts.PriorityClass(prioStr)
+	return nil
 }
 
 func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
@@ -228,30 +217,27 @@ func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, 
 }
 
 func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, tenantID string) ([]contracts.RuntimeDigestInventoryEntry, error) {
-	return instrument.ClientSpanResult(ctx, "db.select runtime_digest_inventory", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "image_security.runtime_digest_inventory"),
-			attribute.String("tenant.id", tenantID),
-		)
+	return a.queryInventoryEntries(ctx, "db.select runtime_digest_inventory", tenantID, func(tx *sql.Tx) (*sql.Rows, error) {
+		return tx.QueryContext(ctx, queries.ListRuntimeDigestInventory, tenantID)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	return a.queryInventoryEntries(ctx, "db.select runtime_digest_inventory by_digest", tenantID, func(tx *sql.Tx) (*sql.Rows, error) {
+		return tx.QueryContext(ctx, queries.FindRuntimeDigestInventoryByDigest, tenantID, digest)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) queryInventoryEntries(ctx context.Context, spanName, tenantID string, exec func(*sql.Tx) (*sql.Rows, error)) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	return instrument.ClientSpanResult(ctx, spanName, func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"), attribute.String("db.sql.table", "image_security.runtime_digest_inventory"), attribute.String("tenant.id", tenantID))
 		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, queries.ListRuntimeDigestInventory, tenantID)
+			rows, queryErr := exec(tx)
 			if queryErr != nil {
 				return mapPGError(queryErr)
 			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var e contracts.RuntimeDigestInventoryEntry
-				var slotStr string
-				if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
-					return mapPGError(scanErr)
-				}
-				e.Slot = contracts.PodContainerSlot(slotStr)
-				entries = append(entries, e)
-			}
-			return rows.Err()
+			return scanInventoryRows(rows, &entries)
 		})
 		if err != nil {
 			return nil, err
@@ -261,73 +247,54 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 	})
 }
 
-func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
-	return instrument.ClientSpanResult(ctx, "db.select runtime_digest_inventory by_digest", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "image_security.runtime_digest_inventory"),
-			attribute.String("tenant.id", tenantID),
-		)
-		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
-		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, queries.FindRuntimeDigestInventoryByDigest, tenantID, digest)
-			if queryErr != nil {
-				return mapPGError(queryErr)
-			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var e contracts.RuntimeDigestInventoryEntry
-				var slotStr string
-				if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
-					return mapPGError(scanErr)
-				}
-				e.Slot = contracts.PodContainerSlot(slotStr)
-				entries = append(entries, e)
-			}
-			return rows.Err()
-		})
-		if err != nil {
-			return nil, err
+func scanInventoryRows(rows *sql.Rows, out *[]contracts.RuntimeDigestInventoryEntry) error {
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var e contracts.RuntimeDigestInventoryEntry
+		var slotStr string
+		if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
+			return mapPGError(scanErr)
 		}
-		instrument.SetAttrs(ctx, attribute.Int("result.count", len(entries)))
-		return entries, nil
-	})
+		e.Slot = contracts.PodContainerSlot(slotStr)
+		*out = append(*out, e)
+	}
+	return rows.Err()
 }
 
 func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, staleInterval string) (int, int, error) {
 	var orphanScans, staleDigests int
 	err := instrument.ClientSpan(ctx, "db.select flow_check_integrity", func(ctx context.Context) error {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "image_security.image_scans,image_security.runtime_digest_inventory"),
-		)
-		rows1, qErr1 := a.db.QueryContext(ctx, queries.FlowCheckImageSecurityScansWithoutTransitions)
-		if qErr1 != nil {
-			return mapPGError(qErr1)
+		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"), attribute.String("db.sql.table", "image_security.image_scans,image_security.runtime_digest_inventory"))
+		var qErr error
+		if orphanScans, qErr = countQueryRows(ctx, a.db, queries.FlowCheckImageSecurityScansWithoutTransitions); qErr != nil {
+			return qErr
 		}
-		for rows1.Next() {
-			orphanScans++
+		if staleDigests, qErr = countQueryRows(ctx, a.db, queries.FlowCheckImageSecurityStaleRuntimeDigests, staleInterval); qErr != nil {
+			return qErr
 		}
-		_ = rows1.Close()
-
-		rows2, qErr2 := a.db.QueryContext(ctx, queries.FlowCheckImageSecurityStaleRuntimeDigests, staleInterval)
-		if qErr2 != nil {
-			return mapPGError(qErr2)
-		}
-		for rows2.Next() {
-			staleDigests++
-		}
-		_ = rows2.Close()
-
-		instrument.SetAttrs(ctx,
-			attribute.Int("flow_check.orphan_scans", orphanScans),
-			attribute.Int("flow_check.stale_digests", staleDigests),
-		)
+		instrument.SetAttrs(ctx, attribute.Int("flow_check.orphan_scans", orphanScans), attribute.Int("flow_check.stale_digests", staleDigests))
 		return nil
 	})
 	return orphanScans, staleDigests, err
+}
+
+func countQueryRows(ctx context.Context, db *sql.DB, query string, args ...string) (int, error) {
+	var rows *sql.Rows
+	var err error
+	if len(args) > 0 {
+		rows, err = db.QueryContext(ctx, query, args[0])
+	} else {
+		rows, err = db.QueryContext(ctx, query)
+	}
+	if err != nil {
+		return 0, mapPGError(err)
+	}
+	defer func() { _ = rows.Close() }()
+	count := 0
+	for rows.Next() {
+		count++
+	}
+	return count, rows.Err()
 }
 
 func (a *PostgresRepositoryAdapter) SaveVEXStatement(ctx context.Context, tenantID string, stmt contracts.VEXStatement) error {
@@ -362,13 +329,13 @@ func (a *PostgresRepositoryAdapter) ListActiveVEXByDigest(ctx context.Context, t
 	return out, err
 }
 
-func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, tenantID, imageDigest, reason, playbookRef, revokedBy string) error {
-	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
+func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, req contracts.QuarantineRequest) error {
+	return a.withTenantTx(ctx, req.TenantID, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, req.TenantID); err != nil {
 			return mapPGError(err)
 		}
 		_, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
-			generatePublicID("quar"), generatePublicID("iquar"), tenantID, imageDigest, reason, playbookRef, revokedBy,
+			generatePublicID("quar"), generatePublicID("iquar"), req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy,
 		)
 		return mapPGError(err)
 	})
