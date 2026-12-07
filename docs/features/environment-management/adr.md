@@ -1,131 +1,173 @@
-# Architecture Decision Records — `environment-management`
+# Architecture Decision Records (ADRs) — `environment-management`
+
+> **Revision Scope (`2026-12-07`):** Consolidated architectural ledger covering all production hardening, security, persistence, Cloud Control Plane, GitOps, and Terraform decisions shipped across Issues `#128`–`#145`.
+
+| ADR | Title | Issues / Commits | Status | Reversibility |
+|---|---|---|---|---|
+| **ADR-001** | Fail-Closed PostgreSQL Persistence, Restrictive FKs, & Zero Production Memory Fallbacks | `#134`, `#136`, `#138` (`da816c0`, `2c431c7`, `20df3cb`) | Accepted | Costly |
+| **ADR-002** | Config-Driven Endpoint Templates, Shared Constants, & Static AST Gates | `#128`, `#132`, `#138`, `#140`, `#142` (`42d7832`, `5be28aa`, `73926fd`, `80dcc18`) | Accepted | Reversible |
+| **ADR-003** | Swappable GitHost Adapters — Headless GitHub App (JWT) with PAT & Self-Hosted GitLab Backup | `#138`, `#142` (`20df3cb`, `80dcc18`) | Accepted | Reversible |
+| **ADR-004** | WIF → STS → Function-Scoped SA Impersonation & Go-Native GCP SA/IAM API Bootstrapper | `#140`, `#142` (`73926fd`, `80dcc18`) | Accepted | Costly |
+| **ADR-005** | VPC-SC Dry-Run Soak Workflow, Atomic Postgres IPAM CIDRs, Sovereignty, & Regional KMS/GKE | `#140` (`73926fd`) | Accepted | Costly |
+| **ADR-006** | Adoption Quarantine Resume (`POST :re-audit`), GCS `.tfstate` Inspection, & Ordered DNS/IAP Teardown | `#140` (`73926fd`) | Accepted | Reversible |
+| **ADR-007** | Native Terraform HCL-JSON PR Generation, CMEK `backend "gcs"`, Saved `tfplan.binary` Hash Ledger, & Adopt Plan Guard | `#144` (`dccb618`) | Accepted | Costly |
 
 ---
 
-## ADR-001: Go-Native GCP Control-Plane SA & IAM API Bootstrap (`dual` vs `nine_role`)
+## ADR-001: Fail-Closed PostgreSQL Persistence, Restrictive FKs, & Zero Production Memory Fallbacks
 
-- **Status:** Accepted (`2026-12-07`)
-- **Context:** Manual `gcloud` shell scripts leave incomplete IAM role sets (e.g., granting `projectCreator` without KMS, GKE, Shared VPC, Service Usage, Billing, Access Context Manager, Cloud DNS, or IAP roles) and require operators to manage imperative bash commands across 9 `service_accounts` keys (`system.constants.go`).
-
-### Decision
-1. Implement **idempotent Go REST bootstrapping** via `POST /v1/environments/bootstrap:gcp` (`environment-management.bootstrap.http.adapter.go`) and interactive terminal invocation via `idp install --bootstrap-gcp` (`src/cmd/idp/gcp_bootstrap.go`).
-2. Never invoke `gcloud` subprocesses for mutations. Use `golang.org/x/oauth2/google.DefaultTokenSource` (or explicit `admin_access_token`) over `config/endpoints.yaml` URL templates against GCP IAM v1 (`serviceAccounts`, `:getIamPolicy`/`:setIamPolicy`) and Cloud Resource Manager v3 (`folders/*` or `organizations/*` `:getIamPolicy`/`:setIamPolicy`) with ETag retry-on-409.
-3. Require interactive terminal `[y/N]` user approval (unless `--yes` or `--dry-run`) before sending any IAM mutation request.
-4. Support two validated topologies (both populating all 9 keys in `environment_management.service_accounts`):
-   - **`dual` (2 SAs):**
-     - `sa-env-reader`: `roles/viewer`, `roles/iam.securityReviewer`, `roles/cloudasset.viewer`, `roles/logging.viewer`, `roles/storage.objectViewer` → mapped to `verifier`, `logging`.
-     - `sa-env-provisioner`: `roles/resourcemanager.projectCreator`, `roles/serviceusage.serviceUsageAdmin`, `roles/billing.user`, `roles/resourcemanager.projectIamAdmin`, `roles/compute.xpnAdmin`, `roles/accesscontextmanager.policyAdmin`, `roles/cloudkms.admin`, `roles/container.admin`, `roles/dns.admin`, `roles/iap.admin`, `roles/logging.configWriter`, `roles/privilegedaccessmanager.admin`, `roles/storage.admin` → mapped to `project_factory`, `iam_binder`, `api_enabler`, `network_attacher`, `billing_linker`, `perimeter_manager`, `pam_manager`.
-   - **`nine_role` (9 Least-Privilege SAs):** Individual dedicated SAs (`sa-project-factory`, `sa-iam-binder`, `sa-api-enabler`, `sa-network-attacher`, `sa-logging`, `sa-verifier`, `sa-billing-linker`, `sa-perimeter-manager`, `sa-pam-manager`), each strictly scoped to its single-domain roles.
-5. On every created SA, bind `roles/iam.serviceAccountTokenCreator` to `serviceAccount:<runtime_sa>` so Workload Identity / STS + `generateAccessToken` mints short-lived impersonated tokens with zero static JSON keys.
-
-### Usage (Terminal Execution With Permission Prompt)
-
-```bash
-# 1. Authenticate ADC in your terminal (one-time)
-gcloud auth application-default login
-
-# 2. Preview planned SAs and IAM bindings without mutating GCP
-idp install --bootstrap-gcp \
-  --gcp-project="my-controlplane-proj" \
-  --gcp-folder="folders/123456789" \
-  --gcp-runtime-sa="sa-env-mgmt-runtime@my-controlplane-proj.iam.gserviceaccount.com" \
-  --gcp-topology="dual" \
-  --dry-run
-
-# 3. Execute via GCP HTTP APIs after terminal confirmation [y/N]
-idp install --bootstrap-gcp \
-  --gcp-project="my-controlplane-proj" \
-  --gcp-folder="folders/123456789" \
-  --gcp-runtime-sa="sa-env-mgmt-runtime@my-controlplane-proj.iam.gserviceaccount.com" \
-  --gcp-topology="dual"
-```
-
-Alternatively via REST API (`POST /v1/environments/bootstrap:gcp` with `Idempotency-Key` and `PlatformAdmin` Bearer token):
-
-```json
-{
-  "project_id": "my-controlplane-proj",
-  "target_folder_or_org": "folders/123456789",
-  "runtime_sa": "sa-env-mgmt-runtime@my-controlplane-proj.iam.gserviceaccount.com",
-  "topology": "nine_role",
-  "dry_run": false
-}
-```
+- **Status:** Accepted (`2026-12-07`, Issues `#134`, `#136`, `#138`)
+- **Context:**
+  Previously, `environment-management.module.go` could silently construct in-memory provisioners and control-plane adapters when GCP/Git/CI URLs or `*sql.DB` were omitted—meaning a misconfigured staging or production server could appear healthy, mark environments `READY` in RAM, and lose state on restart. Separately, Data Contract v2.0 (`DC-18`, `DC-72`, `DC-118`) forbids `ON DELETE CASCADE` on relational foreign keys and mandates `FORCE ROW LEVEL SECURITY` on all tenant-scoped tables.
+- **Alternatives Considered:**
+  1. Keep automatic in-memory fallback outside local tests with a warning log — **Rejected:** dangerously masks broken production deploys (`P0`).
+  2. Enforce Postgres-only repositories (`PostgresRegistryAdapter`, `PostgresRepository`) + HTTP `503` / boot failure (`ControlPlaneFailMode`: `fail_boot` or `fail_503`) + explicit test doubles confined strictly to `_test.go` — **Selected.**
+- **Decision:**
+  1. Remove `NewMemory*` constructors from all production files under `src/features/environment-management/`; `BuildModuleWithError` fails closed when `*sql.DB` (and injected test repos) is absent, and `validateControlPlaneBootConfig` blocks server boot when `control_plane_fail_mode: "fail_boot"` finds missing GCP/Git/CloudBuild coordinates.
+  2. Fail closed with HTTP `503 Service Unavailable` at adapter call sites whenever downstream base URLs or kill switches block execution (`I-15`, `fail_503`).
+  3. Replace `ON DELETE CASCADE` on `environment_management.project_onboarding_transitions` with `ON DELETE RESTRICT NOT VALID` → `VALIDATE CONSTRAINT` and enable `FORCE ROW LEVEL SECURITY` on `tenant_projects`, `project_onboarding_transitions`, and `cidr_allocations` (`20261207132000`, `20261207132050`, `20261207164500`).
+  4. Resolve expected tenant GCP billing accounts across a decoupled hexagonal bridge (`EnvCostBridge` → `cost_allocation.tenant_billing_accounts`, failing closed when unconfigured/unavailable).
+- **Consequences:** Misconfigured clusters cannot fake provisioning; test doubles live strictly inside `tests/environment_management_test_doubles_test.go`, guarded continuously by CI AST gate `TestEnvironmentManagementArchitecture_NoProdMemoryAndNoHardcodedEndpoints` (`P0`).
 
 ---
 
-## ADR-002: Headless GitHub App (No Webhook URL) & GitHost Auth Fallbacks
+## ADR-002: Config-Driven Endpoint Templates, Shared Constants, & Static AST Contract Gates
 
-- **Status:** Accepted (`2026-12-07`)
-- **Context:** `environment-management` opens GitOps PRs containing Terraform HCL-JSON (`main.tf.json`, `import.tf.json`). Creating a traditional GitHub App often feels blocked because operators assume a public inbound webhook endpoint is required, while long-lived PATs have manual rotation overhead.
+- **Status:** Accepted (`2026-12-07`, Issues `#128`, `#132`, `#138`, `#140`, `#142`)
+- **Context:**
+  Hardcoded external GCP/GitHub/GitLab API URL paths, base URLs, SA email mappings, and IAM role lists in adapter Go files prevented air-gapped/sandbox overrides, duplicated constants, and violated `3.shared.code.writing.rule.md` and `G-09`/`S-03`. Unbounded `http.Client{}` allocations and raw `go func()` calls also risked FD exhaustion and dropped telemetry spans.
+- **Decision:**
+  1. Externalize every external URL template (`gcp_*_path`, `github_*_path`, `gitlab_*_path`, `gcp_oauth_scope`) into `config/endpoints.yaml` under `external.environment_management`, and resolve them exclusively via `resolveConfiguredEndpoint(endpoints, constants.ExtEndpointKey*, ...)`.
+  2. Externalize role-to-SA mappings (`service_accounts`), bootstrap IAM topologies (`bootstrap_profiles.dual`, `bootstrap_profiles.nine_role`), state bucket/KMS keys, DNS/IAP targets, WIF audience, and Cloud Build project IDs into `config/default.yaml` + `config/env.schema` + `src/infra/config/config.go` (`EnvironmentManagementConfig`), keeping zero hardcoded URLs, SA IDs, or role arrays inside `internal/`.
+  3. Mandate `resilience.NewHTTPClient` (blocking cross-host redirects `I-146`, 4 MiB body cap `I-147`), `instrument.Launch` (context/trace propagation `OB-50`), `<= 30`-line functions (`LEN-30`), `<= 5` parameters (`PARAM-5`), zero mid-function comments (`CMT-0`), and typed structs (zero `any`/`interface{}`).
+- **Verification:** Enforced on every commit by `scripts/check/check-all-contracts.sh` and `environment_management_architecture_test.go`.
 
-### Decision & How It Works
-`GitHubGitHostAdapter` (`environment-management.githost.http.adapter.go`) selects its authentication credential dynamically in priority order:
+---
 
-1. **Headless GitHub App (`github_app_id` + `github_app_installation_id` + `github_app_private_key_pem` set):**
-   - No inbound webhook server or public callback URL is required because `GitHubGitHostAdapter` performs **outbound-only** REST API calls.
-   - In Go, `mintGitHubAppJWT` signs an RS256 JWT (`iss = github_app_id`, `iat = now - 60s`, `exp = now + 9m`) using `github.com/golang-jwt/jwt/v5`.
-   - `exchangeInstallationToken` calls `POST /app/installations/{installation_id}/access_tokens` (`config/endpoints.yaml`: `github_app_installation_token_path`) and caches the short-lived **1-hour** installation access token until 60 seconds prior to `expires_at`.
-   - GitHub REST v3 PR operations (`GET /git/ref`, `POST /git/refs`, `PUT /contents`, `POST /pulls`) execute under the non-human `<app-slug>[bot]` identity with automatic rotation.
-2. **Fallback A — Repo-Scoped Fine-Grained GitHub PAT (`git_host_token: "github_pat_..."`):** Used automatically when GitHub App credentials are unset and `git_provider: "github"`.
-3. **Fallback B — Self-Hosted / Open-Source GitLab Project Access Token (`git_provider: "gitlab"` + `git_host_token: "glpat-..."`):** Supported natively via `GitLabGitHostAdapter` (`POST /api/v4/projects/{id}/repository/commits` and `/merge_requests`).
+## ADR-003: Swappable GitHost Adapters — Headless GitHub App with Fine-Grained PAT & Self-Hosted GitLab Backup
+
+- **Status:** Accepted (`2026-12-07`, Issues `#138`, `#142`)
+- **Context:**
+  `environment-management` opens GitOps pull/merge requests containing rendered Terraform stacks (`main.tf.json`). Relying solely on a single GitHub vendor mechanism creates lock-in if GitHub pricing/licensing changes, while traditional GitHub Apps often stall because operators assume an inbound public webhook server is mandatory.
+- **Decision:**
+  Implement a strategy factory `NewGitHostAdapter` (`environment-management.githost.http.adapter.go`) selectable via `config.git_provider` (`"github"` | `"gitlab"`) with credential resolution prioritized as follows:
+  1. **Headless GitHub App (Primary for GitHub, No Webhook URL):** When `github_app_id`, `github_app_installation_id`, and `github_app_private_key_pem` are set, `mintGitHubAppJWT` signs an RS256 JWT (`iss = app_id`, `iat = now - 60s`, `exp = now + 9m`) using `github.com/golang-jwt/jwt/v5`, exchanges it at `POST /app/installations/{installation_id}/access_tokens` (`github_app_installation_token_path`), and caches the **1-hour** installation token under a `sync.Mutex` (`ControlPlaneHTTPAdapter`) until 60s before expiry. Inbound webhooks remain **disabled** because PR automation is strictly outbound.
+  2. **Fallback A — Repo-Scoped Fine-Grained GitHub PAT (`git_host_token: "github_pat_..."`):** Automatically used when GitHub App fields are empty.
+  3. **Fallback B — Self-Hosted / Open-Source GitLab CE/EE (`git_provider: "gitlab"`):** `GitLabGitHostAdapter` commits and opens MRs via GitLab REST v4 (`/api/v4/projects/%s/repository/commits`, `/merge_requests`) using a Project Access Token (`glpat-*`) over the dedicated `git_host_token` credential (isolated from GCP STS tokens).
 
 ```mermaid
 sequenceDiagram
-    participant Service as Registry Service
-    participant Adapter as GitHubGitHostAdapter
+    participant Svc as EnvironmentRegistryService
+    participant GH as GitHubGitHostAdapter
     participant Cache as Token Cache (sync.Mutex)
-    participant GitHub as GitHub REST API v3
+    participant API as GitHub REST API v3
 
-    Service->>Adapter: CommitAndOpenPR(stack, branch, main.tf.json)
-    Adapter->>Cache: Check cachedGitToken (valid > 60s?)
+    Svc->>GH: CommitTerraformAndOpenPR(stack, branch, main.tf.json)
+    GH->>Cache: Check cachedGitToken (expires > now + 60s?)
     alt Cache Miss or Near Expiry
-        Adapter->>Adapter: mintGitHubAppJWT (RS256, 9m TTL)
-        Adapter->>GitHub: POST /app/installations/{id}/access_tokens (Bearer JWT)
-        GitHub-->>Adapter: 201 {token: ghs_..., expires_at: +1h}
-        Adapter->>Cache: Store token & expires_at
+        GH->>GH: mintGitHubAppJWT (RS256, 9m TTL via golang-jwt/jwt/v5)
+        GH->>API: POST /app/installations/{id}/access_tokens (Bearer JWT)
+        API-->>GH: 201 {token: ghs_..., expires_at: +1h}
+        GH->>Cache: Store token + expires_at
     end
-    Adapter->>GitHub: GET /repos/{owner}/{repo}/git/ref/heads/{base}
-    Adapter->>GitHub: POST /repos/{owner}/{repo}/git/refs
-    Adapter->>GitHub: PUT /repos/{owner}/{repo}/contents/environments/{stack}/main.tf.json
-    Adapter->>GitHub: POST /repos/{owner}/{repo}/pulls
-    GitHub-->>Service: Pull Request HTML URL
+    GH->>API: GET /repos/{owner}/{repo}/git/ref/heads/{base}
+    GH->>API: POST /repos/{owner}/{repo}/git/refs
+    GH->>API: PUT /repos/{owner}/{repo}/contents/environments/{stack}/main.tf.json
+    GH->>API: POST /repos/{owner}/{repo}/pulls
+    API-->>Svc: Pull Request HTML URL
 ```
 
-### Step-by-Step Headless GitHub App Setup Guide (No Webhook Server Needed)
+### Headless GitHub App Setup & Fallback Runbook
+1. **GitHub UI:** *Settings → Developer settings → GitHub Apps → New GitHub App* → set **Homepage URL** (`https://github.com/<owner>/<gitops-repo>`), **uncheck `Webhook -> Active`** (leave Webhook URL blank), grant repository permissions **Contents: Read & write**, **Pull requests: Read & write**, **Metadata: Read-only** → select **Only on this account** → create App → generate private key (`.pem`) → install onto the single GitOps repo → capture `<installation_id>` from URL `/settings/installations/<installation_id>`.
+2. **Runtime Config:** Set `git_provider: "github"`, `git_host_base_url: "https://api.github.com"`, `github_owner`, `github_repo`, and export `ENV_MGMT_GITHUB_APP_ID`, `ENV_MGMT_GITHUB_APP_INSTALLATION_ID`, `ENV_MGMT_GITHUB_APP_PRIVATE_KEY_PEM`.
+3. **Fallback Setup:** Omit `ENV_MGMT_GITHUB_APP_*` and export `ENV_MGMT_GIT_HOST_TOKEN="github_pat_..."` (repo-scoped Fine-Grained PAT), or switch to GitLab via `ENV_MGMT_GIT_PROVIDER="gitlab"`, `ENV_MGMT_GIT_BASE_URL`, `ENV_MGMT_GITLAB_PROJECT_ID`, `ENV_MGMT_GIT_HOST_TOKEN="glpat-..."`.
 
-1. In GitHub: open **Settings → Developer settings → GitHub Apps → New GitHub App** (on either your personal account or GitHub Organization).
-2. Set **GitHub App name** (e.g., `idp-env-gitops-<org>`) and **Homepage URL** (any internal/placeholder URL, e.g., `https://github.com/<owner>/<gitops-repo>`).
-3. Under **Webhook**: **UNCHECK `Active`** (`Webhook URL` stays blank — headless mode requires zero inbound HTTP callbacks).
-4. Under **Repository permissions**:
-   - **Contents:** `Read and write`
-   - **Pull requests:** `Read and write`
-   - **Metadata:** `Read-only` (mandatory default)
-5. Under **Where can this GitHub App be installed?**: select **Only on this account** → click **Create GitHub App**.
-6. Copy the numeric **App ID** at the top of the App settings page.
-7. Scroll to **Private keys** → click **Generate a private key** (downloads a `.pem` file).
-8. Go to **Install App** (left sidebar) → install onto **Only select repositories** and choose your single GitOps infra repository.
-9. Copy the numeric `<installation_id>` from the browser URL after installing: `https://github.com/settings/installations/<installation_id>`.
+---
 
-#### Runtime Configuration (`config/default.yaml` / Env Vars)
+## ADR-004: WIF → STS → Function-Scoped SA Impersonation & Go-Native GCP API Bootstrapper
 
-Set the secret values via environment variables (do not commit the PEM key to Git):
+- **Status:** Accepted (`2026-12-07`, Issues `#140`, `#142`)
+- **Context:**
+  Single static `BearerToken` credentials violate least-privilege boundaries (`EM-06`) and leak across Git hosts, while manual `gcloud` bash scripts omit critical write roles (Cloud KMS, GKE, Shared VPC, Service Usage, Billing, Access Context Manager, Cloud DNS, IAP, PAM) and mismatch the 9 `RoleSA*` keys (`system.constants.go`).
+- **Decision:**
+  1. **Dynamic Per-Call WIF Exchange (`TokenForSARole`):** When `service_accounts[role]` is populated, `ControlPlaneHTTPAdapter` and `GCPHTTPProvisionerAdapter` (wired via `wireTokenProvider` in `environment-management.module.go`) fetch the workload OIDC JWT from GCE metadata (`runtime_oidc_token` or `gcp_metadata_token_path`), exchange it at Google STS (`gcp_sts_token_path`), and mint a short-lived (`<= token_lifetime_seconds`) impersonated token via `gcp_sa_impersonate_path` for the exact operation role (`verifier`, `project_factory`, `iam_binder`, `api_enabler`, `network_attacher`, `logging`, `billing_linker`, `perimeter_manager`, `pam_manager`). Git calls never receive GCP STS tokens (`git_host_token` / App token only).
+  2. **Go-Native API Bootstrapper (`POST /v1/environments/bootstrap:gcp` & `idp install --bootstrap-gcp`):** Instead of imperative `gcloud` shell scripts, [`environment-management.bootstrap.http.adapter.go`](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters/environment-management.bootstrap.http.adapter.go) reads topologies strictly from `config/default.yaml` (`bootstrap_profiles`), acquires terminal ADC credentials (`google.DefaultTokenSource`), idempotently creates SAs (`409` → `GET`), applies folder/organization IAM policies via 3x ETag read-modify-write, and binds `roles/iam.serviceAccountTokenCreator` for `runtime_sa`.
+  3. **Topologies & Roles (`dual` vs `nine_role`):**
 
-```yaml
-environment_management:
-  git_provider: "github"
-  git_host_base_url: "https://api.github.com"
-  github_owner: "<your-org-or-user>"
-  github_repo: "<your-gitops-infra-repo>"
-  github_base_branch: "main"
+| Topology | Created Service Accounts | Granted Roles | Mapped `service_accounts` Keys |
+|---|---|---|---|
+| **`dual`** | `sa-env-reader`, `sa-env-provisioner` | Reader: `roles/viewer`, `roles/iam.securityReviewer`, `roles/cloudasset.viewer`, `roles/logging.viewer`, `roles/storage.objectViewer`<br>Provisioner: `resourcemanager.projectCreator`, `serviceusage.serviceUsageAdmin`, `billing.user`, `resourcemanager.projectIamAdmin`, `compute.xpnAdmin`, `accesscontextmanager.policyAdmin`, `cloudkms.admin`, `container.admin`, `dns.admin`, `iap.admin`, `logging.configWriter`, `privilegedaccessmanager.admin`, `storage.admin` | All 9 `RoleSA*` keys mapped cleanly across the 2 SAs |
+| **`nine_role`** | 9 dedicated SAs (`sa-project-factory`, `sa-iam-binder`, `sa-api-enabler`, `sa-network-attacher`, `sa-logging`, `sa-verifier`, `sa-billing-linker`, `sa-perimeter-manager`, `sa-pam-manager`) | Each SA strictly restricted to its single-domain role set | 1:1 mapping per `RoleSA*` key |
+
+  4. **Terminal Permission Gate:** `idp install --bootstrap-gcp` prompts `[y/N]` interactively in the user's terminal before issuing any IAM mutation unless `--dry-run` or `--yes` is explicitly passed.
+
+---
+
+## ADR-005: Perimeter Dry-Run Soak, Atomic Postgres IPAM CIDRs, Sovereignty, & Regional KMS/GKE
+
+- **Status:** Accepted (`2026-12-07`, Issue `#140`, `EM-13`, `EC-E05`, `EC-E09`, `EC-E12`)
+- **Context:**
+  Direct perimeter activation risks breaking live production traffic, concurrent `add-region` calls can allocate overlapping Shared VPC CIDRs, non-sovereign regions violate `eu-pii`/`fedramp` compliance, and newly provisioned environments lacked regional KMS CMEK rings/keys and private GKE clusters.
+- **Decision:**
+  1. **Perimeter Dry-Run Soak (`EM-13`, `EC-E12`):** When `perimeter_soak_seconds > 0`, `ApproveFlow` calls `StageDryRunFlowControls` (`useExplicitDryRunSpec: true`), transitions the flow to `DRY_RUN_SOAK` (cross-env literal references remain blocked in `RenderEnvironmentConfig`), and sets `soak_until`. On ticker sweeps, `PreviewReaperLifecycle` invokes `PromoteSoakedFlows` → `CheckDryRunViolations` (`gcp_logging_entries_list_path`): any logged perimeter violation auto-revokes the flow (`REVOKED`); clean soak logs promote it to `ACTIVE`, enforce live perimeter rules + time-bounded conditional IAM (`roles/viewer`) + K8s `NetworkPolicy` + ArgoCD sync.
+  2. **Atomic IPAM CIDRs (`EC-E09`) & Data Sovereignty:** `20261207164500` adds `cidr_allocations` (`UNIQUE (env_class_id, region, cidr)`, `FORCE ROW LEVEL SECURITY`) with `AllocateRegionCIDR` + `NextFreeRegionCIDR` (`/22` blocks). `ValidateDataClassesForRegions` rejects `eu-pii`/`gdpr`/`sovereign-eu` outside `europe-*` and `fedramp`/`itar`/`us-sovereign` outside `us-*` (`422 RULE_VIOLATED`).
+  3. **Regional KMS CMEK & Private GKE (`EC-E05`):** `EnsureRegionalKMSAndCluster` provisions per-region Cloud KMS KeyRing + CMEK CryptoKey and private GKE cluster (`enablePrivateNodes`, `enablePrivateEndpoint`, Workload Identity pool `<project>.svc.id.goog`) backed by the allocated subnet CIDR.
+
+---
+
+## ADR-006: Adoption Quarantine Resume (`POST :re-audit`), GCS `.tfstate` Inspection, & Ordered Preview Teardown
+
+- **Status:** Accepted (`2026-12-07`, Issue `#140`, `Q-16`, `EC-E25`)
+- **Context:**
+  Adopted projects containing pre-existing Terraform state in GCS create split-brain state risks, quarantined `ADOPTION_BLOCKED` environments had no self-service resume endpoint once remediated, and deleting an ephemeral preview's K8s Namespace/Argo app before removing Cloud DNS and IAP bindings risked dangling ingress routes.
+- **Decision:**
+  1. **GCS `.tfstate` Inspection & `:re-audit`:** `AuditProject` queries `gcp_gcs_objects_list_path` under prefix `envs/<project_id>` to surface `HasExistingTFState` (`terraform:existing_state_conflict`). Once operators remediate findings, `POST /v1/environments/{env_uid}:re-audit` transitions `ADOPTION_BLOCKED` → `ADOPTING` → re-audits → on zero findings promotes through `PROVISIONING` → `VerifyPosture` → `READY`.
+  2. **Strict Edge-First Preview Teardown:** Both `DeletePreview` and orphan cleanup (`CleanupOrphanPreviewEdge`) execute `CleanupPreviewEdgeResources` (**Cloud DNS RRSet `DELETE`** → **IAP policy binding strip**) strictly *before* preview workflow steps and ArgoCD/K8s Namespace deletion.
+
+---
+
+## ADR-007: Native Terraform HCL-JSON PR Generation, Locked CMEK `backend "gcs"`, Saved `tfplan.binary` Hash Ledger, & Adopt Plan Guard
+
+- **Status:** Accepted (`2026-12-07`, Issue `#144`, `EM-18`, `EM-19`, `EM-20`, `EM-21`, `EM-25`, `EC-E19`, `EC-E25`)
+- **Context:**
+  While `:download-config` previously generated structured JSON, three production gaps remained on `main`: (1) `provisionWithControlPlane` and `syncUpdatedEnvironmentInfra` still committed raw `TerraformRenderedConfig` summary structs (`stack_name`, `env_uid`, `active_flow_count`) into PRs, which native `terraform init/plan` rejects without a wrapper module; (2) `TerraformBackendGCS` serialized `"encryption_key"` instead of Terraform's actual GCS backend field `"kms_encryption_key"`, fell back silently to a synthetic `"idp-tfstate-<tenant>"` bucket, omitted `EnvironmentClass` per-region KMS keys, and emitted only `compute.googleapis.com` for `google_project_service`; (3) `OperationLedgerEntry` had no `plan_hash` column, and `ExecuteStep` neither saved/hashed `tfplan.binary` nor checked adoption `terraform plan -json` output for destructive changes.
+- **Decision:**
+  1. **Strict HCL-JSON Root Schema (`RenderTerraformMainHCL`):** Both PR commits and `:download-config`'s `main.tf.json` now emit strictly native Terraform top-level keys (`"terraform"`, `"resource"`, and optional `"import"` in adoption mode — zero custom summary fields). `provisionRegionalInfra` now runs **prior** to rendering PR HCL-JSON so regional CMEK KMS keys populate `backend "gcs"` on the initial commit.
+  2. **Locked CMEK GCS Backend (`EM-20`, `EM-21`):** `TerraformBackendGCS` uses HashiCorp's exact attribute `"kms_encryption_key"` (resolved in priority `EnvironmentClass.TFStateKMSKeyByRegion[region]` → `settings.TFStateKMSKey` → `env.KMSKeys[region]`) with stack prefix `"envs/" + env.EnvUID`. Synthetic Go bucket fallbacks are eliminated: when both `class.TFStateBucket` and `settings.TFStateBucket` are empty, rendering fails closed with `ErrTerraformStateBucketMissing` (`422`).
+  3. **Complete Additive Resources (`EM-19`):** Emits `google_project`, `google_project_service` across all `contracts.DefaultRequiredGCPAPIs` + per-type `RequiredAPIs`, `google_compute_shared_vpc_service_project`, and strictly additive `google_project_iam_member` (never authoritative `google_project_iam_policy` or `_binding`).
+  4. **Saved `tfplan.binary` Hash & Adoption Guard (`EM-18`, `EC-E19`, `EC-E25`):** Migration `20261207184500` adds `plan_hash` to `operation_ledger` (`tf_state_bucket` and `tf_state_kms_key_by_region` to `env_classes`). During provisioning, `terraform_plan` runs `ExecuteTerraformPlanStep` (`terraform plan -chdir=environments/<id> -out=tfplan.binary`, appending `-json` on `adopt`), validates parsed `resource_changes[].change.actions` via `ValidateAdoptPlanJSON` to abort on any `"delete"` or `["delete","create"]` replace action, persists `op.PlanHash`, and enforces `terraform_apply` exclusively through `ExecuteStepWithPlan` (`terraform apply -input=false tfplan.binary`) with `planHash` verification.
+
+```mermaid
+flowchart LR
+    A["1. Allocate IPAM CIDRs & Provision KMS/GKE"] --> B["2. RenderTerraformMainHCL (backend.gcs + kms_encryption_key + All Required APIs + Additive IAM)"]
+    B --> C["3. Commit main.tf.json & Open PR (Headless GitHub App / GitLab)"]
+    C --> D["4. Cloud Build: terraform_plan (-out=tfplan.binary, -json on adopt)"]
+    D -->|"Adopt delete/replace?"| E["Abort -> FAILED_NEEDS_HUMAN (EC-E25)"]
+    D -->|"Clean plan_hash"| F["5. Persist SHA-256 plan_hash in operation_ledger"]
+    F --> G["6. Cloud Build: terraform_apply (-input=false tfplan.binary + _SAVED_PLAN_HASH check)"]
+    G --> H["7. VerifyPosture -> READY"]
 ```
 
-```bash
-export ENV_MGMT_GITHUB_APP_ID="<app_id>"
-export ENV_MGMT_GITHUB_APP_INSTALLATION_ID="<installation_id>"
-export ENV_MGMT_GITHUB_APP_PRIVATE_KEY_PEM="$(cat ~/Downloads/idp-env-gitops.private-key.pem)"
-```
+- **Consequences:** Native Terraform CLI and Cloud Build can initialize, plan, verify, and apply generated stacks directly without custom wrapper modules; unconfigured state buckets fail fast; adoption plans cannot silently destroy or recreate pre-existing cloud resources.
 
-#### Fallback Setup (When GitHub App Is Disallowed by Org Policy)
-- **GitHub Fine-Grained PAT:** Create under **Settings → Developer settings → Personal access tokens → Fine-grained tokens** scoped solely to `<your-gitops-infra-repo>` with `Contents: Read & write` and `Pull requests: Read & write`, and export `ENV_MGMT_GIT_HOST_TOKEN="github_pat_..."` (leaving `ENV_MGMT_GITHUB_APP_*` empty).
-- **Self-Hosted GitLab CE/EE:** Create a repo **Project Access Token** (`Developer` role, `api` scope), set `ENV_MGMT_GIT_PROVIDER="gitlab"`, `ENV_MGMT_GIT_BASE_URL="https://gitlab.internal"`, `ENV_MGMT_GITLAB_PROJECT_ID="<numeric_or_encoded_path>"`, and `ENV_MGMT_GIT_HOST_TOKEN="glpat-..."`.
+---
+
+## Appendix A: Migration Ledger Shipped on `2026-12-07`
+
+| Migration Version | Target Tables & Changes | Safety / Data Contract Invariants |
+|---|---|---|
+| `20261207132000` | `project_onboarding_transitions` FK `em_trans_project_fk` switched from `ON DELETE CASCADE` to `ON DELETE RESTRICT` | `DC-18` (no cascading audit loss), `DC-118` (`NOT VALID` → `VALIDATE CONSTRAINT`, `lock_timeout = 3s`) |
+| `20261207132050` | `tenant_projects` RLS hardening (`FORCE ROW LEVEL SECURITY`) | `DC-72` (tenant boundary enforced even for table owners) |
+| `20261207164500` | `cidr_allocations` table + `environments.subnet_cidrs`, `environments.kms_keys`, `cross_env_flows.dry_run_started_at`, `cross_env_flows.soak_until` | Composite `PRIMARY KEY (tenant_id, id)`, `UNIQUE (env_class_id, region, cidr)`, `ON DELETE RESTRICT`, `FORCE ROW LEVEL SECURITY` |
+| `20261207184500` | `env_classes.tf_state_bucket`, `env_classes.tf_state_kms_key_by_region`, `operation_ledger.plan_hash` | Backward-compatible `ADD COLUMN IF NOT EXISTS` metadata-only DDL (`lock_timeout = 3s`) |
+
+## Appendix B: New & Hardened Endpoints, Configuration, & Cross-References
+
+- **API Endpoints Added / Hardened Today:**
+  - `POST /v1/environments/bootstrap:gcp` — Config-driven Go GCP SA/IAM API bootstrapper (`dual` / `nine_role`, `dry_run`, ETag retry).
+  - `POST /v1/environments/{env_uid}:re-audit` — Re-runs `AuditProject` (including GCS `.tfstate` scan) on quarantined `ADOPTION_BLOCKED` environments and resumes provisioning.
+  - `GET /v1/environments/{env_uid}:download-config` (`?format=json|zip`) — Serves verified pure HCL-JSON `main.tf.json`, `terraform.auto.tfvars.json`, `k8s-namespace.yaml`, and `import.tf.json` with `X-Config-Digest-SHA256`.
+- **Related Documentation:**
+  - Sequence, State Machine, Teardown, & ER Diagrams → [`diagrams.md`](./diagrams.md)
+  - Production Failure Modes & Recovery Playbooks → [`failure-cases.md`](./failure-cases.md)
+
