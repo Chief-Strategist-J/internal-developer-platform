@@ -644,3 +644,31 @@ func (c *AppConfig) MetricsBindAddress() string {
 	}
 	return fmt.Sprintf("0.0.0.0:%d", port)
 }
+
+type CLISettings struct {
+	ClusterName     string
+	APIURL          string
+	PortalURL       string
+	BootstrapSecret string
+}
+
+func envSettingOrDefault(key string, fallback string) string {
+	val, ok := os.LookupEnv(key)
+	if !ok {
+		return fallback
+	}
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return fallback
+	}
+	return trimmed
+}
+
+func LoadCLISettings() CLISettings {
+	return CLISettings{
+		ClusterName:     envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
+		APIURL:          envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
+		PortalURL:       envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
+		BootstrapSecret: envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+	}
+}

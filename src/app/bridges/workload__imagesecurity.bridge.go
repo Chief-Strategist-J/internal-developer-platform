@@ -19,9 +19,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	imagesecurity "internal-developer-platform/src/features/image-security"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -57,36 +54,14 @@ func (b *WorkloadImageSecurityBridge) CheckImageAdmission(ctx context.Context, t
 }
 
 func (b *WorkloadImageSecurityBridge) AssessWorkloadImage(ctx context.Context, req imagesecurity.AdmissionCheckRequest) (imagesecurity.AdmissionCheckResult, error) {
-	start := time.Now()
-	out := imagesecurity.AdmissionCheckResult{Admitted: false, ScanStatus: "BLOCKED", BlockReason: "image-security bridge unavailable"}
-	err := observability.WithClientSpan(ctx, "bridge.workload_image_security.assess", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("image-security bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.provider == nil {
-			return errors.NewDownstreamUnavailableError("image-security bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		res, callErr := b.provider.AssessWorkloadImage(callCtx, req)
-		out = res
-		return callErr
-	},
-		attribute.String("integration.id", workloadImageSecIntegrationID),
-		attribute.String("tenant.id", req.TenantID),
-		attribute.String("image.digest", req.ImageDigest),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(workloadImageSecIntegrationID, "assess_workload_image", "error", "unavailable", time.Since(start))
-		return out, err
+	fallback := imagesecurity.AdmissionCheckResult{Admitted: false, ScanStatus: "BLOCKED", BlockReason: "image-security bridge unavailable"}
+	spec := bridgeCallSpec{
+		spanName: "bridge.workload_image_security.assess", integrationID: workloadImageSecIntegrationID,
+		operation: "assess_workload_image", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.provider == nil, providerName: "image-security",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", req.TenantID), attribute.String("image.digest", req.ImageDigest)},
 	}
-	observability.RecordIntegrationCall(workloadImageSecIntegrationID, "assess_workload_image", "success", "", time.Since(start))
-	return out, nil
+	return runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (imagesecurity.AdmissionCheckResult, error) {
+		return b.provider.AssessWorkloadImage(callCtx, req)
+	})
 }

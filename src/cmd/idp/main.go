@@ -28,6 +28,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"internal-developer-platform/src/infra/config"
 )
 
 type authTokenRequest struct {
@@ -105,35 +107,35 @@ func main() {
 		printUsage()
 		os.Exit(0)
 	}
-
 	sub := os.Args[1]
 	if sub == "-h" || sub == "--help" || sub == "help" {
 		printUsage()
 		os.Exit(0)
 	}
-
-	var err error
-	switch sub {
-	case "install":
-		err = runInstall()
-	case "start":
-		err = runStart()
-	case "stop":
-		err = runStop()
-	case "deploy":
-		err = runDeploy(os.Args[2:])
-	case "view":
-		err = runView()
-	case "ai":
-		fmt.Println("idp ai is reserved for future terminal chat integration.")
-	default:
-		printUsage()
-		err = fmt.Errorf("unknown command: %s", sub)
-	}
-
-	if err != nil {
+	if err := dispatchCommand(sub, os.Args[2:]); err != nil {
 		fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
 		os.Exit(1)
+	}
+}
+
+func dispatchCommand(sub string, args []string) error {
+	switch sub {
+	case "install":
+		return runInstall()
+	case "start":
+		return runStart()
+	case "stop":
+		return runStop()
+	case "deploy":
+		return runDeploy(args)
+	case "view":
+		return runView()
+	case "ai":
+		fmt.Println("idp ai is reserved for future terminal chat integration.")
+		return nil
+	default:
+		printUsage()
+		return fmt.Errorf("unknown command: %s", sub)
 	}
 }
 
@@ -150,32 +152,20 @@ Commands:
 `)
 }
 
-func envOrDefault(key string, fallback string) string {
-	val, ok := os.LookupEnv(key)
-	if !ok {
-		return fallback
-	}
-	trimmed := strings.TrimSpace(val)
-	if trimmed == "" {
-		return fallback
-	}
-	return trimmed
-}
-
 func clusterName() string {
-	return envOrDefault("IDP_CLUSTER_NAME", "idp-cluster")
+	return config.LoadCLISettings().ClusterName
 }
 
 func apiURL() string {
-	return envOrDefault("IDP_API_URL", "http://127.0.0.1:8080")
+	return config.LoadCLISettings().APIURL
 }
 
 func portalURL() string {
-	return envOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007")
+	return config.LoadCLISettings().PortalURL
 }
 
 func bootstrapSecret() string {
-	return envOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes")
+	return config.LoadCLISettings().BootstrapSecret
 }
 
 func runDir() string {
@@ -223,30 +213,28 @@ func runInstall() error {
 	return installClusterStack()
 }
 
+func waitForClusterControlPlane(ctxName string) bool {
+	for i := 0; i < 30; i++ {
+		if exec.Command("kubectl", "cluster-info", "--context", ctxName).Run() == nil {
+			return true
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return false
+}
+
 func runStart() error {
 	container := clusterName() + "-control-plane"
 	fmt.Printf("[INFO] Starting %s...\n", container)
 	_ = exec.Command("docker", "start", container).Run()
 	_ = exec.Command("kind", "export", "kubeconfig", "--name", clusterName()).Run()
-
-	ctxName := "kind-" + clusterName()
-	ready := false
-	for i := 0; i < 30; i++ {
-		if err := exec.Command("kubectl", "cluster-info", "--context", ctxName).Run(); err == nil {
-			ready = true
-			break
-		}
-		time.Sleep(2 * time.Second)
-	}
-	if !ready {
+	if !waitForClusterControlPlane("kind-" + clusterName()) {
 		return errors.New("kubernetes cluster did not become ready")
 	}
-
 	if err := exec.Command("kubectl", "wait", "--for=condition=available", "deployment/platform-api", "-n", "dev", "--timeout=120s").Run(); err != nil {
 		return fmt.Errorf("platform-api not ready: %w", err)
 	}
 	_ = exec.Command("kubectl", "wait", "--for=condition=available", "deployment/developer-portal", "-n", "dev", "--timeout=60s").Run()
-
 	if err := startPortForwards(); err != nil {
 		return err
 	}
@@ -292,33 +280,48 @@ func startPortForwards() error {
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return err
 	}
-
 	for _, t := range clusterForwardTargets {
-		if portOpen(t.LocalPort) {
-			continue
-		}
-		logFile, err := os.OpenFile(filepath.Join(logsDir, t.Name+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-		if err != nil {
+		if err := startSinglePortForward(t, pidsDir, logsDir); err != nil {
 			return err
-		}
-		cmd := exec.Command("kubectl", "port-forward", t.Resource, "-n", t.Namespace, "--address", "0.0.0.0", t.LocalPort+":"+t.RemotePort)
-		cmd.Stdout = logFile
-		cmd.Stderr = logFile
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if err := cmd.Start(); err != nil {
-			_ = logFile.Close()
-			return err
-		}
-		_ = logFile.Close()
-		_ = os.WriteFile(filepath.Join(pidsDir, t.Name+".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
-		if !waitForPortOpen(t.LocalPort, 3*time.Second) {
-			if t.Name == "postgres" || t.Name == "platform-api" {
-				return fmt.Errorf("port-forward for %s (%s:%s) failed to listen on 127.0.0.1:%s", t.Name, t.Resource, t.RemotePort, t.LocalPort)
-			}
-			fmt.Printf("[WARN] port-forward for %s did not bind 127.0.0.1:%s within 3s\n", t.Name, t.LocalPort)
 		}
 	}
 	return nil
+}
+
+func startSinglePortForward(t forwardTarget, pidsDir string, logsDir string) error {
+	if portOpen(t.LocalPort) {
+		return nil
+	}
+	pid, err := launchPortForwardProcess(t, filepath.Join(logsDir, t.Name+".log"))
+	if err != nil {
+		return err
+	}
+	_ = os.WriteFile(filepath.Join(pidsDir, t.Name+".pid"), []byte(strconv.Itoa(pid)), 0o644)
+	if waitForPortOpen(t.LocalPort, 3*time.Second) {
+		return nil
+	}
+	if t.Name == "postgres" || t.Name == "platform-api" {
+		return fmt.Errorf("port-forward for %s (%s:%s) failed to listen on 127.0.0.1:%s", t.Name, t.Resource, t.RemotePort, t.LocalPort)
+	}
+	fmt.Printf("[WARN] port-forward for %s did not bind 127.0.0.1:%s within 3s\n", t.Name, t.LocalPort)
+	return nil
+}
+
+func launchPortForwardProcess(t forwardTarget, logPath string) (int, error) {
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	cmd := exec.Command("kubectl", "port-forward", t.Resource, "-n", t.Namespace, "--address", "0.0.0.0", t.LocalPort+":"+t.RemotePort)
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		return 0, err
+	}
+	_ = logFile.Close()
+	return cmd.Process.Pid, nil
 }
 
 func stopPortForwards() {
@@ -364,20 +367,22 @@ func ensureAPIReachable() error {
 	return fmt.Errorf("platform-api not reachable at %s; run 'idp start' or 'idp install'", apiURL())
 }
 
-func importImageIntoCluster(imageRef string) error {
-	container := clusterName() + "-control-plane"
+func isDockerContainerRunning(container string) bool {
 	out, err := exec.Command("docker", "ps", "--format", "{{.Names}}").Output()
 	if err != nil {
-		return nil
+		return false
 	}
-	running := false
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.TrimSpace(line) == container {
-			running = true
-			break
+			return true
 		}
 	}
-	if !running {
+	return false
+}
+
+func importImageIntoCluster(imageRef string) error {
+	container := clusterName() + "-control-plane"
+	if !isDockerContainerRunning(container) {
 		return nil
 	}
 	fmt.Printf("[INFO] Loading image %s into %s...\n", imageRef, clusterName())
@@ -399,66 +404,64 @@ func importImageIntoCluster(imageRef string) error {
 	return saveCmd.Wait()
 }
 
-func runDeploy(args []string) error {
-	target := "."
-	flagArgs := args
+func splitDeployTarget(args []string) (string, []string) {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		target = args[0]
-		flagArgs = args[1:]
+		return args[0], args[1:]
 	}
+	return ".", args
+}
 
+func parseDeployArgs(args []string) (string, deployRequest, error) {
+	target, flagArgs := splitDeployTarget(args)
 	fs := flag.NewFlagSet("deploy", flag.ContinueOnError)
-	serviceName := fs.String("name", "", "Service name")
-	environment := fs.String("env", "staging", "Target environment")
-	namespace := fs.String("namespace", "", "Target namespace")
-	tenantID := fs.String("tenant", "default", "Tenant ID")
-	port := fs.Int("port", 8080, "Container port")
-	replicas := fs.Int("replicas", 1, "Replica count")
-	strategy := fs.String("strategy", "rolling", "Deployment strategy")
+	req := deployRequest{Wait: true}
+	fs.StringVar(&req.ServiceName, "name", "", "Service name")
+	fs.StringVar(&req.Environment, "env", "staging", "Target environment")
+	fs.StringVar(&req.Namespace, "namespace", "", "Target namespace")
+	fs.StringVar(&req.TenantID, "tenant", "default", "Tenant ID")
+	fs.IntVar(&req.Port, "port", 8080, "Container port")
+	fs.IntVar(&req.Replicas, "replicas", 1, "Replica count")
+	fs.StringVar(&req.Strategy, "strategy", "rolling", "Deployment strategy")
 	if err := fs.Parse(flagArgs); err != nil {
-		return err
+		return "", deployRequest{}, err
 	}
+	if req.Namespace == "" {
+		req.Namespace = req.Environment
+	}
+	return target, req, nil
+}
 
-	imageRepo, imageDigest, resolvedName, err := prepareImage(target, *serviceName)
-	if err != nil {
-		return err
-	}
-	ns := *namespace
-	if ns == "" {
-		ns = *environment
-	}
-
-	if err := ensureAPIReachable(); err != nil {
-		return err
-	}
-
-	token, err := fetchAuthToken(*tenantID)
-	if err != nil {
-		return err
-	}
-
-	payload := deployRequest{
-		TenantID:        *tenantID,
-		ServiceName:     resolvedName,
-		Namespace:       ns,
-		Environment:     *environment,
-		ImageRepository: imageRepo,
-		ImageDigest:     imageDigest,
-		Port:            *port,
-		Replicas:        *replicas,
-		Strategy:        *strategy,
-		Wait:            true,
-	}
-
-	run, err := submitDeployment(token, payload)
-	if err != nil {
-		return err
-	}
-
+func printDeploySummary(run deployRun) {
 	fmt.Printf("[SUCCESS] Run: %s | Status: %s | URL: %s\n", run.ID, run.Status, run.EndpointURL)
 	for _, st := range run.Stages {
 		fmt.Printf("  - %-32s %-8s (%dms) %s\n", st.Stage, st.Status, st.DurationMs, st.Message)
 	}
+}
+
+func runDeploy(args []string) error {
+	target, payload, err := parseDeployArgs(args)
+	if err != nil {
+		return err
+	}
+	imageRepo, imageDigest, resolvedName, err := prepareImage(target, payload.ServiceName)
+	if err != nil {
+		return err
+	}
+	payload.ServiceName = resolvedName
+	payload.ImageRepository = imageRepo
+	payload.ImageDigest = imageDigest
+	if err := ensureAPIReachable(); err != nil {
+		return err
+	}
+	token, err := fetchAuthToken(payload.TenantID)
+	if err != nil {
+		return err
+	}
+	run, err := submitDeployment(token, payload)
+	if err != nil {
+		return err
+	}
+	printDeploySummary(run)
 	return nil
 }
 
@@ -468,90 +471,95 @@ func sanitizeName(raw string) string {
 	return clean
 }
 
-func prepareImage(target string, explicitName string) (string, string, string, error) {
-	info, statErr := os.Stat(target)
-	if statErr == nil && info.IsDir() {
-		dockerfile := filepath.Join(target, "Dockerfile")
-		if _, dfErr := os.Stat(dockerfile); dfErr != nil {
-			return "", "", "", fmt.Errorf("directory %s does not contain a Dockerfile", target)
-		}
-		absDir, _ := filepath.Abs(target)
-		name := sanitizeName(explicitName)
-		if name == "" {
-			name = sanitizeName(filepath.Base(absDir))
-		}
-		imageRepo := name + ":latest"
-		fmt.Printf("[INFO] Building %s from %s...\n", imageRepo, absDir)
-		buildCmd := exec.Command("docker", "build", "-t", imageRepo, absDir)
-		buildCmd.Stdout = os.Stdout
-		buildCmd.Stderr = os.Stderr
-		if err := buildCmd.Run(); err != nil {
-			return "", "", "", err
-		}
-		digestOut, err := exec.Command("docker", "image", "inspect", imageRepo, "--format", "{{.Id}}").Output()
-		if err != nil {
-			return "", "", "", err
-		}
-		if err := importImageIntoCluster(imageRepo); err != nil {
-			return "", "", "", err
-		}
-		return imageRepo, strings.TrimSpace(string(digestOut)), name, nil
+func inspectAndImportImage(imageRef string) (string, error) {
+	digestOut, err := exec.Command("docker", "image", "inspect", imageRef, "--format", "{{.Id}}").Output()
+	if err != nil {
+		return "", err
 	}
+	if err := importImageIntoCluster(imageRef); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(digestOut)), nil
+}
 
+func prepareImageFromDir(target string, explicitName string) (string, string, string, error) {
+	dockerfile := filepath.Join(target, "Dockerfile")
+	if _, dfErr := os.Stat(dockerfile); dfErr != nil {
+		return "", "", "", fmt.Errorf("directory %s does not contain a Dockerfile", target)
+	}
+	absDir, _ := filepath.Abs(target)
 	name := sanitizeName(explicitName)
 	if name == "" {
-		parts := strings.Split(target, "/")
-		base := parts[len(parts)-1]
-		base = strings.Split(base, "@")[0]
-		base = strings.Split(base, ":")[0]
-		name = sanitizeName(base)
+		name = sanitizeName(filepath.Base(absDir))
 	}
+	imageRepo := name + ":latest"
+	fmt.Printf("[INFO] Building %s from %s...\n", imageRepo, absDir)
+	if err := runStreamed("docker", "build", "-t", imageRepo, absDir); err != nil {
+		return "", "", "", err
+	}
+	digest, err := inspectAndImportImage(imageRepo)
+	if err != nil {
+		return "", "", "", err
+	}
+	return imageRepo, digest, name, nil
+}
+
+func resolveImageServiceName(target string, explicitName string) string {
+	name := sanitizeName(explicitName)
+	if name != "" {
+		return name
+	}
+	parts := strings.Split(target, "/")
+	base := parts[len(parts)-1]
+	base = strings.Split(base, "@")[0]
+	base = strings.Split(base, ":")[0]
+	return sanitizeName(base)
+}
+
+func preparePrebuiltImage(target string, explicitName string) (string, string, string, error) {
+	name := resolveImageServiceName(target, explicitName)
 	if strings.Contains(target, "@sha256:") {
 		idx := strings.Index(target, "@sha256:")
 		return target[:idx], target[idx+1:], name, nil
 	}
 	if err := exec.Command("docker", "image", "inspect", target).Run(); err != nil {
 		fmt.Printf("[INFO] Pulling %s...\n", target)
-		pullCmd := exec.Command("docker", "pull", target)
-		pullCmd.Stdout = os.Stdout
-		pullCmd.Stderr = os.Stderr
-		if pullErr := pullCmd.Run(); pullErr != nil {
+		if pullErr := runStreamed("docker", "pull", target); pullErr != nil {
 			return "", "", "", pullErr
 		}
 	}
-	digestOut, err := exec.Command("docker", "image", "inspect", target, "--format", "{{.Id}}").Output()
+	digest, err := inspectAndImportImage(target)
 	if err != nil {
 		return "", "", "", err
 	}
-	if err := importImageIntoCluster(target); err != nil {
-		return "", "", "", err
-	}
-	return target, strings.TrimSpace(string(digestOut)), name, nil
+	return target, digest, name, nil
 }
 
-func fetchAuthToken(tenantID string) (string, error) {
+func prepareImage(target string, explicitName string) (string, string, string, error) {
+	info, statErr := os.Stat(target)
+	if statErr == nil && info.IsDir() {
+		return prepareImageFromDir(target, explicitName)
+	}
+	return preparePrebuiltImage(target, explicitName)
+}
+
+func buildAuthTokenRequest(tenantID string) (*http.Request, error) {
 	bodyBytes, _ := json.Marshal(authTokenRequest{
 		SubjectID:  "idp-cli",
 		TenantID:   tenantID,
 		Roles:      []string{"PlatformAdmin"},
 		TTLSeconds: 300,
 	})
-	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL()+"/api/v1/auth/token", bytes.NewReader(bodyBytes))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Bootstrap-Secret", bootstrapSecret())
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("auth token error (%d): %s", resp.StatusCode, string(raw))
-	}
+	return req, nil
+}
+
+func parseAuthTokenResponse(raw []byte) (string, error) {
 	var parsed authTokenResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return "", fmt.Errorf("invalid auth response: %s", string(raw))
@@ -564,6 +572,24 @@ func fetchAuthToken(tenantID string) (string, error) {
 		return "", fmt.Errorf("missing accessToken in auth response: %s", string(raw))
 	}
 	return token, nil
+}
+
+func fetchAuthToken(tenantID string) (string, error) {
+	req, err := buildAuthTokenRequest(tenantID)
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("auth token error (%d): %s", resp.StatusCode, string(raw))
+	}
+	return parseAuthTokenResponse(raw)
 }
 
 func submitDeployment(token string, payload deployRequest) (deployRun, error) {

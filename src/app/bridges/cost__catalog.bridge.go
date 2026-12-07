@@ -20,9 +20,6 @@ import (
 
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -48,46 +45,19 @@ func (b *CostCatalogBridge) SetDisabled(disabled bool) {
 }
 
 func (b *CostCatalogBridge) ValidateServiceOwner(ctx context.Context, tenantID string, serviceID string) (costallocation.CatalogServiceLabel, error) {
-	start := time.Now()
-	var out costallocation.CatalogServiceLabel
-	err := observability.WithClientSpan(ctx, "bridge.cost_catalog.validate_service_owner", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("cost catalog bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.catalog == nil {
-			return errors.NewDownstreamUnavailableError("service catalog bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
+	spec := bridgeCallSpec{
+		spanName: "bridge.cost_catalog.validate_service_owner", integrationID: costCatalogBridgeIntegrationID,
+		operation: "validate_service_owner", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.catalog == nil, providerName: "service catalog",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("service.id", serviceID)},
+	}
+	return runBridgeCall(ctx, spec, costallocation.CatalogServiceLabel{}, func(callCtx context.Context) (costallocation.CatalogServiceLabel, error) {
 		summary, callErr := b.catalog.GetServiceOwner(callCtx, tenantID, serviceID)
 		if callErr != nil {
-			return callErr
+			return costallocation.CatalogServiceLabel{}, callErr
 		}
-		out = costallocation.CatalogServiceLabel{
-			ID:     summary.ID,
-			Name:   summary.Name,
-			Owner:  summary.Owner,
-			Status: summary.Status,
-		}
-		return nil
-	},
-		attribute.String("integration.id", costCatalogBridgeIntegrationID),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("service.id", serviceID),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(costCatalogBridgeIntegrationID, "validate_service_owner", "error", "unavailable", time.Since(start))
-		return costallocation.CatalogServiceLabel{}, err
-	}
-	observability.RecordIntegrationCall(costCatalogBridgeIntegrationID, "validate_service_owner", "success", "", time.Since(start))
-	return out, nil
+		return costallocation.CatalogServiceLabel{ID: summary.ID, Name: summary.Name, Owner: summary.Owner, Status: summary.Status}, nil
+	})
 }
 
 var _ costallocation.CatalogLabelBridge = (*CostCatalogBridge)(nil)

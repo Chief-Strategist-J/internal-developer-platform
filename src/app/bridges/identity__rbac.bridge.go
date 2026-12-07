@@ -17,9 +17,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	rbac "internal-developer-platform/src/features/role-based-access-control"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -45,34 +42,15 @@ func (b *IdentityRBACRevocationBridge) SetDisabled(disabled bool) {
 }
 
 func (b *IdentityRBACRevocationBridge) RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
-	start := time.Now()
-	err := observability.WithClientSpan(ctx, "bridge.identity_rbac.revoke", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			return errors.NewDownstreamUnavailableError("identity-rbac revocation bridge disabled by runtime kill switch")
-		}
-		if b.provider == nil {
-			return errors.NewDownstreamUnavailableError("identity-rbac revocation provider unavailable")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		return b.provider.ForceRevokeIdentitySession(callCtx, tenantID, subjectID, sessionID, reason)
-	},
-		attribute.String("integration.id", identityRBACIntegrationID),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("subject.id", subjectID),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(identityRBACIntegrationID, "revoke_session_and_pam", "error", "unavailable", time.Since(start))
-		return err
+	spec := bridgeCallSpec{
+		spanName: "bridge.identity_rbac.revoke", integrationID: identityRBACIntegrationID,
+		operation: "revoke_session_and_pam", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.provider == nil, providerName: "identity-rbac revocation",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("subject.id", subjectID)},
 	}
-	observability.RecordIntegrationCall(identityRBACIntegrationID, "revoke_session_and_pam", "success", "", time.Since(start))
-	return nil
+	_, err := runBridgeCall(ctx, spec, struct{}{}, func(callCtx context.Context) (struct{}, error) {
+		return struct{}{}, b.provider.ForceRevokeIdentitySession(callCtx, tenantID, subjectID, sessionID, reason)
+	})
+	return err
 }
 

@@ -30,38 +30,23 @@ func (e *EnvelopeEncryptionEngine) EncryptSecret(ctx context.Context, keyURI str
 		return nil, errors.NewValidationError("kms key uri cannot be empty")
 	}
 
-	dek := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, dek); err != nil {
-		return nil, errors.NewConflictError("failed to generate cryptographic dek: " + err.Error())
-	}
-
-	block, err := aes.NewCipher(dek)
+	dek, err := generateRandomBytes(32, "failed to generate cryptographic dek: ")
 	if err != nil {
-		return nil, errors.NewConflictError("failed to create cipher block: " + err.Error())
+		return nil, err
 	}
-
-	gcm, err := cipher.NewGCM(block)
+	nonce, ciphertext, err := sealEnvelopePayload(dek, plaintext, additionalData)
 	if err != nil {
-		return nil, errors.NewConflictError("failed to create gcm: " + err.Error())
+		return nil, err
 	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, errors.NewConflictError("failed to generate nonce: " + err.Error())
-	}
-
-	var aad []byte
-	if additionalData != "" {
-		aad = []byte(additionalData)
-	}
-
-	ciphertext := gcm.Seal(nil, nonce, plaintext, aad)
-
 	encryptedDEK, err := e.kmsClient.Encrypt(ctx, keyURI, dek)
 	if err != nil {
 		return nil, errors.NewDownstreamUnavailableError("kms dek encryption failed: " + err.Error())
 	}
 
+	return buildEncryptedEnvelope(keyURI, additionalData, encryptedDEK, nonce, ciphertext), nil
+}
+
+func buildEncryptedEnvelope(keyURI string, additionalData string, encryptedDEK []byte, nonce []byte, ciphertext []byte) *EncryptedEnvelope {
 	return &EncryptedEnvelope{
 		Algorithm:      AlgorithmAES256GCM,
 		KeyURI:         keyURI,
@@ -70,7 +55,7 @@ func (e *EnvelopeEncryptionEngine) EncryptSecret(ctx context.Context, keyURI str
 		Ciphertext:     base64.StdEncoding.EncodeToString(ciphertext),
 		AdditionalData: additionalData,
 		CreatedAt:      time.Now().UTC(),
-	}, nil
+	}
 }
 
 func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *EncryptedEnvelope) (*DecryptedPayload, error) {
@@ -81,19 +66,9 @@ func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *Encry
 		return nil, errors.NewValidationError("envelope key uri cannot be empty")
 	}
 
-	encryptedDEK, err := base64.StdEncoding.DecodeString(env.EncryptedDEK)
+	encryptedDEK, nonce, ciphertext, err := decodeEnvelopeFields(env)
 	if err != nil {
-		return nil, errors.NewValidationError("malformed base64 encrypted dek")
-	}
-
-	nonce, err := base64.StdEncoding.DecodeString(env.Nonce)
-	if err != nil {
-		return nil, errors.NewValidationError("malformed base64 nonce")
-	}
-
-	ciphertext, err := base64.StdEncoding.DecodeString(env.Ciphertext)
-	if err != nil {
-		return nil, errors.NewValidationError("malformed base64 ciphertext")
+		return nil, err
 	}
 
 	dek, err := e.kmsClient.Decrypt(ctx, env.KeyURI, encryptedDEK)
@@ -101,36 +76,83 @@ func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *Encry
 		return nil, errors.NewDownstreamUnavailableError("kms dek decryption failed: " + err.Error())
 	}
 
+	plaintext, err := openEnvelopePayload(dek, nonce, ciphertext, env.AdditionalData)
+	if err != nil {
+		return nil, err
+	}
+
+	return &DecryptedPayload{Plaintext: plaintext, KeyURI: env.KeyURI}, nil
+}
+
+func generateRandomBytes(size int, errPrefix string) ([]byte, error) {
+	buf := make([]byte, size)
+	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+		return nil, errors.NewConflictError(errPrefix + err.Error())
+	}
+	return buf, nil
+}
+
+func createGCM(dek []byte, errSuffix string) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(dek)
+	if err != nil {
+		return nil, errors.NewConflictError("failed to create cipher block" + errSuffix + err.Error())
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, errors.NewConflictError("failed to create gcm" + errSuffix + err.Error())
+	}
+	return gcm, nil
+}
+
+func sealEnvelopePayload(dek []byte, plaintext []byte, additionalData string) ([]byte, []byte, error) {
+	gcm, err := createGCM(dek, ": ")
+	if err != nil {
+		return nil, nil, err
+	}
+	nonce, err := generateRandomBytes(gcm.NonceSize(), "failed to generate nonce: ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return nonce, gcm.Seal(nil, nonce, plaintext, optionalAAD(additionalData)), nil
+}
+
+func decodeEnvelopeFields(env *EncryptedEnvelope) ([]byte, []byte, []byte, error) {
+	encryptedDEK, err := base64.StdEncoding.DecodeString(env.EncryptedDEK)
+	if err != nil {
+		return nil, nil, nil, errors.NewValidationError("malformed base64 encrypted dek")
+	}
+	nonce, err := base64.StdEncoding.DecodeString(env.Nonce)
+	if err != nil {
+		return nil, nil, nil, errors.NewValidationError("malformed base64 nonce")
+	}
+	ciphertext, err := base64.StdEncoding.DecodeString(env.Ciphertext)
+	if err != nil {
+		return nil, nil, nil, errors.NewValidationError("malformed base64 ciphertext")
+	}
+	return encryptedDEK, nonce, ciphertext, nil
+}
+
+func openEnvelopePayload(dek []byte, nonce []byte, ciphertext []byte, additionalData string) ([]byte, error) {
 	if len(dek) != 32 {
 		return nil, errors.NewValidationError("decrypted dek has invalid length")
 	}
-
-	block, err := aes.NewCipher(dek)
+	gcm, err := createGCM(dek, " from dek: ")
 	if err != nil {
-		return nil, errors.NewConflictError("failed to create cipher block from dek: " + err.Error())
+		return nil, err
 	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, errors.NewConflictError("failed to create gcm from dek: " + err.Error())
-	}
-
 	if len(nonce) != gcm.NonceSize() {
 		return nil, errors.NewValidationError("invalid nonce size")
 	}
-
-	var aad []byte
-	if env.AdditionalData != "" {
-		aad = []byte(env.AdditionalData)
-	}
-
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, optionalAAD(additionalData))
 	if err != nil {
 		return nil, errors.NewValidationError("envelope payload authentication or decryption failed")
 	}
+	return plaintext, nil
+}
 
-	return &DecryptedPayload{
-		Plaintext: plaintext,
-		KeyURI:    env.KeyURI,
-	}, nil
+func optionalAAD(additionalData string) []byte {
+	if additionalData == "" {
+		return nil
+	}
+	return []byte(additionalData)
 }

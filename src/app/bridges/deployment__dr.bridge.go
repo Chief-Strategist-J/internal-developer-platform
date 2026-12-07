@@ -21,9 +21,6 @@ import (
 
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	disasterrecovery "internal-developer-platform/src/features/disaster-recovery"
-	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -59,45 +56,15 @@ func (b *DeploymentDRBridge) SetDisabled(disabled bool) {
 }
 
 func (b *DeploymentDRBridge) IsWorkloadFenced(ctx context.Context, tenantID, workloadID string) (bool, error) {
-	start := time.Now()
-	var fenced bool
-	err := observability.WithClientSpan(ctx, "bridge.deployment_dr.is_workload_fenced", func(spanCtx context.Context) error {
-		if b.disabled.Load() {
-			fenced = true
-			return errors.NewDownstreamUnavailableError("dr fencing bridge disabled by runtime kill switch: fail-closed")
-		}
-		if b.dr == nil {
-			fenced = true
-			return errors.NewDownstreamUnavailableError("dr fencing bridge provider unavailable: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(spanCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			fenced = true
-			return err
-		}
-		callCtx := spanCtx
-		if _, hasDeadline := spanCtx.Deadline(); !hasDeadline {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(spanCtx, b.hopTimeout)
-			defer cancel()
-		}
-		res, callErr := b.dr.IsWorkloadFenced(callCtx, tenantID, workloadID)
-		if callErr != nil {
-			fenced = true
-			return callErr
-		}
-		fenced = res
-		return nil
-	},
-		attribute.String("integration.id", drBridgeIntegrationID),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("workload.id", workloadID),
-	)
-	if err != nil {
-		observability.RecordIntegrationCall(drBridgeIntegrationID, "is_workload_fenced", "error", "unavailable", time.Since(start))
-		return true, err
+	spec := bridgeCallSpec{
+		spanName: "bridge.deployment_dr.is_workload_fenced", integrationID: drBridgeIntegrationID,
+		operation: "is_workload_fenced", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.dr == nil, providerName: "dr fencing",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("workload.id", workloadID)},
 	}
-	observability.RecordIntegrationCall(drBridgeIntegrationID, "is_workload_fenced", "success", "", time.Since(start))
-	return fenced, nil
+	return runBridgeCall(ctx, spec, true, func(callCtx context.Context) (bool, error) {
+		return b.dr.IsWorkloadFenced(callCtx, tenantID, workloadID)
+	})
 }
 
 var _ deploymentstrategies.DRGuardBridge = (*DeploymentDRBridge)(nil)
