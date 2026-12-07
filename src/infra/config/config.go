@@ -513,83 +513,100 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 }
 
 func applyAPIDefaults(cfg *AppConfig) {
+	d := DefaultAPIConfig()
+	applyAPIContractDefaults(cfg, d)
+	applyAPILimitDefaults(cfg, d)
+	applyAPIPolicyDefaults(cfg, d)
+}
+
+func applyAPIContractDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.ProblemBaseURI == "" {
-		cfg.API.ProblemBaseURI = "https://errors.platform.internal/problems"
+		cfg.API.ProblemBaseURI = d.ProblemBaseURI
 	}
 	if cfg.API.Idempotency.RetentionSeconds <= 0 {
-		cfg.API.Idempotency.RetentionSeconds = 86400
+		cfg.API.Idempotency.RetentionSeconds = d.Idempotency.RetentionSeconds
 	}
 	if cfg.API.Idempotency.LeaseSeconds <= 0 {
-		cfg.API.Idempotency.LeaseSeconds = 30
+		cfg.API.Idempotency.LeaseSeconds = d.Idempotency.LeaseSeconds
 	}
 	if cfg.API.Idempotency.RetryAfterSeconds <= 0 {
-		cfg.API.Idempotency.RetryAfterSeconds = 1
+		cfg.API.Idempotency.RetryAfterSeconds = d.Idempotency.RetryAfterSeconds
 	}
 	if cfg.API.Idempotency.KeyMaxLength <= 0 {
-		cfg.API.Idempotency.KeyMaxLength = 128
+		cfg.API.Idempotency.KeyMaxLength = d.Idempotency.KeyMaxLength
 	}
 	if cfg.API.RequestID.Format == "" {
-		cfg.API.RequestID.Format = "^[A-Za-z0-9_.:-]{1,128}$"
+		cfg.API.RequestID.Format = d.RequestID.Format
 	}
 	if cfg.API.Timestamp.Precision == "" {
-		cfg.API.Timestamp.Precision = "millisecond"
+		cfg.API.Timestamp.Precision = d.Timestamp.Precision
 	}
+}
+
+func applyAPILimitDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.Limits.MaxBodyBytes <= 0 {
-		cfg.API.Limits.MaxBodyBytes = 1048576
+		cfg.API.Limits.MaxBodyBytes = d.Limits.MaxBodyBytes
 	}
 	if cfg.API.Limits.MaxHeaderBytes <= 0 {
-		cfg.API.Limits.MaxHeaderBytes = 65536
+		cfg.API.Limits.MaxHeaderBytes = d.Limits.MaxHeaderBytes
 	}
 	if cfg.API.Limits.MaxJSONDepth <= 0 {
-		cfg.API.Limits.MaxJSONDepth = 32
+		cfg.API.Limits.MaxJSONDepth = d.Limits.MaxJSONDepth
 	}
 	if cfg.API.Limits.MaxArrayItems <= 0 {
-		cfg.API.Limits.MaxArrayItems = 1000
+		cfg.API.Limits.MaxArrayItems = d.Limits.MaxArrayItems
 	}
 	if cfg.API.RateLimit.PreAuthRPS <= 0 {
-		cfg.API.RateLimit.PreAuthRPS = 200
+		cfg.API.RateLimit.PreAuthRPS = d.RateLimit.PreAuthRPS
 	}
 	if cfg.API.RateLimit.PreAuthBurst <= 0 {
-		cfg.API.RateLimit.PreAuthBurst = 400
+		cfg.API.RateLimit.PreAuthBurst = d.RateLimit.PreAuthBurst
 	}
 	if cfg.API.RateLimit.PrincipalRPS <= 0 {
-		cfg.API.RateLimit.PrincipalRPS = 100
+		cfg.API.RateLimit.PrincipalRPS = d.RateLimit.PrincipalRPS
 	}
 	if cfg.API.RateLimit.PrincipalBurst <= 0 {
-		cfg.API.RateLimit.PrincipalBurst = 200
+		cfg.API.RateLimit.PrincipalBurst = d.RateLimit.PrincipalBurst
 	}
+}
+
+func applyAPIPolicyDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.RateLimit.AgentRPS <= 0 {
-		cfg.API.RateLimit.AgentRPS = 60
+		cfg.API.RateLimit.AgentRPS = d.RateLimit.AgentRPS
 	}
 	if cfg.API.RateLimit.AgentBurst <= 0 {
-		cfg.API.RateLimit.AgentBurst = 120
+		cfg.API.RateLimit.AgentBurst = d.RateLimit.AgentBurst
 	}
 	if cfg.API.RateLimit.RetryAfterSeconds <= 0 {
-		cfg.API.RateLimit.RetryAfterSeconds = 1
+		cfg.API.RateLimit.RetryAfterSeconds = d.RateLimit.RetryAfterSeconds
 	}
+	applyAPIPagingAndMiscDefaults(cfg, d)
+}
+
+func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.Page.DefaultLimit <= 0 {
-		cfg.API.Page.DefaultLimit = 50
+		cfg.API.Page.DefaultLimit = d.Page.DefaultLimit
 	}
 	if cfg.API.Page.MaxLimit <= 0 {
-		cfg.API.Page.MaxLimit = 200
+		cfg.API.Page.MaxLimit = d.Page.MaxLimit
 	}
 	if v := os.Getenv("API_PAGE_CURSOR_SECRET"); v != "" {
 		cfg.API.Page.CursorSecret = v
 	}
 	if strings.TrimSpace(cfg.API.Page.CursorSecret) == "" {
-		cfg.API.Page.CursorSecret = "idp-dev-cursor-hmac-secret-override-in-prod"
+		cfg.API.Page.CursorSecret = d.Page.CursorSecret
 	}
 	if cfg.API.Batch.MaxItems <= 0 {
-		cfg.API.Batch.MaxItems = 100
+		cfg.API.Batch.MaxItems = d.Batch.MaxItems
 	}
 	if cfg.API.Errors.MaxItems <= 0 {
-		cfg.API.Errors.MaxItems = 50
+		cfg.API.Errors.MaxItems = d.Errors.MaxItems
 	}
 	if cfg.API.TX.RetryBudget <= 0 {
-		cfg.API.TX.RetryBudget = 3
+		cfg.API.TX.RetryBudget = d.TX.RetryBudget
 	}
 	if cfg.API.Plan.TTLSeconds <= 0 {
-		cfg.API.Plan.TTLSeconds = 900
+		cfg.API.Plan.TTLSeconds = d.Plan.TTLSeconds
 	}
 }
 
@@ -647,6 +664,12 @@ func validateConfig(cfg *AppConfig) error {
 
 	if strings.TrimSpace(cfg.ArgoCD.Endpoint) == "" {
 		return fmt.Errorf("argocd endpoint must not be empty")
+	}
+
+	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if (envLower == "production" || envLower == "staging") &&
+		(strings.TrimSpace(cfg.API.Page.CursorSecret) == "" || cfg.API.Page.CursorSecret == defaultPageCursorSecret) {
+		return fmt.Errorf("api.page.cursor_secret must be overridden via API_PAGE_CURSOR_SECRET in %s", envLower)
 	}
 
 	return nil
