@@ -88,3 +88,34 @@
 - **Consequences:**
   - Zero fail-open paths on DR fencing or telemetry unavailability (`EC-01`, `P0-12`).
   - Observability unified across OTel client spans, Prometheus alerts (`deploy/k8s/base/observability/prometheus/rules/deployment-strategies.rules.yaml`), and Grafana (`deploy/k8s/base/observability/grafana/dashboards/deployment-strategies.json`).
+
+---
+
+## ADR-003: Hardened PromQL HTTP Transport, `context.yml` Parity, & Contract Compliance (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#132`, `#134`, Commits `da816c0`, `5be28aa`, `2091d9f`)
+- **Context:** `PrometheusAnalysisAdapter` needed unified redirect-blocked HTTP client wiring (`resilience.NewHTTPClient`), `context.yml` required DB entity parity (`DC-10`/`11`/`12`/`18`), and rollout workflow/adapter functions required `<=30L`/`<=5p` compliance.
+- **Decision:**
+  1. Construct PromQL query clients in `prometheus_analysis.adapter.go` via `resilience.NewHTTPClient` (`5be28aa`).
+  2. Refactor `deployment-strategies.service.go`, `argo_rollouts.adapter.go`, `mesh_traffic.adapter.go`, `postgres_repository.adapter.go`, and `deployment-strategies.workflow.go` to strict `<=30L`/`<=5p` helper boundaries (`2091d9f`).
+  3. Synchronize `src/features/deployment-strategies/context.yml` entities (`da816c0`).
+- **Consequences:** Canary metric verification and progressive traffic shifting operate under uniform timeout/redirect/size invariants.
+
+---
+
+## Appendix A: Runtime Call Stacks
+
+### A.1 Progressive Rollout Plan & Execution Stack (`POST /api/v1/deployment-strategies/{plans|rollouts}`)
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      └─► DeploymentStrategiesRouter.RegisterRoutes(mux) [deployment-strategies.router.go]
+           ├─► RBACMiddleware.RequirePermission(..., authz.ActionWrite|Read)
+           └─► IdempotencyMiddleware.WrapRequired -> DeploymentStrategiesHandler (HandleCreatePlan / HandleStartRollout / HandleGetRollout)
+                └─► DeploymentStrategiesService.StartRollout -> validateAndCheckActive [deployment-strategies.service.go]
+                     ├─► deployment__dr.bridge.go -> disasterrecovery.DRBridgeProvider (Fail-Closed DR Fencing Check)
+                     ├─► ArgoRolloutsAdapter (client-go Server-Side Apply)
+                     ├─► MeshTrafficAdapter (Istio VirtualService / HTTPRoute Traffic Shift)
+                     ├─► PrometheusAnalysisAdapter (resilience.NewHTTPClient PromQL Gate)
+                     └─► PostgresRepositoryAdapter (rollout_plans / rollout_executions)
+```

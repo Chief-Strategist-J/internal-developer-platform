@@ -125,3 +125,21 @@ flowchart TD
     
     HEAL --> LIVE
 ```
+
+---
+
+## 3. End-to-End Runtime Call Stack & Task Lease / Outbox Relay
+
+```mermaid
+flowchart TD
+    REQ["HTTP /api/v1/gitops/* (Sync / Fleet / Secrets)"] --> CC["ContractChain (415 / RateLimit / MaxBytesReader)"]
+    CC --> RBAC["RBACMiddleware"]
+    RBAC --> IDEM["IdempotencyMiddleware"]
+    IDEM --> HDL["GitOpsReconciliationHandler"]
+    HDL --> SVC["GitOpsReconciliationService"]
+    SVC --> LEASE["taskLeasePortAdapter (src/app/bridges/gitops__rbac.bridge.go)"]
+    SVC --> SEC["ConfigurableSecretAdapter (ValidateSecretManifest)"]
+    SVC --> ARGO["ArgoCDClientAdapter (Sync / Drift Check)"]
+    SVC --> PG["PostgresGitOpsRepositoryAdapter + PostgresOutboxAdapter"]
+    LIFE["GitOpsOutboxRelayLifecycle (instrument.Launch)"] --> PG
+```

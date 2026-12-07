@@ -69,3 +69,17 @@ stateDiagram-v2
     CPU_STABILIZATION --> SCALE_DOWN_COOLING: Backlog Drained (5-min Stabilize)
     SCALE_DOWN_COOLING --> MIN_FLOOR: Replicas Return to minReplicas (Never 0 in Prod)
 ```
+
+---
+
+## End-to-End Runtime Call Stack (`POST /api/v1/autoscaling/evaluate-plan`)
+
+```mermaid
+flowchart LR
+    REQ["POST /api/v1/autoscaling/evaluate-plan"] --> CC["ContractChain (415 / 406 / MaxBytesReader)"]
+    CC --> RBAC["RBACMiddleware (ActionWrite)"]
+    RBAC --> IDEM["IdempotencyMiddleware.WrapRequired"]
+    IDEM --> HDL["AutoscalingHandler.HandleEvaluatePlan"]
+    HDL --> SVC["AutoscalingService.EvaluatePlan (AS-INV-01..23)"]
+    SVC --> OUT["contracts.Evaluation (Safe Replacements / Blockers)"]
+```

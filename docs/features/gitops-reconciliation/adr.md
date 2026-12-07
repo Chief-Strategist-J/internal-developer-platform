@@ -81,3 +81,41 @@ flowchart LR
     S -->|Degraded| H2["HALT"]
     P1 -->|Degraded| H3["HALT"]
 ```
+
+---
+
+## ADR-003: Managed Outbox Relay (`instrument.Launch`), Query & Size Compliance, & `context.yml` Parity (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#132`, `#134`, Commits `da816c0`, `5be28aa`, `07ac417`)
+- **Context:** `GitOpsOutboxRelayLifecycle` needed panic-safe context-aware goroutine launching (`OB-50`), while `gitops-reconciliation` handlers, services, ArgoCD/secret/outbox/Postgres adapters, and `context.yml` entities required strict contract compliance (`<=30L`, `<=5p`, typed queries, `DC-10`/`11`/`12`/`18`).
+- **Decision:**
+  1. Launch `GitOpsOutboxRelayLifecycle` exclusively via `instrument.Launch` (`gitops-reconciliation.outbox-relay.lifecycle.go`, `5be28aa`).
+  2. Refactor `GitOpsReconciliationRouter`, `GitOpsReconciliationHandler`, `GitOpsReconciliationService` (`prepareSyncExecution`, `runSyncLifecycle`), `ArgoCDClientAdapter`, `PostgresOutboxAdapter`, `PostgresGitOpsRepositoryAdapter`, and `ConfigurableSecretAdapter` to `<=30L`/`<=5p` (`07ac417`).
+  3. Synchronize `src/features/gitops-reconciliation/context.yml` schema entities (`da816c0`).
+- **Consequences:** Fleet wave rollouts, outbox event relays, and secret mechanism validation conform to platform concurrency, security, and query contracts.
+
+---
+
+## Appendix A: Runtime Call Stacks
+
+### A.1 Sync / Fleet Rollout / Secret Mechanism Call Stack
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      └─► GitOpsReconciliationRouter.RegisterRoutes(mux) [gitops-reconciliation.router.go]
+           ├─► RBACMiddleware.RequirePermission -> [Mutations] IdempotencyMiddleware
+           └─► GitOpsReconciliationHandler (TriggerSync / ExecuteFleetRollout / ValidateSecretManifest / ConfigureSecretMechanism)
+                └─► GitOpsReconciliationService [gitops-reconciliation.service.go]
+                     ├─► taskLeasePortAdapter (gitops__rbac.bridge.go -> Task Execution Lease Guard)
+                     ├─► ConfigurableSecretAdapter [gitops-reconciliation.secret.adapter.go]
+                     ├─► ArgoCDClientAdapter [gitops-reconciliation.argocd.adapter.go]
+                     ├─► PostgresOutboxAdapter -> gitops_reconciliation outbox
+                     └─► PostgresGitOpsRepositoryAdapter (gitops_reconciliations)
+```
+
+### A.2 Outbox Relay Worker Call Stack
+
+```text
+startAppWorkers [src/main.go] -> GitOpsOutboxRelayLifecycle.Start(ctx) [gitops-reconciliation.outbox-relay.lifecycle.go]
+ └─► instrument.Launch -> poll PostgresOutboxAdapter -> Publish Domain Events
+```
