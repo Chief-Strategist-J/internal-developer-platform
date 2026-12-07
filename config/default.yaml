@@ -111,6 +111,9 @@ environment_management:
   github_owner: ""
   github_repo: ""
   github_base_branch: "main"
+  github_app_id: ""
+  github_app_installation_id: ""
+  github_app_private_key_pem: ""
   gitlab_project_id: ""
   cloud_build_project_id: ""
   wif_audience: ""
@@ -122,6 +125,71 @@ environment_management:
   cloud_dns_project_id: ""
   iap_backend_service: ""
   service_accounts: {}
+  bootstrap_profiles:
+    dual:
+      - account_id: "sa-env-reader"
+        display_name: "IDP Environment Posture & Audit Reader"
+        roles:
+          - "roles/viewer"
+          - "roles/iam.securityReviewer"
+          - "roles/cloudasset.viewer"
+          - "roles/logging.viewer"
+          - "roles/storage.objectViewer"
+        role_keys: ["verifier", "logging"]
+      - account_id: "sa-env-provisioner"
+        display_name: "IDP Environment Provisioner"
+        roles:
+          - "roles/resourcemanager.projectCreator"
+          - "roles/serviceusage.serviceUsageAdmin"
+          - "roles/billing.user"
+          - "roles/resourcemanager.projectIamAdmin"
+          - "roles/compute.xpnAdmin"
+          - "roles/accesscontextmanager.policyAdmin"
+          - "roles/cloudkms.admin"
+          - "roles/container.admin"
+          - "roles/dns.admin"
+          - "roles/iap.admin"
+          - "roles/logging.configWriter"
+          - "roles/privilegedaccessmanager.admin"
+          - "roles/storage.admin"
+        role_keys: ["project_factory", "iam_binder", "api_enabler", "network_attacher", "billing_linker", "perimeter_manager", "pam_manager"]
+    nine_role:
+      - account_id: "sa-project-factory"
+        display_name: "IDP Project Factory"
+        roles: ["roles/resourcemanager.projectCreator", "roles/cloudkms.admin", "roles/container.admin"]
+        role_keys: ["project_factory"]
+      - account_id: "sa-iam-binder"
+        display_name: "IDP IAM Binder"
+        roles: ["roles/resourcemanager.projectIamAdmin", "roles/iap.admin"]
+        role_keys: ["iam_binder"]
+      - account_id: "sa-api-enabler"
+        display_name: "IDP Service Usage Enabler"
+        roles: ["roles/serviceusage.serviceUsageAdmin"]
+        role_keys: ["api_enabler"]
+      - account_id: "sa-network-attacher"
+        display_name: "IDP Shared VPC & DNS Attacher"
+        roles: ["roles/compute.xpnAdmin", "roles/dns.admin"]
+        role_keys: ["network_attacher"]
+      - account_id: "sa-logging"
+        display_name: "IDP Audit Log Sink Admin"
+        roles: ["roles/logging.configWriter"]
+        role_keys: ["logging"]
+      - account_id: "sa-verifier"
+        display_name: "IDP Posture Verifier"
+        roles: ["roles/viewer", "roles/iam.securityReviewer", "roles/cloudasset.viewer", "roles/storage.objectViewer"]
+        role_keys: ["verifier"]
+      - account_id: "sa-billing-linker"
+        display_name: "IDP Billing Linker"
+        roles: ["roles/billing.user"]
+        role_keys: ["billing_linker"]
+      - account_id: "sa-perimeter-manager"
+        display_name: "IDP VPC-SC Perimeter Manager"
+        roles: ["roles/accesscontextmanager.policyAdmin"]
+        role_keys: ["perimeter_manager"]
+      - account_id: "sa-pam-manager"
+        display_name: "IDP PAM Grant Manager"
+        roles: ["roles/privilegedaccessmanager.admin"]
+        role_keys: ["pam_manager"]
   bearer_token: ""
 
 endpoints:
