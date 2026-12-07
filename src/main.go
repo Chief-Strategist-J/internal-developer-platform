@@ -153,7 +153,10 @@ func buildDeliveryModules(deps chassis.Dependencies, resCfg resilience.Resilienc
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
 		DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 	})
-	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
+	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
+		RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
 }
 
 func buildOrchestratorModule(deps chassis.Dependencies, resCfg resilience.ResilienceConfig, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) {

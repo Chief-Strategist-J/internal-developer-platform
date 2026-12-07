@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
@@ -30,6 +31,7 @@ import (
 type EnvironmentRegistryService struct {
 	repo         ports.EnvironmentRegistryRepositoryPort
 	controlPlane ports.ControlPlanePort
+	billing      ports.TenantBillingPort
 	clock        ports.ClockPort
 	ids          ports.IDGeneratorPort
 	settings     contracts.RegistrySettings
@@ -52,6 +54,10 @@ func NewEnvironmentRegistryServiceWithDeps(repo ports.EnvironmentRegistryReposit
 		ids = adapters.UUIDGenerator{}
 	}
 	return &EnvironmentRegistryService{repo: repo, controlPlane: cp, clock: clock, ids: ids, settings: settings}
+}
+
+func (s *EnvironmentRegistryService) SetBillingPort(billing ports.TenantBillingPort) {
+	s.billing = billing
 }
 
 func (s *EnvironmentRegistryService) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) (contracts.EnvironmentClass, error) {
@@ -218,21 +224,51 @@ func (s *EnvironmentRegistryService) checkEnvPreconditions(ctx context.Context, 
 	return nil
 }
 
+func (s *EnvironmentRegistryService) resolveExpectedBilling(ctx context.Context, tenantRef string) (string, string) {
+	if s.billing == nil {
+		return "", ""
+	}
+	acct, err := s.billing.ResolveTenantBillingAccount(ctx, tenantRef)
+	if err != nil {
+		return "", "tenant_billing_lookup_failed:" + err.Error()
+	}
+	acct = strings.TrimSpace(acct)
+	if acct == "" {
+		return "", "tenant_billing_account_missing"
+	}
+	return acct, ""
+}
+
+func (s *EnvironmentRegistryService) resolveAdoptionAudit(ctx context.Context, req contracts.CreateEnvironmentRequest, plan contracts.EnvironmentPlan, expectedFolder, expectedBilling string) (*contracts.AdoptionAuditInput, []string) {
+	auditIn := req.AdoptionAudit
+	if auditIn == nil && s.controlPlane != nil && len(plan.Regions) > 0 {
+		fetched, aErr := s.controlPlane.AuditProject(ctx, plan.ProjectIDs[plan.Regions[0]], expectedFolder, expectedBilling)
+		if aErr != nil {
+			return nil, []string{"adoption_audit_failed:" + aErr.Error()}
+		}
+		auditIn = &fetched
+	}
+	if auditIn != nil && expectedBilling != "" && strings.TrimSpace(auditIn.ExpectedBillingID) == "" {
+		auditIn.ExpectedBillingID = expectedBilling
+	}
+	return auditIn, nil
+}
+
 func (s *EnvironmentRegistryService) evaluateInitialEnvState(ctx context.Context, req contracts.CreateEnvironmentRequest, plan contracts.EnvironmentPlan) (contracts.EnvironmentState, []string, error) {
 	if req.Mode != contracts.EnvironmentModeAdopt {
-		return contracts.EnvironmentStateReady, nil, nil
+		return contracts.EnvironmentStateProvisioning, nil, nil
 	}
 	envClass, err := s.repo.GetEnvClass(ctx, plan.ClassRef)
 	if err != nil {
 		return "", nil, err
 	}
-	auditIn := req.AdoptionAudit
-	if auditIn == nil && s.controlPlane != nil && len(plan.Regions) > 0 {
-		fetched, aErr := s.controlPlane.AuditProject(ctx, plan.ProjectIDs[plan.Regions[0]], envClass.FolderID, req.TenantRef)
-		if aErr != nil {
-			return contracts.EnvironmentStateAdoptionBlocked, []string{"adoption_audit_failed:" + aErr.Error()}, nil
-		}
-		auditIn = &fetched
+	expectedBilling, billErrReason := s.resolveExpectedBilling(ctx, req.TenantRef)
+	if billErrReason != "" {
+		return contracts.EnvironmentStateAdoptionBlocked, []string{billErrReason}, nil
+	}
+	auditIn, blocked := s.resolveAdoptionAudit(ctx, req, plan, envClass.FolderID, expectedBilling)
+	if len(blocked) > 0 {
+		return contracts.EnvironmentStateAdoptionBlocked, blocked, nil
 	}
 	if auditIn == nil {
 		return contracts.EnvironmentStateAdopting, []string{"quarantine_audit_pending"}, nil
@@ -244,26 +280,59 @@ func (s *EnvironmentRegistryService) evaluateInitialEnvState(ctx context.Context
 	if len(findings) > 0 {
 		return contracts.EnvironmentStateAdoptionBlocked, findings, nil
 	}
-	return contracts.EnvironmentStateReady, nil, nil
+	return contracts.EnvironmentStateProvisioning, nil, nil
 }
 
 func (s *EnvironmentRegistryService) finalizeProvisionAndLedger(ctx context.Context, env contracts.Environment) (contracts.Environment, error) {
-	prURL := ""
-	if s.controlPlane != nil && env.State == contracts.EnvironmentStateReady {
-		url, ok := s.provisionWithControlPlane(ctx, &env)
-		prURL = url
-		if !ok {
-			_ = s.repo.SaveEnvironment(ctx, env)
-		}
+	steps := workflows.BuildStaticProvisionWorkflowSteps(env.Mode)
+	firstStep, lastStep := steps[0].ID, steps[len(steps)-1].ID
+	op := s.newOperationEntry(env, "", firstStep, string(env.State))
+	if env.State != contracts.EnvironmentStateProvisioning {
+		_ = s.repo.SaveOperation(ctx, op)
+		return env, nil
 	}
-	_ = s.recordLedgerAndOutbox(ctx, env, prURL)
-	if env.State == contracts.EnvironmentStateReady && s.controlPlane != nil {
-		_, _ = s.VerifyEnvironmentPosture(ctx, env.EnvUID, nil)
-		refreshed, err := s.repo.GetEnvironment(ctx, env.EnvUID)
-		if err == nil {
-			return refreshed, nil
-		}
+	_ = s.repo.SaveOperation(ctx, op)
+	if s.controlPlane == nil {
+		return env, nil
 	}
+	return s.completeProvisioningLifecycle(ctx, env, op, lastStep)
+}
+
+func (s *EnvironmentRegistryService) completeProvisioningLifecycle(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry, lastStep string) (contracts.Environment, error) {
+	prURL, ok := s.provisionWithControlPlane(ctx, &env)
+	op.ExternalOpName = prURL
+	op.Step = lastStep
+	op.UpdatedAt = s.clock.Now()
+	if !ok {
+		return s.failProvisioningLifecycle(ctx, env, op, "")
+	}
+	rep, vErr := s.VerifyEnvironmentPosture(ctx, env.EnvUID, nil)
+	refreshed, gErr := s.repo.GetEnvironment(ctx, env.EnvUID)
+	if gErr == nil {
+		env = refreshed
+	}
+	if vErr != nil || !rep.Passed {
+		errMsg := ""
+		if vErr != nil {
+			errMsg = vErr.Error()
+			env.AuditFindings = append(env.AuditFindings, "posture_verify:"+errMsg)
+		}
+		return s.failProvisioningLifecycle(ctx, env, op, errMsg)
+	}
+	op.Status = string(env.State)
+	_ = s.repo.SaveOperation(ctx, op)
+	_ = s.emitProvisionedOutbox(ctx, env)
+	return env, nil
+}
+
+func (s *EnvironmentRegistryService) failProvisioningLifecycle(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry, errMsg string) (contracts.Environment, error) {
+	env.State = contracts.EnvironmentStateFailedNeedsHuman
+	env.UpdatedAt = s.clock.Now()
+	_ = s.repo.SaveEnvironment(ctx, env)
+	op.Status = string(env.State)
+	op.ErrorMessage = errMsg
+	op.UpdatedAt = s.clock.Now()
+	_ = s.repo.SaveOperation(ctx, op)
 	return env, nil
 }
 
@@ -312,15 +381,16 @@ func (s *EnvironmentRegistryService) buildNewEnvironment(req contracts.CreateEnv
 	}
 }
 
-func (s *EnvironmentRegistryService) recordLedgerAndOutbox(ctx context.Context, env contracts.Environment, extOp string) error {
-	steps := workflows.BuildStaticProvisionWorkflowSteps(env.Mode)
-	lastStep := steps[len(steps)-1].ID
+func (s *EnvironmentRegistryService) newOperationEntry(env contracts.Environment, extOp, step, status string) contracts.OperationLedgerEntry {
 	now := s.clock.Now()
-	_ = s.repo.SaveOperation(ctx, contracts.OperationLedgerEntry{
+	return contracts.OperationLedgerEntry{
 		ID: s.ids.NewID(), EnvUID: env.EnvUID, TenantRef: env.TenantRef,
 		IdempotencyKey: "env-create:" + env.EnvUID, OperationType: string(env.Mode),
-		ExternalOpName: extOp, Step: lastStep, Status: string(env.State), CreatedAt: now, UpdatedAt: now,
-	})
+		ExternalOpName: extOp, Step: step, Status: status, CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func (s *EnvironmentRegistryService) emitProvisionedOutbox(ctx context.Context, env contracts.Environment) error {
 	if env.State != contracts.EnvironmentStateReady {
 		return nil
 	}
@@ -499,18 +569,18 @@ func (s *EnvironmentRegistryService) provisionPreviewEnv(ctx context.Context, re
 	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
-	preview := s.buildPreviewRecord(req, env.EnvUID, ttl, reapAt, now)
+	preview := s.buildPreviewRecord(req, env, ttl, reapAt, now)
 	if err := s.repo.SavePreview(ctx, preview); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
 	return preview, nil
 }
 
-func (s *EnvironmentRegistryService) buildPreviewRecord(req contracts.CreatePreviewRequest, envUID string, ttl int64, reapAt, now time.Time) contracts.EphemeralPreview {
+func (s *EnvironmentRegistryService) buildPreviewRecord(req contracts.CreatePreviewRequest, env contracts.Environment, ttl int64, reapAt, now time.Time) contracts.EphemeralPreview {
 	return contracts.EphemeralPreview{
 		ID: s.ids.NewID(), TenantRef: req.TenantRef, AppRef: req.AppRef, PRRef: req.PRRef,
-		EnvUID: envUID, Namespace: "preview-" + req.PRRef, DNSRecord: req.PRRef + "." + req.AppRef + ".preview.internal",
-		TTLSeconds: ttl, ReapAt: reapAt, State: contracts.EnvironmentStateReady, CreatedAt: now, UpdatedAt: now,
+		EnvUID: env.EnvUID, Namespace: "preview-" + req.PRRef, DNSRecord: req.PRRef + "." + req.AppRef + ".preview.internal",
+		TTLSeconds: ttl, ReapAt: reapAt, State: env.State, CreatedAt: now, UpdatedAt: now,
 	}
 }
 
@@ -951,6 +1021,11 @@ func (s *EnvironmentRegistryService) VerifyEnvironmentPosture(ctx context.Contex
 	violations := rules.EvaluatePostureBaseline(checkIn)
 	report := contracts.PostureReport{EnvUID: envUID, Passed: len(violations) == 0, Violations: violations, VerifiedAt: s.clock.Now()}
 	env.PostureStatus = "VERIFIED"
+	if report.Passed && env.State == contracts.EnvironmentStateProvisioning {
+		if next, tErr := machines.TransitionEnvironmentState(env.State, contracts.EnvironmentStateReady); tErr == nil {
+			env.State = next
+		}
+	}
 	if !report.Passed {
 		env.State = contracts.EnvironmentStateFailedNeedsHuman
 		env.PostureStatus = "FAILED"
@@ -990,6 +1065,35 @@ func (s *EnvironmentRegistryService) RenderEnvironmentConfig(ctx context.Context
 		return contracts.ConfigRenderResult{}, err
 	}
 	return rules.ResolveAndGuardConfig(env, req, otherLiterals, allowedTargets)
+}
+
+func (s *EnvironmentRegistryService) BuildDownloadConfigBundle(ctx context.Context, envUID string) (contracts.DownloadConfigBundle, error) {
+	env, err := s.repo.GetEnvironment(ctx, envUID)
+	if err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	tfCfg, err := s.RenderEnvironmentTerraform(ctx, envUID)
+	if err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	allEnvs, err := s.repo.ListEnvironments(ctx, "")
+	if err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	otherLiterals := collectOtherEnvProjectLiterals(envUID, allEnvs)
+	allowedTargets, err := s.collectActiveFlowTargetLiterals(ctx, envUID, allEnvs)
+	if err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	return rules.BuildDownloadConfigBundle(env, tfCfg, otherLiterals, allowedTargets)
+}
+
+func (s *EnvironmentRegistryService) GetPreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
+	return s.repo.GetPreview(ctx, id)
+}
+
+func (s *EnvironmentRegistryService) GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
+	return s.repo.GetFlow(ctx, id)
 }
 
 func collectOtherEnvProjectLiterals(envUID string, allEnvs []contracts.Environment) []string {

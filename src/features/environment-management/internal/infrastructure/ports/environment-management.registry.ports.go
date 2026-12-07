@@ -82,3 +82,11 @@ type ControlPlanePort interface {
 	PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error
 	RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error
 }
+
+type TenantBillingPort interface {
+	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+}
+
+type GitHostPort interface {
+	CommitAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error)
+}

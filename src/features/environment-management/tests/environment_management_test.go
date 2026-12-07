@@ -59,10 +59,15 @@ func TestEnvironmentManagementArchitecture_NoInlineCommentsOrCrossFeatureImports
 }
 
 func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
-	prov := adapters.NewMemoryProjectProvisionerAdapter()
+	prov := newMemoryProjectProvisionerAdapter()
 	prov.Existing["existing-proj-1"] = true
 
-	mod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{Provisioner: prov})
+	mod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
+		ProjectRepo:  newMemoryRepositoryAdapter(),
+		RegistryRepo: newMemoryRegistryAdapter(),
+		Provisioner:  prov,
+		ControlPlane: newMemoryControlPlaneAdapter(),
+	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
@@ -103,7 +108,9 @@ func TestEnvironmentManagementGCPHTTP_FailureInjectionAndKillSwitch(t *testing.T
 	}))
 	defer redirectSrv.Close()
 
+	eps := loadTestExternalEndpoints(t)
 	badAdapter := adapters.NewGCPHTTPProvisionerAdapter(redirectSrv.URL, redirectSrv.URL, redirectSrv.URL, "tok", 2*time.Second)
+	badAdapter.SetEndpoints(eps)
 	if err := badAdapter.CreateProject(context.Background(), "proj-1", "folders/1"); err == nil {
 		t.Fatal("expected HTTP redirect to be blocked per I-146")
 	}
@@ -121,6 +128,7 @@ func TestEnvironmentManagementGCPHTTP_FailureInjectionAndKillSwitch(t *testing.T
 	defer gcpSrv.Close()
 
 	adapter := adapters.NewGCPHTTPProvisionerAdapter(gcpSrv.URL, gcpSrv.URL, gcpSrv.URL, "tok", 2*time.Second)
+	adapter.SetEndpoints(eps)
 	if err := adapter.VerifyExistingProject(context.Background(), "proj-1"); err == nil {
 		t.Fatal("expected missing serviceusage.services.enable permission to fail with 403")
 	}

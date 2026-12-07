@@ -25,6 +25,8 @@ type CatalogLabelBridge interface {
 
 type CostBridgeProvider interface {
 	CheckAllocationRunExists(ctx context.Context, runID string) (bool, error)
+	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+	UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error
 }
 
 func NewModule(deps ModuleDeps) *CostAllocationModule {

@@ -157,3 +157,30 @@ func (s *CostAllocationService) GetRun(ctx context.Context, runID string) (contr
 			return run, nil
 		})
 }
+
+func (s *CostAllocationService) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
+	return observability.RunTraced(ctx, "cost_allocation.service.resolve_billing_account",
+		func(ctx context.Context) (string, error) {
+			if strings.TrimSpace(tenantID) == "" {
+				return "", errors.NewValidationError("tenant_id is required")
+			}
+			acct, err := s.repo.ResolveTenantBillingAccount(ctx, tenantID)
+			if err != nil {
+				return "", mapPortErrorToApplicationError(err)
+			}
+			return acct, nil
+		})
+}
+
+func (s *CostAllocationService) UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error {
+	return observability.WithSpan(ctx, "cost_allocation.service.upsert_billing_account",
+		func(ctx context.Context) error {
+			if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(billingAccountID) == "" {
+				return errors.NewValidationError("tenant_id and billing_account_id are required")
+			}
+			if err := s.repo.UpsertTenantBillingAccount(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(billingAccountID)); err != nil {
+				return mapPortErrorToApplicationError(err)
+			}
+			return nil
+		})
+}

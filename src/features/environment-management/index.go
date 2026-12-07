@@ -15,6 +15,10 @@ type EnvironmentBridgeProvider interface {
 	CountTenantProjects(ctx context.Context, tenantID string) (int, error)
 }
 
+type TenantBillingBridge interface {
+	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+}
+
 func NewModule(deps ModuleDeps) *EnvironmentManagementModule {
 	return BuildModule(deps)
 }

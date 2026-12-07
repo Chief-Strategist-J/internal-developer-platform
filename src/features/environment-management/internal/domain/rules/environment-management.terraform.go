@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
@@ -165,4 +166,102 @@ func ClassifyTerraformDrift(stack string, exitCode int, findings []string) contr
 		ActionRequired:   action,
 		Findings:         findings,
 	}
+}
+
+func BuildDownloadConfigBundle(env contracts.Environment, tfCfg TerraformRenderedConfig, otherLiterals, allowedTargets []string) (contracts.DownloadConfigBundle, error) {
+	files, secretRefs, err := buildDownloadFiles(env, tfCfg)
+	if err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	if err := guardDownloadFiles(files, otherLiterals, allowedTargets); err != nil {
+		return contracts.DownloadConfigBundle{}, err
+	}
+	return contracts.DownloadConfigBundle{
+		EnvUID:           env.EnvUID,
+		TenantRef:        env.TenantRef,
+		AppRef:           env.AppRef,
+		Mode:             string(env.Mode),
+		ConfigDigestHash: computeBundleDigest(files),
+		Files:            files,
+		SecretRefs:       secretRefs,
+	}, nil
+}
+
+func buildDownloadFiles(env contracts.Environment, tfCfg TerraformRenderedConfig) (map[string]string, map[string]string, error) {
+	tfBytes, err := json.MarshalIndent(tfCfg, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	tfvars := map[string]any{
+		"env_uid": env.EnvUID, "tenant_ref": env.TenantRef, "app_ref": env.AppRef,
+		"folder_id": tfCfg.FolderID, "perimeter_id": tfCfg.PerimeterID,
+		"stack_name": tfCfg.StackName, "project_ids": env.ProjectIDs, "regions": env.Regions,
+	}
+	varBytes, err := json.MarshalIndent(tfvars, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	secretRefs := buildEnvSecretRefs(env)
+	files := map[string]string{
+		"main.tf.json":             string(tfBytes) + "\n",
+		"terraform.auto.tfvars.json": string(varBytes) + "\n",
+		"k8s-namespace.yaml":       buildDownloadK8sYAML(env, tfCfg.ConfigDigestHash, secretRefs),
+	}
+	if len(tfCfg.ImportBlocks) > 0 {
+		impBytes, impErr := json.MarshalIndent(map[string]any{"import": tfCfg.ImportBlocks}, "", "  ")
+		if impErr != nil {
+			return nil, nil, impErr
+		}
+		files["import.tf.json"] = string(impBytes) + "\n"
+	}
+	return files, secretRefs, nil
+}
+
+func buildEnvSecretRefs(env contracts.Environment) map[string]string {
+	refs := make(map[string]string, len(env.ProjectIDs))
+	for region, pid := range env.ProjectIDs {
+		refs[region] = fmt.Sprintf("projects/%s/secrets/env-%s", pid, env.EnvUID)
+	}
+	return refs
+}
+
+func buildDownloadK8sYAML(env contracts.Environment, digest string, secretRefs map[string]string) string {
+	firstRef := ""
+	for _, region := range env.Regions {
+		if r, ok := secretRefs[region]; ok {
+			firstRef = r
+			break
+		}
+	}
+	return fmt.Sprintf("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: env-%s\n  labels:\n    env-uid: %s\n    tenant-ref: %s\n  annotations:\n    config-digest-sha256: %s\n    secret-store-path: %s\n", env.EnvUID, env.EnvUID, env.TenantRef, digest, firstRef)
+}
+
+func guardDownloadFiles(files map[string]string, otherLiterals, allowedTargets []string) error {
+	secretMarkers := []string{"BEGIN PRIVATE KEY", "client_secret", "password="}
+	for name, content := range files {
+		if matchesProtectedLiteral(content, otherLiterals, allowedTargets) {
+			return fmt.Errorf("%w: file=%s", ErrCrossEnvHardcoding, name)
+		}
+		for _, m := range secretMarkers {
+			if strings.Contains(content, m) {
+				return fmt.Errorf("%w: secret literal in %s", ErrUnresolvedTemplate, name)
+			}
+		}
+	}
+	return nil
+}
+
+func computeBundleDigest(files map[string]string) string {
+	names := make([]string, 0, len(files))
+	for k := range files {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, n := range names {
+		h.Write([]byte(n))
+		h.Write([]byte{0})
+		h.Write([]byte(files[n]))
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
