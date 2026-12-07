@@ -45,7 +45,34 @@ var (
 	ErrUnresolvedTemplate   = errors.New("unresolved configuration placeholder")
 	ErrCrossEnvHardcoding   = errors.New("configuration contains literal referencing another environment without active flow")
 	ErrRetentionRequired    = errors.New("retention decision required before retirement")
+	ErrDataClassRegionDeny  = errors.New("data classification restricted from requested region")
 )
+
+func ValidateDataClassesForRegions(dataClasses []string, regions []string) error {
+	for _, dc := range dataClasses {
+		low := strings.ToLower(strings.TrimSpace(dc))
+		if low == "eu-pii" || low == "gdpr" || low == "sovereign-eu" {
+			if !allRegionsHavePrefix(regions, "europe-") {
+				return fmt.Errorf("%w: %s requires europe-* region", ErrDataClassRegionDeny, dc)
+			}
+		}
+		if low == "fedramp" || low == "itar" || low == "us-sovereign" {
+			if !allRegionsHavePrefix(regions, "us-") {
+				return fmt.Errorf("%w: %s requires us-* region", ErrDataClassRegionDeny, dc)
+			}
+		}
+	}
+	return nil
+}
+
+func allRegionsHavePrefix(regions []string, prefix string) bool {
+	for _, r := range regions {
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r)), prefix) {
+			return false
+		}
+	}
+	return true
+}
 
 func ValidateRegionsSubset(requested []string, allowed []string) error {
 	if len(requested) == 0 {

@@ -100,6 +100,9 @@ func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
 		if _, err := l.svc.ExpireElapsedFlows(iterCtx, now); err != nil {
 			return err
 		}
+		if _, err := l.svc.PromoteSoakedFlows(iterCtx, now); err != nil {
+			return err
+		}
 		if now.Sub(l.lastDriftAt) >= l.driftInterval {
 			_, _ = l.svc.ScanAllEnvironmentsDrift(iterCtx)
 			l.lastDriftAt = now
@@ -122,7 +125,11 @@ func (l *PreviewReaperLifecycle) reapOrphanPreviewNamespaces(ctx context.Context
 		return err
 	}
 	for _, ns := range nsList.Items {
-		if l.shouldTeardownPreviewNS(ctx, ns.Labels["preview-id"]) {
+		previewID := ns.Labels["preview-id"]
+		if l.shouldTeardownPreviewNS(ctx, previewID) {
+			if previewID != "" {
+				l.svc.CleanupOrphanPreviewEdge(ctx, previewID)
+			}
 			l.teardownOrphanNamespace(ctx, ns.Name)
 		}
 	}

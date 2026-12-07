@@ -38,6 +38,13 @@ type GitLabGitHostAdapter struct {
 	baseBranch string
 }
 
+func resolveGitHostToken(cfg ControlPlaneHTTPConfig) string {
+	if tok := strings.TrimSpace(cfg.GitHostToken); tok != "" {
+		return tok
+	}
+	return strings.TrimSpace(cfg.BearerToken)
+}
+
 func NewGitHostAdapter(cfg ControlPlaneHTTPConfig, cp *ControlPlaneHTTPAdapter) ports.GitHostPort {
 	base := strings.TrimSpace(cfg.GitHubBaseBranch)
 	if base == "" {
@@ -102,7 +109,7 @@ func (g *GitHubGitHostAdapter) CommitAndOpenPR(ctx context.Context, stackName, b
 	}
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[struct{}, githubRefResp]{
 		integrationID: gitHostIntegrationID, op: "github_get_ref", method: http.MethodGet,
-		fullURL: getRefPath, dest: &ref,
+		fullURL: getRefPath, dest: &ref, tokenOverride: resolveGitHostToken(g.cp.cfg),
 	}); err != nil {
 		return "", err
 	}
@@ -120,6 +127,7 @@ func (g *GitHubGitHostAdapter) createBranchFileAndPR(ctx context.Context, spec g
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubCreateRefReq, struct{}]{
 		integrationID: gitHostIntegrationID, op: "github_create_ref", method: http.MethodPost,
 		fullURL: createRefPath, reqBody: &githubCreateRefReq{Ref: "refs/heads/" + spec.branchName, SHA: spec.baseSHA},
+		tokenOverride: resolveGitHostToken(g.cp.cfg),
 	}); err != nil {
 		return "", err
 	}
@@ -138,7 +146,7 @@ func (g *GitHubGitHostAdapter) putContentAndOpenPR(ctx context.Context, spec git
 	}
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubPutContentReq, struct{}]{
 		integrationID: gitHostIntegrationID, op: "github_put_contents", method: http.MethodPut,
-		fullURL: putPath, reqBody: &putReq,
+		fullURL: putPath, reqBody: &putReq, tokenOverride: resolveGitHostToken(g.cp.cfg),
 	}); err != nil {
 		return "", err
 	}
@@ -154,7 +162,7 @@ func (g *GitHubGitHostAdapter) openGitHubPullRequest(ctx context.Context, spec g
 	prReq := githubCreatePRReq{Title: "env: provision " + spec.stackName, Head: spec.branchName, Base: g.baseBranch}
 	err = callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubCreatePRReq, githubPRResp]{
 		integrationID: gitHostIntegrationID, op: "github_create_pull", method: http.MethodPost,
-		fullURL: pullPath, reqBody: &prReq, dest: &pr,
+		fullURL: pullPath, reqBody: &prReq, dest: &pr, tokenOverride: resolveGitHostToken(g.cp.cfg),
 	})
 	return pr.HTMLURL, err
 }
@@ -199,7 +207,7 @@ func (g *GitLabGitHostAdapter) CommitAndOpenPR(ctx context.Context, stackName, b
 	}
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[gitlabCommitReq, struct{}]{
 		integrationID: gitHostIntegrationID, op: "gitlab_commit", method: http.MethodPost,
-		fullURL: commitPath, reqBody: &commitReq,
+		fullURL: commitPath, reqBody: &commitReq, tokenOverride: resolveGitHostToken(g.cp.cfg),
 	}); err != nil {
 		return "", err
 	}
@@ -215,7 +223,7 @@ func (g *GitLabGitHostAdapter) openGitLabMR(ctx context.Context, escapedProj, st
 	mrReq := gitlabMRReq{SourceBranch: branchName, TargetBranch: g.baseBranch, Title: "env: provision " + stackName}
 	err = callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[gitlabMRReq, gitlabMRResp]{
 		integrationID: gitHostIntegrationID, op: "gitlab_create_mr", method: http.MethodPost,
-		fullURL: mrPath, reqBody: &mrReq, dest: &mr,
+		fullURL: mrPath, reqBody: &mrReq, dest: &mr, tokenOverride: resolveGitHostToken(g.cp.cfg),
 	})
 	return mr.WebURL, err
 }

@@ -76,6 +76,7 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	}
 	provisioner := buildProvisioner(deps)
 	cp := buildControlPlane(deps)
+	wireTokenProvider(provisioner, cp)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
@@ -119,6 +120,14 @@ func buildProvisioner(deps ModuleDeps) ports.GCPProjectProvisionerPort {
 		p.SetEndpoints(deps.Config.Endpoints.External["environment_management"])
 	}
 	return p
+}
+
+func wireTokenProvider(p ports.GCPProjectProvisionerPort, cp ports.ControlPlanePort) {
+	if concreteP, ok := p.(*adapters.GCPHTTPProvisionerAdapter); ok {
+		if concreteCP, ok := cp.(*adapters.ControlPlaneHTTPAdapter); ok {
+			concreteP.SetTokenProvider(concreteCP.TokenForSARole)
+		}
+	}
 }
 
 func resolveGCPEndpoints(deps ModuleDeps) (string, string, string, string, time.Duration) {
@@ -219,19 +228,20 @@ func resolveInfraClients(deps ModuleDeps) (*kubernetes.KubernetesClient, *argocd
 func mapControlPlaneConfig(cfg *config.AppConfig) adapters.ControlPlaneHTTPConfig {
 	em := cfg.EnvironmentManagement
 	return adapters.ControlPlaneHTTPConfig{
-		STSBaseURL: em.STSBaseURL, IAMCredentialsURL: em.IAMCredentialsBaseURL,
-		OrgPolicyBaseURL: em.OrgPolicyBaseURL, AccessContextBaseURL: em.AccessContextBaseURL,
-		ResourceManagerBaseURL: em.ResourceManagerBaseURL, CloudBillingBaseURL: em.CloudBillingBaseURL,
-		PAMBaseURL: em.PAMBaseURL, AssetInventoryBaseURL: em.AssetInventoryBaseURL,
-		IAMDenyBaseURL: em.IAMDenyBaseURL, ComputeBaseURL: em.ComputeBaseURL,
-		LoggingBaseURL: em.LoggingBaseURL, IAMBaseURL: em.IAMBaseURL,
-		GitHostBaseURL: em.GitHostBaseURL, CIRunnerBaseURL: em.CIRunnerBaseURL,
-		GitProvider: em.GitProvider, GitHubOwner: em.GitHubOwner,
-		GitHubRepo: em.GitHubRepo, GitHubBaseBranch: em.GitHubBaseBranch,
+		STSBaseURL: em.STSBaseURL, IAMCredentialsURL: em.IAMCredentialsBaseURL, MetadataServerBaseURL: em.MetadataServerBaseURL,
+		OrgPolicyBaseURL: em.OrgPolicyBaseURL, AccessContextBaseURL: em.AccessContextBaseURL, GCSBaseURL: em.GCSBaseURL,
+		ResourceManagerBaseURL: em.ResourceManagerBaseURL, CloudBillingBaseURL: em.CloudBillingBaseURL, KMSBaseURL: em.KMSBaseURL,
+		PAMBaseURL: em.PAMBaseURL, AssetInventoryBaseURL: em.AssetInventoryBaseURL, GKEBaseURL: em.GKEBaseURL,
+		IAMDenyBaseURL: em.IAMDenyBaseURL, ComputeBaseURL: em.ComputeBaseURL, CloudDNSBaseURL: em.CloudDNSBaseURL,
+		LoggingBaseURL: em.LoggingBaseURL, IAMBaseURL: em.IAMBaseURL, IAPBaseURL: em.IAPBaseURL,
+		GitHostBaseURL: em.GitHostBaseURL, CIRunnerBaseURL: em.CIRunnerBaseURL, GitProvider: em.GitProvider,
+		GitHubOwner: em.GitHubOwner, GitHubRepo: em.GitHubRepo, GitHubBaseBranch: em.GitHubBaseBranch,
 		GitLabProjectID: em.GitLabProjectID, CloudBuildProjectID: em.CloudBuildProjectID,
-		FailMode: em.ControlPlaneFailMode, BearerToken: em.BearerToken,
-		Endpoints: cfg.Endpoints.External["environment_management"],
-		Timeout:   time.Duration(em.ClientTimeoutSeconds) * time.Second,
+		WIFAudience: em.WIFAudience, RuntimeOIDCToken: em.RuntimeOIDCToken, GitHostToken: em.GitHostToken,
+		TFStateBucket: em.TFStateBucket, TFStateKMSKey: em.TFStateKMSKey, CloudDNSZone: em.CloudDNSZone,
+		CloudDNSProjectID: em.CloudDNSProjectID, IAPBackendService: em.IAPBackendService, ServiceAccounts: em.ServiceAccounts,
+		FailMode: em.ControlPlaneFailMode, BearerToken: em.BearerToken, TokenLifetimeSeconds: int64(em.TokenLifetimeSeconds),
+		Endpoints: cfg.Endpoints.External["environment_management"], Timeout: time.Duration(em.ClientTimeoutSeconds) * time.Second,
 	}
 }
 
@@ -248,6 +258,8 @@ func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
 	overrideInt64(&s.FlowWarnSeconds, em.FlowWarnSeconds)
 	overrideInt64(&s.PerimeterSoakSeconds, em.PerimeterSoakSeconds)
 	overrideInt64(&s.EmergencyReviewSeconds, em.EmergencyReviewSeconds)
+	s.TFStateBucket, s.TFStateKMSKey = em.TFStateBucket, em.TFStateKMSKey
+	s.IAPBackendService, s.CloudDNSZone, s.CloudDNSProjectID = em.IAPBackendService, em.CloudDNSZone, em.CloudDNSProjectID
 	if em.TenantDefaultQuota > 0 {
 		s.TenantDefaultQuota = em.TenantDefaultQuota
 	}

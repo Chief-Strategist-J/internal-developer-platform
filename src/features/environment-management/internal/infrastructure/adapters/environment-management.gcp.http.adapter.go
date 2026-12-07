@@ -44,6 +44,7 @@ type GCPHTTPProvisionerAdapter struct {
 	cloudBillingBaseURL    string
 	bearerToken            string
 	endpoints              map[string]string
+	tokenProvider          func(context.Context, string) (string, error)
 	client                 *http.Client
 	executor               *resilience.ResilienceExecutor
 	disabled               atomic.Bool
@@ -74,6 +75,10 @@ func (a *GCPHTTPProvisionerAdapter) SetEndpoints(endpoints map[string]string) {
 	}
 }
 
+func (a *GCPHTTPProvisionerAdapter) SetTokenProvider(fn func(context.Context, string) (string, error)) {
+	a.tokenProvider = fn
+}
+
 func (a *GCPHTTPProvisionerAdapter) endpointURL(baseURL, key string, args ...any) (string, error) {
 	path, err := resolveConfiguredEndpoint(a.endpoints, key, args...)
 	if err != nil {
@@ -95,6 +100,9 @@ type gcpHTTPCall struct {
 	method        string
 	fullURL       string
 	rawBody       []byte
+	saRole        string
+	tokenOverride string
+	headers       map[string]string
 }
 
 type gcpTypedSpec[Req any, Resp any] struct {
@@ -104,6 +112,9 @@ type gcpTypedSpec[Req any, Resp any] struct {
 	fullURL       string
 	reqBody       *Req
 	dest          *Resp
+	saRole        string
+	tokenOverride string
+	headers       map[string]string
 }
 
 func doGCPTypedJSON[Req any, Resp any](ctx context.Context, a *GCPHTTPProvisionerAdapter, spec gcpTypedSpec[Req, Resp]) error {
@@ -116,11 +127,9 @@ func doGCPTypedJSON[Req any, Resp any](ctx context.Context, a *GCPHTTPProvisione
 		rawBody = raw
 	}
 	payload, err := a.doJSON(ctx, gcpHTTPCall{
-		integrationID: spec.integrationID,
-		op:            spec.op,
-		method:        spec.method,
-		fullURL:       spec.fullURL,
-		rawBody:       rawBody,
+		integrationID: spec.integrationID, op: spec.op, method: spec.method,
+		fullURL: spec.fullURL, rawBody: rawBody, saRole: spec.saRole,
+		tokenOverride: spec.tokenOverride, headers: spec.headers,
 	})
 	if err != nil || spec.dest == nil || len(payload) == 0 {
 		return err
@@ -129,6 +138,16 @@ func doGCPTypedJSON[Req any, Resp any](ctx context.Context, a *GCPHTTPProvisione
 		return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + uErr.Error())
 	}
 	return nil
+}
+
+func (a *GCPHTTPProvisionerAdapter) resolveCallToken(ctx context.Context, call gcpHTTPCall) (string, error) {
+	if call.tokenOverride != "" {
+		return call.tokenOverride, nil
+	}
+	if a.tokenProvider != nil && call.saRole != "" {
+		return a.tokenProvider(ctx, call.saRole)
+	}
+	return a.bearerToken, nil
 }
 
 func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall) ([]byte, error) {
@@ -142,18 +161,26 @@ func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall
 		if strings.HasPrefix(call.fullURL, "/") || call.fullURL == "" {
 			return errors.NewDownstreamUnavailableError(call.integrationID + " endpoint not configured: fail-closed")
 		}
+		tok, tErr := a.resolveCallToken(spanCtx, call)
+		if tErr != nil {
+			return tErr
+		}
 		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, a.bearerToken, call)
+			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, tok, call)
 			out = res
 			return execErr
 		})
 	}, attribute.String("integration.id", call.integrationID))
+	recordGCPMetric(call, start, err)
+	return out, err
+}
+
+func recordGCPMetric(call gcpHTTPCall, start time.Time, err error) {
 	if err != nil {
 		observability.RecordIntegrationCall(call.integrationID, call.op, "error", "unavailable", time.Since(start))
-		return nil, err
+		return
 	}
 	observability.RecordIntegrationCall(call.integrationID, call.op, "success", "", time.Since(start))
-	return out, nil
 }
 
 func executeBoundedHTTPJSON(ctx context.Context, client *http.Client, token string, call gcpHTTPCall) ([]byte, error) {
@@ -183,6 +210,9 @@ func buildJSONRequest(ctx context.Context, token string, call gcpHTTPCall) (*htt
 	}
 	req.Header.Set("Content-Type", "application/json")
 	instrument.InjectHTTPHeaders(ctx, req.Header)
+	for k, v := range call.headers {
+		req.Header.Set(k, v)
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -240,7 +270,7 @@ func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID
 	var op gcpLROOp
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[createProjectReq, gcpLROOp]{
 		integrationID: resourceManagerIntegrationID, op: "create_project", method: http.MethodPost,
-		fullURL: createURL, reqBody: &body, dest: &op,
+		fullURL: createURL, reqBody: &body, dest: &op, saRole: constants.RoleSAProjectFactory,
 	}); err != nil {
 		return err
 	}
@@ -260,7 +290,7 @@ func (a *GCPHTTPProvisionerAdapter) WaitOperation(ctx context.Context, operation
 		var op gcpLROOp
 		if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, gcpLROOp]{
 			integrationID: resourceManagerIntegrationID, op: "poll_lro", method: http.MethodGet,
-			fullURL: pollURL, dest: &op,
+			fullURL: pollURL, dest: &op, saRole: constants.RoleSAProjectFactory,
 		}); err != nil {
 			return err
 		}
@@ -324,7 +354,7 @@ func (a *GCPHTTPProvisionerAdapter) trySetIAMBindingOnce(ctx context.Context, pr
 	var policy iamPolicyPayload
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
 		integrationID: resourceManagerIntegrationID, op: "get_iam_policy", method: http.MethodPost,
-		fullURL: getURL, reqBody: &iamReq, dest: &policy,
+		fullURL: getURL, reqBody: &iamReq, dest: &policy, saRole: constants.RoleSAIAMBinder,
 	}); err != nil {
 		return err
 	}
@@ -336,7 +366,7 @@ func (a *GCPHTTPProvisionerAdapter) trySetIAMBindingOnce(ctx context.Context, pr
 	setReq := iamSetPolicyReq{Policy: policy}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[iamSetPolicyReq, struct{}]{
 		integrationID: resourceManagerIntegrationID, op: "set_iam_policy", method: http.MethodPost,
-		fullURL: setURL, reqBody: &setReq,
+		fullURL: setURL, reqBody: &setReq, saRole: constants.RoleSAIAMBinder,
 	})
 }
 
@@ -346,7 +376,8 @@ func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, p
 		return uErr
 	}
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, struct{}]{
-		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet, fullURL: getURL,
+		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet,
+		fullURL: getURL, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -358,7 +389,7 @@ func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, p
 	var permResp testIAMPermissionsPayload
 	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[testIAMPermissionsPayload, testIAMPermissionsPayload]{
 		integrationID: resourceManagerIntegrationID, op: "test_iam_permissions", method: http.MethodPost,
-		fullURL: testURL, reqBody: &permReq, dest: &permResp,
+		fullURL: testURL, reqBody: &permReq, dest: &permResp, saRole: constants.RoleSAVerifier,
 	}); err != nil {
 		return err
 	}
@@ -379,7 +410,7 @@ func (a *GCPHTTPProvisionerAdapter) LinkBillingAccount(ctx context.Context, proj
 	}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[billingLinkReq, struct{}]{
 		integrationID: cloudBillingIntegrationID, op: "link_billing", method: http.MethodPut,
-		fullURL: billURL, reqBody: &body,
+		fullURL: billURL, reqBody: &body, saRole: constants.RoleSABillingLinker,
 	})
 }
 
@@ -391,6 +422,6 @@ func (a *GCPHTTPProvisionerAdapter) BatchEnableAPIs(ctx context.Context, project
 	body := batchEnableAPIsReq{ServiceIDs: apis}
 	return doGCPTypedJSON(ctx, a, gcpTypedSpec[batchEnableAPIsReq, struct{}]{
 		integrationID: serviceUsageIntegrationID, op: "batch_enable_apis", method: http.MethodPost,
-		fullURL: suURL, reqBody: &body,
+		fullURL: suURL, reqBody: &body, saRole: constants.RoleSAAPIEnabler,
 	})
 }

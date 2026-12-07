@@ -37,42 +37,83 @@ type TerraformImportBlock struct {
 	ID string `json:"id"`
 }
 
+type TerraformBackendGCS struct {
+	Bucket        string `json:"bucket"`
+	Prefix        string `json:"prefix"`
+	EncryptionKey string `json:"encryption_key,omitempty"`
+}
+
+type TerraformBackend struct {
+	GCS *TerraformBackendGCS `json:"gcs"`
+}
+
+type TerraformBlock struct {
+	RequiredVersion string           `json:"required_version"`
+	Backend         TerraformBackend `json:"backend"`
+}
+
+type GoogleProjectResource struct {
+	Name           string `json:"name"`
+	ProjectID      string `json:"project_id"`
+	FolderID       string `json:"folder_id"`
+	BillingAccount string `json:"billing_account,omitempty"`
+}
+
+type GoogleProjectServiceResource struct {
+	Project string `json:"project"`
+	Service string `json:"service"`
+}
+
+type GoogleSharedVPCResource struct {
+	HostProject    string `json:"host_project"`
+	ServiceProject string `json:"service_project"`
+}
+
+type GoogleIAMMemberResource struct {
+	Project string `json:"project"`
+	Role    string `json:"role"`
+	Member  string `json:"member"`
+}
+
+type TerraformGoogleResources struct {
+	GoogleProject         map[string]GoogleProjectResource        `json:"google_project"`
+	GoogleProjectService  map[string]GoogleProjectServiceResource `json:"google_project_service,omitempty"`
+	GoogleSharedVPC       map[string]GoogleSharedVPCResource      `json:"google_compute_shared_vpc_service_project,omitempty"`
+	GoogleProjectIAMMember map[string]GoogleIAMMemberResource     `json:"google_project_iam_member,omitempty"`
+}
+
 type TerraformRenderedConfig struct {
-	StackName        string                 `json:"stack_name"`
-	EnvUID           string                 `json:"env_uid"`
-	FolderID         string                 `json:"folder_id"`
-	PerimeterID      string                 `json:"perimeter_id"`
-	ProjectIDs       map[string]string      `json:"project_ids"`
-	AllowedRegions   []string               `json:"allowed_regions"`
-	SharedVPCHosts   map[string]string      `json:"shared_vpc_hosts"`
-	ActiveFlowCount  int                    `json:"active_flow_count"`
-	AdditiveIAMOnly  bool                   `json:"additive_iam_only"`
-	StateLocked      bool                   `json:"state_locked"`
-	StateEncrypted   bool                   `json:"state_encrypted"`
-	ImportBlocks     []TerraformImportBlock `json:"import_blocks,omitempty"`
-	ConfigDigestHash string                 `json:"config_digest_hash"`
+	StackName        string                    `json:"stack_name"`
+	EnvUID           string                    `json:"env_uid"`
+	FolderID         string                    `json:"folder_id"`
+	PerimeterID      string                    `json:"perimeter_id"`
+	ProjectIDs       map[string]string         `json:"project_ids"`
+	SubnetCIDRs      map[string]string         `json:"subnet_cidrs,omitempty"`
+	KMSKeys          map[string]string         `json:"kms_keys,omitempty"`
+	AllowedRegions   []string                  `json:"allowed_regions"`
+	SharedVPCHosts   map[string]string         `json:"shared_vpc_hosts"`
+	ActiveFlowCount  int                       `json:"active_flow_count"`
+	AdditiveIAMOnly  bool                      `json:"additive_iam_only"`
+	StateLocked      bool                      `json:"state_locked"`
+	StateEncrypted   bool                      `json:"state_encrypted"`
+	Terraform        TerraformBlock            `json:"terraform"`
+	Resources        TerraformGoogleResources  `json:"resource"`
+	ImportBlocks     []TerraformImportBlock    `json:"import_blocks,omitempty"`
+	ConfigDigestHash string                    `json:"config_digest_hash"`
 }
 
 func RenderTerraformConfig(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) (TerraformRenderedConfig, error) {
-	activeFlows := 0
-	for _, f := range flows {
-		if f.State == contracts.FlowStateActive {
-			activeFlows++
-		}
-	}
+	return RenderTerraformConfigWithSettings(env, class, flows, contracts.DefaultRegistrySettings())
+}
+
+func RenderTerraformConfigWithSettings(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow, settings contracts.RegistrySettings) (TerraformRenderedConfig, error) {
 	cfg := TerraformRenderedConfig{
-		StackName:       "env-" + env.EnvUID,
-		EnvUID:          env.EnvUID,
-		FolderID:        class.FolderID,
-		PerimeterID:     class.PerimeterID,
-		ProjectIDs:      env.ProjectIDs,
-		AllowedRegions:  env.Regions,
-		SharedVPCHosts:  class.SharedVPCHostByRegion,
-		ActiveFlowCount: activeFlows,
-		AdditiveIAMOnly: true,
-		StateLocked:     true,
-		StateEncrypted:  true,
-		ImportBlocks:    buildAdoptImportBlocks(env),
+		StackName: "env-" + env.EnvUID, EnvUID: env.EnvUID, FolderID: class.FolderID, PerimeterID: class.PerimeterID,
+		ProjectIDs: env.ProjectIDs, SubnetCIDRs: env.SubnetCIDRs, KMSKeys: env.KMSKeys, AllowedRegions: env.Regions,
+		SharedVPCHosts: class.SharedVPCHostByRegion, ActiveFlowCount: countActiveFlows(flows),
+		AdditiveIAMOnly: true, StateLocked: true, StateEncrypted: true,
+		Terraform: buildTerraformBlock(env, settings), Resources: buildGoogleResources(env, class, flows),
+		ImportBlocks: buildAdoptImportBlocks(env),
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -81,6 +122,72 @@ func RenderTerraformConfig(env contracts.Environment, class contracts.Environmen
 	sum := sha256.Sum256(raw)
 	cfg.ConfigDigestHash = "sha256:" + hex.EncodeToString(sum[:])
 	return cfg, nil
+}
+
+func countActiveFlows(flows []contracts.CrossEnvFlow) int {
+	n := 0
+	for _, f := range flows {
+		if f.State == contracts.FlowStateActive {
+			n++
+		}
+	}
+	return n
+}
+
+func buildTerraformBlock(env contracts.Environment, settings contracts.RegistrySettings) TerraformBlock {
+	bucket := strings.TrimSpace(settings.TFStateBucket)
+	if bucket == "" {
+		bucket = "idp-tfstate-" + env.TenantRef
+	}
+	kmsKey := strings.TrimSpace(settings.TFStateKMSKey)
+	if kmsKey == "" {
+		for _, r := range env.Regions {
+			if k := strings.TrimSpace(env.KMSKeys[r]); k != "" {
+				kmsKey = k
+				break
+			}
+		}
+	}
+	return TerraformBlock{
+		RequiredVersion: ">= 1.8.0",
+		Backend: TerraformBackend{
+			GCS: &TerraformBackendGCS{Bucket: bucket, Prefix: "envs/" + env.TenantRef + "/" + env.EnvUID, EncryptionKey: kmsKey},
+		},
+	}
+}
+
+func buildGoogleResources(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) TerraformGoogleResources {
+	res := TerraformGoogleResources{
+		GoogleProject:          make(map[string]GoogleProjectResource, len(env.ProjectIDs)),
+		GoogleProjectService:   make(map[string]GoogleProjectServiceResource),
+		GoogleSharedVPC:        make(map[string]GoogleSharedVPCResource),
+		GoogleProjectIAMMember: make(map[string]GoogleIAMMemberResource),
+	}
+	for region, pid := range env.ProjectIDs {
+		key := "env_" + strings.ReplaceAll(region, "-", "_")
+		res.GoogleProject[key] = GoogleProjectResource{Name: env.AppRef + "-" + region, ProjectID: pid, FolderID: class.FolderID}
+		res.GoogleProjectService[key+"_compute"] = GoogleProjectServiceResource{Project: pid, Service: "compute.googleapis.com"}
+		if host := class.SharedVPCHostByRegion[region]; host != "" {
+			res.GoogleSharedVPC[key] = GoogleSharedVPCResource{HostProject: host, ServiceProject: pid}
+		}
+	}
+	appendFlowIAMMembers(res.GoogleProjectIAMMember, env, flows)
+	return res
+}
+
+func appendFlowIAMMembers(dst map[string]GoogleIAMMemberResource, env contracts.Environment, flows []contracts.CrossEnvFlow) {
+	if wkID, ok := env.Identities["workload"]; ok && wkID != "" && len(env.Regions) > 0 {
+		dst["workload_viewer"] = GoogleIAMMemberResource{
+			Project: env.ProjectIDs[env.Regions[0]], Role: "roles/viewer", Member: "serviceAccount:" + wkID,
+		}
+	}
+	for idx, f := range flows {
+		if f.State == contracts.FlowStateActive && len(f.Identities) > 0 && len(env.Regions) > 0 {
+			dst[fmt.Sprintf("flow_%d", idx)] = GoogleIAMMemberResource{
+				Project: env.ProjectIDs[env.Regions[0]], Role: "roles/viewer", Member: f.Identities[0],
+			}
+		}
+	}
 }
 
 func buildAdoptImportBlocks(env contracts.Environment) []TerraformImportBlock {
@@ -187,15 +294,38 @@ func BuildDownloadConfigBundle(env contracts.Environment, tfCfg TerraformRendere
 	}, nil
 }
 
+type terraformHCLMainDoc struct {
+	Terraform TerraformBlock           `json:"terraform"`
+	Resource  TerraformGoogleResources `json:"resource"`
+}
+
+type terraformVarsDoc struct {
+	EnvUID      string            `json:"env_uid"`
+	TenantRef   string            `json:"tenant_ref"`
+	AppRef      string            `json:"app_ref"`
+	FolderID    string            `json:"folder_id"`
+	PerimeterID string            `json:"perimeter_id"`
+	StackName   string            `json:"stack_name"`
+	ProjectIDs  map[string]string `json:"project_ids"`
+	SubnetCIDRs map[string]string `json:"subnet_cidrs,omitempty"`
+	KMSKeys     map[string]string `json:"kms_keys,omitempty"`
+	Regions     []string          `json:"regions"`
+}
+
+type terraformImportDoc struct {
+	Import []TerraformImportBlock `json:"import"`
+}
+
 func buildDownloadFiles(env contracts.Environment, tfCfg TerraformRenderedConfig) (map[string]string, map[string]string, error) {
-	tfBytes, err := json.MarshalIndent(tfCfg, "", "  ")
+	mainDoc := terraformHCLMainDoc{Terraform: tfCfg.Terraform, Resource: tfCfg.Resources}
+	tfBytes, err := json.MarshalIndent(mainDoc, "", "  ")
 	if err != nil {
 		return nil, nil, err
 	}
-	tfvars := map[string]any{
-		"env_uid": env.EnvUID, "tenant_ref": env.TenantRef, "app_ref": env.AppRef,
-		"folder_id": tfCfg.FolderID, "perimeter_id": tfCfg.PerimeterID,
-		"stack_name": tfCfg.StackName, "project_ids": env.ProjectIDs, "regions": env.Regions,
+	tfvars := terraformVarsDoc{
+		EnvUID: env.EnvUID, TenantRef: env.TenantRef, AppRef: env.AppRef, FolderID: tfCfg.FolderID,
+		PerimeterID: tfCfg.PerimeterID, StackName: tfCfg.StackName, ProjectIDs: env.ProjectIDs,
+		SubnetCIDRs: env.SubnetCIDRs, KMSKeys: env.KMSKeys, Regions: env.Regions,
 	}
 	varBytes, err := json.MarshalIndent(tfvars, "", "  ")
 	if err != nil {
@@ -203,12 +333,12 @@ func buildDownloadFiles(env contracts.Environment, tfCfg TerraformRenderedConfig
 	}
 	secretRefs := buildEnvSecretRefs(env)
 	files := map[string]string{
-		"main.tf.json":             string(tfBytes) + "\n",
+		"main.tf.json":               string(tfBytes) + "\n",
 		"terraform.auto.tfvars.json": string(varBytes) + "\n",
-		"k8s-namespace.yaml":       buildDownloadK8sYAML(env, tfCfg.ConfigDigestHash, secretRefs),
+		"k8s-namespace.yaml":         buildDownloadK8sYAML(env, tfCfg.ConfigDigestHash, secretRefs),
 	}
 	if len(tfCfg.ImportBlocks) > 0 {
-		impBytes, impErr := json.MarshalIndent(map[string]any{"import": tfCfg.ImportBlocks}, "", "  ")
+		impBytes, impErr := json.MarshalIndent(terraformImportDoc{Import: tfCfg.ImportBlocks}, "", "  ")
 		if impErr != nil {
 			return nil, nil, impErr
 		}
