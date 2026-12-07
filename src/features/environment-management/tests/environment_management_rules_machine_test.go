@@ -121,6 +121,7 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 	cp := newMemoryControlPlaneAdapter()
 	settings := contracts.DefaultRegistrySettings()
 	settings.PromoSoakSeconds = 300
+	settings.PerimeterSoakSeconds = 0
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 
 	ttl := int64(1800)

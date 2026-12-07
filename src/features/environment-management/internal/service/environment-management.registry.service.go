@@ -134,6 +134,9 @@ func (s *EnvironmentRegistryService) PlanEnvironment(ctx context.Context, req co
 		if err := rules.ValidateRegionsSubset(req.Regions, envClass.AllowedRegions); err != nil {
 			return contracts.EnvironmentPlan{}, err
 		}
+		if err := rules.ValidateDataClassesForRegions(req.DataClasses, req.Regions); err != nil {
+			return contracts.EnvironmentPlan{}, err
+		}
 		projectIDs, err := s.allocatePlanProjectIDs(req, envClass)
 		if err != nil {
 			return contracts.EnvironmentPlan{}, err
@@ -190,6 +193,9 @@ func (s *EnvironmentRegistryService) CreateOrAdoptEnvironment(ctx context.Contex
 			return contracts.Environment{}, err
 		}
 		env := s.buildNewEnvironment(req, plan, state, findings)
+		if err := s.allocateEnvRegionCIDRs(ctx, &env); err != nil {
+			return contracts.Environment{}, err
+		}
 		if err := s.repo.SaveEnvironment(ctx, env); err != nil {
 			return contracts.Environment{}, err
 		}
@@ -355,7 +361,53 @@ func (s *EnvironmentRegistryService) provisionWithControlPlane(ctx context.Conte
 		env.AuditFindings = append(env.AuditFindings, "workflow:"+err.Error())
 		return prURL, false
 	}
+	if err := s.provisionRegionalInfra(ctx, env, env.Regions); err != nil {
+		env.State = contracts.EnvironmentStateFailedNeedsHuman
+		env.AuditFindings = append(env.AuditFindings, "kms_gke:"+err.Error())
+		return prURL, false
+	}
+	_ = s.repo.SaveEnvironment(ctx, *env)
 	return prURL, true
+}
+
+func (s *EnvironmentRegistryService) provisionRegionalInfra(ctx context.Context, env *contracts.Environment, regions []string) error {
+	if s.controlPlane == nil {
+		return nil
+	}
+	if env.KMSKeys == nil {
+		env.KMSKeys = make(map[string]string, len(regions))
+	}
+	for _, r := range regions {
+		pid := env.ProjectIDs[r]
+		if pid == "" {
+			continue
+		}
+		key, err := s.controlPlane.EnsureRegionalKMSAndCluster(ctx, pid, r, env.EnvUID, env.SubnetCIDRs[r])
+		if err != nil {
+			return err
+		}
+		if key != "" {
+			env.KMSKeys[r] = key
+		}
+	}
+	return nil
+}
+
+func (s *EnvironmentRegistryService) allocateEnvRegionCIDRs(ctx context.Context, env *contracts.Environment) error {
+	if env.SubnetCIDRs == nil {
+		env.SubnetCIDRs = make(map[string]string, len(env.Regions))
+	}
+	for _, r := range env.Regions {
+		if env.SubnetCIDRs[r] != "" {
+			continue
+		}
+		cidr, err := s.repo.AllocateRegionCIDR(ctx, env.TenantRef, env.ClassRef, r, env.EnvUID)
+		if err != nil {
+			return err
+		}
+		env.SubnetCIDRs[r] = cidr
+	}
+	return nil
 }
 
 func (s *EnvironmentRegistryService) executeWorkflowSteps(ctx context.Context, targetID string, steps []workflows.Step) error {
@@ -426,18 +478,11 @@ func (s *EnvironmentRegistryService) ListEnvironments(ctx context.Context, tenan
 }
 
 func (s *EnvironmentRegistryService) UpdateEnvironment(ctx context.Context, envUID string, req contracts.UpdateEnvironmentRequest) (contracts.Environment, error) {
-	env, err := s.repo.GetEnvironment(ctx, envUID)
+	env, envClass, err := s.loadUpdatableEnvAndClass(ctx, envUID, req)
 	if err != nil {
 		return contracts.Environment{}, err
 	}
-	if env.State == contracts.EnvironmentStateRetired || env.State == contracts.EnvironmentStateRetiring {
-		return contracts.Environment{}, sharedErrors.NewConflictError("cannot update retiring or retired environment")
-	}
-	envClass, err := s.repo.GetEnvClass(ctx, env.ClassRef)
-	if err != nil {
-		return contracts.Environment{}, err
-	}
-	if err := s.applyRegionAdditions(&env, envClass, req.AddRegions); err != nil {
+	if err := s.applyRegionAdditions(ctx, &env, envClass, req.AddRegions); err != nil {
 		return contracts.Environment{}, err
 	}
 	if len(req.DataClasses) > 0 {
@@ -448,41 +493,117 @@ func (s *EnvironmentRegistryService) UpdateEnvironment(ctx context.Context, envU
 	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
 		return contracts.Environment{}, err
 	}
-	s.syncUpdatedEnvironmentInfra(ctx, env, len(req.AddRegions) > 0)
+	if err := s.syncUpdatedEnvironmentInfra(ctx, &env, req.AddRegions); err != nil {
+		return contracts.Environment{}, err
+	}
 	return env, nil
 }
 
-func (s *EnvironmentRegistryService) syncUpdatedEnvironmentInfra(ctx context.Context, env contracts.Environment, addedRegions bool) {
+func (s *EnvironmentRegistryService) loadUpdatableEnvAndClass(ctx context.Context, envUID string, req contracts.UpdateEnvironmentRequest) (contracts.Environment, contracts.EnvironmentClass, error) {
+	env, err := s.repo.GetEnvironment(ctx, envUID)
+	if err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, err
+	}
+	if env.State == contracts.EnvironmentStateRetired || env.State == contracts.EnvironmentStateRetiring {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, sharedErrors.NewConflictError("cannot update retiring or retired environment")
+	}
+	envClass, err := s.repo.GetEnvClass(ctx, env.ClassRef)
+	if err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, err
+	}
+	err = rules.ValidateDataClassesForRegions(effectiveDataClasses(env.DataClasses, req.DataClasses), append(append([]string(nil), env.Regions...), req.AddRegions...))
+	return env, envClass, err
+}
+
+func effectiveDataClasses(existing, updated []string) []string {
+	if len(updated) > 0 {
+		return updated
+	}
+	return existing
+}
+
+func (s *EnvironmentRegistryService) syncUpdatedEnvironmentInfra(ctx context.Context, env *contracts.Environment, addedRegions []string) error {
 	if s.controlPlane == nil {
-		return
+		return nil
 	}
 	if tfCfg, err := s.RenderEnvironmentTerraform(ctx, env.EnvUID); err == nil {
 		raw, _ := json.Marshal(tfCfg)
 		_, _ = s.controlPlane.CommitTerraformAndOpenPR(ctx, env.TerraformStack, "patch/"+env.EnvUID, string(raw))
 	}
-	if addedRegions {
-		_ = s.executeWorkflowSteps(ctx, env.EnvUID, workflows.BuildAddRegionWorkflowSteps())
+	if len(addedRegions) > 0 {
+		if err := s.provisionRegionalInfra(ctx, env, addedRegions); err != nil {
+			return err
+		}
+		_ = s.repo.SaveEnvironment(ctx, *env)
+		return s.executeWorkflowSteps(ctx, env.EnvUID, workflows.BuildAddRegionWorkflowSteps())
 	}
+	return nil
 }
 
-func (s *EnvironmentRegistryService) applyRegionAdditions(env *contracts.Environment, envClass contracts.EnvironmentClass, addRegions []string) error {
+func (s *EnvironmentRegistryService) applyRegionAdditions(ctx context.Context, env *contracts.Environment, envClass contracts.EnvironmentClass, addRegions []string) error {
 	if len(addRegions) == 0 {
 		return nil
 	}
 	if err := rules.ValidateRegionsSubset(addRegions, envClass.AllowedRegions); err != nil {
 		return err
 	}
+	if env.SubnetCIDRs == nil {
+		env.SubnetCIDRs = make(map[string]string, len(env.Regions)+len(addRegions))
+	}
 	for _, r := range addRegions {
-		if _, exists := env.ProjectIDs[r]; !exists {
-			pid, err := rules.GenerateOpaqueProjectID(envClass.Name)
-			if err != nil {
-				return err
-			}
-			env.Regions = append(env.Regions, r)
-			env.ProjectIDs[r] = pid
+		if _, exists := env.ProjectIDs[r]; exists {
+			continue
 		}
+		pid, err := rules.GenerateOpaqueProjectID(envClass.Name)
+		if err != nil {
+			return err
+		}
+		cidr, err := s.repo.AllocateRegionCIDR(ctx, env.TenantRef, envClass.ID, r, env.EnvUID)
+		if err != nil {
+			return err
+		}
+		env.Regions = append(env.Regions, r)
+		env.ProjectIDs[r] = pid
+		env.SubnetCIDRs[r] = cidr
 	}
 	return nil
+}
+
+func (s *EnvironmentRegistryService) ReAuditEnvironment(ctx context.Context, envUID string, in *contracts.AdoptionAuditInput) (contracts.Environment, error) {
+	env, err := s.repo.GetEnvironment(ctx, envUID)
+	if err != nil {
+		return contracts.Environment{}, err
+	}
+	if env.State != contracts.EnvironmentStateAdoptionBlocked && env.State != contracts.EnvironmentStateAdopting {
+		return contracts.Environment{}, sharedErrors.NewConflictError("environment re-audit requires ADOPTION_BLOCKED or ADOPTING state")
+	}
+	return s.executeReAudit(ctx, env, in)
+}
+
+func (s *EnvironmentRegistryService) executeReAudit(ctx context.Context, env contracts.Environment, in *contracts.AdoptionAuditInput) (contracts.Environment, error) {
+	env.State = contracts.EnvironmentStateAdopting
+	env.UpdatedAt = s.clock.Now()
+	_ = s.repo.SaveEnvironment(ctx, env)
+	req := contracts.CreateEnvironmentRequest{
+		TenantRef: env.TenantRef, AppRef: env.AppRef, TypeRef: env.TypeRef,
+		Mode: contracts.EnvironmentModeAdopt, Regions: env.Regions, AdoptionAudit: in,
+	}
+	plan := contracts.EnvironmentPlan{
+		TenantRef: env.TenantRef, AppRef: env.AppRef, TypeRef: env.TypeRef, ClassRef: env.ClassRef,
+		Regions: env.Regions, ProjectIDs: env.ProjectIDs,
+	}
+	nextState, findings, err := s.evaluateInitialEnvState(ctx, req, plan)
+	if err != nil {
+		return contracts.Environment{}, err
+	}
+	env.State = nextState
+	env.AuditFindings = findings
+	env.Version++
+	env.UpdatedAt = s.clock.Now()
+	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
+		return contracts.Environment{}, err
+	}
+	return s.finalizeProvisionAndLedger(ctx, env)
 }
 
 func (s *EnvironmentRegistryService) RetireEnvironment(ctx context.Context, envUID string, req ...contracts.RetireEnvironmentRequest) (contracts.Environment, error) {
@@ -620,6 +741,11 @@ func (s *EnvironmentRegistryService) DeletePreview(ctx context.Context, id strin
 	preview.State = contracts.EnvironmentStateTearingDown
 	preview.UpdatedAt = s.clock.Now()
 	_ = s.repo.SavePreview(ctx, preview)
+	if s.controlPlane != nil {
+		if err := s.controlPlane.CleanupPreviewEdgeResources(ctx, preview); err != nil {
+			return contracts.EphemeralPreview{}, err
+		}
+	}
 	if err := s.executeWorkflowSteps(ctx, preview.ID, workflows.BuildPreviewTeardownWorkflowSteps()); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
@@ -632,6 +758,17 @@ func (s *EnvironmentRegistryService) DeletePreview(ctx context.Context, id strin
 		return contracts.EphemeralPreview{}, err
 	}
 	return preview, nil
+}
+
+func (s *EnvironmentRegistryService) CleanupOrphanPreviewEdge(ctx context.Context, previewID string) {
+	if s.controlPlane == nil || strings.TrimSpace(previewID) == "" {
+		return
+	}
+	preview, err := s.repo.GetPreview(ctx, previewID)
+	if err != nil {
+		return
+	}
+	_ = s.controlPlane.CleanupPreviewEdgeResources(ctx, preview)
 }
 
 func (s *EnvironmentRegistryService) ReapExpiredPreviews(ctx context.Context, now time.Time) (int, error) {
@@ -707,15 +844,14 @@ func (s *EnvironmentRegistryService) ApproveFlow(ctx context.Context, id string,
 	if err != nil {
 		return contracts.CrossEnvFlow{}, err
 	}
+	tgtClass, err := s.resolveFlowTargetClass(ctx, flow.TargetEnv)
+	if err != nil {
+		return contracts.CrossEnvFlow{}, err
+	}
+	if s.settings.PerimeterSoakSeconds > 0 {
+		return s.stageDryRunFlow(ctx, flow, req.Approver, tgtClass.PerimeterID)
+	}
 	if _, err := machines.TransitionFlowState(flow.State, contracts.FlowStateActive); err != nil {
-		return contracts.CrossEnvFlow{}, err
-	}
-	tgtEnv, err := s.repo.GetEnvironment(ctx, flow.TargetEnv)
-	if err != nil {
-		return contracts.CrossEnvFlow{}, err
-	}
-	tgtClass, err := s.repo.GetEnvClass(ctx, tgtEnv.ClassRef)
-	if err != nil {
 		return contracts.CrossEnvFlow{}, err
 	}
 	if s.controlPlane != nil {
@@ -724,6 +860,91 @@ func (s *EnvironmentRegistryService) ApproveFlow(ctx context.Context, id string,
 		}
 	}
 	return s.persistApprovedFlow(ctx, flow, req.Approver, tgtClass.PerimeterID)
+}
+
+func (s *EnvironmentRegistryService) resolveFlowTargetClass(ctx context.Context, targetEnvUID string) (contracts.EnvironmentClass, error) {
+	tgtEnv, err := s.repo.GetEnvironment(ctx, targetEnvUID)
+	if err != nil {
+		return contracts.EnvironmentClass{}, err
+	}
+	return s.repo.GetEnvClass(ctx, tgtEnv.ClassRef)
+}
+
+func (s *EnvironmentRegistryService) stageDryRunFlow(ctx context.Context, flow contracts.CrossEnvFlow, approver, perimeterID string) (contracts.CrossEnvFlow, error) {
+	if _, err := machines.TransitionFlowState(flow.State, contracts.FlowStateDryRunSoak); err != nil {
+		return contracts.CrossEnvFlow{}, err
+	}
+	if s.controlPlane != nil {
+		if err := s.controlPlane.StageDryRunFlowControls(ctx, flow, perimeterID); err != nil {
+			return contracts.CrossEnvFlow{}, err
+		}
+	}
+	now := s.clock.Now()
+	soakUntil := now.Add(time.Duration(s.settings.PerimeterSoakSeconds) * time.Second)
+	flow.State = contracts.FlowStateDryRunSoak
+	flow.DryRunStartedAt = &now
+	flow.SoakUntil = &soakUntil
+	flow.RenderedControls = rules.RenderFlowControls(flow, perimeterID)
+	flow.Approver, flow.ApprovedAt, flow.UpdatedAt = approver, &now, now
+	if err := s.repo.SaveFlow(ctx, flow); err != nil {
+		return contracts.CrossEnvFlow{}, err
+	}
+	return flow, nil
+}
+
+func (s *EnvironmentRegistryService) PromoteSoakedFlows(ctx context.Context, now time.Time) (int, error) {
+	ready, err := s.repo.ListDryRunFlowsReadyToPromote(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	promoted := 0
+	for _, f := range ready {
+		ok, pErr := s.evaluateAndPromoteFlow(ctx, f)
+		if pErr != nil {
+			return promoted, pErr
+		}
+		if ok {
+			promoted++
+		}
+	}
+	return promoted, nil
+}
+
+func (s *EnvironmentRegistryService) evaluateAndPromoteFlow(ctx context.Context, flow contracts.CrossEnvFlow) (bool, error) {
+	tgtClass, err := s.resolveFlowTargetClass(ctx, flow.TargetEnv)
+	if err != nil {
+		return false, err
+	}
+	if s.controlPlane != nil {
+		violated, vErr := s.controlPlane.CheckDryRunViolations(ctx, flow, tgtClass.PerimeterID)
+		if vErr != nil {
+			return false, vErr
+		}
+		if violated {
+			_, rErr := s.teardownFlow(ctx, flow, contracts.FlowStateRevoked, "environment-management.flow.dry_run_violation_revoked.v1")
+			return false, rErr
+		}
+		if err := s.controlPlane.ApplyFlowControls(ctx, flow, tgtClass.PerimeterID); err != nil {
+			return false, err
+		}
+	}
+	return s.commitPromotedFlow(ctx, flow, tgtClass.PerimeterID)
+}
+
+func (s *EnvironmentRegistryService) commitPromotedFlow(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) (bool, error) {
+	if _, err := machines.TransitionFlowState(flow.State, contracts.FlowStateActive); err != nil {
+		return false, err
+	}
+	flow.State = contracts.FlowStateActive
+	flow.RenderedControls = rules.RenderFlowControls(flow, perimeterID)
+	flow.UpdatedAt = s.clock.Now()
+	if err := s.repo.SaveFlow(ctx, flow); err != nil {
+		return false, err
+	}
+	_ = emitTypedRegistryEvent(ctx, s, "", contracts.OutboxEvent{
+		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: "environment-management.flow.promoted.v1",
+	}, flow)
+	return true, nil
 }
 
 func (s *EnvironmentRegistryService) persistApprovedFlow(ctx context.Context, flow contracts.CrossEnvFlow, approver, perimeterID string) (contracts.CrossEnvFlow, error) {
@@ -903,7 +1124,7 @@ func (s *EnvironmentRegistryService) ExecutePromotionRollout(ctx context.Context
 	}
 	stepID := applyRolloutOutcome(&promo, failed)
 	if s.controlPlane != nil {
-		if err := s.controlPlane.ExecuteStep(ctx, promo.TargetEnv, stepID); err != nil {
+		if err := s.executeRolloutStep(ctx, promo, stepID, failed); err != nil {
 			return contracts.Promotion{}, err
 		}
 	}
@@ -916,6 +1137,13 @@ func (s *EnvironmentRegistryService) ExecutePromotionRollout(ctx context.Context
 		EventType: "environment-management.promotion.rollout.v1",
 	}, promo)
 	return promo, nil
+}
+
+func (s *EnvironmentRegistryService) executeRolloutStep(ctx context.Context, promo contracts.Promotion, stepID string, failed bool) error {
+	if !failed && strings.TrimSpace(promo.PlanHash) != "" {
+		return s.controlPlane.ExecuteStepWithPlan(ctx, promo.TargetEnv, stepID, promo.PlanHash)
+	}
+	return s.controlPlane.ExecuteStep(ctx, promo.TargetEnv, stepID)
 }
 
 func applyRolloutOutcome(promo *contracts.Promotion, failed bool) string {
@@ -1006,7 +1234,7 @@ func (s *EnvironmentRegistryService) RenderEnvironmentTerraform(ctx context.Cont
 	if err != nil {
 		return rules.TerraformRenderedConfig{}, err
 	}
-	return rules.RenderTerraformConfig(env, envClass, flows)
+	return rules.RenderTerraformConfigWithSettings(env, envClass, flows, s.settings)
 }
 
 func (s *EnvironmentRegistryService) VerifyEnvironmentPosture(ctx context.Context, envUID string, in *contracts.PostureCheckInput) (contracts.PostureReport, error) {
