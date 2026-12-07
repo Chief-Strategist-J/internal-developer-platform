@@ -119,7 +119,6 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 	if status == 0 {
 		status = spec.Status
 	}
-	retryable := spec.Retryable || e.Retryable
 	if baseURI == "" {
 		baseURI = DefaultProblemBaseURI
 	}
@@ -129,18 +128,10 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 		detail = "internal server error"
 	}
 	return ProblemDetails{
-		Type:      strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
-		Title:     spec.Title,
-		Status:    status,
-		Detail:    detail,
-		Instance:  instance,
-		Code:      code,
-		Retryable: retryable,
-		TraceID:   traceID,
-		RequestID: requestID,
-		Existing:  e.ExistingID,
-		Truncated: truncated,
-		Errors:    fieldErrs,
+		Type: strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
+		Title: spec.Title, Status: status, Detail: detail, Instance: instance, Code: code,
+		Retryable: spec.Retryable || e.Retryable, TraceID: traceID, RequestID: requestID,
+		Existing: e.ExistingID, Truncated: truncated, Errors: fieldErrs,
 	}
 }
 
