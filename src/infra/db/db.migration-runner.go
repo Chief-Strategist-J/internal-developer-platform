@@ -44,28 +44,11 @@ func DiscoverUpMigrations(repoRoot string) ([]FeatureMigration, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		migDir := filepath.Join(featuresRoot, entry.Name(), "database", "migrations")
-		files, readErr := os.ReadDir(migDir)
+		items, readErr := scanFeatureMigrations(featuresRoot, entry.Name())
 		if readErr != nil {
-			continue
+			return nil, readErr
 		}
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".up.sql") {
-				continue
-			}
-			fullPath := filepath.Join(migDir, f.Name())
-			raw, err := os.ReadFile(fullPath)
-			if err != nil {
-				return nil, err
-			}
-			sum := sha256.Sum256(raw)
-			out = append(out, FeatureMigration{
-				Feature:  entry.Name(),
-				Filename: f.Name(),
-				Path:     fullPath,
-				SHA256:   hex.EncodeToString(sum[:]),
-			})
-		}
+		out = append(out, items...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Filename == out[j].Filename {
@@ -73,6 +56,28 @@ func DiscoverUpMigrations(repoRoot string) ([]FeatureMigration, error) {
 		}
 		return out[i].Filename < out[j].Filename
 	})
+	return out, nil
+}
+
+func scanFeatureMigrations(featuresRoot, feature string) ([]FeatureMigration, error) {
+	migDir := filepath.Join(featuresRoot, feature, "database", "migrations")
+	files, readErr := os.ReadDir(migDir)
+	if readErr != nil {
+		return nil, nil
+	}
+	var out []FeatureMigration
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".up.sql") {
+			continue
+		}
+		fullPath := filepath.Join(migDir, f.Name())
+		raw, err := os.ReadFile(fullPath)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(raw)
+		out = append(out, FeatureMigration{Feature: feature, Filename: f.Name(), Path: fullPath, SHA256: hex.EncodeToString(sum[:])})
+	}
 	return out, nil
 }
 

@@ -285,231 +285,182 @@ type AppConfig struct {
 	API           APIConfig           `yaml:"api"`
 }
 
-func LoadConfig(configPathOrDir string) (*AppConfig, error) {
+func resolveConfigPaths(configPathOrDir string) (string, string) {
 	if configPathOrDir == "" {
 		configPathOrDir = "config"
 	}
-
-	configDir := configPathOrDir
-	defaultFile := configPathOrDir
 	if fi, err := os.Stat(configPathOrDir); err == nil && fi.IsDir() {
-		defaultFile = fmt.Sprintf("%s/default.yaml", configDir)
-	} else if strings.HasSuffix(configPathOrDir, ".yaml") || strings.HasSuffix(configPathOrDir, ".yml") {
-		configDir = filepath.Dir(configPathOrDir)
+		return configPathOrDir, fmt.Sprintf("%s/default.yaml", configPathOrDir)
 	}
+	if strings.HasSuffix(configPathOrDir, ".yaml") || strings.HasSuffix(configPathOrDir, ".yml") {
+		return filepath.Dir(configPathOrDir), configPathOrDir
+	}
+	return configPathOrDir, configPathOrDir
+}
 
+func LoadConfig(configPathOrDir string) (*AppConfig, error) {
+	configDir, defaultFile := resolveConfigPaths(configPathOrDir)
 	data, err := os.ReadFile(defaultFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read default config at %s: %w", defaultFile, err)
 	}
-
 	var cfg AppConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse default yaml config: %w", err)
 	}
-
-	flagsFile := fmt.Sprintf("%s/feature-flags.yaml", configDir)
-	if flagData, flagErr := os.ReadFile(flagsFile); flagErr == nil {
-		_ = yaml.Unmarshal(flagData, &cfg.FeatureFlags)
-	}
-
-	endpointsFile := fmt.Sprintf("%s/endpoints.yaml", configDir)
-	if epData, epErr := os.ReadFile(endpointsFile); epErr == nil {
-		_ = yaml.Unmarshal(epData, &cfg.Endpoints)
-	}
-
+	loadOptionalYAML(fmt.Sprintf("%s/feature-flags.yaml", configDir), &cfg.FeatureFlags)
+	loadOptionalYAML(fmt.Sprintf("%s/endpoints.yaml", configDir), &cfg.Endpoints)
 	applyEnvironmentOverrides(&cfg)
-
 	if err := validateConfig(&cfg); err != nil {
 		return nil, fmt.Errorf("config validation failed: %w", err)
 	}
-
 	return &cfg, nil
 }
 
+func loadOptionalYAML[T any](path string, dst *T) {
+	if data, err := os.ReadFile(path); err == nil {
+		_ = yaml.Unmarshal(data, dst)
+	}
+}
+
+type strEnvBinding struct {
+	env string
+	dst *string
+}
+
+type intEnvBinding struct {
+	env string
+	dst *int
+}
+
+type boolEnvBinding struct {
+	env string
+	dst *bool
+}
+
 func applyEnvironmentOverrides(cfg *AppConfig) {
-	if portStr := os.Getenv("PORT"); portStr != "" {
-		if p, err := strconv.Atoi(portStr); err == nil && p > 0 {
-			cfg.Server.Port = p
-		}
-	}
+	applyIntEnvOverrides(cfg)
+	applyCoreStringEnvOverrides(cfg)
+	applyRBACAndIntegrationEnvOverrides(cfg)
+	applyBoolEnvOverrides(cfg)
+	applyRedisSentinelEnvOverrides(cfg)
+	applyFallbackEnvOverrides(cfg)
+	applyEnvMgmtOverrides(cfg)
+	applyAPIDefaults(cfg)
+}
 
-	if adminPortStr := os.Getenv("ADMIN_PORT"); adminPortStr != "" {
-		if p, err := strconv.Atoi(adminPortStr); err == nil && p > 0 {
-			cfg.Server.AdminPort = p
-		}
+func applyIntEnvOverrides(cfg *AppConfig) {
+	bindings := []intEnvBinding{
+		{"PORT", &cfg.Server.Port},
+		{"ADMIN_PORT", &cfg.Server.AdminPort},
+		{"METRICS_PORT", &cfg.Server.MetricsPort},
 	}
-
-	if metricsPortStr := os.Getenv("METRICS_PORT"); metricsPortStr != "" {
-		if p, err := strconv.Atoi(metricsPortStr); err == nil && p > 0 {
-			cfg.Server.MetricsPort = p
+	for _, b := range bindings {
+		if raw := os.Getenv(b.env); raw != "" {
+			if p, err := strconv.Atoi(raw); err == nil && p > 0 {
+				*b.dst = p
+			}
 		}
 	}
 	if cfg.Server.MetricsPort <= 0 {
 		cfg.Server.MetricsPort = 9090
 	}
+}
 
-	if dbURL := os.Getenv("DATABASE_URL"); dbURL != "" {
-		cfg.Database.URL = dbURL
+func applyCoreStringEnvOverrides(cfg *AppConfig) {
+	for _, b := range []strEnvBinding{
+		{"DATABASE_URL", &cfg.Database.URL},
+		{"REDIS_ADDR", &cfg.Redis.Address},
+		{"JWT_SECRET", &cfg.Auth.JWTSecret},
+		{"AUTH_ISSUER", &cfg.Auth.Issuer},
+		{"KUBERNETES_API_URL", &cfg.Kubernetes.Endpoint},
+		{"KUBECONFIG", &cfg.Kubernetes.KubeconfigPath},
+		{"ARGOCD_SERVER_URL", &cfg.ArgoCD.Endpoint},
+		{"ARGOCD_TOKEN", &cfg.ArgoCD.Token},
+		{"GITOPS_WEBHOOK_SECRET", &cfg.ArgoCD.WebhookSecret},
+		{"OTEL_EXPORTER_OTLP_ENDPOINT", &cfg.Observability.OTLPEndpoint},
+		{"PROMETHEUS_URL", &cfg.Observability.PrometheusURL},
+		{"GOOGLE_CLOUD_PROJECT", &cfg.GCP.ProjectID},
+		{"CLOUD_SQL_ADMIN_BASE_URL", &cfg.GCP.CloudSQLAdminURL},
+		{"CLOUD_DNS_BASE_URL", &cfg.GCP.CloudDNSURL},
+		{"GOOGLE_OAUTH_ACCESS_TOKEN", &cfg.GCP.OAuthAccessToken},
+		{"CLOUD_DNS_MANAGED_ZONE", &cfg.GCP.CloudDNSZone},
+		{"CLOUD_DNS_RECORD_NAME", &cfg.GCP.CloudDNSRecordName},
+		{"STANDBY_LOAD_BALANCER_IP", &cfg.GCP.StandbyLBIP},
+		{"PRIMARY_LOAD_BALANCER_IP", &cfg.GCP.PrimaryLBIP},
+	} {
+		if v := os.Getenv(b.env); v != "" {
+			*b.dst = v
+		}
 	}
+}
 
-	if redisAddr := os.Getenv("REDIS_ADDR"); redisAddr != "" {
-		cfg.Redis.Address = redisAddr
+func applyRBACAndIntegrationEnvOverrides(cfg *AppConfig) {
+	for _, b := range []strEnvBinding{
+		{"PAGERDUTY_ENDPOINT", &cfg.RBAC.PagerDutyEndpoint},
+		{"PAGERDUTY_API_TOKEN", &cfg.RBAC.PagerDutyAPIToken},
+		{"JIRA_ENDPOINT", &cfg.RBAC.JiraEndpoint},
+		{"JIRA_API_TOKEN", &cfg.RBAC.JiraAPIToken},
+		{"SIEM_WEBHOOK_URL", &cfg.RBAC.SIEMWebhookURL},
+		{"SIEM_API_TOKEN", &cfg.RBAC.SIEMAPIToken},
+		{"RBAC_FEDERATION_HMAC_SECRET", &cfg.RBAC.FederationHMACSecret},
+		{"RBAC_TASK_LEASE_HMAC_SECRET", &cfg.RBAC.TaskLeaseHMACSecret},
+		{"OIDC_INTROSPECT_ENDPOINT", &cfg.RBAC.OIDCIntrospectEndpoint},
+		{"OIDC_CLIENT_ID", &cfg.RBAC.OIDCClientID},
+		{"OIDC_CLIENT_SECRET", &cfg.RBAC.OIDCClientSecret},
+		{"RBAC_BOOTSTRAP_SECRET", &cfg.RBAC.BootstrapSecret},
+		{"DR_API_BASE_URL", &cfg.DRCLI.APIBaseURL},
+		{"DR_TENANT_ID", &cfg.DRCLI.TenantID},
+		{"DR_AUTH_TOKEN", &cfg.DRCLI.AuthToken},
+		{"IDENTITY_DIRECTORY_BASE_URL", &cfg.Identity.DirectoryBaseURL},
+		{"IDENTITY_WIF_BASE_URL", &cfg.Identity.WIFBaseURL},
+		{"IDENTITY_GIT_HOST_BASE_URL", &cfg.Identity.GitHostBaseURL},
+		{"IDENTITY_CLIENT_BEARER_TOKEN", &cfg.Identity.ClientBearerToken},
+	} {
+		if v := os.Getenv(b.env); v != "" {
+			*b.dst = v
+		}
 	}
+}
 
+func applyBoolEnvOverrides(cfg *AppConfig) {
+	for _, b := range []boolEnvBinding{
+		{"ENABLE_CANARY_ROLLOUTS", &cfg.FeatureFlags.EnableCanaryRollouts},
+		{"ENABLE_MESH_ROUTING", &cfg.FeatureFlags.EnableMeshRouting},
+		{"ENABLE_DR_FENCING_BRIDGE", &cfg.FeatureFlags.EnableDRFencingBridge},
+		{"ENABLE_PROMETHEUS_ANALYSIS_GATE", &cfg.FeatureFlags.EnablePrometheusAnalysisGate},
+	} {
+		if v := os.Getenv(b.env); v != "" {
+			*b.dst = strings.EqualFold(v, "true")
+		}
+	}
+}
+
+func applyRedisSentinelEnvOverrides(cfg *AppConfig) {
 	if sentinelAddrs := os.Getenv("REDIS_SENTINEL_ADDRS"); sentinelAddrs != "" {
 		parts := strings.Split(sentinelAddrs, ",")
 		cleaned := make([]string, 0, len(parts))
 		for _, part := range parts {
-			trimmed := strings.TrimSpace(part)
-			if trimmed != "" {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
 				cleaned = append(cleaned, trimmed)
 			}
 		}
 		cfg.Redis.SentinelAddrs = cleaned
 	}
-
 	if sentinelMaster := os.Getenv("REDIS_SENTINEL_MASTER"); sentinelMaster != "" {
 		cfg.Redis.SentinelMaster = strings.TrimSpace(sentinelMaster)
 	}
+}
 
-	if jwtSecret := os.Getenv("JWT_SECRET"); jwtSecret != "" {
-		cfg.Auth.JWTSecret = jwtSecret
-	}
-
-	if issuer := os.Getenv("AUTH_ISSUER"); issuer != "" {
-		cfg.Auth.Issuer = issuer
-	}
-
-	if k8sURL := os.Getenv("KUBERNETES_API_URL"); k8sURL != "" {
-		cfg.Kubernetes.Endpoint = k8sURL
-	}
-
-	if argoURL := os.Getenv("ARGOCD_SERVER_URL"); argoURL != "" {
-		cfg.ArgoCD.Endpoint = argoURL
-	}
-
-	if argoToken := os.Getenv("ARGOCD_TOKEN"); argoToken != "" {
-		cfg.ArgoCD.Token = argoToken
-	}
-
-	if gcpProject := os.Getenv("GOOGLE_CLOUD_PROJECT"); gcpProject != "" {
-		cfg.GCP.ProjectID = gcpProject
-	}
-
-	if sqlAdminURL := os.Getenv("CLOUD_SQL_ADMIN_BASE_URL"); sqlAdminURL != "" {
-		cfg.GCP.CloudSQLAdminURL = sqlAdminURL
-	}
-
-	if dnsURL := os.Getenv("CLOUD_DNS_BASE_URL"); dnsURL != "" {
-		cfg.GCP.CloudDNSURL = dnsURL
-	}
-
-	if pdEndpoint := os.Getenv("PAGERDUTY_ENDPOINT"); pdEndpoint != "" {
-		cfg.RBAC.PagerDutyEndpoint = pdEndpoint
-	}
-	if pdToken := os.Getenv("PAGERDUTY_API_TOKEN"); pdToken != "" {
-		cfg.RBAC.PagerDutyAPIToken = pdToken
-	}
-	if jiraEndpoint := os.Getenv("JIRA_ENDPOINT"); jiraEndpoint != "" {
-		cfg.RBAC.JiraEndpoint = jiraEndpoint
-	}
-	if jiraToken := os.Getenv("JIRA_API_TOKEN"); jiraToken != "" {
-		cfg.RBAC.JiraAPIToken = jiraToken
-	}
-	if siemURL := os.Getenv("SIEM_WEBHOOK_URL"); siemURL != "" {
-		cfg.RBAC.SIEMWebhookURL = siemURL
-	}
-	if siemToken := os.Getenv("SIEM_API_TOKEN"); siemToken != "" {
-		cfg.RBAC.SIEMAPIToken = siemToken
-	}
-	if fedSecret := os.Getenv("RBAC_FEDERATION_HMAC_SECRET"); fedSecret != "" {
-		cfg.RBAC.FederationHMACSecret = fedSecret
-	}
-	if leaseSecret := os.Getenv("RBAC_TASK_LEASE_HMAC_SECRET"); leaseSecret != "" {
-		cfg.RBAC.TaskLeaseHMACSecret = leaseSecret
-	}
-	if oidcURL := os.Getenv("OIDC_INTROSPECT_ENDPOINT"); oidcURL != "" {
-		cfg.RBAC.OIDCIntrospectEndpoint = oidcURL
-	}
-	if oidcID := os.Getenv("OIDC_CLIENT_ID"); oidcID != "" {
-		cfg.RBAC.OIDCClientID = oidcID
-	}
-	if oidcSecret := os.Getenv("OIDC_CLIENT_SECRET"); oidcSecret != "" {
-		cfg.RBAC.OIDCClientSecret = oidcSecret
-	}
-	if bootstrapSecret := os.Getenv("RBAC_BOOTSTRAP_SECRET"); bootstrapSecret != "" {
-		cfg.RBAC.BootstrapSecret = bootstrapSecret
-	}
+func applyFallbackEnvOverrides(cfg *AppConfig) {
 	if env := os.Getenv("ENVIRONMENT"); env != "" {
 		cfg.Environment = env
 	} else if appEnv := os.Getenv("APP_ENV"); appEnv != "" {
 		cfg.Environment = appEnv
 	}
-	if kubeCfg := os.Getenv("KUBECONFIG"); kubeCfg != "" {
-		cfg.Kubernetes.KubeconfigPath = kubeCfg
-	}
-	if webhookSecret := os.Getenv("GITOPS_WEBHOOK_SECRET"); webhookSecret != "" {
-		cfg.ArgoCD.WebhookSecret = webhookSecret
-	}
-	if otlp := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); otlp != "" {
-		cfg.Observability.OTLPEndpoint = otlp
-	}
-	if promURL := os.Getenv("PROMETHEUS_URL"); promURL != "" {
-		cfg.Observability.PrometheusURL = promURL
-	}
-	if v := os.Getenv("ENABLE_CANARY_ROLLOUTS"); v != "" {
-		cfg.FeatureFlags.EnableCanaryRollouts = strings.EqualFold(v, "true")
-	}
-	if v := os.Getenv("ENABLE_MESH_ROUTING"); v != "" {
-		cfg.FeatureFlags.EnableMeshRouting = strings.EqualFold(v, "true")
-	}
-	if v := os.Getenv("ENABLE_DR_FENCING_BRIDGE"); v != "" {
-		cfg.FeatureFlags.EnableDRFencingBridge = strings.EqualFold(v, "true")
-	}
-	if v := os.Getenv("ENABLE_PROMETHEUS_ANALYSIS_GATE"); v != "" {
-		cfg.FeatureFlags.EnablePrometheusAnalysisGate = strings.EqualFold(v, "true")
-	}
-	if gcpTok := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"); gcpTok != "" {
-		cfg.GCP.OAuthAccessToken = gcpTok
-	}
-	if zone := os.Getenv("CLOUD_DNS_MANAGED_ZONE"); zone != "" {
-		cfg.GCP.CloudDNSZone = zone
-	}
-	if rec := os.Getenv("CLOUD_DNS_RECORD_NAME"); rec != "" {
-		cfg.GCP.CloudDNSRecordName = rec
-	}
-	if sip := os.Getenv("STANDBY_LOAD_BALANCER_IP"); sip != "" {
-		cfg.GCP.StandbyLBIP = sip
-	}
-	if pip := os.Getenv("PRIMARY_LOAD_BALANCER_IP"); pip != "" {
-		cfg.GCP.PrimaryLBIP = pip
-	}
-	if drURL := os.Getenv("DR_API_BASE_URL"); drURL != "" {
-		cfg.DRCLI.APIBaseURL = drURL
-	}
-	if drTenant := os.Getenv("DR_TENANT_ID"); drTenant != "" {
-		cfg.DRCLI.TenantID = drTenant
-	}
-	if drToken := os.Getenv("DR_AUTH_TOKEN"); drToken != "" {
-		cfg.DRCLI.AuthToken = drToken
-	}
-	if idDir := os.Getenv("IDENTITY_DIRECTORY_BASE_URL"); idDir != "" {
-		cfg.Identity.DirectoryBaseURL = idDir
-	}
-	if idWIF := os.Getenv("IDENTITY_WIF_BASE_URL"); idWIF != "" {
-		cfg.Identity.WIFBaseURL = idWIF
-	}
-	if idGit := os.Getenv("IDENTITY_GIT_HOST_BASE_URL"); idGit != "" {
-		cfg.Identity.GitHostBaseURL = idGit
-	}
-	if idTok := os.Getenv("IDENTITY_CLIENT_BEARER_TOKEN"); idTok != "" {
-		cfg.Identity.ClientBearerToken = idTok
-	} else if cfg.Identity.ClientBearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
+	if cfg.Identity.ClientBearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
 		cfg.Identity.ClientBearerToken = cfg.GCP.OAuthAccessToken
 	}
-	applyEnvMgmtOverrides(cfg)
-	applyAPIDefaults(cfg)
 }
 
 func applyAPIDefaults(cfg *AppConfig) {
@@ -634,44 +585,47 @@ func applyEnvMgmtOverrides(cfg *AppConfig) {
 }
 
 func validateConfig(cfg *AppConfig) error {
-	if cfg.Server.Port < 1 || cfg.Server.Port > 65535 {
-		return fmt.Errorf("server port %d out of valid range [1, 65535]", cfg.Server.Port)
+	if err := validatePortConfig(cfg); err != nil {
+		return err
 	}
-
-	if cfg.Server.AdminPort < 1 || cfg.Server.AdminPort > 65535 {
-		return fmt.Errorf("admin port %d out of valid range [1, 65535]", cfg.Server.AdminPort)
+	if err := validateEndpointAndSecretConfig(cfg); err != nil {
+		return err
 	}
-
-	if cfg.Server.Port == cfg.Server.AdminPort {
-		return fmt.Errorf("server port and admin port must not collide: %d", cfg.Server.Port)
-	}
-
-	if strings.TrimSpace(cfg.Database.URL) == "" {
-		return fmt.Errorf("database url must not be empty")
-	}
-
-	if strings.TrimSpace(cfg.Redis.Address) == "" {
-		return fmt.Errorf("redis address must not be empty")
-	}
-
-	if len(cfg.Auth.JWTSecret) < 16 {
-		return fmt.Errorf("jwt secret length must be at least 16 characters for security")
-	}
-
-	if strings.TrimSpace(cfg.Kubernetes.Endpoint) == "" {
-		return fmt.Errorf("kubernetes endpoint must not be empty")
-	}
-
-	if strings.TrimSpace(cfg.ArgoCD.Endpoint) == "" {
-		return fmt.Errorf("argocd endpoint must not be empty")
-	}
-
 	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
 	if (envLower == "production" || envLower == "staging") &&
 		(strings.TrimSpace(cfg.API.Page.CursorSecret) == "" || cfg.API.Page.CursorSecret == defaultPageCursorSecret) {
 		return fmt.Errorf("api.page.cursor_secret must be overridden via API_PAGE_CURSOR_SECRET in %s", envLower)
 	}
+	return nil
+}
 
+func validatePortConfig(cfg *AppConfig) error {
+	if cfg.Server.Port < 1 || cfg.Server.Port > 65535 {
+		return fmt.Errorf("server port %d out of valid range [1, 65535]", cfg.Server.Port)
+	}
+	if cfg.Server.AdminPort < 1 || cfg.Server.AdminPort > 65535 {
+		return fmt.Errorf("admin port %d out of valid range [1, 65535]", cfg.Server.AdminPort)
+	}
+	if cfg.Server.Port == cfg.Server.AdminPort {
+		return fmt.Errorf("server port and admin port must not collide: %d", cfg.Server.Port)
+	}
+	return nil
+}
+
+func validateEndpointAndSecretConfig(cfg *AppConfig) error {
+	for _, item := range []struct{ val, msg string }{
+		{cfg.Database.URL, "database url must not be empty"},
+		{cfg.Redis.Address, "redis address must not be empty"},
+		{cfg.Kubernetes.Endpoint, "kubernetes endpoint must not be empty"},
+		{cfg.ArgoCD.Endpoint, "argocd endpoint must not be empty"},
+	} {
+		if strings.TrimSpace(item.val) == "" {
+			return fmt.Errorf("%s", item.msg)
+		}
+	}
+	if len(cfg.Auth.JWTSecret) < 16 {
+		return fmt.Errorf("jwt secret length must be at least 16 characters for security")
+	}
 	return nil
 }
 

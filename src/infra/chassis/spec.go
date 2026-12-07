@@ -49,14 +49,14 @@ type Dependencies struct {
 	Tracer *observability.Tracer
 }
 
-type ServiceSpec struct {
+type ServiceSpec[S any] struct {
 	Identity               func() Identity
 	Needs                  func() InfrastructureNeeds
 	DependsOn              func() []DownstreamDependency
 	Contracts              func() ServiceContracts
-	BuildServices          func(deps Dependencies) (interface{}, error)
-	RegisterApiRoutes      func(mux *http.ServeMux, services interface{})
-	RegisterAdminRoutes    func(mux *http.ServeMux, services interface{})
-	StartBackgroundWorkers func(ctx context.Context, services interface{})
-	ExecuteCommand         func(ctx context.Context, command string, args []string, services interface{}) (int, bool)
+	BuildServices          func(deps Dependencies) (S, error)
+	RegisterApiRoutes      func(mux *http.ServeMux, services S)
+	RegisterAdminRoutes    func(mux *http.ServeMux, services S)
+	StartBackgroundWorkers func(ctx context.Context, services S)
+	ExecuteCommand         func(ctx context.Context, command string, args []string, services S) (int, bool)
 }

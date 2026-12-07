@@ -36,7 +36,7 @@ func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, tenantID str
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant', $1, true)", tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, queries.QuerySetCurrentTenant, tenantID); err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	if err := fn(tx); err != nil {

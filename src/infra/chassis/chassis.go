@@ -37,94 +37,86 @@ type bootContext struct {
 	cancel       context.CancelFunc
 }
 
-type composedApp struct {
-	config   *config.AppConfig
-	db       *sql.DB
-	services interface{}
-	tpCancel func(context.Context) error
+type composedApp[S any] struct {
+	config        *config.AppConfig
+	db            *sql.DB
+	services      S
+	tpCancel      func(context.Context) error
+	publicServer  *http.Server
+	adminServer   *http.Server
+	metricsServer *http.Server
 }
 
-func Run(spec ServiceSpec, args []string, env []string) int {
+func Run[S any](spec ServiceSpec[S], args []string, env []string) int {
 	logger := observability.GetLogger()
 	ctx := context.Background()
-
 	bootCtx, exitCode := preflight(args)
 	if exitCode != ExitSuccess {
 		return exitCode
 	}
 	defer bootCtx.cancel()
+	if bootCtx.validateOnly {
+		return handleValidateOnly(ctx, bootCtx, logger)
+	}
+	return runServiceLifecycle(ctx, bootCtx, spec, logger)
+}
 
+func handleValidateOnly(ctx context.Context, bootCtx *bootContext, logger *observability.Logger) int {
+	if _, err := config.LoadConfig(bootCtx.configPath); err != nil {
+		logger.Error(ctx, "configuration loading failed", observability.String("error", err.Error()), observability.String("path", bootCtx.configPath))
+		return ExitConfig
+	}
+	logger.Info(ctx, "configuration validation passed successfully", observability.String("status", "valid"))
+	return ExitSuccess
+}
+
+func runServiceLifecycle[S any](ctx context.Context, bootCtx *bootContext, spec ServiceSpec[S], logger *observability.Logger) int {
 	cfg, exitCode := configure(bootCtx, spec, logger, ctx)
 	if exitCode != ExitSuccess {
 		return exitCode
 	}
-	if bootCtx.validateOnly {
-		logger.Info(ctx, "configuration validation passed successfully", observability.String("status", "valid"))
-		return ExitSuccess
-	}
-
 	app, exitCode := compose(bootCtx.rootCtx, cfg, spec, logger)
 	if exitCode != ExitSuccess {
 		return exitCode
 	}
 	if app.tpCancel != nil {
-		defer func() {
-			_ = app.tpCancel(context.Background())
-		}()
+		defer func() { _ = app.tpCancel(context.Background()) }()
 	}
-
 	if bootCtx.command != "" && spec.ExecuteCommand != nil {
 		if code, handled := spec.ExecuteCommand(bootCtx.rootCtx, bootCtx.command, bootCtx.cmdArgs, app.services); handled {
 			return code
 		}
 	}
-
 	if spec.StartBackgroundWorkers != nil {
 		spec.StartBackgroundWorkers(bootCtx.rootCtx, app.services)
 	}
-
-	publicServer, adminServer, metricsServer := wireCommand(app, cfg, spec)
-
-	stopReason := runLongLived(bootCtx.rootCtx, publicServer, adminServer, metricsServer, cfg, logger)
-
-	return shutdown(publicServer, adminServer, metricsServer, cfg, logger, stopReason)
+	app.publicServer, app.adminServer, app.metricsServer = wireCommand(app, cfg, spec)
+	stopReason := runLongLived(bootCtx.rootCtx, app, logger)
+	return shutdown(app, logger, stopReason)
 }
 
 func preflight(args []string) (*bootContext, int) {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		return &bootContext{
-			configPath:   "config/default.yaml",
-			validateOnly: false,
-			command:      args[0],
-			cmdArgs:      args[1:],
-			rootCtx:      rootCtx,
-			cancel:       cancel,
-		}, ExitSuccess
+		return &bootContext{configPath: "config/default.yaml", command: args[0], cmdArgs: args[1:], rootCtx: rootCtx, cancel: cancel}, ExitSuccess
 	}
+	return parseFlagPreflight(args)
+}
 
+func parseFlagPreflight(args []string) (*bootContext, int) {
 	fs := flag.NewFlagSet("chassis", flag.ContinueOnError)
 	var configPath string
 	var validateOnly bool
 	fs.StringVar(&configPath, "config", "config/default.yaml", "path to configuration file")
 	fs.BoolVar(&validateOnly, "validate-only", false, "validate configuration and exit")
-
 	if err := fs.Parse(args); err != nil {
 		return nil, ExitUsage
 	}
-
 	rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	return &bootContext{
-		configPath:   configPath,
-		validateOnly: validateOnly,
-		command:      "",
-		cmdArgs:      nil,
-		rootCtx:      rootCtx,
-		cancel:       cancel,
-	}, ExitSuccess
+	return &bootContext{configPath: configPath, validateOnly: validateOnly, rootCtx: rootCtx, cancel: cancel}, ExitSuccess
 }
 
-func configure(bootCtx *bootContext, spec ServiceSpec, logger *observability.Logger, ctx context.Context) (*config.AppConfig, int) {
+func configure[S any](bootCtx *bootContext, spec ServiceSpec[S], logger *observability.Logger, ctx context.Context) (*config.AppConfig, int) {
 	cfg, err := config.LoadConfig(bootCtx.configPath)
 	if err != nil {
 		logger.Error(ctx, "configuration loading failed", observability.String("error", err.Error()), observability.String("path", bootCtx.configPath))
@@ -133,132 +125,85 @@ func configure(bootCtx *bootContext, spec ServiceSpec, logger *observability.Log
 	return cfg, ExitSuccess
 }
 
-func compose(ctx context.Context, cfg *config.AppConfig, spec ServiceSpec, logger *observability.Logger) (*composedApp, int) {
-	identity := spec.Identity()
-	_, tpShutdown, err := observability.InitTracer(identity.Name, cfg.Observability.OTLPEndpoint)
+func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec[S], logger *observability.Logger) (*composedApp[S], int) {
+	_, tpShutdown, err := observability.InitTracer(spec.Identity().Name, cfg.Observability.OTLPEndpoint)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize tracer provider", observability.String("error", err.Error()))
 		return nil, ExitDependency
 	}
-
-	var dbConn *sql.DB
-	needs := spec.Needs()
-	if needs.Database && cfg.Database.URL != "" && !strings.Contains(cfg.Database.URL, "memory") {
-		var openErr error
-		dbConn, openErr = sql.Open("postgres", cfg.Database.URL)
-		if openErr != nil {
-			logger.Error(ctx, "failed to open database connection pool", observability.String("error", openErr.Error()))
-			return nil, ExitDependency
-		}
-		dbConn.SetMaxOpenConns(cfg.Database.MaxOpenConns)
-		dbConn.SetMaxIdleConns(cfg.Database.MaxIdleConns)
-		dbConn.SetConnMaxLifetime(time.Duration(cfg.Database.ConnMaxLifetimeMinutes) * time.Minute)
-
-		if pingErr := dbConn.Ping(); pingErr != nil {
-			logger.Warn(ctx, "database ping failed; soft dependency fallback active", observability.String("error", pingErr.Error()))
-			_ = dbConn.Close()
-			dbConn = nil
-		} else {
-			logger.Info(ctx, "connected to live postgres database pool", observability.Int("max_open_conns", cfg.Database.MaxOpenConns))
-		}
+	dbConn, exitCode := openOptionalPostgres(ctx, cfg, spec.Needs().Database, logger)
+	if exitCode != ExitSuccess {
+		return nil, exitCode
 	}
-
-	deps := Dependencies{
-		Config: cfg,
-		DB:     dbConn,
-		Logger: logger,
-		Tracer: observability.GetTracer(),
-	}
-
+	deps := Dependencies{Config: cfg, DB: dbConn, Logger: logger, Tracer: observability.GetTracer()}
 	services, buildErr := spec.BuildServices(deps)
 	if buildErr != nil {
 		logger.Error(ctx, "domain services build failed", observability.String("error", buildErr.Error()))
 		return nil, ExitDependency
 	}
-
-	return &composedApp{
-		config:   cfg,
-		db:       dbConn,
-		services: services,
-		tpCancel: tpShutdown,
-	}, ExitSuccess
+	return &composedApp[S]{config: cfg, db: dbConn, services: services, tpCancel: tpShutdown}, ExitSuccess
 }
 
-func wireCommand(app *composedApp, cfg *config.AppConfig, spec ServiceSpec) (*http.Server, *http.Server, *http.Server) {
-	metricsHandler := observability.MetricsHandler()
+func openOptionalPostgres(ctx context.Context, cfg *config.AppConfig, needed bool, logger *observability.Logger) (*sql.DB, int) {
+	if !needed || cfg.Database.URL == "" || strings.Contains(cfg.Database.URL, "memory") {
+		return nil, ExitSuccess
+	}
+	dbConn, openErr := sql.Open("postgres", cfg.Database.URL)
+	if openErr != nil {
+		logger.Error(ctx, "failed to open database connection pool", observability.String("error", openErr.Error()))
+		return nil, ExitDependency
+	}
+	dbConn.SetMaxOpenConns(cfg.Database.MaxOpenConns)
+	dbConn.SetMaxIdleConns(cfg.Database.MaxIdleConns)
+	dbConn.SetConnMaxLifetime(time.Duration(cfg.Database.ConnMaxLifetimeMinutes) * time.Minute)
+	if pingErr := dbConn.Ping(); pingErr != nil {
+		logger.Warn(ctx, "database ping failed; soft dependency fallback active", observability.String("error", pingErr.Error()))
+		_ = dbConn.Close()
+		return nil, ExitSuccess
+	}
+	logger.Info(ctx, "connected to live postgres database pool", observability.Int("max_open_conns", cfg.Database.MaxOpenConns))
+	return dbConn, ExitSuccess
+}
 
+func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec ServiceSpec[S]) (*http.Server, *http.Server, *http.Server) {
+	metricsHandler := observability.MetricsHandler()
 	adminMux := http.NewServeMux()
 	if spec.RegisterAdminRoutes != nil {
 		spec.RegisterAdminRoutes(adminMux, app.services)
 	}
 	adminMux.Handle("/metrics", metricsHandler)
-
-	adminServer := &http.Server{
-		Addr:         cfg.AdminBindAddress(),
-		Handler:      adminMux,
-		ReadTimeout:  time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-		WriteTimeout: time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-	}
-
 	metricsMux := http.NewServeMux()
 	metricsMux.Handle("/metrics", metricsHandler)
-
-	metricsServer := &http.Server{
-		Addr:         cfg.MetricsBindAddress(),
-		Handler:      metricsMux,
-		ReadTimeout:  time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-		WriteTimeout: time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-	}
-
 	publicMux := http.NewServeMux()
 	if spec.RegisterApiRoutes != nil {
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
-
-	telemetryWrappedMux := middleware.Recover(
-		observability.IngressTelemetryMiddleware(
-			middleware.ContractChain(cfg.API, publicMux),
-		),
-	)
-
-	publicServer := &http.Server{
-		Addr:         cfg.PublicBindAddress(),
-		Handler:      telemetryWrappedMux,
-		ReadTimeout:  time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-		WriteTimeout: time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second,
-		IdleTimeout:  time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second,
-	}
-
-	return publicServer, adminServer, metricsServer
+	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, publicMux)))
+	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
+	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second
+	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: ht, IdleTimeout: it},
+		&http.Server{Addr: cfg.AdminBindAddress(), Handler: adminMux, ReadTimeout: ht, WriteTimeout: ht},
+		&http.Server{Addr: cfg.MetricsBindAddress(), Handler: metricsMux, ReadTimeout: ht, WriteTimeout: ht}
 }
 
-func runLongLived(rootCtx context.Context, publicServer *http.Server, adminServer *http.Server, metricsServer *http.Server, cfg *config.AppConfig, logger *observability.Logger) string {
+func startServerListener(srv *http.Server, name string, fatalChan chan<- error) {
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			fatalChan <- fmt.Errorf("%s listener failed: %w", name, err)
+		}
+	}()
+}
+
+func runLongLived[S any](rootCtx context.Context, app *composedApp[S], logger *observability.Logger) string {
 	fatalChan := make(chan error, 3)
-
-	go func() {
-		if err := adminServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fatalChan <- fmt.Errorf("admin listener failed: %w", err)
-		}
-	}()
-
-	go func() {
-		if err := metricsServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fatalChan <- fmt.Errorf("metrics listener failed: %w", err)
-		}
-	}()
-
-	go func() {
-		if err := publicServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fatalChan <- fmt.Errorf("public listener failed: %w", err)
-		}
-	}()
-
+	startServerListener(app.adminServer, "admin", fatalChan)
+	startServerListener(app.metricsServer, "metrics", fatalChan)
+	startServerListener(app.publicServer, "public", fatalChan)
 	logger.Info(rootCtx, "chassis servers running",
-		observability.String("public_addr", cfg.PublicBindAddress()),
-		observability.String("admin_addr", cfg.AdminBindAddress()),
-		observability.String("metrics_addr", cfg.MetricsBindAddress()),
+		observability.String("public_addr", app.config.PublicBindAddress()),
+		observability.String("admin_addr", app.config.AdminBindAddress()),
+		observability.String("metrics_addr", app.config.MetricsBindAddress()),
 	)
-
 	select {
 	case <-rootCtx.Done():
 		return "SIGTERM/SIGINT"
@@ -268,34 +213,26 @@ func runLongLived(rootCtx context.Context, publicServer *http.Server, adminServe
 	}
 }
 
-func shutdown(publicServer *http.Server, adminServer *http.Server, metricsServer *http.Server, cfg *config.AppConfig, logger *observability.Logger, stopReason string) int {
+func drainServer(ctx context.Context, shutdownCtx context.Context, srv *http.Server, name string, logger *observability.Logger) bool {
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error(ctx, name+" server graceful drain failed", observability.String("error", err.Error()))
+		return true
+	}
+	return false
+}
+
+func shutdown[S any](app *composedApp[S], logger *observability.Logger, stopReason string) int {
 	ctx := context.Background()
 	logger.Info(ctx, "beginning graceful shutdown", observability.String("reason", stopReason))
-
-	drainTimeout := time.Duration(cfg.Server.ShutdownDeadlineSeconds) * time.Second
+	drainTimeout := time.Duration(app.config.Server.ShutdownDeadlineSeconds) * time.Second
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()
-
-	hasError := false
-	if err := publicServer.Shutdown(shutdownCtx); err != nil {
-		logger.Error(ctx, "public server graceful drain failed", observability.String("error", err.Error()))
-		hasError = true
-	}
-
-	if err := adminServer.Shutdown(shutdownCtx); err != nil {
-		logger.Error(ctx, "admin server graceful drain failed", observability.String("error", err.Error()))
-		hasError = true
-	}
-
-	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
-		logger.Error(ctx, "metrics server graceful drain failed", observability.String("error", err.Error()))
-		hasError = true
-	}
-
+	hasError := drainServer(ctx, shutdownCtx, app.publicServer, "public", logger) ||
+		drainServer(ctx, shutdownCtx, app.adminServer, "admin", logger) ||
+		drainServer(ctx, shutdownCtx, app.metricsServer, "metrics", logger)
 	if hasError {
 		return ExitTimeout
 	}
-
 	logger.Info(ctx, "graceful shutdown completed successfully", observability.Int("exit_code", ExitSuccess))
 	return ExitSuccess
 }

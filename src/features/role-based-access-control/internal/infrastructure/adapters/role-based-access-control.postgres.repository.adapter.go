@@ -80,7 +80,7 @@ func (a *PostgresRBACAdapter) Run(ctx context.Context, fn func(txCtx context.Con
 func (a *PostgresRBACAdapter) withFeatureTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
 	if tx, ok := TxFromContext(ctx); ok {
 		if tenantID != "" {
-			if _, err := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant_id', $1, true)", tenantID); err != nil {
+			if _, err := tx.ExecContext(ctx, rbacQueries.FlowSetCurrentTenantID, tenantID); err != nil {
 				return err
 			}
 		}

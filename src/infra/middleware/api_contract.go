@@ -226,24 +226,34 @@ func validateJSONBounds(raw []byte, maxDepth, maxItems int) error {
 		if err != nil {
 			return err
 		}
-		if delim, ok := tok.(json.Delim); ok {
-			if delim == '{' || delim == '[' {
-				stack = append(stack, 0)
-				if len(stack) > maxDepth {
-					return fmt.Errorf("json nesting depth exceeds limit %d", maxDepth)
-				}
-			} else if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			continue
-		}
-		if len(stack) > 0 {
-			stack[len(stack)-1]++
-			if stack[len(stack)-1] > maxItems {
-				return fmt.Errorf("json collection items exceed limit %d", maxItems)
-			}
+		stack, err = advanceJSONBoundsStack(stack, tok, maxDepth, maxItems)
+		if err != nil {
+			return err
 		}
 	}
+}
+
+func advanceJSONBoundsStack(stack []int, tok any, maxDepth, maxItems int) ([]int, error) {
+	if delim, ok := tok.(json.Delim); ok {
+		if delim == '{' || delim == '[' {
+			stack = append(stack, 0)
+			if len(stack) > maxDepth {
+				return nil, fmt.Errorf("json nesting depth exceeds limit %d", maxDepth)
+			}
+			return stack, nil
+		}
+		if len(stack) > 0 {
+			stack = stack[:len(stack)-1]
+		}
+		return stack, nil
+	}
+	if len(stack) > 0 {
+		stack[len(stack)-1]++
+		if stack[len(stack)-1] > maxItems {
+			return nil, fmt.Errorf("json collection items exceed limit %d", maxItems)
+		}
+	}
+	return stack, nil
 }
 
 func VerifyPrincipalMatch(r *http.Request, bodyTenant string) error {
