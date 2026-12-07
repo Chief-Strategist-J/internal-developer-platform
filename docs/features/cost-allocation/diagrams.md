@@ -47,3 +47,42 @@ erDiagram
         timestamptz updated_at
     }
 ```
+
+---
+
+## 3. Cost Allocation Run Ingestion, Reconciliation & Catalog Label Bridge
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as "API Client"
+    participant Chain as "ContractChain + RBAC + Idempotency"
+    participant Hdl as "CostAllocationHandler"
+    participant Svc as "CostAllocationService"
+    participant Bridge as "CostCatalogBridge (2s Timeout + Kill Switch)"
+    participant Cat as "ServiceCatalogModule"
+    participant PG as "PostgreSQL (cost_allocation Schema + RLS)"
+
+    Client->>Chain: "POST /api/v1/cost-allocation/runs (Idempotency-Key + JSON)"
+    Chain->>Hdl: "HandleCreateRun"
+    Hdl->>Svc: "RunAllocation(ctx, input)"
+    Svc->>Bridge: "ValidateServiceOwner(ctx, tenantID, serviceID)"
+    Bridge->>Cat: "GetServiceOwner(callCtx)"
+    Cat-->>Svc: "CatalogServiceLabel (Owner + Status)"
+    Svc->>PG: "saveOrReturnExisting -> Persist Run & Allocation Lines"
+    PG-->>Client: "201 Created / 200 Replay"
+```
+
+---
+
+## 4. Statement Publication Lifecycle State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: "RunAllocation (Invoice Reconciled = 0 Delta)"
+    DRAFT --> PROVISIONAL: "Billing Export Gap Detected"
+    DRAFT --> PUBLISHED: "PublishStatement (Zero Variance + Non-Estimate)"
+    PROVISIONAL --> PUBLISHED: "Gap Closed + ReplayRun Reconciled"
+    DRAFT --> BLOCKED: "Invoice Mismatch or Estimate-Only Source"
+    BLOCKED --> DRAFT: "ReplayRun with Reconciled Export"
+```

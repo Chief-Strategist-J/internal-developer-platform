@@ -12,3 +12,7 @@
 ## FC-03: Expired Waiver or Unresolved `PRIO_0`/`PRIO_1` (`#runbook-cve-block`)
 - **Trigger**: Active-in-the-wild (`PRIO_0`), public-POC (`PRIO_1`), or embedded secret without valid non-expired waiver/VEX.
 - **Behavior**: Blocked at admission and recorded in `image_security.image_scans` + `image_security.image_scan_transitions`.
+
+## FC-04: Scanner Redirect Block (`I-146`) or Idempotency Store Unavailable (`#2026-12-07`)
+- **Trigger**: External OCI/Artifact Analysis scanner issues HTTP 3xx redirect (`resilience.NewHTTPClient` `BlockRedirects`) or `PostgresIdempotencyStore` DB is unreachable during write mutations.
+- **Behavior**: Scanner request fails closed without following redirect; mutating API requests return `503` instead of falling back to process memory.
