@@ -34,25 +34,8 @@ import (
 var activeAPIConfig atomic.Pointer[config.APIConfig]
 
 func init() {
-	cfg := defaultAPIConfig()
+	cfg := config.DefaultAPIConfig()
 	activeAPIConfig.Store(&cfg)
-}
-
-func defaultAPIConfig() config.APIConfig {
-	var root config.AppConfig
-	root.API.ProblemBaseURI = sharedErrors.DefaultProblemBaseURI
-	root.API.Idempotency = config.APIIdempotencyConfig{RetentionSeconds: 86400, LeaseSeconds: 30, RetryAfterSeconds: 1, KeyMaxLength: 128}
-	root.API.RequestID = config.APIRequestIDConfig{Format: "^[A-Za-z0-9_.:-]{1,128}$"}
-	root.API.Timestamp = config.APITimestampConfig{Precision: "millisecond"}
-	root.API.Limits = config.APILimitsConfig{MaxBodyBytes: 1048576, MaxHeaderBytes: 65536, MaxJSONDepth: 32, MaxArrayItems: 1000}
-	root.API.RateLimit = config.APIRateLimitConfig{PreAuthRPS: 200, PreAuthBurst: 400, PrincipalRPS: 100, PrincipalBurst: 200, AgentRPS: 60, AgentBurst: 120, RetryAfterSeconds: 1}
-	root.API.Page = config.APIPageConfig{DefaultLimit: 50, MaxLimit: 200, CursorSecret: "idp-dev-cursor-hmac-secret-override-in-prod"}
-	root.API.Batch = config.APIBatchConfig{MaxItems: 100}
-	root.API.CORS = config.APICORSConfig{AllowedOrigins: []string{"https://idp.internal"}}
-	root.API.Errors = config.APIErrorsConfig{MaxItems: 50}
-	root.API.TX = config.APITXConfig{RetryBudget: 3}
-	root.API.Plan = config.APIPlanConfig{TTLSeconds: 900}
-	return root.API
 }
 
 func ConfigureAPIContract(cfg config.APIConfig) {
@@ -63,12 +46,12 @@ func CurrentAPIConfig() config.APIConfig {
 	if ptr := activeAPIConfig.Load(); ptr != nil {
 		return *ptr
 	}
-	return defaultAPIConfig()
+	return config.DefaultAPIConfig()
 }
 
 func setContractHeaders(w http.ResponseWriter, meta utils.IngressMetadata) {
 	if meta.TraceID != "" {
-		w.Header().Set("X-Trace-Id", meta.TraceID)
+		w.Header().Set(constants.HeaderXTraceID, meta.TraceID)
 	}
 	if meta.Traceparent != "" {
 		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
@@ -100,11 +83,11 @@ func nonNullData(data any) any {
 func WriteSuccessEnvelope(w http.ResponseWriter, r *http.Request, status int, data any) {
 	meta := ExtractIngressMetadata(r)
 	setContractHeaders(w, meta)
-	if w.Header().Get("Cache-Control") == "" {
-		w.Header().Set("Cache-Control", "no-store")
+	if w.Header().Get(constants.HeaderCacheControl) == "" {
+		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
 	}
-	if (status == http.StatusCreated || status == http.StatusAccepted) && r != nil && w.Header().Get("Location") == "" {
-		w.Header().Set("Location", r.URL.Path)
+	if (status == http.StatusCreated || status == http.StatusAccepted) && r != nil && w.Header().Get(constants.HeaderLocation) == "" {
+		w.Header().Set(constants.HeaderLocation, r.URL.Path)
 	}
 	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	w.WriteHeader(status)
@@ -118,7 +101,7 @@ func WriteSuccessEnvelope(w http.ResponseWriter, r *http.Request, status int, da
 
 func WriteVersionedSuccessEnvelope(w http.ResponseWriter, r *http.Request, status int, data any, version int64) {
 	if version > 0 {
-		w.Header().Set("ETag", fmt.Sprintf(`"%d"`, version))
+		w.Header().Set(constants.HeaderETag, fmt.Sprintf(`"%d"`, version))
 	}
 	WriteSuccessEnvelope(w, r, status, data)
 }

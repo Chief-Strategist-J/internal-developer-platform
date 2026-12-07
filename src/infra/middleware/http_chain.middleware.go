@@ -22,8 +22,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -42,8 +45,8 @@ type rateLimiter struct {
 
 var (
 	postAuthMu           sync.Mutex
-	postAuthUserLimiter  = newRateLimiter(100, 200)
-	postAuthAgentLimiter = newRateLimiter(60, 120)
+	postAuthUserLimiter  *rateLimiter
+	postAuthAgentLimiter *rateLimiter
 )
 
 func configurePostAuthLimiters(cfg config.APIRateLimitConfig) {
@@ -55,8 +58,13 @@ func configurePostAuthLimiters(cfg config.APIRateLimitConfig) {
 
 func AllowPrincipalRequest(subjectID, tenantID, subjectType string) bool {
 	postAuthMu.Lock()
+	if postAuthUserLimiter == nil || postAuthAgentLimiter == nil {
+		rl := CurrentAPIConfig().RateLimit
+		postAuthUserLimiter = newRateLimiter(rl.PrincipalRPS, rl.PrincipalBurst)
+		postAuthAgentLimiter = newRateLimiter(rl.AgentRPS, rl.AgentBurst)
+	}
 	limiter := postAuthUserLimiter
-	if strings.EqualFold(subjectType, "agent") {
+	if strings.EqualFold(subjectType, constants.SubjectTypeAgent) {
 		limiter = postAuthAgentLimiter
 	}
 	postAuthMu.Unlock()
@@ -96,6 +104,10 @@ func (rl *rateLimiter) allow(key string) bool {
 	return true
 }
 
+func Recover(next http.Handler) http.Handler {
+	return recoverMiddleware(next)
+}
+
 func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	ConfigureAPIContract(cfg)
 	configurePostAuthLimiters(cfg.RateLimit)
@@ -110,16 +122,26 @@ func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	})))
 }
 
+func isHealthProbePath(path string) bool {
+	return path == constants.EndpointHealthz ||
+		path == constants.EndpointReadyz ||
+		path == constants.EndpointHealthLive ||
+		path == constants.EndpointHealthReady
+}
+
 func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter, pattern *regexp.Regexp) bool {
 	if r.Context().Err() == context.DeadlineExceeded {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeDeadlineExceeded))
 		WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("request deadline exceeded before processing"))
 		return true
 	}
 	if exceedsHeaderBytes(r.Header, cfg.Limits.MaxHeaderBytes) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeHeadersTooLarge))
 		WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
 		return true
 	}
-	if !limiter.allow(clientKeyFromRequest(r)) {
+	if !isHealthProbePath(r.URL.Path) && !limiter.allow(clientKeyFromRequest(r)) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeRateLimited))
 		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
 		return true
 	}
@@ -128,18 +150,22 @@ func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.AP
 
 func rejectNegotiationAndMedia(w http.ResponseWriter, r *http.Request, pattern *regexp.Regexp) bool {
 	if !acceptsJSON(r.Header.Get(constants.HeaderAccept)) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeNotAcceptable))
 		WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "only application/json is supported")
 		return true
 	}
 	if !hasValidMutationContentType(r) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeUnsupportedMediaType))
 		WriteProblem(w, r, http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, "Content-Type must be application/json")
 		return true
 	}
 	if !validDiagnosticHeaders(r, pattern) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeValidationFailed))
 		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request correlation header format")
 		return true
 	}
 	if !matchesPathAPIVersion(r) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeAPIVersionMismatch))
 		WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("x-api-version header conflicts with path version"))
 		return true
 	}
@@ -183,13 +209,13 @@ func corsMiddleware(corsCfg config.APICORSConfig, next http.Handler) http.Handle
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		origin := strings.TrimSpace(r.Header.Get(constants.HeaderOrigin))
 		if origin != "" && allowed[origin] {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, X-Request-Id, X-Correlation-Id")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set(constants.HeaderCORSAllowOrigin, origin)
+			w.Header().Set(constants.HeaderVary, constants.HeaderOrigin)
+			w.Header().Set(constants.HeaderCORSAllowCredentials, "true")
+			w.Header().Set(constants.HeaderCORSAllowHeaders, constants.CORSAllowHeadersValue)
+			w.Header().Set(constants.HeaderCORSAllowMethods, constants.CORSAllowMethodsValue)
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -201,11 +227,11 @@ func corsMiddleware(corsCfg config.APICORSConfig, next http.Handler) http.Handle
 
 func compileRequestIDPattern(raw string) *regexp.Regexp {
 	if raw == "" {
-		raw = "^[A-Za-z0-9_.:-]{1,128}$"
+		raw = config.DefaultAPIConfig().RequestID.Format
 	}
 	re, err := regexp.Compile(raw)
 	if err != nil {
-		return regexp.MustCompile("^[A-Za-z0-9_.:-]{1,128}$")
+		return regexp.MustCompile(config.DefaultAPIConfig().RequestID.Format)
 	}
 	return re
 }

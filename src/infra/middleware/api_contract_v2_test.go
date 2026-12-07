@@ -26,6 +26,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -55,9 +56,9 @@ func (s *stubAuthz) VerifyDelegationScope(_ context.Context, _ bool, _, _ string
 }
 
 func TestContractChain_Precedence_And_Safety(t *testing.T) {
-	t.Cleanup(func() { ConfigureAPIContract(defaultAPIConfig()) })
+	t.Cleanup(func() { ConfigureAPIContract(config.DefaultAPIConfig()) })
 
-	cfg := defaultAPIConfig()
+	cfg := config.DefaultAPIConfig()
 	cfg.Limits.MaxHeaderBytes = 256
 	cfg.RateLimit.PreAuthRPS = 1
 	cfg.RateLimit.PreAuthBurst = 2
@@ -156,12 +157,22 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 			t.Fatalf("expected Retry-After header on 429 response")
 		}
 	}
+
+	for i := 0; i < 5; i++ {
+		hzReq := httptest.NewRequest(http.MethodGet, constants.EndpointHealthz, nil)
+		hzReq.RemoteAddr = "10.0.0.99:5555"
+		hzRec := httptest.NewRecorder()
+		okHandler.ServeHTTP(hzRec, hzReq)
+		if hzRec.Code != http.StatusOK {
+			t.Fatalf("expected health probe immune to rate limit, got %d", hzRec.Code)
+		}
+	}
 }
 
 func TestDecodeStrictJSON_PayloadAndStructuralLimits(t *testing.T) {
-	t.Cleanup(func() { ConfigureAPIContract(defaultAPIConfig()) })
+	t.Cleanup(func() { ConfigureAPIContract(config.DefaultAPIConfig()) })
 
-	cfg := defaultAPIConfig()
+	cfg := config.DefaultAPIConfig()
 	cfg.Limits.MaxBodyBytes = 128
 	ConfigureAPIContract(cfg)
 
@@ -403,7 +414,7 @@ func TestIdempotencyMiddleware_FailsClosedOnPostgresError(t *testing.T) {
 	}
 	_ = db.Close()
 
-	mw := NewIdempotencyMiddlewareWithStores(db, "", defaultAPIConfig())
+	mw := NewIdempotencyMiddlewareWithStores(db, "", config.DefaultAPIConfig())
 	called := false
 	h := mw.WrapRequired("/api/v1/plans", func(w http.ResponseWriter, r *http.Request) {
 		called = true
