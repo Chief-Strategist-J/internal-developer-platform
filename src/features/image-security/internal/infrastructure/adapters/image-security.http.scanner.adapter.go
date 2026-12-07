@@ -99,112 +99,159 @@ func (a *HTTPScannerAdapter) SetDisabled(disabled bool) {
 	a.disabled.Store(disabled)
 }
 
-func (a *HTTPScannerAdapter) doJSON(ctx context.Context, integrationID, op, method, path string, reqBody any, dest any) error {
-	start := time.Now()
-	err := instrument.Span(ctx, "image-security.adapter."+integrationID+"."+op, func(adapterCtx context.Context) error {
-		instrument.SetAttrs(adapterCtx,
-			attribute.String("app.feature", "image-security"),
-			attribute.String("app.role", "adapter"),
-			attribute.String("integration.id", integrationID),
-		)
-		if a.disabled.Load() {
-			return errors.NewDownstreamUnavailableError(integrationID + " disabled by runtime kill switch")
+type scannerHTTPCall struct {
+	integrationID string
+	op            string
+	method        string
+	path          string
+	rawBody       []byte
+}
+
+func doScannerTypedJSON[Req any, Resp any](ctx context.Context, a *HTTPScannerAdapter, call scannerHTTPCall, reqBody *Req, dest *Resp) error {
+	if reqBody != nil {
+		raw, err := json.Marshal(reqBody)
+		if err != nil {
+			return errors.NewInternalError(err.Error())
 		}
-		if a.baseURL == "" {
-			return errors.NewDownstreamUnavailableError(integrationID + " endpoint not configured: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(adapterCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-			return err
-		}
-		if !a.allowRequest() {
-			return errors.NewDownstreamUnavailableError("scanner client-side rate limit exceeded (I-13)")
-		}
-		attempts := a.maxAttempts
-		if attempts <= 0 {
-			attempts = 1
-		}
-		var lastErr error
-		for attempt := 1; attempt <= attempts; attempt++ {
-			lastErr = instrument.ClientSpan(adapterCtx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
-				instrument.SetAttrs(attemptCtx,
-					attribute.Int("attempt.number", attempt),
-					attribute.String("http.method", method),
-					attribute.String("integration.id", integrationID),
-				)
-				var bodyReader io.Reader
-				if reqBody != nil {
-					raw, mErr := json.Marshal(reqBody)
-					if mErr != nil {
-						return errors.NewInternalError(mErr.Error())
-					}
-					bodyReader = bytes.NewReader(raw)
-				}
-				req, rErr := http.NewRequestWithContext(attemptCtx, method, a.baseURL+path, bodyReader)
-				if rErr != nil {
-					return errors.NewInternalError(rErr.Error())
-				}
-				req.Header.Set("Content-Type", "application/json")
-				a.rateMu.Lock()
-				tok := a.bearerToken
-				a.rateMu.Unlock()
-				if tok != "" {
-					req.Header.Set("Authorization", "Bearer "+tok)
-				}
-				instrument.InjectHTTPHeaders(attemptCtx, req.Header)
-				resp, dErr := a.client.Do(req)
-				if dErr != nil {
-					return errors.NewDownstreamUnavailableError(dErr.Error())
-				}
-				defer func() { _ = resp.Body.Close() }()
-				instrument.SetAttrs(attemptCtx, attribute.Int("http.status_code", resp.StatusCode))
-				if resp.StatusCode == http.StatusTooManyRequests {
-					return errors.NewDownstreamUnavailableError("scanner rate limited (429)")
-				}
-				if resp.StatusCode >= 400 {
-					return errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
-				}
-				limited := io.LimitReader(resp.Body, maxScannerResponseBytes+1)
-				payload, readErr := io.ReadAll(limited)
-				if readErr != nil {
-					return errors.NewDownstreamUnavailableError(readErr.Error())
-				}
-				if len(payload) > maxScannerResponseBytes {
-					return errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
-				}
-				if err := json.Unmarshal(payload, dest); err != nil {
-					return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + err.Error())
-				}
-				return nil
-			})
-			if lastErr == nil {
-				return nil
-			}
-			if attempt < attempts {
-				backoff := time.Duration(attempt*attempt) * 25 * time.Millisecond
-				select {
-				case <-adapterCtx.Done():
-					return adapterCtx.Err()
-				case <-time.After(backoff):
-				}
-			}
-		}
-		return lastErr
-	})
-	if err != nil {
-		observability.RecordIntegrationCall(integrationID, op, "error", "unavailable", time.Since(start))
+		call.rawBody = raw
+	}
+	payload, err := a.doJSON(ctx, call)
+	if err != nil || dest == nil || len(payload) == 0 {
 		return err
 	}
-	observability.RecordIntegrationCall(integrationID, op, "success", "", time.Since(start))
+	if uErr := json.Unmarshal(payload, dest); uErr != nil {
+		return errors.NewDownstreamUnavailableError("invalid scanner JSON payload: " + uErr.Error())
+	}
 	return nil
 }
 
-func (a *HTTPScannerAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {
-	var resp struct {
-		Vulnerabilities []contracts.VulnerabilityItem     `json:"vulnerabilities"`
-		Secrets         []contracts.EmbeddedSecretFinding `json:"secrets"`
+func (a *HTTPScannerAdapter) doJSON(ctx context.Context, call scannerHTTPCall) ([]byte, error) {
+	start := time.Now()
+	var out []byte
+	err := instrument.Span(ctx, "image-security.adapter."+call.integrationID+"."+call.op, func(adapterCtx context.Context) error {
+		if err := a.preflightScannerCall(adapterCtx, call.integrationID); err != nil {
+			return err
+		}
+		res, execErr := a.retryScannerAttempts(adapterCtx, call)
+		out = res
+		return execErr
+	})
+	if err != nil {
+		observability.RecordIntegrationCall(call.integrationID, call.op, "error", "unavailable", time.Since(start))
+		return nil, err
 	}
+	observability.RecordIntegrationCall(call.integrationID, call.op, "success", "", time.Since(start))
+	return out, nil
+}
+
+func (a *HTTPScannerAdapter) preflightScannerCall(ctx context.Context, integrationID string) error {
+	instrument.SetAttrs(ctx, attribute.String("app.feature", "image-security"), attribute.String("app.role", "adapter"), attribute.String("integration.id", integrationID))
+	if a.disabled.Load() {
+		return errors.NewDownstreamUnavailableError(integrationID + " disabled by runtime kill switch")
+	}
+	if a.baseURL == "" {
+		return errors.NewDownstreamUnavailableError(integrationID + " endpoint not configured: fail-closed")
+	}
+	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+		return err
+	}
+	if !a.allowRequest() {
+		return errors.NewDownstreamUnavailableError("scanner client-side rate limit exceeded (I-13)")
+	}
+	return nil
+}
+
+func (a *HTTPScannerAdapter) retryScannerAttempts(ctx context.Context, call scannerHTTPCall) ([]byte, error) {
+	attempts := a.maxAttempts
+	if attempts <= 0 {
+		attempts = 1
+	}
+	var payload []byte
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		lastErr = instrument.ClientSpan(ctx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
+			res, err := a.executeScannerAttempt(attemptCtx, attempt, call)
+			payload = res
+			return err
+		})
+		if lastErr == nil {
+			return payload, nil
+		}
+		if attempt < attempts {
+			if wErr := waitBackoff(ctx, time.Duration(attempt*attempt)*25*time.Millisecond); wErr != nil {
+				return nil, wErr
+			}
+		}
+	}
+	return nil, lastErr
+}
+
+func (a *HTTPScannerAdapter) executeScannerAttempt(ctx context.Context, attempt int, call scannerHTTPCall) ([]byte, error) {
+	instrument.SetAttrs(ctx, attribute.Int("attempt.number", attempt), attribute.String("http.method", call.method), attribute.String("integration.id", call.integrationID))
+	req, err := a.buildScannerRequest(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	resp, dErr := a.client.Do(req)
+	if dErr != nil {
+		return nil, errors.NewDownstreamUnavailableError(dErr.Error())
+	}
+	defer func() { _ = resp.Body.Close() }()
+	instrument.SetAttrs(ctx, attribute.Int("http.status_code", resp.StatusCode))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, errors.NewDownstreamUnavailableError("scanner rate limited (429)")
+	}
+	if resp.StatusCode >= 400 {
+		return nil, errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
+	}
+	return readBoundedScannerBody(resp.Body)
+}
+
+func (a *HTTPScannerAdapter) buildScannerRequest(ctx context.Context, call scannerHTTPCall) (*http.Request, error) {
+	var bodyReader io.Reader
+	if len(call.rawBody) > 0 {
+		bodyReader = bytes.NewReader(call.rawBody)
+	}
+	req, err := http.NewRequestWithContext(ctx, call.method, a.baseURL+call.path, bodyReader)
+	if err != nil {
+		return nil, errors.NewInternalError(err.Error())
+	}
+	req.Header.Set("Content-Type", "application/json")
+	a.rateMu.Lock()
+	tok := a.bearerToken
+	a.rateMu.Unlock()
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	return req, nil
+}
+
+func readBoundedScannerBody(body io.Reader) ([]byte, error) {
+	payload, err := io.ReadAll(io.LimitReader(body, maxScannerResponseBytes+1))
+	if err != nil {
+		return nil, errors.NewDownstreamUnavailableError(err.Error())
+	}
+	if len(payload) > maxScannerResponseBytes {
+		return nil, errors.NewDownstreamUnavailableError("scanner response exceeded 4 MiB cap (I-147)")
+	}
+	return payload, nil
+}
+
+type scanImageResponse struct {
+	Vulnerabilities []contracts.VulnerabilityItem     `json:"vulnerabilities"`
+	Secrets         []contracts.EmbeddedSecretFinding `json:"secrets"`
+}
+
+type verifyAttestationRequest struct {
+	Repository string `json:"repository"`
+	Digest     string `json:"digest"`
+}
+
+func (a *HTTPScannerAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {
+	var resp scanImageResponse
 	path := "/v1/scans?repository=" + url.QueryEscape(repository) + "&digest=" + url.QueryEscape(digest)
-	if err := a.doJSON(ctx, scannerIntegrationID, "scan_image", http.MethodGet, path, nil, &resp); err != nil {
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "scan_image", method: http.MethodGet, path: path}, (*struct{})(nil), &resp); err != nil {
 		return nil, nil, err
 	}
 	return resp.Vulnerabilities, resp.Secrets, nil
@@ -213,7 +260,7 @@ func (a *HTTPScannerAdapter) ScanImage(ctx context.Context, repository string, d
 func (a *HTTPScannerAdapter) GetSBOMAttestation(ctx context.Context, digest string) (*contracts.SBOMAttestation, error) {
 	var sbom contracts.SBOMAttestation
 	path := "/v1/sbom?digest=" + url.QueryEscape(digest)
-	if err := a.doJSON(ctx, scannerIntegrationID, "get_sbom", http.MethodGet, path, nil, &sbom); err != nil {
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "get_sbom", method: http.MethodGet, path: path}, (*struct{})(nil), &sbom); err != nil {
 		return nil, err
 	}
 	return &sbom, nil
@@ -221,8 +268,8 @@ func (a *HTTPScannerAdapter) GetSBOMAttestation(ctx context.Context, digest stri
 
 func (a *HTTPScannerAdapter) VerifyImageAttestation(ctx context.Context, repository string, digest string) (contracts.AttestationVerifyResult, error) {
 	var out contracts.AttestationVerifyResult
-	body := map[string]string{"repository": repository, "digest": digest}
-	if err := a.doJSON(ctx, verifierIntegrationID, "verify_attestation", http.MethodPost, "/v1/attestations:verify", body, &out); err != nil {
+	req := verifyAttestationRequest{Repository: repository, Digest: digest}
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: verifierIntegrationID, op: "verify_attestation", method: http.MethodPost, path: "/v1/attestations:verify"}, &req, &out); err != nil {
 		return contracts.AttestationVerifyResult{Verified: false, Reason: err.Error()}, err
 	}
 	return out, nil

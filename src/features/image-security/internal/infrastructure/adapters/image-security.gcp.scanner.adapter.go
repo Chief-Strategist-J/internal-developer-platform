@@ -99,97 +99,41 @@ func (a *GCPArtifactAnalysisAdapter) allow() bool {
 	return true
 }
 
+type gcpOccurrence struct {
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	Vulnerability *struct {
+		ShortDescription  string  `json:"shortDescription"`
+		EffectiveSeverity string  `json:"effectiveSeverity"`
+		CvssScore         float64 `json:"cvssScore"`
+		PackageIssue      []struct {
+			AffectedPackage string `json:"affectedPackage"`
+			AffectedVersion *struct {
+				FullName string `json:"fullName"`
+			} `json:"affectedVersion"`
+			FixedVersion *struct {
+				FullName string `json:"fullName"`
+			} `json:"fixedVersion"`
+		} `json:"packageIssue"`
+	} `json:"vulnerability"`
+	Attestation *struct {
+		Signature string `json:"signature"`
+	} `json:"attestation"`
+}
+
 type gcpOccurrenceList struct {
-	Occurrences []struct {
-		Name          string `json:"name"`
-		Kind          string `json:"kind"`
-		Vulnerability *struct {
-			ShortDescription string  `json:"shortDescription"`
-			EffectiveSeverity string `json:"effectiveSeverity"`
-			CvssScore        float64 `json:"cvssScore"`
-			PackageIssue     []struct {
-				AffectedPackage string `json:"affectedPackage"`
-				AffectedVersion *struct {
-					FullName string `json:"fullName"`
-				} `json:"affectedVersion"`
-				FixedVersion *struct {
-					FullName string `json:"fullName"`
-				} `json:"fixedVersion"`
-			} `json:"packageIssue"`
-		} `json:"vulnerability"`
-		Attestation *struct {
-			Signature string `json:"signature"`
-		} `json:"attestation"`
-	} `json:"occurrences"`
+	Occurrences []gcpOccurrence `json:"occurrences"`
 }
 
 func (a *GCPArtifactAnalysisAdapter) queryOccurrences(ctx context.Context, op, filter string) (gcpOccurrenceList, error) {
 	start := time.Now()
 	var out gcpOccurrenceList
 	err := instrument.Span(ctx, "image-security.adapter."+gcpIntegrationID+"."+op, func(adapterCtx context.Context) error {
-		if a.disabled.Load() {
-			return errors.NewDownstreamUnavailableError(gcpIntegrationID + " disabled by runtime kill switch")
-		}
-		if a.projectID == "" {
-			return errors.NewDownstreamUnavailableError(gcpIntegrationID + " gcp_project_id not configured: fail-closed")
-		}
-		if err := resilience.ValidateDeadlineBudget(adapterCtx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+		if err := a.preflightOccurrencesQuery(adapterCtx); err != nil {
 			return err
 		}
-		if !a.allow() {
-			return errors.NewDownstreamUnavailableError("GCP Artifact Analysis client-side rate limit exceeded (I-13)")
-		}
 		path := fmt.Sprintf("/v1/projects/%s/occurrences?filter=%s", url.PathEscape(a.projectID), url.QueryEscape(filter))
-		var lastErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			lastErr = instrument.ClientSpan(adapterCtx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
-				instrument.SetAttrs(attemptCtx,
-					attribute.Int("attempt.number", attempt),
-					attribute.String("integration.id", gcpIntegrationID),
-				)
-				req, rErr := http.NewRequestWithContext(attemptCtx, http.MethodGet, a.baseURL+path, nil)
-				if rErr != nil {
-					return errors.NewInternalError(rErr.Error())
-				}
-				a.mu.Lock()
-				tok := a.bearerToken
-				a.mu.Unlock()
-				if tok != "" {
-					req.Header.Set("Authorization", "Bearer "+tok)
-				}
-				instrument.InjectHTTPHeaders(attemptCtx, req.Header)
-				resp, dErr := a.client.Do(req)
-				if dErr != nil {
-					return errors.NewDownstreamUnavailableError(dErr.Error())
-				}
-				defer func() { _ = resp.Body.Close() }()
-				if resp.StatusCode >= 400 {
-					return errors.NewDownstreamUnavailableError("GCP Artifact Analysis HTTP error: " + resp.Status)
-				}
-				payload, readErr := io.ReadAll(io.LimitReader(resp.Body, maxScannerResponseBytes+1))
-				if readErr != nil {
-					return errors.NewDownstreamUnavailableError(readErr.Error())
-				}
-				if len(payload) > maxScannerResponseBytes {
-					return errors.NewDownstreamUnavailableError("GCP Artifact Analysis response exceeded 4 MiB cap")
-				}
-				if uErr := json.Unmarshal(payload, &out); uErr != nil {
-					return errors.NewDownstreamUnavailableError("invalid GCP occurrences JSON: " + uErr.Error())
-				}
-				return nil
-			})
-			if lastErr == nil {
-				return nil
-			}
-			if attempt < 3 {
-				select {
-				case <-adapterCtx.Done():
-					return adapterCtx.Err()
-				case <-time.After(time.Duration(attempt*attempt) * 25 * time.Millisecond):
-				}
-			}
-		}
-		return lastErr
+		return a.retryOccurrencesFetch(adapterCtx, path, &out)
 	})
 	if err != nil {
 		observability.RecordIntegrationCall(gcpIntegrationID, op, "error", "unavailable", time.Since(start))
@@ -197,6 +141,87 @@ func (a *GCPArtifactAnalysisAdapter) queryOccurrences(ctx context.Context, op, f
 	}
 	observability.RecordIntegrationCall(gcpIntegrationID, op, "success", "", time.Since(start))
 	return out, nil
+}
+
+func (a *GCPArtifactAnalysisAdapter) preflightOccurrencesQuery(ctx context.Context) error {
+	if a.disabled.Load() {
+		return errors.NewDownstreamUnavailableError(gcpIntegrationID + " disabled by runtime kill switch")
+	}
+	if a.projectID == "" {
+		return errors.NewDownstreamUnavailableError(gcpIntegrationID + " gcp_project_id not configured: fail-closed")
+	}
+	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
+		return err
+	}
+	if !a.allow() {
+		return errors.NewDownstreamUnavailableError("GCP Artifact Analysis client-side rate limit exceeded (I-13)")
+	}
+	return nil
+}
+
+func (a *GCPArtifactAnalysisAdapter) retryOccurrencesFetch(ctx context.Context, path string, out *gcpOccurrenceList) error {
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		lastErr = instrument.ClientSpan(ctx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
+			instrument.SetAttrs(attemptCtx, attribute.Int("attempt.number", attempt), attribute.String("integration.id", gcpIntegrationID))
+			return a.doOccurrencesRequest(attemptCtx, path, out)
+		})
+		if lastErr == nil {
+			return nil
+		}
+		if attempt < 3 {
+			if waitErr := waitBackoff(ctx, time.Duration(attempt*attempt)*25*time.Millisecond); waitErr != nil {
+				return waitErr
+			}
+		}
+	}
+	return lastErr
+}
+
+func (a *GCPArtifactAnalysisAdapter) doOccurrencesRequest(ctx context.Context, path string, out *gcpOccurrenceList) error {
+	req, rErr := http.NewRequestWithContext(ctx, http.MethodGet, a.baseURL+path, nil)
+	if rErr != nil {
+		return errors.NewInternalError(rErr.Error())
+	}
+	a.mu.Lock()
+	tok := a.bearerToken
+	a.mu.Unlock()
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	resp, dErr := a.client.Do(req)
+	if dErr != nil {
+		return errors.NewDownstreamUnavailableError(dErr.Error())
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 {
+		return errors.NewDownstreamUnavailableError("GCP Artifact Analysis HTTP error: " + resp.Status)
+	}
+	return decodeBoundedOccurrences(resp.Body, out)
+}
+
+func decodeBoundedOccurrences(body io.Reader, out *gcpOccurrenceList) error {
+	payload, readErr := io.ReadAll(io.LimitReader(body, maxScannerResponseBytes+1))
+	if readErr != nil {
+		return errors.NewDownstreamUnavailableError(readErr.Error())
+	}
+	if len(payload) > maxScannerResponseBytes {
+		return errors.NewDownstreamUnavailableError("GCP Artifact Analysis response exceeded 4 MiB cap")
+	}
+	if uErr := json.Unmarshal(payload, out); uErr != nil {
+		return errors.NewDownstreamUnavailableError("invalid GCP occurrences JSON: " + uErr.Error())
+	}
+	return nil
+}
+
+func waitBackoff(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }
 
 func (a *GCPArtifactAnalysisAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {
@@ -207,33 +232,30 @@ func (a *GCPArtifactAnalysisAdapter) ScanImage(ctx context.Context, repository s
 	}
 	vulns := make([]contracts.VulnerabilityItem, 0, len(list.Occurrences))
 	for _, occ := range list.Occurrences {
-		if occ.Vulnerability == nil {
-			continue
+		if occ.Vulnerability != nil {
+			vulns = append(vulns, mapGCPVulnOccurrence(occ))
 		}
-		pkgName := ""
-		installedVer := ""
-		fixedVer := ""
-		if len(occ.Vulnerability.PackageIssue) > 0 {
-			pi := occ.Vulnerability.PackageIssue[0]
-			pkgName = pi.AffectedPackage
-			if pi.AffectedVersion != nil {
-				installedVer = pi.AffectedVersion.FullName
-			}
-			if pi.FixedVersion != nil {
-				fixedVer = pi.FixedVersion.FullName
-			}
-		}
-		vulns = append(vulns, contracts.VulnerabilityItem{
-			CVEID:        occ.Vulnerability.ShortDescription,
-			PackageName:  pkgName,
-			InstalledVer: installedVer,
-			FixedVersion: fixedVer,
-			HasFix:       fixedVer != "",
-			Severity:     contracts.VulnerabilitySeverity(strings.ToUpper(occ.Vulnerability.EffectiveSeverity)),
-			CVSSScore:    occ.Vulnerability.CvssScore,
-		})
 	}
 	return vulns, nil, nil
+}
+
+func mapGCPVulnOccurrence(occ gcpOccurrence) contracts.VulnerabilityItem {
+	var pkgName, installedVer, fixedVer string
+	if len(occ.Vulnerability.PackageIssue) > 0 {
+		pi := occ.Vulnerability.PackageIssue[0]
+		pkgName = pi.AffectedPackage
+		if pi.AffectedVersion != nil {
+			installedVer = pi.AffectedVersion.FullName
+		}
+		if pi.FixedVersion != nil {
+			fixedVer = pi.FixedVersion.FullName
+		}
+	}
+	return contracts.VulnerabilityItem{
+		CVEID: occ.Vulnerability.ShortDescription, PackageName: pkgName, InstalledVer: installedVer,
+		FixedVersion: fixedVer, HasFix: fixedVer != "",
+		Severity: contracts.VulnerabilitySeverity(strings.ToUpper(occ.Vulnerability.EffectiveSeverity)), CVSSScore: occ.Vulnerability.CvssScore,
+	}
 }
 
 func (a *GCPArtifactAnalysisAdapter) GetSBOMAttestation(ctx context.Context, digest string) (*contracts.SBOMAttestation, error) {

@@ -186,8 +186,12 @@ const (
 	EndpointPostureSuffix      = ":verify"
 	EndpointConfigRenderSuffix = ":render-config"
 
-	EndpointDeployments       = "/api/v1/deployments"
-	EndpointDeploymentsPrefix = "/api/v1/deployments/"
+	EndpointDeployments                  = "/api/v1/deployments"
+	EndpointDeploymentsPrefix            = "/api/v1/deployments/"
+	EndpointDeploymentStrategiesPlans    = "/api/v1/deployment-strategies/plans"
+	EndpointDeploymentStrategiesRollouts = "/api/v1/deployment-strategies/rollouts"
+	EndpointDeploymentStrategiesPrefix   = "/api/v1/deployment-strategies/rollouts/"
+	EndpointDeploymentStrategiesRollout  = "/api/v1/deployment-strategies/rollouts/{id}"
 
 	EndpointIdentityOIDCAuthorize         = "/api/v1/identity/oidc/authorize"
 	EndpointIdentityOIDCCallback          = "/api/v1/identity/oidc/callback"

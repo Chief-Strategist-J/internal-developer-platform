@@ -32,42 +32,30 @@ func (e *StateMachineError) Error() string {
 	return fmt.Sprintf("illegal rollout state transition from %s to %s", e.FromState, e.ToState)
 }
 
+var rolloutTransitions = map[contracts.RolloutStatus][]contracts.RolloutStatus{
+	contracts.RolloutStatusInitializing: {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAborted},
+	contracts.RolloutStatusRoutingStep:  {contracts.RolloutStatusAnalyzing, contracts.RolloutStatusAborting},
+	contracts.RolloutStatusAnalyzing: {
+		contracts.RolloutStatusRoutingStep,
+		contracts.RolloutStatusPromoting,
+		contracts.RolloutStatusPaused,
+		contracts.RolloutStatusAborting,
+	},
+	contracts.RolloutStatusPaused:    {contracts.RolloutStatusAnalyzing, contracts.RolloutStatusAborting},
+	contracts.RolloutStatusPromoting: {contracts.RolloutStatusCompleted, contracts.RolloutStatusAborting},
+	contracts.RolloutStatusAborting:  {contracts.RolloutStatusAborted},
+}
+
 func CanTransition(from contracts.RolloutStatus, to contracts.RolloutStatus) bool {
 	if from == to {
 		return true
 	}
-	switch from {
-	case contracts.RolloutStatusInitializing:
-		return to == contracts.RolloutStatusRoutingStep ||
-			to == contracts.RolloutStatusAborted
-
-	case contracts.RolloutStatusRoutingStep:
-		return to == contracts.RolloutStatusAnalyzing ||
-			to == contracts.RolloutStatusAborting
-
-	case contracts.RolloutStatusAnalyzing:
-		return to == contracts.RolloutStatusRoutingStep ||
-			to == contracts.RolloutStatusPromoting ||
-			to == contracts.RolloutStatusPaused ||
-			to == contracts.RolloutStatusAborting
-
-	case contracts.RolloutStatusPaused:
-		return to == contracts.RolloutStatusAnalyzing ||
-			to == contracts.RolloutStatusAborting
-
-	case contracts.RolloutStatusPromoting:
-		return to == contracts.RolloutStatusCompleted ||
-			to == contracts.RolloutStatusAborting
-
-	case contracts.RolloutStatusAborting:
-		return to == contracts.RolloutStatusAborted
-
-	case contracts.RolloutStatusCompleted, contracts.RolloutStatusAborted:
-		return false
-
-	default:
-		return false
+	for _, allowed := range rolloutTransitions[from] {
+		if allowed == to {
+			return true
+		}
 	}
+	return false
 }
 
 func ValidateTransition(from contracts.RolloutStatus, to contracts.RolloutStatus) error {

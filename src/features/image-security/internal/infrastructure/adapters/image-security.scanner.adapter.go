@@ -174,10 +174,10 @@ func (a *MemoryRepositoryAdapter) ListActiveVEXByDigest(_ context.Context, tenan
 	return out, nil
 }
 
-func (a *MemoryRepositoryAdapter) QuarantineDigest(_ context.Context, tenantID, imageDigest, reason, _, _ string) error {
+func (a *MemoryRepositoryAdapter) QuarantineDigest(_ context.Context, req contracts.QuarantineRequest) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.quarantines[tenantID+":"+imageDigest] = reason
+	a.quarantines[req.TenantID+":"+req.ImageDigest] = req.Reason
 	return nil
 }
 
