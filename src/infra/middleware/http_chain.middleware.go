@@ -102,33 +102,59 @@ func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	reqPattern := compileRequestIDPattern(cfg.RequestID.Format)
 	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
 	return recoverMiddleware(corsMiddleware(cfg.CORS, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Context().Err() == context.DeadlineExceeded {
-			WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("request deadline exceeded before processing"))
-			return
-		}
-		if exceedsHeaderBytes(r.Header, cfg.Limits.MaxHeaderBytes) {
-			WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
-			return
-		}
-		if !preAuthLimiter.allow(clientKeyFromRequest(r)) {
-			WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
+		if rejectChainViolations(w, r, cfg, preAuthLimiter, reqPattern) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, cfg.Limits.MaxBodyBytes)
-		if !acceptsJSON(r.Header.Get(constants.HeaderAccept)) {
-			WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "only application/json is supported")
-			return
-		}
-		if !validDiagnosticHeaders(r, reqPattern) {
-			WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request correlation header format")
-			return
-		}
-		if !matchesPathAPIVersion(r) {
-			WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("x-api-version header conflicts with path version"))
-			return
-		}
 		next.ServeHTTP(w, r)
 	})))
+}
+
+func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter, pattern *regexp.Regexp) bool {
+	if r.Context().Err() == context.DeadlineExceeded {
+		WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("request deadline exceeded before processing"))
+		return true
+	}
+	if exceedsHeaderBytes(r.Header, cfg.Limits.MaxHeaderBytes) {
+		WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
+		return true
+	}
+	if !limiter.allow(clientKeyFromRequest(r)) {
+		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
+		return true
+	}
+	return rejectNegotiationAndMedia(w, r, pattern)
+}
+
+func rejectNegotiationAndMedia(w http.ResponseWriter, r *http.Request, pattern *regexp.Regexp) bool {
+	if !acceptsJSON(r.Header.Get(constants.HeaderAccept)) {
+		WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "only application/json is supported")
+		return true
+	}
+	if !hasValidMutationContentType(r) {
+		WriteProblem(w, r, http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, "Content-Type must be application/json")
+		return true
+	}
+	if !validDiagnosticHeaders(r, pattern) {
+		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request correlation header format")
+		return true
+	}
+	if !matchesPathAPIVersion(r) {
+		WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("x-api-version header conflicts with path version"))
+		return true
+	}
+	return false
+}
+
+func hasValidMutationContentType(r *http.Request) bool {
+	if r.Method != http.MethodPost && r.Method != http.MethodPatch && r.Method != http.MethodPut {
+		return true
+	}
+	ct := strings.TrimSpace(r.Header.Get(constants.HeaderContentType))
+	if ct == "" {
+		return r.ContentLength <= 0
+	}
+	return strings.HasPrefix(strings.ToLower(ct), constants.ContentTypeJSON)
 }
 
 func recoverMiddleware(next http.Handler) http.Handler {
