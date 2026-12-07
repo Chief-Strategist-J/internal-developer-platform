@@ -17,6 +17,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/shared/constants"
@@ -43,6 +46,71 @@ func resolveGitHostToken(cfg ControlPlaneHTTPConfig) string {
 		return tok
 	}
 	return strings.TrimSpace(cfg.BearerToken)
+}
+
+type githubAppInstallTokenResp struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (g *GitHubGitHostAdapter) resolveGitHubToken(ctx context.Context) (string, error) {
+	cfg := g.cp.cfg
+	if strings.TrimSpace(cfg.GitHubAppID) == "" || strings.TrimSpace(cfg.GitHubAppInstallationID) == "" || strings.TrimSpace(cfg.GitHubAppPrivateKeyPEM) == "" {
+		return resolveGitHostToken(cfg), nil
+	}
+	g.cp.gitTokenMu.Lock()
+	defer g.cp.gitTokenMu.Unlock()
+	if g.cp.cachedGitToken != "" && g.cp.cachedGitExpiry.After(time.Now().UTC().Add(time.Minute)) {
+		return g.cp.cachedGitToken, nil
+	}
+	jwtTok, err := mintGitHubAppJWT(cfg.GitHubAppID, cfg.GitHubAppPrivateKeyPEM)
+	if err != nil {
+		return "", err
+	}
+	return g.exchangeInstallationToken(ctx, cfg.GitHubAppInstallationID, jwtTok)
+}
+
+func mintGitHubAppJWT(appID, rawPEM string) (string, error) {
+	normalized := strings.ReplaceAll(strings.TrimSpace(rawPEM), `\n`, "\n")
+	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(normalized))
+	if err != nil {
+		return "", errors.NewInternalError("github app private key parse failed: " + err.Error())
+	}
+	now := time.Now().UTC()
+	claims := jwt.RegisteredClaims{
+		Issuer:    strings.TrimSpace(appID),
+		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute)),
+	}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+	if err != nil {
+		return "", errors.NewInternalError("github app jwt signing failed: " + err.Error())
+	}
+	return tok, nil
+}
+
+func (g *GitHubGitHostAdapter) exchangeInstallationToken(ctx context.Context, installationID, jwtTok string) (string, error) {
+	tokPath, err := resolveConfiguredEndpoint(g.cp.cfg.Endpoints, constants.ExtEndpointKeyGitHubAppInstallToken, url.PathEscape(strings.TrimSpace(installationID)))
+	if err != nil {
+		return "", err
+	}
+	var resp githubAppInstallTokenResp
+	hdrs := map[string]string{"Accept": "application/vnd.github+json"}
+	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[struct{}, githubAppInstallTokenResp]{
+		integrationID: gitHostIntegrationID, op: "github_app_install_token", method: http.MethodPost,
+		fullURL: tokPath, reqBody: &struct{}{}, dest: &resp, tokenOverride: jwtTok, headers: hdrs,
+	}); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(resp.Token) == "" {
+		return "", errors.NewDownstreamUnavailableError("github app returned empty installation token")
+	}
+	exp := resp.ExpiresAt
+	if exp.IsZero() {
+		exp = time.Now().UTC().Add(50 * time.Minute)
+	}
+	g.cp.cachedGitToken, g.cp.cachedGitExpiry = resp.Token, exp
+	return resp.Token, nil
 }
 
 func NewGitHostAdapter(cfg ControlPlaneHTTPConfig, cp *ControlPlaneHTTPAdapter) ports.GitHostPort {
@@ -93,6 +161,7 @@ type gitBranchCommitSpec struct {
 	branchName   string
 	renderedJSON string
 	baseSHA      string
+	token        string
 }
 
 func (g *GitHubGitHostAdapter) CommitAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error) {
@@ -102,6 +171,10 @@ func (g *GitHubGitHostAdapter) CommitAndOpenPR(ctx context.Context, stackName, b
 	if strings.TrimSpace(g.owner) == "" || strings.TrimSpace(g.repo) == "" {
 		return "", errors.NewDownstreamUnavailableError("github owner/repo not configured: fail-closed")
 	}
+	tok, tErr := g.resolveGitHubToken(ctx)
+	if tErr != nil {
+		return "", tErr
+	}
 	var ref githubRefResp
 	getRefPath, pErr := resolveConfiguredEndpoint(g.cp.cfg.Endpoints, constants.ExtEndpointKeyGitHubGetRef, g.owner, g.repo, g.baseBranch)
 	if pErr != nil {
@@ -109,13 +182,13 @@ func (g *GitHubGitHostAdapter) CommitAndOpenPR(ctx context.Context, stackName, b
 	}
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[struct{}, githubRefResp]{
 		integrationID: gitHostIntegrationID, op: "github_get_ref", method: http.MethodGet,
-		fullURL: getRefPath, dest: &ref, tokenOverride: resolveGitHostToken(g.cp.cfg),
+		fullURL: getRefPath, dest: &ref, tokenOverride: tok,
 	}); err != nil {
 		return "", err
 	}
 	return g.createBranchFileAndPR(ctx, gitBranchCommitSpec{
 		stackName: stackName, branchName: branchName,
-		renderedJSON: renderedJSON, baseSHA: ref.Object.SHA,
+		renderedJSON: renderedJSON, baseSHA: ref.Object.SHA, token: tok,
 	})
 }
 
@@ -127,7 +200,7 @@ func (g *GitHubGitHostAdapter) createBranchFileAndPR(ctx context.Context, spec g
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubCreateRefReq, struct{}]{
 		integrationID: gitHostIntegrationID, op: "github_create_ref", method: http.MethodPost,
 		fullURL: createRefPath, reqBody: &githubCreateRefReq{Ref: "refs/heads/" + spec.branchName, SHA: spec.baseSHA},
-		tokenOverride: resolveGitHostToken(g.cp.cfg),
+		tokenOverride: spec.token,
 	}); err != nil {
 		return "", err
 	}
@@ -146,7 +219,7 @@ func (g *GitHubGitHostAdapter) putContentAndOpenPR(ctx context.Context, spec git
 	}
 	if err := callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubPutContentReq, struct{}]{
 		integrationID: gitHostIntegrationID, op: "github_put_contents", method: http.MethodPut,
-		fullURL: putPath, reqBody: &putReq, tokenOverride: resolveGitHostToken(g.cp.cfg),
+		fullURL: putPath, reqBody: &putReq, tokenOverride: spec.token,
 	}); err != nil {
 		return "", err
 	}
@@ -162,7 +235,7 @@ func (g *GitHubGitHostAdapter) openGitHubPullRequest(ctx context.Context, spec g
 	prReq := githubCreatePRReq{Title: "env: provision " + spec.stackName, Head: spec.branchName, Base: g.baseBranch}
 	err = callControlPlaneTypedJSON(ctx, g.cp, g.baseURL, gcpTypedSpec[githubCreatePRReq, githubPRResp]{
 		integrationID: gitHostIntegrationID, op: "github_create_pull", method: http.MethodPost,
-		fullURL: pullPath, reqBody: &prReq, dest: &pr, tokenOverride: resolveGitHostToken(g.cp.cfg),
+		fullURL: pullPath, reqBody: &prReq, dest: &pr, tokenOverride: spec.token,
 	})
 	return pr.HTMLURL, err
 }

@@ -161,6 +161,7 @@ var allowedEnvMgmtFiles = map[string]bool{
 	"environment-management.gcp.http.adapter.go":            true,
 	"environment-management.githost.http.adapter.go":        true,
 	"environment-management.dnsiap.http.adapter.go":         true,
+	"environment-management.bootstrap.http.adapter.go":      true,
 	"environment-management.controlplane.http.adapter.go":   true,
 	"environment-management.registry.queries.go":            true,
 	"environment-management.reaper.lifecycle.go":            true,

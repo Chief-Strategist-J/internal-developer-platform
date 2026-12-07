@@ -3657,6 +3657,50 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Re-audit quarantined or adopting environment and resume provisioning when clean
       operationId: postV1EnvironmentsEnv_uidReAudit
+  /v1/environments/bootstrap:gcp:
+    post:
+      summary: Idempotently provision role-scoped GCP service accounts, folder IAM roles, and tokenCreator bindings via GCP REST APIs
+      tags:
+      - environment-management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, target_folder_or_org, runtime_sa]
+              properties:
+                project_id:
+                  type: string
+                target_folder_or_org:
+                  type: string
+                  description: folders/{id} or organizations/{id}
+                runtime_sa:
+                  type: string
+                topology:
+                  type: string
+                  enum: [dual, nine_role]
+                dry_run:
+                  type: boolean
+                admin_access_token:
+                  type: string
+      responses:
+        '200':
+          description: Bootstrapped service accounts, granted IAM bindings, and ready-to-use service_accounts map
+        '400':
+          description: Request validation failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: GCP IAM or Resource Manager API unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Provision role-scoped GCP service accounts (dual or nine_role) and bind IAM policies directly via GCP APIs instead of manual gcloud scripts
+      operationId: postV1EnvironmentsBootstrapGcp
   /v1/environments/{env_uid}:render-config:
     post:
       summary: Resolve 5-layer runtime configuration with cross-env literal guard

@@ -328,6 +328,24 @@ func (h *EnvironmentRegistryHandler) handleReAuditEnv(w http.ResponseWriter, r *
 	writeVersionedEnvelope(w, r, http.StatusOK, env, env.Version)
 }
 
+func (h *EnvironmentRegistryHandler) HandleBootstrapGCP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		middleware.WriteMethodNotAllowed(w, r, http.MethodPost)
+		return
+	}
+	var req contracts.BootstrapGCPRequest
+	if st, code, err := decodeStrictJSON(r, &req); err != nil {
+		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	res, err := h.svc.BootstrapGCPControlPlane(r.Context(), req)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, res)
+}
+
 func (h *EnvironmentRegistryHandler) handleRenderConfig(w http.ResponseWriter, r *http.Request, envUID string) {
 	var req contracts.ConfigRenderRequest
 	if st, code, err := decodeStrictJSON(r, &req); err != nil {

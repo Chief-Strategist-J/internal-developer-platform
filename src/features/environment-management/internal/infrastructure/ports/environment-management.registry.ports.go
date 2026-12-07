@@ -87,6 +87,7 @@ type ControlPlanePort interface {
 	ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error
 	EnsureRegionalKMSAndCluster(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error)
 	CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error
+	BootstrapGCPControlPlane(ctx context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error)
 	PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error
 	RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error
 }

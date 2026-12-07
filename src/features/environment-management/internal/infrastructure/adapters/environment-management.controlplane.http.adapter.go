@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -65,8 +66,11 @@ type ControlPlaneHTTPConfig struct {
 	GitProvider            string
 	GitHubOwner            string
 	GitHubRepo             string
-	GitHubBaseBranch       string
-	GitLabProjectID        string
+	GitHubBaseBranch        string
+	GitHubAppID             string
+	GitHubAppInstallationID string
+	GitHubAppPrivateKeyPEM  string
+	GitLabProjectID         string
 	CloudBuildProjectID    string
 	WIFAudience            string
 	RuntimeOIDCToken       string
@@ -77,6 +81,7 @@ type ControlPlaneHTTPConfig struct {
 	CloudDNSProjectID      string
 	IAPBackendService      string
 	ServiceAccounts        map[string]string
+	BootstrapProfiles      map[string][]contracts.BootstrapSAProfile
 	TokenLifetimeSeconds   int64
 	FailMode               string
 	BearerToken            string
@@ -98,13 +103,16 @@ func resolveConfiguredEndpoint(endpoints map[string]string, key string, args ...
 }
 
 type ControlPlaneHTTPAdapter struct {
-	cfg      ControlPlaneHTTPConfig
-	gitHost  ports.GitHostPort
-	k8s      *kubernetes.KubernetesClient
-	argo     *argocd.ArgoCDClient
-	client   *http.Client
-	executor *resilience.ResilienceExecutor
-	disabled atomic.Bool
+	cfg             ControlPlaneHTTPConfig
+	gitHost         ports.GitHostPort
+	k8s             *kubernetes.KubernetesClient
+	argo            *argocd.ArgoCDClient
+	client          *http.Client
+	executor        *resilience.ResilienceExecutor
+	disabled        atomic.Bool
+	gitTokenMu      sync.Mutex
+	cachedGitToken  string
+	cachedGitExpiry time.Time
 }
 
 func NewControlPlaneHTTPAdapter(cfg ControlPlaneHTTPConfig) *ControlPlaneHTTPAdapter {

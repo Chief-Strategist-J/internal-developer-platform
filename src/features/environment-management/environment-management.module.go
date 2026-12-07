@@ -236,13 +236,32 @@ func mapControlPlaneConfig(cfg *config.AppConfig) adapters.ControlPlaneHTTPConfi
 		LoggingBaseURL: em.LoggingBaseURL, IAMBaseURL: em.IAMBaseURL, IAPBaseURL: em.IAPBaseURL,
 		GitHostBaseURL: em.GitHostBaseURL, CIRunnerBaseURL: em.CIRunnerBaseURL, GitProvider: em.GitProvider,
 		GitHubOwner: em.GitHubOwner, GitHubRepo: em.GitHubRepo, GitHubBaseBranch: em.GitHubBaseBranch,
-		GitLabProjectID: em.GitLabProjectID, CloudBuildProjectID: em.CloudBuildProjectID,
+		GitHubAppID: em.GitHubAppID, GitHubAppInstallationID: em.GitHubAppInstallationID,
+		GitHubAppPrivateKeyPEM: em.GitHubAppPrivateKeyPEM, GitLabProjectID: em.GitLabProjectID, CloudBuildProjectID: em.CloudBuildProjectID,
 		WIFAudience: em.WIFAudience, RuntimeOIDCToken: em.RuntimeOIDCToken, GitHostToken: em.GitHostToken,
 		TFStateBucket: em.TFStateBucket, TFStateKMSKey: em.TFStateKMSKey, CloudDNSZone: em.CloudDNSZone,
 		CloudDNSProjectID: em.CloudDNSProjectID, IAPBackendService: em.IAPBackendService, ServiceAccounts: em.ServiceAccounts,
-		FailMode: em.ControlPlaneFailMode, BearerToken: em.BearerToken, TokenLifetimeSeconds: int64(em.TokenLifetimeSeconds),
-		Endpoints: cfg.Endpoints.External["environment_management"], Timeout: time.Duration(em.ClientTimeoutSeconds) * time.Second,
+		BootstrapProfiles: mapBootstrapProfiles(em.BootstrapProfiles), FailMode: em.ControlPlaneFailMode, BearerToken: em.BearerToken,
+		TokenLifetimeSeconds: int64(em.TokenLifetimeSeconds), Endpoints: cfg.Endpoints.External["environment_management"],
+		Timeout: time.Duration(em.ClientTimeoutSeconds) * time.Second,
 	}
+}
+
+func mapBootstrapProfiles(in map[string][]config.BootstrapSAProfile) map[string][]contracts.BootstrapSAProfile {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string][]contracts.BootstrapSAProfile, len(in))
+	for topo, profiles := range in {
+		mapped := make([]contracts.BootstrapSAProfile, 0, len(profiles))
+		for _, p := range profiles {
+			mapped = append(mapped, contracts.BootstrapSAProfile{
+				AccountID: p.AccountID, DisplayName: p.DisplayName, Roles: p.Roles, RoleKeys: p.RoleKeys,
+			})
+		}
+		out[topo] = mapped
+	}
+	return out
 }
 
 func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
