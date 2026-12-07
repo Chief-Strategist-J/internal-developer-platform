@@ -14,6 +14,7 @@ import (
 	"time"
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
+	"internal-developer-platform/src/infra/clients/resilience"
 )
 
 type HTTPSidecarPDPAdapter struct {
@@ -28,9 +29,9 @@ func NewHTTPSidecarPDPAdapter(cfg rbacContracts.SidecarPDPConfig) *HTTPSidecarPD
 	}
 	return &HTTPSidecarPDPAdapter{
 		config: cfg,
-		httpClient: &http.Client{
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout: timeout,
-		},
+		}),
 	}
 }
 

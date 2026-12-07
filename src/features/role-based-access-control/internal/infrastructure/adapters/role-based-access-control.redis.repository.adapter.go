@@ -19,6 +19,7 @@ import (
 
 	rbacQueries "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -220,12 +221,12 @@ func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onIn
 		return
 	}
 	pubsub := a.client.Subscribe(ctx, constants.RBACInvalidationChannel)
-	go func() {
+	instrument.Launch(ctx, func(launchCtx context.Context) {
 		defer pubsub.Close()
 		ch := pubsub.Channel()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-launchCtx.Done():
 				return
 			case msg, ok := <-ch:
 				if !ok {
@@ -233,9 +234,9 @@ func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onIn
 				}
 				if msg.Payload != "" && onInvalidate != nil {
 					onInvalidate(msg.Payload)
-					_ = a.client.Publish(ctx, constants.RBACInvalidationAckChannel, msg.Payload).Err()
+					_ = a.client.Publish(launchCtx, constants.RBACInvalidationAckChannel, msg.Payload).Err()
 				}
 			}
 		}
-	}()
+	})
 }

@@ -117,34 +117,36 @@ type timedGateTarget struct {
 func (g *ParallelGateRunnerAdapter) executeParallelGates(ctx context.Context, runID string, req contracts.DeployRequest) parallelGateOutcome {
 	out := parallelGateOutcome{idAllowed: true}
 	var wg sync.WaitGroup
-	wg.Add(3)
-	go runTimedGate(&wg, timedGateTarget{&out.secAllowed, &out.secReason, &out.secErr, &out.secDur}, func() (bool, string, error) {
-		return g.security.CheckImageAdmission(ctx, req)
+	launchTimedGate(ctx, &wg, timedGateTarget{&out.secAllowed, &out.secReason, &out.secErr, &out.secDur}, func(c context.Context) (bool, string, error) {
+		return g.security.CheckImageAdmission(c, req)
 	})
-	go runTimedGate(&wg, timedGateTarget{&out.polAllowed, &out.polReason, &out.polErr, &out.polDur}, func() (bool, string, error) {
-		return g.policy.CheckPolicyAdmission(ctx, req)
+	launchTimedGate(ctx, &wg, timedGateTarget{&out.polAllowed, &out.polReason, &out.polErr, &out.polDur}, func(c context.Context) (bool, string, error) {
+		return g.policy.CheckPolicyAdmission(c, req)
 	})
-	go func() {
+	wg.Add(1)
+	instrument.Launch(ctx, func(c context.Context) {
 		defer wg.Done()
 		if g.ecosystem != nil {
-			out.ecoStages, out.ecoReason, out.ecoErr = g.ecosystem.RunPreDeployChecks(ctx, runID, req)
+			out.ecoStages, out.ecoReason, out.ecoErr = g.ecosystem.RunPreDeployChecks(c, runID, req)
 		}
-	}()
+	})
 	if g.identity != nil {
-		wg.Add(1)
-		go runTimedGate(&wg, timedGateTarget{&out.idAllowed, &out.idReason, &out.idErr, &out.idDur}, func() (bool, string, error) {
-			return g.identity.CheckCallerIdentity(ctx, req)
+		launchTimedGate(ctx, &wg, timedGateTarget{&out.idAllowed, &out.idReason, &out.idErr, &out.idDur}, func(c context.Context) (bool, string, error) {
+			return g.identity.CheckCallerIdentity(c, req)
 		})
 	}
 	wg.Wait()
 	return out
 }
 
-func runTimedGate(wg *sync.WaitGroup, target timedGateTarget, fn func() (bool, string, error)) {
-	defer wg.Done()
-	start := time.Now()
-	*target.allowed, *target.reason, *target.err = fn()
-	*target.durMs = time.Since(start).Milliseconds()
+func launchTimedGate(ctx context.Context, wg *sync.WaitGroup, target timedGateTarget, fn func(context.Context) (bool, string, error)) {
+	wg.Add(1)
+	instrument.Launch(ctx, func(c context.Context) {
+		defer wg.Done()
+		start := time.Now()
+		*target.allowed, *target.reason, *target.err = fn(c)
+		*target.durMs = time.Since(start).Milliseconds()
+	})
 }
 
 type gateStageSpec struct {

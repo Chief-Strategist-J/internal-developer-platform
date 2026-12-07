@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const defaultReaperInterval = 60 * time.Second
@@ -45,7 +46,7 @@ func (l *StreamingReaperLifecycle) Name() string {
 func (l *StreamingReaperLifecycle) Start(ctx context.Context) error {
 	child, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
-	go l.run(child)
+	instrument.Launch(child, l.run)
 	return nil
 }
 

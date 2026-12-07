@@ -20,6 +20,7 @@ import (
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/infra/clients/backup"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -68,7 +69,7 @@ func NewGoogleCloudDRAdapterWithConfig(cfg GoogleCloudDRConfig) *GoogleCloudDRAd
 		cloudDNSRecordName: defaultStrDR(cfg.CloudDNSRecordName, "api.prod.domain.internal."),
 		standbyLBIP:        defaultStrDR(cfg.StandbyLBIP, "10.200.0.50"),
 		primaryLBIP:        defaultStrDR(cfg.PrimaryLBIP, "10.100.0.50"),
-		httpClient:         &http.Client{Timeout: 30 * time.Second},
+		httpClient:         resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 30 * time.Second}),
 	}
 }
 
