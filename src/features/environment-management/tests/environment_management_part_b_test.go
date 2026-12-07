@@ -13,7 +13,11 @@ package tests
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +32,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
 )
@@ -398,4 +403,157 @@ func TestPartB_DNSAndIAPPreviewTeardownOrder(t *testing.T) {
 	require.Equal(t, contracts.EnvironmentStateRetired, retired.State)
 	require.True(t, cp.CleanedPreviewEdge[prv.ID])
 	require.NotEmpty(t, cp.ExecutedSteps)
+}
+
+func generateTestRSAPEM(t *testing.T) (string, *rsa.PublicKey) {
+	t.Helper()
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	block := &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)}
+	return string(pem.EncodeToMemory(block)), &priv.PublicKey
+}
+
+func TestPartC_HeadlessGitHubApp_JWTExchangeAndCaching(t *testing.T) {
+	pemKey, _ := generateTestRSAPEM(t)
+	exchanges := 0
+	var prTokens []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/999/access_tokens":
+			exchanges++
+			require.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
+			authHdr := r.Header.Get("Authorization")
+			require.True(t, strings.HasPrefix(authHdr, "Bearer eyJ"))
+			_, _ = w.Write([]byte(`{"token":"ghs_install_tok_1","expires_at":"2099-01-01T00:00:00Z"}`))
+		case strings.Contains(r.URL.Path, "/git/ref/"):
+			prTokens = append(prTokens, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-1"}}`))
+		case strings.Contains(r.URL.Path, "/git/refs"):
+			prTokens = append(prTokens, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"ref":"refs/heads/feat/x"}`))
+		case strings.Contains(r.URL.Path, "/contents/"):
+			prTokens = append(prTokens, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"commit":{"sha":"commit-1"}}`))
+		case strings.Contains(r.URL.Path, "/pulls"):
+			prTokens = append(prTokens, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"html_url":"https://github.com/org/gitops/pull/101"}`))
+		}
+	}))
+	defer srv.Close()
+
+	cp := adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
+		GitHostBaseURL: srv.URL, GitProvider: "github", GitHubOwner: "org", GitHubRepo: "gitops",
+		GitHubBaseBranch: "main", GitHubAppID: "123456", GitHubAppInstallationID: "999",
+		GitHubAppPrivateKeyPEM: pemKey, BearerToken: "should-not-be-sent",
+		Endpoints: loadTestExternalEndpoints(t), Timeout: 2 * time.Second,
+	})
+	url1, err := cp.CommitTerraformAndOpenPR(context.Background(), "env-a", "feat/a", `{"ok":1}`)
+	require.NoError(t, err)
+	require.Contains(t, url1, "/pull/101")
+	url2, err := cp.CommitTerraformAndOpenPR(context.Background(), "env-b", "feat/b", `{"ok":2}`)
+	require.NoError(t, err)
+	require.Contains(t, url2, "/pull/101")
+	require.Equal(t, 1, exchanges)
+	require.Len(t, prTokens, 8)
+	for _, h := range prTokens {
+		require.Equal(t, "Bearer ghs_install_tok_1", h)
+	}
+}
+
+func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
+	createdSAs := map[string]bool{"sa-env-provisioner@ctrl-proj.iam.gserviceaccount.com": true}
+	folderSetAttempts := 0
+	var grantedFolderBindings []string
+	var tokenCreatorTargets []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/projects/ctrl-proj/serviceAccounts":
+			var body struct {
+				AccountID string `json:"accountId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			email := body.AccountID + "@ctrl-proj.iam.gserviceaccount.com"
+			if createdSAs[email] {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			createdSAs[email] = true
+			_, _ = w.Write([]byte(`{"email":"` + email + `"}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/v1/projects/ctrl-proj/serviceAccounts/"):
+			_, _ = w.Write([]byte(`{"email":"` + strings.Split(r.URL.Path, "serviceAccounts/")[1] + `"}`))
+		case strings.Contains(r.URL.Path, "/v3/folders/901:getIamPolicy"):
+			_, _ = w.Write([]byte(`{"version":3,"etag":"f1","bindings":[]}`))
+		case strings.Contains(r.URL.Path, "/v3/folders/901:setIamPolicy"):
+			folderSetAttempts++
+			if folderSetAttempts == 1 {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			var p struct {
+				Policy struct {
+					Bindings []struct {
+						Role string `json:"role"`
+					} `json:"bindings"`
+				} `json:"policy"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			for _, b := range p.Policy.Bindings {
+				grantedFolderBindings = append(grantedFolderBindings, b.Role)
+			}
+			_, _ = w.Write([]byte(`{"version":3,"etag":"f2"}`))
+		case strings.Contains(r.URL.Path, ":getIamPolicy"):
+			_, _ = w.Write([]byte(`{"version":3,"etag":"s1","bindings":[]}`))
+		case strings.Contains(r.URL.Path, ":setIamPolicy"):
+			tokenCreatorTargets = append(tokenCreatorTargets, r.URL.Path)
+			_, _ = w.Write([]byte(`{"version":3,"etag":"s2"}`))
+		}
+	}))
+	defer srv.Close()
+
+	appCfg, cfgErr := config.LoadConfig("../../../../config/default.yaml")
+	require.NoError(t, cfgErr)
+	bootProfiles := make(map[string][]contracts.BootstrapSAProfile, len(appCfg.EnvironmentManagement.BootstrapProfiles))
+	for k, list := range appCfg.EnvironmentManagement.BootstrapProfiles {
+		for _, item := range list {
+			bootProfiles[k] = append(bootProfiles[k], contracts.BootstrapSAProfile{
+				AccountID: item.AccountID, DisplayName: item.DisplayName, Roles: item.Roles, RoleKeys: item.RoleKeys,
+			})
+		}
+	}
+	httpCP := adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
+		IAMBaseURL: srv.URL, ResourceManagerBaseURL: srv.URL,
+		BearerToken: "adc-admin-tok", BootstrapProfiles: bootProfiles, Endpoints: loadTestExternalEndpoints(t),
+	})
+	svc := service.NewEnvironmentRegistryServiceWithDeps(newMemoryRegistryAdapter(), httpCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	mux := http.NewServeMux()
+	router.RegisterRoutes(mux)
+
+	reqBody := `{"project_id":"ctrl-proj","target_folder_or_org":"folders/901","runtime_sa":"sa-env-mgmt-runtime@ctrl-proj.iam.gserviceaccount.com","topology":"dual"}`
+	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsBootstrapGCP, strings.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer tok")
+	req.Header.Set("Idempotency-Key", "idem-boot-1")
+	rec := doMuxReq(mux, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var respWrap struct {
+		Data contracts.BootstrapGCPResult `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &respWrap))
+	require.Len(t, respWrap.Data.Accounts, 2)
+	require.Equal(t, "CREATED", respWrap.Data.Accounts[0].Status)
+	require.Equal(t, "EXISTS", respWrap.Data.Accounts[1].Status)
+	require.Len(t, respWrap.Data.ServiceAccountsMap, 9)
+	require.Contains(t, grantedFolderBindings, "roles/viewer")
+	require.Contains(t, grantedFolderBindings, "roles/cloudkms.admin")
+	require.Len(t, tokenCreatorTargets, 2)
+
+	nineRes, err := svc.BootstrapGCPControlPlane(context.Background(), contracts.BootstrapGCPRequest{
+		ProjectID: "ctrl-proj", TargetFolderOrOrg: "folders/901",
+		RuntimeSA: "sa-env-mgmt-runtime@ctrl-proj.iam.gserviceaccount.com", Topology: "nine_role", DryRun: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, nineRes.Accounts, 9)
+	require.Equal(t, "PLANNED", nineRes.Accounts[0].Status)
+	require.Len(t, nineRes.ServiceAccountsMap, 9)
 }

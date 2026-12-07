@@ -410,6 +410,40 @@ type TerraformDriftResult struct {
 	Findings         []string `json:"findings,omitempty"`
 }
 
+type BootstrapSAProfile struct {
+	AccountID   string   `json:"account_id"`
+	DisplayName string   `json:"display_name"`
+	Roles       []string `json:"roles"`
+	RoleKeys    []string `json:"role_keys"`
+}
+
+type BootstrapGCPRequest struct {
+	ProjectID         string `json:"project_id"`
+	TargetFolderOrOrg string `json:"target_folder_or_org"`
+	RuntimeSA         string `json:"runtime_sa"`
+	Topology          string `json:"topology,omitempty"`
+	DryRun            bool   `json:"dry_run,omitempty"`
+	AdminAccessToken  string `json:"admin_access_token,omitempty"`
+}
+
+type BootstrapGCPSAResult struct {
+	AccountID      string   `json:"account_id"`
+	Email          string   `json:"email"`
+	Status         string   `json:"status"`
+	GrantedRoles   []string `json:"granted_roles"`
+	TokenCreatorOK bool     `json:"token_creator_ok"`
+}
+
+type BootstrapGCPResult struct {
+	ProjectID          string                 `json:"project_id"`
+	TargetFolderOrOrg  string                 `json:"target_folder_or_org"`
+	RuntimeSA          string                 `json:"runtime_sa"`
+	Topology           string                 `json:"topology"`
+	DryRun             bool                   `json:"dry_run"`
+	Accounts           []BootstrapGCPSAResult `json:"accounts"`
+	ServiceAccountsMap map[string]string      `json:"service_accounts_map"`
+}
+
 type TerraformPlanCheckRequest struct {
 	Resources []TerraformPlanResource `json:"resources"`
 }

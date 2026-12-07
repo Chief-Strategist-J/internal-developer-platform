@@ -122,7 +122,7 @@ func main() {
 func dispatchCommand(sub string, args []string) error {
 	switch sub {
 	case "install":
-		return runInstall()
+		return runInstallWithArgs(os.Args[2:])
 	case "start":
 		return runStart()
 	case "stop":

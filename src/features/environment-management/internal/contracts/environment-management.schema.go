@@ -124,3 +124,21 @@ func ValidateCreateAccessRequest(req CreateAccessRequest) error {
 	}
 	return nil
 }
+
+func ValidateBootstrapGCPRequest(req BootstrapGCPRequest) error {
+	if strings.TrimSpace(req.ProjectID) == "" || strings.TrimSpace(req.RuntimeSA) == "" {
+		return errors.NewValidationError("project_id and runtime_sa are required")
+	}
+	if !strings.Contains(req.RuntimeSA, "@") {
+		return errors.NewValidationError("runtime_sa must be a full GCP service account email")
+	}
+	tgt := strings.TrimSpace(req.TargetFolderOrOrg)
+	if !strings.HasPrefix(tgt, "folders/") && !strings.HasPrefix(tgt, "organizations/") {
+		return errors.NewValidationError("target_folder_or_org must start with folders/ or organizations/")
+	}
+	topo := strings.ToLower(strings.TrimSpace(req.Topology))
+	if topo != "" && topo != "dual" && topo != "nine_role" {
+		return errors.NewValidationError("topology must be 'dual' or 'nine_role'")
+	}
+	return nil
+}

@@ -286,6 +286,31 @@ func (m *memoryControlPlaneAdapter) CleanupPreviewEdgeResources(_ context.Contex
 	return nil
 }
 
+func (m *memoryControlPlaneAdapter) BootstrapGCPControlPlane(_ context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return contracts.BootstrapGCPResult{}, sharedErrors.NewDownstreamUnavailableError("gcp bootstrap disabled")
+	}
+	topo := req.Topology
+	if topo == "" {
+		topo = "dual"
+	}
+	reader := "sa-env-reader@" + req.ProjectID + ".iam.gserviceaccount.com"
+	prov := "sa-env-provisioner@" + req.ProjectID + ".iam.gserviceaccount.com"
+	return contracts.BootstrapGCPResult{
+		ProjectID: req.ProjectID, TargetFolderOrOrg: req.TargetFolderOrOrg,
+		RuntimeSA: req.RuntimeSA, Topology: topo, DryRun: req.DryRun,
+		Accounts: []contracts.BootstrapGCPSAResult{
+			{AccountID: "sa-env-reader", Email: reader, Status: "CREATED", TokenCreatorOK: true},
+			{AccountID: "sa-env-provisioner", Email: prov, Status: "CREATED", TokenCreatorOK: true},
+		},
+		ServiceAccountsMap: map[string]string{
+			"verifier": reader, "logging": reader, "project_factory": prov, "iam_binder": prov,
+		},
+	}, nil
+}
+
 func (m *memoryControlPlaneAdapter) PublishAlertEvent(_ context.Context, ev contracts.OutboxEvent) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -163,8 +163,11 @@ type EnvironmentManagementConfig struct {
 	GitProvider             string `yaml:"git_provider"`
 	GitHubOwner             string `yaml:"github_owner"`
 	GitHubRepo              string `yaml:"github_repo"`
-	GitHubBaseBranch        string `yaml:"github_base_branch"`
-	GitLabProjectID         string `yaml:"gitlab_project_id"`
+	GitHubBaseBranch        string            `yaml:"github_base_branch"`
+	GitHubAppID             string            `yaml:"github_app_id"`
+	GitHubAppInstallationID string            `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKeyPEM  string            `yaml:"github_app_private_key_pem"`
+	GitLabProjectID         string            `yaml:"gitlab_project_id"`
 	CloudBuildProjectID     string `yaml:"cloud_build_project_id"`
 	AssetInventoryBaseURL   string `yaml:"asset_inventory_base_url"`
 	IAMDenyBaseURL          string `yaml:"iam_deny_base_url"`
@@ -185,8 +188,16 @@ type EnvironmentManagementConfig struct {
 	CloudDNSZone            string            `yaml:"cloud_dns_zone"`
 	CloudDNSProjectID       string            `yaml:"cloud_dns_project_id"`
 	IAPBackendService       string            `yaml:"iap_backend_service"`
-	ServiceAccounts         map[string]string `yaml:"service_accounts"`
-	BearerToken             string            `yaml:"bearer_token"`
+	ServiceAccounts         map[string]string               `yaml:"service_accounts"`
+	BootstrapProfiles       map[string][]BootstrapSAProfile `yaml:"bootstrap_profiles"`
+	BearerToken             string                          `yaml:"bearer_token"`
+}
+
+type BootstrapSAProfile struct {
+	AccountID   string   `yaml:"account_id"`
+	DisplayName string   `yaml:"display_name"`
+	Roles       []string `yaml:"roles"`
+	RoleKeys    []string `yaml:"role_keys"`
 }
 
 type FeatureFlags struct {
@@ -616,6 +627,8 @@ func applyEnvMgmtOverrides(cfg *AppConfig) {
 		{"ENV_MGMT_CONTROL_PLANE_FAIL_MODE", &em.ControlPlaneFailMode}, {"ENV_MGMT_GIT_PROVIDER", &em.GitProvider},
 		{"ENV_MGMT_GITHUB_OWNER", &em.GitHubOwner}, {"ENV_MGMT_GITHUB_REPO", &em.GitHubRepo},
 		{"ENV_MGMT_GITHUB_BASE_BRANCH", &em.GitHubBaseBranch}, {"ENV_MGMT_GITLAB_PROJECT_ID", &em.GitLabProjectID},
+		{"ENV_MGMT_GITHUB_APP_ID", &em.GitHubAppID}, {"ENV_MGMT_GITHUB_APP_INSTALLATION_ID", &em.GitHubAppInstallationID},
+		{"ENV_MGMT_GITHUB_APP_PRIVATE_KEY_PEM", &em.GitHubAppPrivateKeyPEM},
 		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID}, {"ENV_MGMT_WIF_AUDIENCE", &em.WIFAudience},
 		{"ENV_MGMT_RUNTIME_OIDC_TOKEN", &em.RuntimeOIDCToken}, {"ENV_MGMT_GIT_HOST_TOKEN", &em.GitHostToken},
 		{"ENV_MGMT_TF_STATE_BUCKET", &em.TFStateBucket}, {"ENV_MGMT_TF_STATE_KMS_KEY", &em.TFStateKMSKey},

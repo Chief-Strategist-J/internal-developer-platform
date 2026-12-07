@@ -90,6 +90,7 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(r.routePath("env_classes", constants.EndpointEnvClasses), r.methodSplit(r.regHandler.HandleEnvClasses))
 	mux.HandleFunc(r.routePath("env_types", constants.EndpointEnvTypes), r.methodSplit(r.regHandler.HandleEnvTypes))
 	mux.HandleFunc(r.routePath("environments_plan", constants.EndpointEnvironmentsPlan), r.guard(authz.ActionRead, r.regHandler.HandlePlanEnvironment))
+	mux.HandleFunc(r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandleBootstrapGCP))))
 	mux.HandleFunc(r.routePath("environments", constants.EndpointEnvironments), r.methodSplit(r.regHandler.HandleEnvironments))
 	mux.HandleFunc(r.routePath("environments_prefix", constants.EndpointEnvironmentsPrefix), r.methodSplit(r.regHandler.HandleEnvironmentByID))
 	mux.HandleFunc(r.routePath("previews", constants.EndpointPreviews), r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandlePreviews)))
@@ -127,6 +128,7 @@ func (r *EnvironmentManagementRouter) registryKernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPlan, Handler: http.HandlerFunc(r.regHandler.HandlePlanEnvironment)},
+		{Method: http.MethodPost, Pattern: r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), Handler: http.HandlerFunc(r.regHandler.HandleBootstrapGCP)},
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.regHandler.HandleEnvironments)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.regHandler.HandleEnvironments)},
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.regHandler.HandleEnvironmentByID)},
