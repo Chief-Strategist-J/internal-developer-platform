@@ -95,3 +95,35 @@
    - Cloud Security Alliance (CSA) Cloud Threat Defense: *Decommissioning cloud resources before releasing DNS CNAMEs creates high-risk subdomain takeover vulnerabilities.* Strict teardown ordering (DNS → Load Balancer → Backend) and cooldown quarantine are mandatory.
 6. **RFC 7231 (HTTP/1.1 Semantics)** & **RFC 7807 (Problem Details for HTTP APIs)**:
    - Standardized error envelopes and idempotency key handling.
+
+---
+
+## ADR-003: Sweeper Lifecycle Propagation (`instrument.Launch`), `context.yml` Parity, & Contract Hardening (`2026-12-07`)
+- **Status:** Accepted (`2026-12-07`, Issues `#130`, `#132`, `#134`, Commits `da816c0`, `5be28aa`, `b28f9b1`)
+- **Context:** `SelfServiceSweeperLifecycle` needed trace-propagated panic-safe execution (`OB-50`), handlers/services required `VerifyPrincipalMatch` and `<=30L`/`<=5p` compliance, and `context.yml` required DB entity parity (`DC-10`/`11`/`12`/`18`).
+- **Decision:**
+  1. Launch `SelfServiceSweeperLifecycle` exclusively via `instrument.Launch` (`self-service-provisioning.sweeper.lifecycle.go`, `5be28aa`).
+  2. Refactor `SelfServiceProvisioningHandler`, `SelfServiceProvisioningRouter`, and `SelfServiceProvisioningService` (`executeProvisionCluster`, `prepareProvisioning`, `handleProvisionFailure`, `finalizeProvisionSuccess`) to `<=30L`/`<=5p` with `VerifyPrincipalMatch` (`b28f9b1`).
+  3. Synchronize `src/features/self-service-provisioning/context.yml` entities (`da816c0`).
+- **Consequences:** Cluster/cloud resource provisioning, ledger reconciliation, and periodic sweeping conform strictly to platform concurrency, tenancy, and API contracts.
+
+---
+
+## Appendix A: Runtime Call Stack
+
+### A.1 Cluster & Cloud Resource Provisioning Stack (`/api/v1/clusters`, `/api/v1/cloud-resources`)
+
+```text
+main() [src/main.go]
+ └─► ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+      └─► SelfServiceProvisioningRouter.RegisterRoutes(mux) [self-service-provisioning.router.go]
+           ├─► RBACMiddleware -> wrapIdem -> IdempotencyMiddleware
+           └─► SelfServiceProvisioningHandler (ProvisionCluster / GetCluster / ValidatePosture / ProvisionResource / ReconcileLedger)
+                └─► SelfServiceProvisioningService [self-service-provisioning.service.go]
+                     ├─► PostgresProvisioningReservationAdapter / GovernanceAdapter / LedgerAdapter
+                     ├─► GKEClusterClientAdapter (GKE control plane)
+                     └─► CloudResourceClientAdapter (Config Connector / CNRM)
+
+[Worker] SelfServiceSweeperLifecycle (instrument.Launch, 24h sweep) -> SelfServiceProvisioningService
+[Bridge] Platform Orchestrators -> ProvisioningBridgeProvider.CountTenantClusters [self-service-provisioning.module.go]
+```
