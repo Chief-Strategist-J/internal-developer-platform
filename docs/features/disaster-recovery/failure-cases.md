@@ -142,4 +142,5 @@ This document details the exact mitigation, detection, and enforcement mechanism
 - **EC-D10 (Session Token Loss)**: Stateless JWT authentication with distributed revocation cache.
 - **EC-D11 (Sovereignty Constraint on DR Region)**: Residency (B-1) strictly limits legal region pairs.
 - **EC-D12 (Drill Affecting Production)**: Synthetic test tenants and production-safe guards enforce isolation.
+- **EC-D13 (Hardened GCP/CLI Transport Redirect Block `I-146` & Postgres Idempotency Failure `503`)**: `GoogleCloudDRAdapter` and `DisasterRecoveryCLIHandler` run over `resilience.NewHTTPClient` (blocking 3xx SSRF redirects and capped payloads), while mutating `/api/v1/dr/*` writes fail closed with `503` if `PostgresIdempotencyStore` is unavailable.
 

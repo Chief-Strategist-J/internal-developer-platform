@@ -114,3 +114,7 @@
      ```
   2. Open capacity review ticket with tenant owner.
   3. Adjust ceiling or prune decommissioned cluster namespaces.
+
+## SS-05: Tenant Mismatch (`VerifyPrincipalMatch`) or Sweeper Lifecycle Degradation (`2026-12-07`)
+- **Trigger:** Request payload `tenant_id` conflicts with JWT subject tenant, `PostgresIdempotencyStore` is unavailable during cluster mutation (`503`), or `SelfServiceSweeperLifecycle` encounters transient ledger errors.
+- **Mitigation:** Handlers reject cross-tenant mutations synchronously with `403`, middleware fails closed (`503`), and `instrument.Launch` preserves trace context + panic recovery across 24h sweeps.

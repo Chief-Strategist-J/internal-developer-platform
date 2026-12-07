@@ -101,3 +101,21 @@ flowchart TD
     M --> N[Auto-Expire Grant After Configured Duration]
 ```
 
+---
+
+## 5. End-to-End Runtime Call Stack, Readiness Prober, & DR Fencing Bridge
+
+```mermaid
+flowchart TD
+    HTTP["HTTP (/api/v1/dr/*)"] --> CC["ContractChain + RBAC + IdempotencyMiddleware"]
+    CLI["DisasterRecoveryCLIHandler (resilience.NewHTTPClient)"] --> CC
+    CC --> HDL["DisasterRecoveryHandler"]
+    HDL --> SVC["DisasterRecoveryService"]
+    SVC --> MACH["DR State Machine & Workflow"]
+    SVC --> GCP["GoogleCloudDRAdapter (resilience.NewHTTPClient)"]
+    SVC --> PG["PostgresDRRepositoryAdapter"]
+    LIFE["ReadinessProberLifecycle (instrument.Launch)"] --> PROBE["ProbeAllPlansOnce -> CheckReadiness"]
+    DEP["DeploymentStrategiesService"] -->|"deployment__dr.bridge.go"| FENCE["DRBridgeProvider (Fencing Guard)"]
+    FENCE --> SVC
+```
+

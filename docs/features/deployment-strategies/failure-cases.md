@@ -63,3 +63,7 @@
      python3 /home/btpl-lap-22/live/System-Architect/llm-obs-policies/policy-orchestrator/src/api/cli/main.py task --phase status
      ```
   2. If automated reconciliation fails, manually align VirtualService to safe state (0% canary, 100% stable).
+
+## FC-DS-04: PromQL Transport Redirect Block (`I-146`) or Non-JSON Mutation (`415`) (`2026-12-07`)
+- **Trigger:** Prometheus analysis endpoint attempts HTTP 3xx redirect (`resilience.NewHTTPClient`), exceeds response limit, or API caller omits `Content-Type: application/json`.
+- **Mitigation:** Fail-closed query rejection aborts canary progression cleanly without advancing traffic weight; `ContractChain` rejects non-JSON mutations with `415`.

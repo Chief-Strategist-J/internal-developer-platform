@@ -297,3 +297,22 @@ erDiagram
    - Linking `workload_provisions` to `gitops_reconciliations` via `commit_sha` ensures that every running container in the GKE cluster can be traced back to its exact Git commit hash, its triggering API request ID, and the governing policy set.
 3. **Optimistic Locking Guardrails**:
    - The `version BIGINT` column on all stateful tables prevents lost updates during concurrent scale or rollout commands (`WHERE id = :id AND version = :version`), strictly conforming to Guardrail 7 of `2-apis.writing.rule.md`.
+
+---
+
+## Cross-Layer Runtime Call Stack & Bridge Fan-Out
+
+```mermaid
+flowchart TD
+    REQ["POST /api/v1/workloads"] --> CC["ContractChain + RBAC + IdempotencyMiddleware"]
+    CC --> HDL["KubernetesWorkloadHandler.ProvisionWorkload"]
+    HDL --> SVC["WorkloadProvisioningService"]
+    SVC --> BR_REG["RegimeGuardPort (workload__regime)"]
+    SVC --> BR_POL["PolicyExceptionGuardPort (workload__policy)"]
+    SVC --> BR_IMG["ImageSecurityGuardPort (workload__imagesecurity)"]
+    SVC --> BR_ID["IdentityGuardPort (workload__identity)"]
+    SVC --> BR_RBAC["AsyncJobDriftPort (workload__rbac)"]
+    SVC --> KMS["KMSEncryptionAdapter + GitOpsDeliveryAdapter"]
+    KMS --> K8S["KubernetesClientAdapter -> Cluster"]
+    SVC --> PG["PostgresWorkloadRepositoryAdapter (workload_provisions)"]
+```

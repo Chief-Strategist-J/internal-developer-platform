@@ -127,4 +127,37 @@ Adopt **Option 3**: Build a hexagonal RBAC Policy Decision Point inside `src/fea
   2. Backfill `src/features/role-based-access-control/context.yml` entities to match all PostgreSQL tables and enforce `X-05` module isolation (`environment-management.module.go` / `rbac.module.go` bridge-only exports), `instrument.Launch` lifecycle propagation, and `PostgresIdempotencyStore` hardening in shared API middleware (`79f42e1`, `5a53a0f`, `5be28aa`).
 - **Consequences**: Role deletions can no longer silently cascade across active user bindings or role hierarchies; structural, concurrency, SQL, and idempotency invariants across all 16 active features remain continuously enforced in CI.
 
+---
+
+## Appendix A: End-to-End Runtime Call Stacks
+
+### A.1 Global HTTP Permission Middleware Call Stack (Every Protected Feature Route)
+
+```text
+Incoming Request -> ContractChain(cfg.API, mux) [src/infra/middleware/http_chain.middleware.go]
+ └─► FeatureRouter -> RBACMiddleware.RequirePermission(resource, action, next) [src/infra/middleware/rbac.middleware.go]
+      └─► instrument.Span("middleware.authorize")
+           └─► RBACMiddleware.evaluateAuthorization -> authenticateSubject
+                └─► authz.Authorizer.AuthenticateAndAuthorizeHTTP [RBACAuthzProvider in role-based-access-control.authz.provider.service.go]
+                     ├─► JWTTokenVerifierAdapter (golang-jwt/v5 signature, exp, nbf, iss verification)
+                     ├─► RedisRevocationAdapter (redis/go-redis/v9 JTI & Subject blacklist check -> fail-closed on Redis error)
+                     ├─► RBACService.AuthorizeWithContext -> checkSplitBrainForAuth -> evaluateAndFinalizeAuth
+                     │    ├─► FlattenRoleHierarchyPermissions (domain/rules/role-based-access-control.rules.go)
+                     │    ├─► Evaluate ABAC context conditions + Break-Glass expiry
+                     │    └─► Optional SidecarPDPPort (OPA/Cedar HTTP client with resilience.NewHTTPClient)
+                     └─► Inject SubjectContextKey into r.Context() -> verifyOverrides -> enforcePrincipalMatchAndRate -> next(w, r)
+```
+
+### A.2 RBAC Governance & Sidecar HTTP Mutation Stack (`/api/v1/auth/...`)
+
+```text
+ContractChain -> RBACMiddleware -> RBACRouter.wrapIdem -> IdempotencyMiddleware (PostgresIdempotencyStore)
+ └─► RBACRouter.RegisterRoutes (registerAuthRoutes / registerBindingRoutes / registerPolicyGovernanceRoutes) [role-based-access-control.router.go]
+      └─► RBACHandler (BindUserRole / EvaluateSidecarPDP / EvaluateTaskLease / EvaluateAsyncJobDrift / StreamTerminalSession) [role-based-access-control.rest.handler.go]
+           └─► RBACService [role-based-access-control.service.go]
+                ├─► PostgresRBACAdapter [role-based-access-control.postgres.repository.adapter.go]
+                │    └─► SQL queries on rbac_roles / rbac_user_bindings / rbac_role_hierarchy / access_grants (ON DELETE RESTRICT)
+                └─► RedisRevocationAdapter.Publish("rbac:cache:invalidate") -> Cross-Instance Invalidation Lifecycle
+```
+
 
