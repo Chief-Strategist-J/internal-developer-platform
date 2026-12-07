@@ -39,10 +39,10 @@ func NewArgoCDClient(config ArgoCDClientConfig, resConfig resilience.ResilienceC
 	}
 
 	return &ArgoCDClient{
-		httpClient: &http.Client{
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Transport: transport,
 			Timeout:   timeout,
-		},
+		}),
 		baseURL:   strings.TrimRight(config.BaseURL, "/"),
 		authToken: config.AuthToken,
 		executor:  resilience.NewResilienceExecutor(resConfig),

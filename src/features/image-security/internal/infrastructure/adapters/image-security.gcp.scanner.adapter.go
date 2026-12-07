@@ -58,12 +58,11 @@ func NewGCPArtifactAnalysisAdapter(baseURL, projectID, bearerToken string, timeo
 		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		projectID:   strings.TrimSpace(projectID),
 		bearerToken: strings.TrimSpace(bearerToken),
-		client: &http.Client{
-			Timeout: timeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return errors.NewDownstreamUnavailableError("GCP HTTP redirect blocked per I-146")
-			},
-		},
+		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
+			Timeout:            timeout,
+			BlockRedirects:     true,
+			RedirectErrMessage: "GCP HTTP redirect blocked per I-146",
+		}),
 		tokens:     30,
 		lastRefill: time.Now(),
 	}
