@@ -58,72 +58,76 @@ func (s *SelfServiceProvisioningService) SetGovernancePort(port ports.Provisioni
 
 func (s *SelfServiceProvisioningService) ProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error) {
 	return observability.RunTraced(ctx, "self_service.service.provision_cluster", func(ctx context.Context) (*contracts.ClusterRecord, error) {
-		logger := observability.GetLogger()
 		if s.clusterPort == nil {
 			err := fmt.Errorf("cluster provisioner port is not configured")
-			logger.Error(ctx, "provision cluster failed: port not configured", observability.String("error", err.Error()))
+			observability.GetLogger().Error(ctx, "provision cluster failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
-
-		if err := s.verifyApprovalIfPresent(ctx); err != nil {
-			logger.Warn(ctx, "provision cluster rejected by approval/plan pinning gate",
-				observability.String("cluster_id", spec.ClusterID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		reservationID, err := s.reserveBeforeEffect(ctx, spec.ProjectID, "CLUSTER", spec.ClusterID, 1, 1)
-		if err != nil {
-			logger.Warn(ctx, "provision cluster rejected by capacity/name reservation",
-				observability.String("cluster_id", spec.ClusterID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		intentID, attempt, err := s.recordIntentBeforeEffect(ctx, spec.ProjectID, "CLUSTER", spec.ClusterID)
-		if err != nil {
-			s.releaseReservation(ctx, reservationID)
-			logger.Error(ctx, "provision cluster aborted: intent persistence failed",
-				observability.String("cluster_id", spec.ClusterID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-		rec, err := s.clusterPort.ProvisionCluster(ctx, spec)
-		if err != nil {
-			s.releaseReservation(ctx, reservationID)
-			if outcomeErr := s.recordOutcomeAfterEffect(ctx, intentID, attempt, "FAILED", "", err.Error()); outcomeErr != nil {
-				logger.Warn(ctx, "provision cluster outcome fenced",
-					observability.String("cluster_id", spec.ClusterID),
-					observability.String("error", outcomeErr.Error()),
-				)
-				return nil, outcomeErr
-			}
-			logger.Warn(ctx, "provision cluster failed",
-				observability.String("cluster_id", spec.ClusterID),
-				observability.String("project_id", spec.ProjectID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		s.commitReservation(ctx, reservationID)
-
-		if err := s.recordOutcomeAfterEffect(ctx, intentID, attempt, "READY", spec.ClusterID, ""); err != nil {
-			logger.Warn(ctx, "provision cluster outcome fenced",
-				observability.String("cluster_id", spec.ClusterID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-		logger.Info(ctx, "provisioned cluster",
-			observability.String("cluster_id", spec.ClusterID),
-			observability.String("project_id", spec.ProjectID),
-		)
-		return rec, nil
+		return s.executeProvisionCluster(ctx, spec)
 	}, attribute.String("cluster.id", spec.ClusterID), attribute.String("project.id", spec.ProjectID))
+}
+
+type provisionRef struct {
+	resID    string
+	intentID string
+	attempt  int
+	target   string
+}
+
+func (s *SelfServiceProvisioningService) executeProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error) {
+	logger := observability.GetLogger()
+	if err := s.verifyApprovalIfPresent(ctx); err != nil {
+		logger.Warn(ctx, "provision cluster rejected by approval/plan pinning gate", observability.String("cluster_id", spec.ClusterID), observability.String("error", err.Error()))
+		return nil, err
+	}
+	resSpec := contracts.ReservationSpec{FallbackTenant: spec.ProjectID, ResourceKind: "CLUSTER", RawName: spec.ClusterID, QuotaUnits: 1, IPBlocks: 1}
+	ref, err := s.prepareProvisioning(ctx, resSpec)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := s.clusterPort.ProvisionCluster(ctx, spec)
+	if err != nil {
+		return nil, s.handleProvisionFailure(ctx, ref, err)
+	}
+	return rec, s.finalizeProvisionSuccess(ctx, ref)
+}
+
+func (s *SelfServiceProvisioningService) prepareProvisioning(ctx context.Context, spec contracts.ReservationSpec) (provisionRef, error) {
+	logger := observability.GetLogger()
+	reservationID, err := s.reserveBeforeEffect(ctx, spec)
+	if err != nil {
+		logger.Warn(ctx, "provision rejected by capacity/name reservation", observability.String("target", spec.RawName), observability.String("error", err.Error()))
+		return provisionRef{}, err
+	}
+	intentID, attempt, err := s.recordIntentBeforeEffect(ctx, spec.FallbackTenant, spec.ResourceKind, spec.RawName)
+	if err != nil {
+		s.releaseReservation(ctx, reservationID)
+		logger.Error(ctx, "provision aborted: intent persistence failed", observability.String("target", spec.RawName), observability.String("error", err.Error()))
+		return provisionRef{}, err
+	}
+	return provisionRef{resID: reservationID, intentID: intentID, attempt: attempt, target: spec.RawName}, nil
+}
+
+func (s *SelfServiceProvisioningService) handleProvisionFailure(ctx context.Context, ref provisionRef, cause error) error {
+	s.releaseReservation(ctx, ref.resID)
+	spec := contracts.OutcomeRecordSpec{IntentID: ref.intentID, Attempt: ref.attempt, Status: "FAILED", ErrMsg: cause.Error()}
+	if outcomeErr := s.recordOutcomeAfterEffect(ctx, spec); outcomeErr != nil {
+		observability.GetLogger().Warn(ctx, "provision outcome fenced", observability.String("target", ref.target), observability.String("error", outcomeErr.Error()))
+		return outcomeErr
+	}
+	observability.GetLogger().Warn(ctx, "provision failed", observability.String("target", ref.target), observability.String("error", cause.Error()))
+	return cause
+}
+
+func (s *SelfServiceProvisioningService) finalizeProvisionSuccess(ctx context.Context, ref provisionRef) error {
+	s.commitReservation(ctx, ref.resID)
+	spec := contracts.OutcomeRecordSpec{IntentID: ref.intentID, Attempt: ref.attempt, Status: "READY", OutcomeID: ref.target}
+	if err := s.recordOutcomeAfterEffect(ctx, spec); err != nil {
+		observability.GetLogger().Warn(ctx, "provision outcome fenced", observability.String("target", ref.target), observability.String("error", err.Error()))
+		return err
+	}
+	observability.GetLogger().Info(ctx, "provisioned resource", observability.String("target", ref.target))
+	return nil
 }
 
 func (s *SelfServiceProvisioningService) GetCluster(ctx context.Context, clusterID string) (*contracts.ClusterRecord, error) {
@@ -191,72 +195,31 @@ func (s *SelfServiceProvisioningService) ValidateClusterPosture(ctx context.Cont
 
 func (s *SelfServiceProvisioningService) ProvisionWorkloadIdentity(ctx context.Context, spec contracts.WorkloadIdentitySpec) (*contracts.ResourceManifestResult, error) {
 	return observability.RunTraced(ctx, "self_service.service.provision_workload_identity", func(ctx context.Context) (*contracts.ResourceManifestResult, error) {
-		logger := observability.GetLogger()
 		if s.cloudResourcePort == nil {
 			err := fmt.Errorf("cloud resource provisioner port is not configured")
-			logger.Error(ctx, "provision workload identity failed: port not configured", observability.String("error", err.Error()))
+			observability.GetLogger().Error(ctx, "provision workload identity failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
-
-		targetID := spec.ProjectID + "/" + spec.Namespace + "/" + spec.KSAName
-		if err := s.verifyApprovalIfPresent(ctx); err != nil {
-			logger.Warn(ctx, "provision workload identity rejected by approval/plan pinning gate",
-				observability.String("target_id", targetID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		reservationID, err := s.reserveBeforeEffect(ctx, spec.Metadata.Owner, "WORKLOAD_IDENTITY", targetID, 1, 0)
-		if err != nil {
-			logger.Warn(ctx, "provision workload identity rejected by capacity/name reservation",
-				observability.String("target_id", targetID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		intentID, attempt, err := s.recordIntentBeforeEffect(ctx, spec.Metadata.Owner, "WORKLOAD_IDENTITY", targetID)
-		if err != nil {
-			s.releaseReservation(ctx, reservationID)
-			logger.Error(ctx, "provision workload identity aborted: intent persistence failed",
-				observability.String("target_id", targetID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-		res, err := s.cloudResourcePort.ProvisionWorkloadIdentity(ctx, spec)
-		if err != nil {
-			s.releaseReservation(ctx, reservationID)
-			if outcomeErr := s.recordOutcomeAfterEffect(ctx, intentID, attempt, "FAILED", "", err.Error()); outcomeErr != nil {
-				logger.Warn(ctx, "provision workload identity outcome fenced",
-					observability.String("target_id", targetID),
-					observability.String("error", outcomeErr.Error()),
-				)
-				return nil, outcomeErr
-			}
-			logger.Warn(ctx, "provision workload identity failed",
-				observability.String("target_id", targetID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-
-		s.commitReservation(ctx, reservationID)
-
-		if err := s.recordOutcomeAfterEffect(ctx, intentID, attempt, "READY", targetID, ""); err != nil {
-			logger.Warn(ctx, "provision workload identity outcome fenced",
-				observability.String("target_id", targetID),
-				observability.String("error", err.Error()),
-			)
-			return nil, err
-		}
-		logger.Info(ctx, "provisioned workload identity",
-			observability.String("target_id", targetID),
-			observability.String("project_id", spec.ProjectID),
-		)
-		return res, nil
+		return s.executeProvisionWorkloadIdentity(ctx, spec)
 	}, attribute.String("project.id", spec.ProjectID), attribute.String("ksa.name", spec.KSAName))
+}
+
+func (s *SelfServiceProvisioningService) executeProvisionWorkloadIdentity(ctx context.Context, spec contracts.WorkloadIdentitySpec) (*contracts.ResourceManifestResult, error) {
+	targetID := spec.ProjectID + "/" + spec.Namespace + "/" + spec.KSAName
+	if err := s.verifyApprovalIfPresent(ctx); err != nil {
+		observability.GetLogger().Warn(ctx, "provision workload identity rejected by approval/plan pinning gate", observability.String("target_id", targetID), observability.String("error", err.Error()))
+		return nil, err
+	}
+	resSpec := contracts.ReservationSpec{FallbackTenant: spec.Metadata.Owner, ResourceKind: "WORKLOAD_IDENTITY", RawName: targetID, QuotaUnits: 1}
+	ref, err := s.prepareProvisioning(ctx, resSpec)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.cloudResourcePort.ProvisionWorkloadIdentity(ctx, spec)
+	if err != nil {
+		return nil, s.handleProvisionFailure(ctx, ref, err)
+	}
+	return res, s.finalizeProvisionSuccess(ctx, ref)
 }
 
 func (s *SelfServiceProvisioningService) ReconcileLedger(ctx context.Context, activeWorkloadIDs []string) (*contracts.LedgerReconciliationReport, error) {
@@ -318,31 +281,27 @@ func (s *SelfServiceProvisioningService) recordIntentBeforeEffect(ctx context.Co
 	return intentID, attempt, nil
 }
 
-func (s *SelfServiceProvisioningService) recordOutcomeAfterEffect(ctx context.Context, intentID string, attempt int, status string, outcomeID string, errMsg string) error {
-	if s.ledgerPort == nil || intentID == "" {
+func (s *SelfServiceProvisioningService) recordOutcomeAfterEffect(ctx context.Context, spec contracts.OutcomeRecordSpec) error {
+	if s.ledgerPort == nil || spec.IntentID == "" {
 		return nil
 	}
-	return s.ledgerPort.RecordOutcome(ctx, intentID, attempt, status, outcomeID, errMsg)
+	return s.ledgerPort.RecordOutcome(ctx, spec)
 }
 
-func (s *SelfServiceProvisioningService) reserveBeforeEffect(ctx context.Context, fallbackTenant string, resourceKind string, rawName string, quotaUnits int, ipBlocks int) (string, error) {
-	if s.reservationPort == nil || rules.NormalizeResourceName(rawName) == "" {
+func (s *SelfServiceProvisioningService) reserveBeforeEffect(ctx context.Context, spec contracts.ReservationSpec) (string, error) {
+	if s.reservationPort == nil || rules.NormalizeResourceName(spec.RawName) == "" {
 		return "", nil
 	}
 	tenantID := observability.ExtractTenantID(ctx)
 	if tenantID == "" {
-		tenantID = fallbackTenant
+		tenantID = spec.FallbackTenant
 	}
 	if tenantID == "" {
 		tenantID = "platform-default"
 	}
 	rec, err := s.reservationPort.Reserve(ctx, contracts.ReservationRequest{
-		TenantID:       tenantID,
-		ResourceKind:   resourceKind,
-		RawName:        rawName,
-		NormalizedName: rules.NormalizeResourceName(rawName),
-		QuotaUnits:     quotaUnits,
-		IPCIDRBlocks:   ipBlocks,
+		TenantID: tenantID, ResourceKind: spec.ResourceKind, RawName: spec.RawName,
+		NormalizedName: rules.NormalizeResourceName(spec.RawName), QuotaUnits: spec.QuotaUnits, IPCIDRBlocks: spec.IPBlocks,
 	})
 	if err != nil {
 		return "", err

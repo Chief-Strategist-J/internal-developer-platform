@@ -324,23 +324,27 @@ func (s *EnvironmentRegistryService) recordLedgerAndOutbox(ctx context.Context, 
 	if env.State != contracts.EnvironmentStateReady {
 		return nil
 	}
-	return s.emitEvent(ctx, env.TenantRef, contracts.OutboxEvent{
+	return emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
 		AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 		EventType: "environment-management.environment.provisioned.v1",
 	}, env)
 }
 
-func (s *EnvironmentRegistryService) emitEvent(ctx context.Context, tenant string, ev contracts.OutboxEvent, payload any) error {
+func (s *EnvironmentRegistryService) emitEvent(ctx context.Context, tenant string, ev contracts.OutboxEvent, rawPayload []byte) error {
+	ev.ID = s.ids.NewID()
+	ev.SchemaVersion = "v1"
+	ev.Payload = string(rawPayload)
+	ev.Headers = map[string]string{"tenant_id": tenant}
+	ev.OccurredAt = s.clock.Now()
+	return s.repo.AppendOutbox(ctx, ev)
+}
+
+func emitTypedRegistryEvent[T any](ctx context.Context, s *EnvironmentRegistryService, tenant string, ev contracts.OutboxEvent, payload T) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	ev.ID = s.ids.NewID()
-	ev.SchemaVersion = "v1"
-	ev.Payload = string(raw)
-	ev.Headers = map[string]string{"tenant_id": tenant}
-	ev.OccurredAt = s.clock.Now()
-	return s.repo.AppendOutbox(ctx, ev)
+	return s.emitEvent(ctx, tenant, ev, raw)
 }
 
 func (s *EnvironmentRegistryService) GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error) {
@@ -446,7 +450,7 @@ func (s *EnvironmentRegistryService) finalizeRetirement(ctx context.Context, env
 	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
 		return contracts.Environment{}, err
 	}
-	_ = s.emitEvent(ctx, env.TenantRef, contracts.OutboxEvent{
+	_ = emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
 		AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 		EventType: "environment-management.environment.retired.v1",
 	}, env)
@@ -571,7 +575,7 @@ func (s *EnvironmentRegistryService) ReapExpiredPreviews(ctx context.Context, no
 			if _, err := s.DeletePreview(ctx, p.ID); err != nil {
 				return reaped, err
 			}
-			_ = s.emitEvent(ctx, p.TenantRef, contracts.OutboxEvent{
+			_ = emitTypedRegistryEvent(ctx, s, p.TenantRef, contracts.OutboxEvent{
 				AggregateType: "preview", AggregateID: p.ID, AggregateVersion: 1,
 				EventType: "environment-management.preview.reaped.v1",
 			}, p)
@@ -692,7 +696,7 @@ func (s *EnvironmentRegistryService) teardownFlow(ctx context.Context, flow cont
 	if err := s.repo.SaveFlow(ctx, flow); err != nil {
 		return contracts.CrossEnvFlow{}, err
 	}
-	_ = s.emitEvent(ctx, "", contracts.OutboxEvent{
+	_ = emitTypedRegistryEvent(ctx, s, "", contracts.OutboxEvent{
 		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: eventType,
 	}, flow)
 	return flow, nil
@@ -812,7 +816,7 @@ func (s *EnvironmentRegistryService) persistApprovedPromotion(ctx context.Contex
 	if err := s.repo.SavePromotion(ctx, promo); err != nil {
 		return contracts.Promotion{}, err
 	}
-	_ = s.emitEvent(ctx, promo.TenantRef, contracts.OutboxEvent{
+	_ = emitTypedRegistryEvent(ctx, s, promo.TenantRef, contracts.OutboxEvent{
 		AggregateType: "promotion", AggregateID: promo.ID, AggregateVersion: 1,
 		EventType: "environment-management.promotion.approved.v1",
 	}, promo)
@@ -837,7 +841,7 @@ func (s *EnvironmentRegistryService) ExecutePromotionRollout(ctx context.Context
 	if err := s.repo.SavePromotion(ctx, promo); err != nil {
 		return contracts.Promotion{}, err
 	}
-	_ = s.emitEvent(ctx, promo.TenantRef, contracts.OutboxEvent{
+	_ = emitTypedRegistryEvent(ctx, s, promo.TenantRef, contracts.OutboxEvent{
 		AggregateType: "promotion", AggregateID: promo.ID, AggregateVersion: 2,
 		EventType: "environment-management.promotion.rollout.v1",
 	}, promo)
@@ -1034,7 +1038,7 @@ func (s *EnvironmentRegistryService) CheckEnvironmentPlanPolicy(ctx context.Cont
 		return err
 	}
 	if err := rules.ValidateTerraformPlanPolicy(env, envClass, req.Resources); err != nil {
-		_ = s.emitEvent(ctx, env.TenantRef, contracts.OutboxEvent{
+		_ = emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
 			AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 			EventType: "environment-management.terraform.plan_blocked.v1",
 		}, map[string]string{"env_uid": envUID, "reason": err.Error()})
@@ -1057,7 +1061,7 @@ func (s *EnvironmentRegistryService) ScanEnvironmentDrift(ctx context.Context, e
 	}
 	res := rules.ClassifyTerraformDrift(raw.Stack, raw.ExitCode, raw.Findings)
 	if res.DriftDetected {
-		_ = s.emitEvent(ctx, env.TenantRef, contracts.OutboxEvent{
+		_ = emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
 			AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 			EventType: "environment-management.terraform.drift_detected.v1",
 		}, res)

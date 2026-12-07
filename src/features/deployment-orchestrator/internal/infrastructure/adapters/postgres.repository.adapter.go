@@ -103,41 +103,44 @@ func (r *PostgresOrchestratorRepository) UpdateRun(ctx context.Context, run cont
 	})
 }
 
+type deploymentRowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanDeploymentRun(s deploymentRowScanner, out *contracts.DeploymentRun) error {
+	var statusStr, stagesRaw string
+	err := s.Scan(
+		&out.ID, &out.TenantID, &out.ServiceName, &out.Namespace, &out.Environment,
+		&out.ImageRepository, &out.ImageDigest, &out.Port, &out.Replicas, &out.Strategy,
+		&statusStr, &out.EndpointURL, &out.FailureReason, &stagesRaw, &out.CreatedAt, &out.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	out.Status = contracts.RunStatus(statusStr)
+	if stagesRaw != "" {
+		_ = json.Unmarshal([]byte(stagesRaw), &out.Stages)
+	}
+	return nil
+}
+
 func (r *PostgresOrchestratorRepository) GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error) {
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs", func(ctx context.Context) (*contracts.DeploymentRun, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "deployment_orchestrator.deployment_runs"),
-			attribute.String("tenant.id", tenantID),
-		)
+		setOrchestratorDBAttrs(ctx, "SELECT", tenantID)
 		var out contracts.DeploymentRun
 		var found bool
 		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			row := tx.QueryRowContext(ctx, queries.SelectDeploymentRunByID, tenantID, id)
-			var statusStr, stagesRaw string
-			scanErr := row.Scan(
-				&out.ID, &out.TenantID, &out.ServiceName, &out.Namespace, &out.Environment,
-				&out.ImageRepository, &out.ImageDigest, &out.Port, &out.Replicas, &out.Strategy,
-				&statusStr, &out.EndpointURL, &out.FailureReason, &stagesRaw, &out.CreatedAt, &out.UpdatedAt)
+			scanErr := scanDeploymentRun(tx.QueryRowContext(ctx, queries.SelectDeploymentRunByID, tenantID, id), &out)
 			if errors.Is(scanErr, sql.ErrNoRows) {
 				return nil
 			}
 			if scanErr != nil {
 				return sharedErrors.NewInternalError(scanErr.Error())
 			}
-			out.Status = contracts.RunStatus(statusStr)
-			if stagesRaw != "" {
-				_ = json.Unmarshal([]byte(stagesRaw), &out.Stages)
-			}
 			found = true
 			return nil
 		})
-		if err != nil {
+		if err != nil || !found {
 			return nil, err
-		}
-		if !found {
-			return nil, nil
 		}
 		return &out, nil
 	})
@@ -145,39 +148,39 @@ func (r *PostgresOrchestratorRepository) GetRunByID(ctx context.Context, tenantI
 
 func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs list", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
-		instrument.SetAttrs(ctx,
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation", "SELECT"),
-			attribute.String("db.sql.table", "deployment_orchestrator.deployment_runs"),
-			attribute.String("tenant.id", tenantID),
-		)
+		setOrchestratorDBAttrs(ctx, "SELECT", tenantID)
 		runs := make([]contracts.DeploymentRun, 0)
 		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, queries.ListDeploymentRunsByTenant, tenantID)
-			if queryErr != nil {
-				return sharedErrors.NewInternalError(queryErr.Error())
-			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var item contracts.DeploymentRun
-				var statusStr, stagesRaw string
-				if scanErr := rows.Scan(
-					&item.ID, &item.TenantID, &item.ServiceName, &item.Namespace, &item.Environment,
-					&item.ImageRepository, &item.ImageDigest, &item.Port, &item.Replicas, &item.Strategy,
-					&statusStr, &item.EndpointURL, &item.FailureReason, &stagesRaw, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
-					return sharedErrors.NewInternalError(scanErr.Error())
-				}
-				item.Status = contracts.RunStatus(statusStr)
-				if stagesRaw != "" {
-					_ = json.Unmarshal([]byte(stagesRaw), &item.Stages)
-				}
-				runs = append(runs, item)
-			}
-			return rows.Err()
+			return queryAndCollectRuns(ctx, tx, tenantID, &runs)
 		})
 		if err != nil {
 			return nil, err
 		}
 		return runs, nil
 	})
+}
+
+func setOrchestratorDBAttrs(ctx context.Context, op, tenantID string) {
+	instrument.SetAttrs(ctx,
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", op),
+		attribute.String("db.sql.table", "deployment_orchestrator.deployment_runs"),
+		attribute.String("tenant.id", tenantID),
+	)
+}
+
+func queryAndCollectRuns(ctx context.Context, tx *sql.Tx, tenantID string, out *[]contracts.DeploymentRun) error {
+	rows, queryErr := tx.QueryContext(ctx, queries.ListDeploymentRunsByTenant, tenantID)
+	if queryErr != nil {
+		return sharedErrors.NewInternalError(queryErr.Error())
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var item contracts.DeploymentRun
+		if scanErr := scanDeploymentRun(rows, &item); scanErr != nil {
+			return sharedErrors.NewInternalError(scanErr.Error())
+		}
+		*out = append(*out, item)
+	}
+	return rows.Err()
 }

@@ -121,33 +121,30 @@ func (a *PostgresProvisioningGovernanceAdapter) RunSweeper(ctx context.Context) 
 		if a.db == nil {
 			return nil, errors.NewInternalError("governance db is nil")
 		}
-		report := &contracts.SweeperReport{
-			UntrackedIntents: make([]string, 0),
-			DuplicateTargets: make([]string, 0),
-		}
-		rows, err := a.db.QueryContext(ctx, queries.SweepUntrackedIntentsSQL)
+		untracked, err := collectSingleColumnStrings(ctx, a.db, queries.SweepUntrackedIntentsSQL)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err == nil {
-				report.UntrackedIntents = append(report.UntrackedIntents, id)
-			}
-		}
-		_ = rows.Close()
-
-		dupRows, err := a.db.QueryContext(ctx, queries.SweepDuplicateReadyTargetsSQL)
+		dups, err := collectSingleColumnStrings(ctx, a.db, queries.SweepDuplicateReadyTargetsSQL)
 		if err != nil {
 			return nil, err
 		}
-		for dupRows.Next() {
-			var target string
-			if err := dupRows.Scan(&target); err == nil {
-				report.DuplicateTargets = append(report.DuplicateTargets, target)
-			}
-		}
-		_ = dupRows.Close()
-		return report, nil
+		return &contracts.SweeperReport{UntrackedIntents: untracked, DuplicateTargets: dups}, nil
 	}, attribute.String("db.system", "postgresql"))
+}
+
+func collectSingleColumnStrings(ctx context.Context, db *sql.DB, query string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]string, 0)
+	for rows.Next() {
+		var val string
+		if scanErr := rows.Scan(&val); scanErr == nil {
+			out = append(out, val)
+		}
+	}
+	return out, rows.Err()
 }

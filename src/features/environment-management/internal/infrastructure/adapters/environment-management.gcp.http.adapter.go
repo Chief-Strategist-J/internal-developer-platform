@@ -75,13 +75,47 @@ type gcpHTTPCall struct {
 	op            string
 	method        string
 	fullURL       string
-	reqBody       any
-	dest          any
+	rawBody       []byte
 }
 
-func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall) error {
+type gcpTypedSpec[Req any, Resp any] struct {
+	integrationID string
+	op            string
+	method        string
+	fullURL       string
+	reqBody       *Req
+	dest          *Resp
+}
+
+func doGCPTypedJSON[Req any, Resp any](ctx context.Context, a *GCPHTTPProvisionerAdapter, spec gcpTypedSpec[Req, Resp]) error {
+	var rawBody []byte
+	if spec.reqBody != nil {
+		raw, err := json.Marshal(spec.reqBody)
+		if err != nil {
+			return errors.NewInternalError(err.Error())
+		}
+		rawBody = raw
+	}
+	payload, err := a.doJSON(ctx, gcpHTTPCall{
+		integrationID: spec.integrationID,
+		op:            spec.op,
+		method:        spec.method,
+		fullURL:       spec.fullURL,
+		rawBody:       rawBody,
+	})
+	if err != nil || spec.dest == nil || len(payload) == 0 {
+		return err
+	}
+	if uErr := json.Unmarshal(payload, spec.dest); uErr != nil {
+		return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + uErr.Error())
+	}
+	return nil
+}
+
+func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall) ([]byte, error) {
 	start := time.Now()
 	idempotent := call.method == http.MethodGet || call.method == http.MethodPut
+	var out []byte
 	err := observability.WithClientSpan(ctx, "environment_management."+call.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
 			return errors.NewDownstreamUnavailableError(call.integrationID + " disabled by runtime kill switch")
@@ -90,41 +124,39 @@ func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall
 			return errors.NewDownstreamUnavailableError(call.integrationID + " endpoint not configured: fail-closed")
 		}
 		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			return executeBoundedHTTPJSON(execCtx, a.client, a.bearerToken, call)
+			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, a.bearerToken, call)
+			out = res
+			return execErr
 		})
 	}, attribute.String("integration.id", call.integrationID))
 	if err != nil {
 		observability.RecordIntegrationCall(call.integrationID, call.op, "error", "unavailable", time.Since(start))
-		return err
+		return nil, err
 	}
 	observability.RecordIntegrationCall(call.integrationID, call.op, "success", "", time.Since(start))
-	return nil
+	return out, nil
 }
 
-func executeBoundedHTTPJSON(ctx context.Context, client *http.Client, token string, call gcpHTTPCall) error {
+func executeBoundedHTTPJSON(ctx context.Context, client *http.Client, token string, call gcpHTTPCall) ([]byte, error) {
 	req, err := buildJSONRequest(ctx, token, call)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resp, dErr := client.Do(req)
 	if dErr != nil {
-		return errors.NewDownstreamUnavailableError(dErr.Error())
+		return nil, errors.NewDownstreamUnavailableError(dErr.Error())
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if statusErr := mapHTTPStatusError(resp.StatusCode, resp.Status); statusErr != nil {
-		return statusErr
+		return nil, statusErr
 	}
-	return decodeBoundedResponse(resp.Body, call.dest)
+	return decodeBoundedResponse(resp.Body)
 }
 
 func buildJSONRequest(ctx context.Context, token string, call gcpHTTPCall) (*http.Request, error) {
 	var bodyReader io.Reader
-	if call.reqBody != nil {
-		raw, mErr := json.Marshal(call.reqBody)
-		if mErr != nil {
-			return nil, errors.NewInternalError(mErr.Error())
-		}
-		bodyReader = bytes.NewReader(raw)
+	if len(call.rawBody) > 0 {
+		bodyReader = bytes.NewReader(call.rawBody)
 	}
 	req, rErr := http.NewRequestWithContext(ctx, call.method, call.fullURL, bodyReader)
 	if rErr != nil {
@@ -154,32 +186,38 @@ func mapHTTPStatusError(code int, status string) error {
 	return nil
 }
 
-func decodeBoundedResponse(body io.Reader, dest any) error {
+func decodeBoundedResponse(body io.Reader) ([]byte, error) {
 	limited := io.LimitReader(body, maxGCPResponseBytes+1)
 	payload, readErr := io.ReadAll(limited)
 	if readErr != nil {
-		return errors.NewDownstreamUnavailableError(readErr.Error())
+		return nil, errors.NewDownstreamUnavailableError(readErr.Error())
 	}
 	if len(payload) > maxGCPResponseBytes {
-		return errors.NewDownstreamUnavailableError("GCP API response exceeded 4 MiB cap (I-147)")
+		return nil, errors.NewDownstreamUnavailableError("GCP API response exceeded 4 MiB cap (I-147)")
 	}
-	if dest != nil && len(payload) > 0 {
-		if err := json.Unmarshal(payload, dest); err != nil {
-			return errors.NewDownstreamUnavailableError("invalid GCP JSON response: " + err.Error())
-		}
-	}
-	return nil
+	return payload, nil
+}
+
+type createProjectReq struct {
+	ProjectID   string `json:"projectId"`
+	DisplayName string `json:"displayName"`
+	Parent      string `json:"parent"`
+}
+
+type gcpLROOp struct {
+	Name  string `json:"name"`
+	Done  bool   `json:"done"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID string, parentResource string) error {
-	body := map[string]string{"projectId": projectID, "displayName": projectID, "parent": parentResource}
-	var op struct {
-		Name string `json:"name"`
-		Done bool   `json:"done"`
-	}
-	if err := a.doJSON(ctx, gcpHTTPCall{
+	body := createProjectReq{ProjectID: projectID, DisplayName: projectID, Parent: parentResource}
+	var op gcpLROOp
+	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[createProjectReq, gcpLROOp]{
 		integrationID: resourceManagerIntegrationID, op: "create_project", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: body, dest: &op,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects", reqBody: &body, dest: &op,
 	}); err != nil {
 		return err
 	}
@@ -192,13 +230,8 @@ func (a *GCPHTTPProvisionerAdapter) CreateProject(ctx context.Context, projectID
 func (a *GCPHTTPProvisionerAdapter) WaitOperation(ctx context.Context, operationName string) error {
 	clean := strings.TrimPrefix(strings.TrimPrefix(operationName, "/v3/"), "/")
 	for attempt := 0; attempt < 5; attempt++ {
-		var op struct {
-			Done  bool `json:"done"`
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if err := a.doJSON(ctx, gcpHTTPCall{
+		var op gcpLROOp
+		if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, gcpLROOp]{
 			integrationID: resourceManagerIntegrationID, op: "poll_lro", method: http.MethodGet,
 			fullURL: a.resourceManagerBaseURL + "/v3/" + clean, dest: &op,
 		}); err != nil {
@@ -214,26 +247,19 @@ func (a *GCPHTTPProvisionerAdapter) WaitOperation(ctx context.Context, operation
 	return errors.NewDownstreamUnavailableError("GCP LRO deadline exceeded: " + operationName)
 }
 
+type iamGetPolicyReq struct {
+	Options struct {
+		RequestedPolicyVersion int `json:"requestedPolicyVersion"`
+	} `json:"options"`
+}
+
+type iamSetPolicyReq struct {
+	Policy iamPolicyPayload `json:"policy"`
+}
+
 func (a *GCPHTTPProvisionerAdapter) SetIAMBindingETag(ctx context.Context, projectID, member, role string) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		var policy iamPolicyPayload
-		if err := a.doJSON(ctx, gcpHTTPCall{
-			integrationID: resourceManagerIntegrationID, op: "get_iam_policy", method: http.MethodPost,
-			fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":getIamPolicy",
-			reqBody: map[string]any{"options": map[string]int{"requestedPolicyVersion": 3}}, dest: &policy,
-		}); err != nil {
-			return err
-		}
-		policy.Version = 3
-		policy.Bindings = append(policy.Bindings, struct {
-			Role    string   `json:"role"`
-			Members []string `json:"members"`
-		}{Role: role, Members: []string{member}})
-		err := a.doJSON(ctx, gcpHTTPCall{
-			integrationID: resourceManagerIntegrationID, op: "set_iam_policy", method: http.MethodPost,
-			fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":setIamPolicy",
-			reqBody: map[string]any{"policy": policy},
-		})
+		err := a.trySetIAMBindingOnce(ctx, projectID, member, role)
 		if err == nil {
 			return nil
 		}
@@ -244,20 +270,55 @@ func (a *GCPHTTPProvisionerAdapter) SetIAMBindingETag(ctx context.Context, proje
 	return errors.NewConflictError("setIamPolicy etag conflict persisted across retries")
 }
 
+type testIAMPermissionsPayload struct {
+	Permissions []string `json:"permissions"`
+}
+
+type billingLinkReq struct {
+	BillingAccountName string `json:"billingAccountName"`
+	BillingEnabled     bool   `json:"billingEnabled"`
+}
+
+type batchEnableAPIsReq struct {
+	ServiceIDs []string `json:"serviceIds"`
+}
+
+func (a *GCPHTTPProvisionerAdapter) trySetIAMBindingOnce(ctx context.Context, projectID, member, role string) error {
+	var iamReq iamGetPolicyReq
+	iamReq.Options.RequestedPolicyVersion = 3
+	var policy iamPolicyPayload
+	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
+		integrationID: resourceManagerIntegrationID, op: "get_iam_policy", method: http.MethodPost,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":getIamPolicy",
+		reqBody: &iamReq, dest: &policy,
+	}); err != nil {
+		return err
+	}
+	policy.Version = 3
+	policy.Bindings = append(policy.Bindings, struct {
+		Role    string   `json:"role"`
+		Members []string `json:"members"`
+	}{Role: role, Members: []string{member}})
+	setReq := iamSetPolicyReq{Policy: policy}
+	return doGCPTypedJSON(ctx, a, gcpTypedSpec[iamSetPolicyReq, struct{}]{
+		integrationID: resourceManagerIntegrationID, op: "set_iam_policy", method: http.MethodPost,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":setIamPolicy",
+		reqBody: &setReq,
+	})
+}
+
 func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, projectID string) error {
-	if err := a.doJSON(ctx, gcpHTTPCall{
+	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[struct{}, struct{}]{
 		integrationID: resourceManagerIntegrationID, op: "get_project", method: http.MethodGet,
 		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID,
 	}); err != nil {
 		return err
 	}
-	permReq := map[string]any{"permissions": []string{"resourcemanager.projects.get", "serviceusage.services.enable"}}
-	var permResp struct {
-		Permissions []string `json:"permissions"`
-	}
-	if err := a.doJSON(ctx, gcpHTTPCall{
+	permReq := testIAMPermissionsPayload{Permissions: []string{"resourcemanager.projects.get", "serviceusage.services.enable"}}
+	var permResp testIAMPermissionsPayload
+	if err := doGCPTypedJSON(ctx, a, gcpTypedSpec[testIAMPermissionsPayload, testIAMPermissionsPayload]{
 		integrationID: resourceManagerIntegrationID, op: "test_iam_permissions", method: http.MethodPost,
-		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":testIamPermissions", reqBody: permReq, dest: &permResp,
+		fullURL: a.resourceManagerBaseURL + "/v3/projects/" + projectID + ":testIamPermissions", reqBody: &permReq, dest: &permResp,
 	}); err != nil {
 		return err
 	}
@@ -268,19 +329,20 @@ func (a *GCPHTTPProvisionerAdapter) VerifyExistingProject(ctx context.Context, p
 }
 
 func (a *GCPHTTPProvisionerAdapter) LinkBillingAccount(ctx context.Context, projectID string, billingAccountID string) error {
-	body := map[string]any{
-		"billingAccountName": "billingAccounts/" + strings.TrimPrefix(billingAccountID, "billingAccounts/"),
-		"billingEnabled":     true,
+	body := billingLinkReq{
+		BillingAccountName: "billingAccounts/" + strings.TrimPrefix(billingAccountID, "billingAccounts/"),
+		BillingEnabled:     true,
 	}
-	return a.doJSON(ctx, gcpHTTPCall{
+	return doGCPTypedJSON(ctx, a, gcpTypedSpec[billingLinkReq, struct{}]{
 		integrationID: cloudBillingIntegrationID, op: "link_billing", method: http.MethodPut,
-		fullURL: a.cloudBillingBaseURL + "/v1/projects/" + projectID + "/billingInfo", reqBody: body,
+		fullURL: a.cloudBillingBaseURL + "/v1/projects/" + projectID + "/billingInfo", reqBody: &body,
 	})
 }
 
 func (a *GCPHTTPProvisionerAdapter) BatchEnableAPIs(ctx context.Context, projectID string, apis []string) error {
-	return a.doJSON(ctx, gcpHTTPCall{
+	body := batchEnableAPIsReq{ServiceIDs: apis}
+	return doGCPTypedJSON(ctx, a, gcpTypedSpec[batchEnableAPIsReq, struct{}]{
 		integrationID: serviceUsageIntegrationID, op: "batch_enable_apis", method: http.MethodPost,
-		fullURL: a.serviceUsageBaseURL + "/v1/projects/" + projectID + "/services:batchEnable", reqBody: map[string]any{"serviceIds": apis},
+		fullURL: a.serviceUsageBaseURL + "/v1/projects/" + projectID + "/services:batchEnable", reqBody: &body,
 	})
 }
