@@ -42,101 +42,91 @@ var DefaultRoleDefinitions = map[rbacContracts.RoleName][]rbacContracts.Permissi
 }
 
 func EvaluateAuthorization(req rbacContracts.EvaluationRequest, now time.Time) rbacContracts.EvaluationResult {
+	if res, done := validateSubjectAndBreakGlass(req, now); done {
+		return res
+	}
+	isGlobalAdmin := hasPlatformAdminRole(req.Subject.Roles)
+	if res, denied := checkIsolationAndExplicitDenies(req, isGlobalAdmin, now); denied {
+		return res
+	}
+	return checkEffectivePermissionAndABAC(req, isGlobalAdmin, now)
+}
+
+func validateSubjectAndBreakGlass(req rbacContracts.EvaluationRequest, now time.Time) (rbacContracts.EvaluationResult, bool) {
 	if req.Subject.ID == "" {
-		return rbacContracts.EvaluationResult{Granted: false, Reason: "missing subject identity", ViolationCode: "ERR_UNAUTHENTICATED"}
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "missing subject identity", ViolationCode: "ERR_UNAUTHENTICATED"}, true
 	}
 	if !req.Subject.ExpiresAt.IsZero() && now.After(req.Subject.ExpiresAt) {
-		return rbacContracts.EvaluationResult{Granted: false, Reason: "token expired", ViolationCode: "ERR_TOKEN_EXPIRED"}
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "token expired", ViolationCode: "ERR_TOKEN_EXPIRED"}, true
 	}
 	if req.BreakGlass != nil {
-		bgRes := EvaluateBreakGlassElevation(*req.BreakGlass)
-		if !bgRes.Granted {
-			return bgRes
-		}
-		return rbacContracts.EvaluationResult{
-			Granted:        true,
-			ElevatedPermit: true,
-			Reason:         "break-glass elevated session active",
-		}
+		return EvaluateBreakGlassElevation(*req.BreakGlass), true
 	}
-	isGlobalAdmin := false
-	for _, r := range req.Subject.Roles {
+	return rbacContracts.EvaluationResult{}, false
+}
+
+func hasPlatformAdminRole(roles []rbacContracts.RoleName) bool {
+	for _, r := range roles {
 		if r == rbacContracts.RolePlatformAdmin {
-			isGlobalAdmin = true
-			break
+			return true
 		}
 	}
+	return false
+}
+
+func checkIsolationAndExplicitDenies(req rbacContracts.EvaluationRequest, isGlobalAdmin bool, now time.Time) (rbacContracts.EvaluationResult, bool) {
 	if isGlobalAdmin && isRootGuardrailViolated(req.Resource, req.Action) {
-		return rbacContracts.EvaluationResult{
-			Granted:       false,
-			Reason:        "guardrail violation prevents root action on sensitive resource",
-			ViolationCode: "ERR_ROOT_GUARDRAIL",
-		}
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "guardrail violation prevents root action on sensitive resource", ViolationCode: "ERR_ROOT_GUARDRAIL"}, true
 	}
-	if !isGlobalAdmin {
-		if req.TargetTenantID != "" && req.Subject.TenantID != "" && req.Subject.TenantID != req.TargetTenantID {
-			if !VerifyCrossTenantFederationHandshake(req.CrossTenantFederation, req.Subject.TenantID, req.TargetTenantID, req.FederationHMACSecret, now) {
-				return rbacContracts.EvaluationResult{
-					Granted:       false,
-					Reason:        "tenant isolation violation: subject tenant does not match target tenant",
-					ViolationCode: "ERR_TENANT_ISOLATION",
-				}
-			}
+	if !isGlobalAdmin && req.TargetTenantID != "" && req.Subject.TenantID != "" && req.Subject.TenantID != req.TargetTenantID {
+		if !VerifyCrossTenantFederationHandshake(req.CrossTenantFederation, req.Subject.TenantID, req.TargetTenantID, req.FederationHMACSecret, now) {
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "tenant isolation violation: subject tenant does not match target tenant", ViolationCode: "ERR_TENANT_ISOLATION"}, true
 		}
 	}
 	for _, deny := range req.Subject.DenyPermissions {
 		if matchesPermissionExact(deny, req.Resource, req.Action) {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "explicit deny rule overrides all grants",
-				ViolationCode: "ERR_EXPLICIT_DENY",
-			}
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "explicit deny rule overrides all grants", ViolationCode: "ERR_EXPLICIT_DENY"}, true
 		}
 	}
-	roleDefs := req.ResolvedRolePermissions
-	if len(roleDefs) == 0 {
-		roleDefs = DefaultRoleDefinitions
+	return rbacContracts.EvaluationResult{}, false
+}
+
+func checkEffectivePermissionAndABAC(req rbacContracts.EvaluationRequest, isGlobalAdmin bool, now time.Time) rbacContracts.EvaluationResult {
+	perms := collectEffectivePermissions(req)
+	if len(perms) == 0 {
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "no applicable policy found for subject", ViolationCode: "ERR_NO_APPLICABLE_POLICY"}
 	}
-	var effectivePermissions []rbacContracts.Permission
-	effectivePermissions = append(effectivePermissions, req.Subject.Permissions...)
-	for _, roleName := range req.Subject.Roles {
-		if perms, ok := roleDefs[roleName]; ok {
-			effectivePermissions = append(effectivePermissions, perms...)
-		}
-	}
-	if len(effectivePermissions) == 0 {
-		return rbacContracts.EvaluationResult{
-			Granted:       false,
-			Reason:        "no applicable policy found for subject",
-			ViolationCode: "ERR_NO_APPLICABLE_POLICY",
-		}
-	}
-	permitted := false
-	if len(req.Subject.FlattenedPermissions) > 0 {
-		permitted = hasPermissionInHashset(req.Subject.FlattenedPermissions, req.Resource, req.Action, isGlobalAdmin)
-	}
-	if !permitted {
-		for _, perm := range effectivePermissions {
-			if matchesPermission(perm, req.Resource, req.Action, isGlobalAdmin) {
-				permitted = true
-				break
-			}
-		}
-	}
-	if !permitted {
-		return rbacContracts.EvaluationResult{
-			Granted:       false,
-			Reason:        "insufficient permissions for resource and action",
-			ViolationCode: "ERR_INSUFFICIENT_PERMISSIONS",
-		}
+	if !isActionPermitted(req, perms, isGlobalAdmin) {
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "insufficient permissions for resource and action", ViolationCode: "ERR_INSUFFICIENT_PERMISSIONS"}
 	}
 	if abacRes := evaluateABACGuards(req, now); !abacRes.Granted {
 		return abacRes
 	}
-	return rbacContracts.EvaluationResult{
-		Granted: true,
-		Reason:  "permission granted",
+	return rbacContracts.EvaluationResult{Granted: true, Reason: "permission granted"}
+}
+
+func collectEffectivePermissions(req rbacContracts.EvaluationRequest) []rbacContracts.Permission {
+	roleDefs := req.ResolvedRolePermissions
+	if len(roleDefs) == 0 {
+		roleDefs = DefaultRoleDefinitions
 	}
+	effective := append([]rbacContracts.Permission(nil), req.Subject.Permissions...)
+	for _, roleName := range req.Subject.Roles {
+		effective = append(effective, roleDefs[roleName]...)
+	}
+	return effective
+}
+
+func isActionPermitted(req rbacContracts.EvaluationRequest, perms []rbacContracts.Permission, isGlobalAdmin bool) bool {
+	if len(req.Subject.FlattenedPermissions) > 0 && hasPermissionInHashset(req.Subject.FlattenedPermissions, req.Resource, req.Action, isGlobalAdmin) {
+		return true
+	}
+	for _, perm := range perms {
+		if matchesPermission(perm, req.Resource, req.Action, isGlobalAdmin) {
+			return true
+		}
+	}
+	return false
 }
 
 func EvaluateBreakGlassElevation(bg rbacContracts.BreakGlassContext) rbacContracts.EvaluationResult {
@@ -162,42 +152,41 @@ func EvaluateBreakGlassElevation(bg rbacContracts.BreakGlassContext) rbacContrac
 }
 
 func ValidateRoleHierarchyDAG(edges map[string][]string) error {
-	state := make(map[string]int)
-	height := make(map[string]int)
-	var dfs func(node string) (int, error)
-	dfs = func(node string) (int, error) {
-		if state[node] == 1 {
-			return 0, errors.NewValidationError("cyclic dependency detected in role hierarchy")
-		}
-		if state[node] == 2 {
-			return height[node], nil
-		}
-		state[node] = 1
-		maxChild := 0
-		for _, next := range edges[node] {
-			h, err := dfs(next)
-			if err != nil {
-				return 0, err
-			}
-			if h > maxChild {
-				maxChild = h
-			}
-		}
-		state[node] = 2
-		height[node] = 1 + maxChild
-		if height[node] > MaxRoleHierarchyDepth {
-			return 0, errors.NewValidationError("role hierarchy exceeds maximum nesting depth of 5")
-		}
-		return height[node], nil
-	}
+	state, height := make(map[string]int), make(map[string]int)
 	for node := range edges {
 		if state[node] == 0 {
-			if _, err := dfs(node); err != nil {
+			if _, err := measureDAGDepth(node, edges, state, height); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func measureDAGDepth(node string, edges map[string][]string, state, height map[string]int) (int, error) {
+	if state[node] == 1 {
+		return 0, errors.NewValidationError("cyclic dependency detected in role hierarchy")
+	}
+	if state[node] == 2 {
+		return height[node], nil
+	}
+	state[node] = 1
+	maxChild := 0
+	for _, next := range edges[node] {
+		h, err := measureDAGDepth(next, edges, state, height)
+		if err != nil {
+			return 0, err
+		}
+		if h > maxChild {
+			maxChild = h
+		}
+	}
+	state[node] = 2
+	height[node] = 1 + maxChild
+	if height[node] > MaxRoleHierarchyDepth {
+		return 0, errors.NewValidationError("role hierarchy exceeds maximum nesting depth of 5")
+	}
+	return height[node], nil
 }
 
 func EvaluateImpersonation(callerMTLS bool, hasImpersonateGrant bool, targetProtectedAdmin bool) error {
@@ -237,46 +226,33 @@ func evaluateABACGuards(req rbacContracts.EvaluationRequest, now time.Time) rbac
 	if req.AllowedEndHourUTC > req.AllowedStartHourUTC {
 		hour := now.UTC().Hour()
 		if hour < req.AllowedStartHourUTC || hour >= req.AllowedEndHourUTC {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "attribute policy deny: outside allowed UTC time-of-day window",
-				ViolationCode: "ERR_OUTSIDE_ALLOWED_HOURS",
-			}
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "attribute policy deny: outside allowed UTC time-of-day window", ViolationCode: "ERR_OUTSIDE_ALLOWED_HOURS"}
 		}
 	}
+	if res, denied := evaluateEnvironmentGuards(req); denied {
+		return res
+	}
+	if req.ResourceClassification != "" && req.Subject.Classification != req.ResourceClassification {
+		return rbacContracts.EvaluationResult{Granted: false, Reason: "attribute policy deny: resource data classification mismatch", ViolationCode: "ERR_CLASSIFICATION_MISMATCH"}
+	}
+	return rbacContracts.EvaluationResult{Granted: true}
+}
+
+func evaluateEnvironmentGuards(req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, bool) {
 	if strings.EqualFold(req.TargetEnvironment, rbacContracts.EnvDevelopment) || strings.EqualFold(req.TargetEnvironment, rbacContracts.EnvStaging) {
 		if req.MaxTenantQuota > 0 && req.CurrentQuotaUsage >= req.MaxTenantQuota {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "tenant quota exceeded in dev/staging environment",
-				ViolationCode: "ERR_TENANT_QUOTA_EXCEEDED",
-			}
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "tenant quota exceeded in dev/staging environment", ViolationCode: "ERR_TENANT_QUOTA_EXCEEDED"}, true
 		}
 	}
 	if strings.EqualFold(req.TargetEnvironment, rbacContracts.EnvProduction) {
 		if req.ChangeFreezeActive {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "production deployment blocked: active change freeze in effect",
-				ViolationCode: "ERR_CHANGE_FREEZE",
-			}
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "production deployment blocked: active change freeze in effect", ViolationCode: "ERR_CHANGE_FREEZE"}, true
 		}
 		if req.RequireStepUpMFA && !req.Subject.MFAVerified {
-			return rbacContracts.EvaluationResult{
-				Granted:       false,
-				Reason:        "step-up WebAuthn/FIDO2 MFA required for production",
-				ViolationCode: "ERR_STEP_UP_MFA_REQUIRED",
-			}
+			return rbacContracts.EvaluationResult{Granted: false, Reason: "step-up WebAuthn/FIDO2 MFA required for production", ViolationCode: "ERR_STEP_UP_MFA_REQUIRED"}, true
 		}
 	}
-	if req.ResourceClassification != "" && req.Subject.Classification != req.ResourceClassification {
-		return rbacContracts.EvaluationResult{
-			Granted:       false,
-			Reason:        "attribute policy deny: resource data classification mismatch",
-			ViolationCode: "ERR_CLASSIFICATION_MISMATCH",
-		}
-	}
-	return rbacContracts.EvaluationResult{Granted: true}
+	return rbacContracts.EvaluationResult{}, false
 }
 
 func VerifyCrossTenantFederationHandshake(hs *rbacContracts.FederationHandshake, sourceTenant string, targetTenant string, hmacSecret string, now time.Time) bool {
@@ -299,53 +275,57 @@ func VerifyCrossTenantFederationHandshake(hs *rbacContracts.FederationHandshake,
 	return hmac.Equal(expected, provided)
 }
 
-func FlattenRoleHierarchyPermissions(
-	roles []rbacContracts.RoleName,
-	groupMemberships []string,
-	roleDefs map[rbacContracts.RoleName][]rbacContracts.Permission,
-	hierarchy map[string][]string,
-) map[rbacContracts.RoleName][]rbacContracts.Permission {
+func FlattenRoleHierarchyPermissions(roles []rbacContracts.RoleName, groupMemberships []string, roleDefs map[rbacContracts.RoleName][]rbacContracts.Permission, hierarchy map[string][]string) map[rbacContracts.RoleName][]rbacContracts.Permission {
 	if len(roleDefs) == 0 {
 		roleDefs = DefaultRoleDefinitions
 	}
-	flattened := make(map[rbacContracts.RoleName][]rbacContracts.Permission, len(roleDefs))
-	for k, v := range roleDefs {
-		copied := make([]rbacContracts.Permission, len(v))
-		copy(copied, v)
-		flattened[k] = copied
-	}
+	flattened := copyRoleDefs(roleDefs)
 	if len(hierarchy) == 0 {
 		return flattened
 	}
-	seeds := make([]rbacContracts.RoleName, 0, len(roles)+len(groupMemberships))
-	seeds = append(seeds, roles...)
-	for _, g := range groupMemberships {
-		seeds = append(seeds, rbacContracts.RoleName(g))
-	}
-	for _, root := range seeds {
-		visited := map[string]bool{string(root): true}
-		queue := []string{string(root)}
-		depth := 0
-		var merged []rbacContracts.Permission
-		for len(queue) > 0 && depth <= MaxRoleHierarchyDepth {
-			nextQueue := []string{}
-			for _, curr := range queue {
-				merged = append(merged, roleDefs[rbacContracts.RoleName(curr)]...)
-				for _, child := range hierarchy[curr] {
-					if !visited[child] {
-						visited[child] = true
-						nextQueue = append(nextQueue, child)
-					}
-				}
-			}
-			queue = nextQueue
-			depth++
-		}
-		if len(merged) > 0 {
+	for _, root := range collectHierarchyRoots(roles, groupMemberships) {
+		if merged := bfsHierarchyPermissions(root, roleDefs, hierarchy); len(merged) > 0 {
 			flattened[root] = merged
 		}
 	}
 	return flattened
+}
+
+func copyRoleDefs(roleDefs map[rbacContracts.RoleName][]rbacContracts.Permission) map[rbacContracts.RoleName][]rbacContracts.Permission {
+	flattened := make(map[rbacContracts.RoleName][]rbacContracts.Permission, len(roleDefs))
+	for k, v := range roleDefs {
+		flattened[k] = append([]rbacContracts.Permission(nil), v...)
+	}
+	return flattened
+}
+
+func collectHierarchyRoots(roles []rbacContracts.RoleName, groups []string) []rbacContracts.RoleName {
+	seeds := make([]rbacContracts.RoleName, 0, len(roles)+len(groups))
+	seeds = append(seeds, roles...)
+	for _, g := range groups {
+		seeds = append(seeds, rbacContracts.RoleName(g))
+	}
+	return seeds
+}
+
+func bfsHierarchyPermissions(root rbacContracts.RoleName, roleDefs map[rbacContracts.RoleName][]rbacContracts.Permission, hierarchy map[string][]string) []rbacContracts.Permission {
+	visited := map[string]bool{string(root): true}
+	queue := []string{string(root)}
+	var merged []rbacContracts.Permission
+	for depth := 0; len(queue) > 0 && depth <= MaxRoleHierarchyDepth; depth++ {
+		var next []string
+		for _, curr := range queue {
+			merged = append(merged, roleDefs[rbacContracts.RoleName(curr)]...)
+			for _, child := range hierarchy[curr] {
+				if !visited[child] {
+					visited[child] = true
+					next = append(next, child)
+				}
+			}
+		}
+		queue = next
+	}
+	return merged
 }
 
 func BuildPermissionHashset(perms []rbacContracts.Permission) map[string]struct{} {
@@ -438,113 +418,46 @@ func matchesPermission(perm rbacContracts.Permission, targetResource rbacContrac
 
 func EvaluateTaskExecutionLease(req rbacContracts.TaskExecutionLeaseRequest) rbacContracts.TaskExecutionLeaseResult {
 	if !req.TokenExpired {
-		return rbacContracts.TaskExecutionLeaseResult{
-			Granted:   true,
-			Directive: "NORMAL",
-			Reason:    "token valid; proceed with standard verification",
-		}
+		return rbacContracts.TaskExecutionLeaseResult{Granted: true, Directive: "NORMAL", Reason: "token valid; proceed with standard verification"}
 	}
 	if !req.IsIdempotentBatchStep {
-		return rbacContracts.TaskExecutionLeaseResult{
-			Granted:       false,
-			Directive:     "ABORT",
-			Reason:        "token expired during non-idempotent operation",
-			ViolationCode: "ERR_TOKEN_EXPIRED",
-		}
+		return rbacContracts.TaskExecutionLeaseResult{Granted: false, Directive: "ABORT", Reason: "token expired during non-idempotent operation", ViolationCode: "ERR_TOKEN_EXPIRED"}
 	}
 	if req.HasSignedTaskLease && !req.LeaseExpired {
-		return rbacContracts.TaskExecutionLeaseResult{
-			Granted:   true,
-			Directive: "ALLOW_LEASE",
-			Reason:    "cryptographically signed task execution lease is valid",
-		}
+		return rbacContracts.TaskExecutionLeaseResult{Granted: true, Directive: "ALLOW_LEASE", Reason: "cryptographically signed task execution lease is valid"}
 	}
 	if req.RefreshSucceeded {
-		return rbacContracts.TaskExecutionLeaseResult{
-			Granted:   true,
-			Directive: "RESUME_RENEWED_LEASE",
-			Reason:    "token refreshed via platform agent; resume with renewed lease",
-		}
+		return rbacContracts.TaskExecutionLeaseResult{Granted: true, Directive: "RESUME_RENEWED_LEASE", Reason: "token refreshed via platform agent; resume with renewed lease"}
 	}
-	return rbacContracts.TaskExecutionLeaseResult{
-		Granted:       false,
-		Directive:     "ABORT",
-		Reason:        "task lease missing or expired and refresh failed; graceful compensation required",
-		ViolationCode: "ERR_TASK_LEASE_EXPIRED",
-	}
+	return rbacContracts.TaskExecutionLeaseResult{Granted: false, Directive: "ABORT", Reason: "task lease missing or expired and refresh failed; graceful compensation required", ViolationCode: "ERR_TASK_LEASE_EXPIRED"}
 }
 
-func EvaluateAsyncJobRevocationDrift(
-	ctx context.Context,
-	subjectRevoked bool,
-	queueLatency time.Duration,
-	oidcIntrospect func(ctx context.Context) (bool, error),
-) rbacContracts.AsyncJobRevocationResult {
+func EvaluateAsyncJobRevocationDrift(ctx context.Context, subjectRevoked bool, queueLatency time.Duration, oidcIntrospect func(ctx context.Context) (bool, error)) rbacContracts.AsyncJobRevocationResult {
 	if subjectRevoked {
-		return rbacContracts.AsyncJobRevocationResult{
-			Granted:       false,
-			Directive:     "DISCARD",
-			Reason:        "subject present in revocation register; poison job terminated",
-			ViolationCode: "ERR_SUBJECT_REVOKED",
-		}
+		return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "subject present in revocation register; poison job terminated", ViolationCode: "ERR_SUBJECT_REVOKED"}
 	}
 	if queueLatency > MaxPermissibleQueueDrift {
 		if oidcIntrospect == nil {
-			return rbacContracts.AsyncJobRevocationResult{
-				Granted:       false,
-				Directive:     "DISCARD",
-				Reason:        "queue drift exceeded 5m and OIDC introspect callback is unavailable",
-				ViolationCode: "ERR_OIDC_INTROSPECT_UNAVAILABLE",
-			}
+			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "queue drift exceeded 5m and OIDC introspect callback is unavailable", ViolationCode: "ERR_OIDC_INTROSPECT_UNAVAILABLE"}
 		}
-		active, err := oidcIntrospect(ctx)
-		if err != nil || !active {
-			return rbacContracts.AsyncJobRevocationResult{
-				Granted:       false,
-				Directive:     "DISCARD",
-				Reason:        "OIDC introspection reported inactive or unreachable subject after queue drift",
-				ViolationCode: "ERR_OIDC_INACTIVE",
-			}
+		if active, err := oidcIntrospect(ctx); err != nil || !active {
+			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "OIDC introspection reported inactive or unreachable subject after queue drift", ViolationCode: "ERR_OIDC_INACTIVE"}
 		}
 	}
-	return rbacContracts.AsyncJobRevocationResult{
-		Granted:   true,
-		Directive: "EXECUTE",
-		Reason:    "async job dispatched",
-	}
+	return rbacContracts.AsyncJobRevocationResult{Granted: true, Directive: "EXECUTE", Reason: "async job dispatched"}
 }
 
 func EvaluateRegionalSplitBrain(globalAuthorityReachable bool, isRoleMutation bool, snapshotAge time.Duration) rbacContracts.RegionalSplitBrainResult {
 	if globalAuthorityReachable {
-		return rbacContracts.RegionalSplitBrainResult{
-			Granted:    true,
-			HTTPStatus: http.StatusOK,
-			Reason:     "global policy authority reachable",
-		}
+		return rbacContracts.RegionalSplitBrainResult{Granted: true, HTTPStatus: http.StatusOK, Reason: "global policy authority reachable"}
 	}
 	if isRoleMutation {
-		return rbacContracts.RegionalSplitBrainResult{
-			Granted:       false,
-			HTTPStatus:    http.StatusServiceUnavailable,
-			Reason:        "cannot mutate roles during regional network partition",
-			ViolationCode: "ERR_SPLIT_BRAIN_MUTATION_BLOCKED",
-		}
+		return rbacContracts.RegionalSplitBrainResult{Granted: false, HTTPStatus: http.StatusServiceUnavailable, Reason: "cannot mutate roles during regional network partition", ViolationCode: "ERR_SPLIT_BRAIN_MUTATION_BLOCKED"}
 	}
 	if snapshotAge >= 0 && snapshotAge <= SplitBrainStaleGraceWindow {
-		return rbacContracts.RegionalSplitBrainResult{
-			Granted:       true,
-			Degraded:      true,
-			HTTPStatus:    http.StatusOK,
-			WarningHeader: "299 - Degraded Regional Policy Snapshot",
-			Reason:        "evaluated against local read-replica snapshot within 2h grace window",
-		}
+		return rbacContracts.RegionalSplitBrainResult{Granted: true, Degraded: true, HTTPStatus: http.StatusOK, WarningHeader: "299 - Degraded Regional Policy Snapshot", Reason: "evaluated against local read-replica snapshot within 2h grace window"}
 	}
-	return rbacContracts.RegionalSplitBrainResult{
-		Granted:       false,
-		HTTPStatus:    http.StatusForbidden,
-		Reason:        "regional policy snapshot expired beyond 2h stale grace window",
-		ViolationCode: "ERR_SNAPSHOT_EXPIRED",
-	}
+	return rbacContracts.RegionalSplitBrainResult{Granted: false, HTTPStatus: http.StatusForbidden, Reason: "regional policy snapshot expired beyond 2h stale grace window", ViolationCode: "ERR_SNAPSHOT_EXPIRED"}
 }
 
 func EvaluateExclusiveRoleClaim(rowsAffected int64) error {
@@ -615,6 +528,19 @@ func EvaluateEBPFHookEnforcement(event rbacContracts.EBPFHookEvent, policy rbacC
 }
 
 func AnalyzeLeastPrivilege(roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration, now time.Time) rbacContracts.LeastPrivilegeReport {
+	lastUsedMap := indexLatestUsage(usage)
+	findings := make([]rbacContracts.UnusedPermissionFinding, 0)
+	for role, perms := range roles {
+		for _, perm := range perms {
+			if finding, unused := evaluateUnusedPermission(role, perm, lastUsedMap, staleWindow, now); unused {
+				findings = append(findings, finding)
+			}
+		}
+	}
+	return rbacContracts.LeastPrivilegeReport{EvaluatedAt: now, TotalRoles: len(roles), Findings: findings}
+}
+
+func indexLatestUsage(usage []rbacContracts.PermissionUsageRecord) map[string]time.Time {
 	lastUsedMap := make(map[string]time.Time, len(usage))
 	for _, u := range usage {
 		key := string(u.Role) + ":" + string(u.Resource) + ":" + string(u.Action)
@@ -622,34 +548,19 @@ func AnalyzeLeastPrivilege(roles map[rbacContracts.RoleName][]rbacContracts.Perm
 			lastUsedMap[key] = u.LastUsedAt
 		}
 	}
-	findings := make([]rbacContracts.UnusedPermissionFinding, 0)
-	for role, perms := range roles {
-		for _, perm := range perms {
-			key := string(role) + ":" + string(perm.Resource) + ":" + string(perm.Action)
-			lastUsed, seen := lastUsedMap[key]
-			if !seen {
-				findings = append(findings, rbacContracts.UnusedPermissionFinding{
-					Role:       role,
-					Permission: perm,
-					Reason:     "permission has zero recorded usage",
-				})
-				continue
-			}
-			if staleWindow > 0 && now.Sub(lastUsed) > staleWindow {
-				findings = append(findings, rbacContracts.UnusedPermissionFinding{
-					Role:       role,
-					Permission: perm,
-					LastUsedAt: lastUsed,
-					Reason:     "permission unused beyond stale window",
-				})
-			}
-		}
+	return lastUsedMap
+}
+
+func evaluateUnusedPermission(role rbacContracts.RoleName, perm rbacContracts.Permission, lastUsedMap map[string]time.Time, staleWindow time.Duration, now time.Time) (rbacContracts.UnusedPermissionFinding, bool) {
+	key := string(role) + ":" + string(perm.Resource) + ":" + string(perm.Action)
+	lastUsed, seen := lastUsedMap[key]
+	if !seen {
+		return rbacContracts.UnusedPermissionFinding{Role: role, Permission: perm, Reason: "permission has zero recorded usage"}, true
 	}
-	return rbacContracts.LeastPrivilegeReport{
-		EvaluatedAt: now,
-		TotalRoles:  len(roles),
-		Findings:    findings,
+	if staleWindow > 0 && now.Sub(lastUsed) > staleWindow {
+		return rbacContracts.UnusedPermissionFinding{Role: role, Permission: perm, LastUsedAt: lastUsed, Reason: "permission unused beyond stale window"}, true
 	}
+	return rbacContracts.UnusedPermissionFinding{}, false
 }
 
 func PruneUnusedPermissions(perms []rbacContracts.Permission, findings []rbacContracts.UnusedPermissionFinding) []rbacContracts.Permission {

@@ -61,212 +61,148 @@ func allowIDMethod(fn http.HandlerFunc, methods ...string) http.HandlerFunc {
 }
 
 func (r *IdentityRouter) RegisterRoutes(mux *http.ServeMux) {
+	r.registerOIDCRoutes(mux)
+	r.registerSCIMAndMappingRoutes(mux)
+	r.registerUserAndSessionRoutes(mux)
+	r.registerTrustAndWorkloadRoutes(mux)
+}
+
+func (r *IdentityRouter) registerGetPostRoute(mux *http.ServeMux, pattern string, resource authz.Resource, handler http.HandlerFunc) {
+	read := r.guard(resource, authz.ActionRead, handler)
+	write := r.guard(resource, authz.ActionWrite, r.wrapUnsafe(handler))
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			read(w, req)
+		case http.MethodPost:
+			write(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+}
+
+func (r *IdentityRouter) registerOIDCRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIdentityOIDCAuthorize, allowIDMethod(r.handler.HandleOIDCAuthorize, http.MethodGet))
 	mux.HandleFunc(constants.EndpointIdentityOIDCCallback, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
+		switch req.Method {
+		case http.MethodGet:
 			r.handler.HandleOIDCCallback(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
+		case http.MethodPost:
 			r.wrapOptional(r.handler.HandleOIDCCallback)(w, req)
-			return
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	})
 	mux.HandleFunc(constants.EndpointIdentityOIDCBackchannelLogout, allowIDMethod(r.handler.HandleOIDCBackchannelLogout, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySSFEvents, allowIDMethod(r.handler.HandleSSFEvents, http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsRefresh)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
+}
 
-	sessRefresh := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsRefresh))
-	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(sessRefresh, http.MethodPost))
-	sessLogout := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsLogout))
-	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(sessLogout, http.MethodPost))
+func (r *IdentityRouter) registerSCIMAndMappingRoutes(mux *http.ServeMux) {
+	r.registerGetPostRoute(mux, constants.EndpointIdentitySCIMUsers, authz.ResourceAuth, r.handler.HandleSCIMUsers)
+	r.registerSCIMUserItemRoute(mux)
+	r.registerGetPostRoute(mux, constants.EndpointIdentitySCIMGroups, authz.ResourceAuth, r.handler.HandleSCIMGroups)
+	mux.HandleFunc(constants.EndpointIdentitySCIMGroupsPrefix, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMGroupByID)))
+	mux.HandleFunc(constants.EndpointIdentityReconcileTrigger, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleReconcileTrigger)), http.MethodPost))
+	r.registerGetPostRoute(mux, constants.EndpointIdentityGroupMappings, authz.ResourceAuth, r.handler.HandleGroupMappings)
+	mux.HandleFunc(constants.EndpointIdentityGroupMappingsPrefix, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleGroupMappingByID)))
+	mux.HandleFunc(constants.EndpointIdentityGroupMappingsApprove, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleGroupMappingsApprove)), http.MethodPost))
+}
 
-	scimUsersRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSCIMUsers)
-	scimUsersWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMUsers))
-	mux.HandleFunc(constants.EndpointIdentitySCIMUsers, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			scimUsersRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			scimUsersWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	scimUserRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSCIMUserByID)
-	scimUserWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMUserByID))
+func (r *IdentityRouter) registerSCIMUserItemRoute(mux *http.ServeMux) {
+	read := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSCIMUserByID)
+	write := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMUserByID))
 	mux.HandleFunc(constants.EndpointIdentitySCIMUsersPrefix, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			scimUserRead(w, req)
-			return
+		switch req.Method {
+		case http.MethodGet:
+			read(w, req)
+		case http.MethodPatch, http.MethodPut, http.MethodDelete:
+			write(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPatch, http.MethodPut)
 		}
-		if req.Method == http.MethodPatch || req.Method == http.MethodPut || req.Method == http.MethodDelete {
-			scimUserWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPatch, http.MethodPut)
 	})
+}
 
-	scimGroupsRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSCIMGroups)
-	scimGroupsWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMGroups))
-	mux.HandleFunc(constants.EndpointIdentitySCIMGroups, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			scimGroupsRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			scimGroupsWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	scimGroupItem := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSCIMGroupByID))
-	mux.HandleFunc(constants.EndpointIdentitySCIMGroupsPrefix, scimGroupItem)
-
-	recon := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleReconcileTrigger))
-	mux.HandleFunc(constants.EndpointIdentityReconcileTrigger, allowIDMethod(recon, http.MethodPost))
-
-	mapRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleGroupMappings)
-	mapWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleGroupMappings))
-	mux.HandleFunc(constants.EndpointIdentityGroupMappings, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			mapRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			mapWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	mapItem := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleGroupMappingByID))
-	mux.HandleFunc(constants.EndpointIdentityGroupMappingsPrefix, mapItem)
-
-	mapApprove := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleGroupMappingsApprove))
-	mux.HandleFunc(constants.EndpointIdentityGroupMappingsApprove, allowIDMethod(mapApprove, http.MethodPost))
-
-	providersRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleProviders)
-	providersWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleIssuers))
-	mux.HandleFunc(constants.EndpointIdentityProviders, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			providersRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			providersWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	issuersRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleIssuers)
-	issuersWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleIssuers))
-	mux.HandleFunc(constants.EndpointIdentityIssuers, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			issuersRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			issuersWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
+func (r *IdentityRouter) registerUserAndSessionRoutes(mux *http.ServeMux) {
+	r.registerProvidersAndIssuers(mux)
 	userRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleUserByID)
 	userWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleUserByID))
 	mux.HandleFunc(constants.EndpointIdentityUsersPrefix, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
+		switch req.Method {
+		case http.MethodGet:
 			userRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPatch || req.Method == http.MethodDelete {
+		case http.MethodPatch, http.MethodDelete:
 			userWrite(w, req)
-			return
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPatch)
 		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPatch)
 	})
+	mux.HandleFunc(constants.EndpointIdentityUsersApprove, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleUsersApprove)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentitySessions, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSessions), http.MethodGet))
+	r.registerSessionItemRoute(mux)
+}
 
-	userApprove := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleUsersApprove))
-	mux.HandleFunc(constants.EndpointIdentityUsersApprove, allowIDMethod(userApprove, http.MethodPost))
+func (r *IdentityRouter) registerProvidersAndIssuers(mux *http.ServeMux) {
+	provRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleProviders)
+	provWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleIssuers))
+	mux.HandleFunc(constants.EndpointIdentityProviders, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			provRead(w, req)
+		case http.MethodPost:
+			provWrite(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	r.registerGetPostRoute(mux, constants.EndpointIdentityIssuers, authz.ResourceAuth, r.handler.HandleIssuers)
+}
 
-	sessionsRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSessions)
-	mux.HandleFunc(constants.EndpointIdentitySessions, allowIDMethod(sessionsRead, http.MethodGet))
-
+func (r *IdentityRouter) registerSessionItemRoute(mux *http.ServeMux) {
 	sessRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleSessionByID)
 	sessWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionByID))
 	mux.HandleFunc(constants.EndpointIdentitySessionsPrefix, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
+		switch req.Method {
+		case http.MethodGet:
 			sessRead(w, req)
-			return
-		}
-		if req.Method == http.MethodDelete {
+		case http.MethodDelete:
 			sessWrite(w, req)
-			return
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet)
 		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet)
 	})
+}
 
-	ciRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleCITrust)
-	ciWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCITrust))
-	mux.HandleFunc(constants.EndpointIdentityCITrust, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			ciRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			ciWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	ciItemRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleCITrustByID)
-	ciItemWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCITrustByID))
+func (r *IdentityRouter) registerTrustAndWorkloadRoutes(mux *http.ServeMux) {
+	r.registerGetPostRoute(mux, constants.EndpointIdentityCITrust, authz.ResourceAuth, r.handler.HandleCITrust)
+	ciRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleCITrustByID)
+	ciWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCITrustByID))
 	mux.HandleFunc(constants.EndpointIdentityCITrustPrefix, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			ciItemRead(w, req)
-			return
+		switch req.Method {
+		case http.MethodGet:
+			ciRead(w, req)
+		case http.MethodPost, http.MethodDelete:
+			ciWrite(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPost)
 		}
-		if req.Method == http.MethodPost || req.Method == http.MethodDelete {
-			ciItemWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPost)
 	})
-
-	tokExchange := r.guard(authz.ResourceAuth, authz.ActionExecute, r.wrapOptional(r.handler.HandleTokensExchange))
-	mux.HandleFunc(constants.EndpointIdentityTokensExchange, allowIDMethod(tokExchange, http.MethodPost))
-
-	mfaStepUp := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleMFAStepUp))
-	mux.HandleFunc(constants.EndpointIdentityMFAStepUp, allowIDMethod(mfaStepUp, http.MethodPost))
-
-	bgActivate := r.guard(authz.ResourceAuth, authz.ActionExecute, r.wrapUnsafe(r.handler.HandleBreakglassActivate))
-	mux.HandleFunc(constants.EndpointIdentityBreakglassActivate, allowIDMethod(bgActivate, http.MethodPost))
-
-	wifRead := r.guard(authz.ResourceInfrastructure, authz.ActionRead, r.handler.HandleWorkloadIdentities)
-	wifWrite := r.guard(authz.ResourceInfrastructure, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleWorkloadIdentities))
-	mux.HandleFunc(constants.EndpointIdentityWorkloadIdentities, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodGet {
-			wifRead(w, req)
-			return
-		}
-		if req.Method == http.MethodPost {
-			wifWrite(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-	})
-
-	auditRead := r.guard(authz.ResourceAuditLogs, authz.ActionRead, r.handler.HandleAuditLogs)
-	mux.HandleFunc(constants.EndpointIdentityAuditLogs, allowIDMethod(auditRead, http.MethodGet))
+	mux.HandleFunc(constants.EndpointIdentityTokensExchange, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionExecute, r.wrapOptional(r.handler.HandleTokensExchange)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentityMFAStepUp, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleMFAStepUp)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentityBreakglassActivate, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionExecute, r.wrapUnsafe(r.handler.HandleBreakglassActivate)), http.MethodPost))
+	r.registerGetPostRoute(mux, constants.EndpointIdentityWorkloadIdentities, authz.ResourceInfrastructure, r.handler.HandleWorkloadIdentities)
+	mux.HandleFunc(constants.EndpointIdentityAuditLogs, allowIDMethod(r.guard(authz.ResourceAuditLogs, authz.ActionRead, r.handler.HandleAuditLogs), http.MethodGet))
 }
 
 func (r *IdentityRouter) KernelRoutes() []kernel.Route {
+	routes := r.coreIdentityKernelRoutes()
+	return append(routes, r.adminIdentityKernelRoutes()...)
+}
+
+func (r *IdentityRouter) coreIdentityKernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCAuthorize, Handler: http.HandlerFunc(r.handler.HandleOIDCAuthorize)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
@@ -287,6 +223,11 @@ func (r *IdentityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityGroupMappings, Handler: http.HandlerFunc(r.handler.HandleGroupMappings)},
 		{Method: http.MethodDelete, Pattern: constants.EndpointIdentityGroupMappingsPrefix, Handler: http.HandlerFunc(r.handler.HandleGroupMappingByID)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityGroupMappingsApprove, Handler: http.HandlerFunc(r.handler.HandleGroupMappingsApprove)},
+	}
+}
+
+func (r *IdentityRouter) adminIdentityKernelRoutes() []kernel.Route {
+	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleProviders)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityIssuers, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
