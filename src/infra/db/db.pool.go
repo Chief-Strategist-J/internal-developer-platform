@@ -14,6 +14,8 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+
+	"internal-developer-platform/src/infra/db/queries"
 )
 
 var validSQLIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
@@ -66,7 +68,7 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 		}
 	}
 	if scope.TenantID != "" {
-		if _, tenantErr := tx.ExecContext(ctx, "SELECT set_config('app.current_tenant_id', $1, true)", scope.TenantID); tenantErr != nil {
+		if _, tenantErr := tx.ExecContext(ctx, queries.SetCurrentTenantSessionSQL, scope.TenantID); tenantErr != nil {
 			_ = tx.Rollback()
 			return nil, tenantErr
 		}

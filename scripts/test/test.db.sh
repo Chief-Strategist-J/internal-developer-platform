@@ -65,6 +65,7 @@ SVC_ID="postgres-persisted-service-$(date +%s)"
 echo -e "\033[1;34m[TEST 2]\033[0m Registering service '${SVC_ID}' in PostgreSQL via POST /api/v1/services..."
 REGISTER_RESP=$(curl -s -i -X POST "http://127.0.0.1:${DB_PORT}/api/v1/services" \
   -H "Authorization: Bearer ${DEV_TOKEN}" \
+  -H "Idempotency-Key: db-reg-${SVC_ID}" \
   -H "X-Tenant-ID: tenant-fintech" \
   -H "Content-Type: application/json" \
   -d "{
@@ -105,6 +106,7 @@ echo ""
 echo -e "\033[1;34m[TEST 4]\033[0m Attempting to insert duplicate service id -> Expect Conflict (409)..."
 CONFLICT_RESP=$(curl -s -i -X POST "http://127.0.0.1:${DB_PORT}/api/v1/services" \
   -H "Authorization: Bearer ${DEV_TOKEN}" \
+  -H "Idempotency-Key: db-dup-${SVC_ID}" \
   -H "X-Tenant-ID: tenant-fintech" \
   -H "Content-Type: application/json" \
   -d "{
