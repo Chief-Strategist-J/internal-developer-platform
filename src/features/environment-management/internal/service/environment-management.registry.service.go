@@ -305,7 +305,7 @@ func (s *EnvironmentRegistryService) finalizeProvisionAndLedger(ctx context.Cont
 }
 
 func (s *EnvironmentRegistryService) completeProvisioningLifecycle(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry, lastStep string) (contracts.Environment, error) {
-	prURL, ok := s.provisionWithControlPlane(ctx, &env)
+	prURL, ok := s.provisionWithControlPlane(ctx, &env, &op)
 	op.ExternalOpName = prURL
 	op.Step = lastStep
 	op.UpdatedAt = s.clock.Now()
@@ -342,32 +342,64 @@ func (s *EnvironmentRegistryService) failProvisioningLifecycle(ctx context.Conte
 	return env, nil
 }
 
-func (s *EnvironmentRegistryService) provisionWithControlPlane(ctx context.Context, env *contracts.Environment) (string, bool) {
-	tfCfg, err := s.RenderEnvironmentTerraform(ctx, env.EnvUID)
-	if err != nil {
-		env.State = contracts.EnvironmentStateFailedNeedsHuman
-		env.AuditFindings = append(env.AuditFindings, "terraform_render:"+err.Error())
-		return "", false
-	}
-	raw, _ := json.Marshal(tfCfg)
-	prURL, err := s.controlPlane.CommitTerraformAndOpenPR(ctx, env.TerraformStack, "feat/"+env.EnvUID, string(raw))
-	if err != nil {
-		env.State = contracts.EnvironmentStateFailedNeedsHuman
-		env.AuditFindings = append(env.AuditFindings, "git_pr:"+err.Error())
-		return "", false
-	}
-	if err := s.executeWorkflowSteps(ctx, env.EnvUID, workflows.BuildStaticProvisionWorkflowSteps(env.Mode)); err != nil {
-		env.State = contracts.EnvironmentStateFailedNeedsHuman
-		env.AuditFindings = append(env.AuditFindings, "workflow:"+err.Error())
-		return prURL, false
-	}
+func (s *EnvironmentRegistryService) provisionWithControlPlane(ctx context.Context, env *contracts.Environment, op *contracts.OperationLedgerEntry) (string, bool) {
 	if err := s.provisionRegionalInfra(ctx, env, env.Regions); err != nil {
-		env.State = contracts.EnvironmentStateFailedNeedsHuman
-		env.AuditFindings = append(env.AuditFindings, "kms_gke:"+err.Error())
-		return prURL, false
+		return s.markProvisionFail(env, "kms_gke:"+err.Error(), "")
+	}
+	_ = s.repo.SaveEnvironment(ctx, *env)
+	mainHCL, err := s.renderPRMainHCL(ctx, env.EnvUID)
+	if err != nil {
+		return s.markProvisionFail(env, "terraform_render:"+err.Error(), "")
+	}
+	prURL, err := s.controlPlane.CommitTerraformAndOpenPR(ctx, env.TerraformStack, "feat/"+env.EnvUID, mainHCL)
+	if err != nil {
+		return s.markProvisionFail(env, "git_pr:"+err.Error(), "")
+	}
+	if err := s.executeProvisionStepsWithPlan(ctx, env, op, workflows.BuildStaticProvisionWorkflowSteps(env.Mode)); err != nil {
+		return s.markProvisionFail(env, "workflow:"+err.Error(), prURL)
 	}
 	_ = s.repo.SaveEnvironment(ctx, *env)
 	return prURL, true
+}
+
+func (s *EnvironmentRegistryService) markProvisionFail(env *contracts.Environment, finding, prURL string) (string, bool) {
+	env.State = contracts.EnvironmentStateFailedNeedsHuman
+	env.AuditFindings = append(env.AuditFindings, finding)
+	return prURL, false
+}
+
+func (s *EnvironmentRegistryService) renderPRMainHCL(ctx context.Context, envUID string) (string, error) {
+	tfCfg, err := s.RenderEnvironmentTerraform(ctx, envUID)
+	if err != nil {
+		return "", err
+	}
+	return rules.RenderTerraformMainHCL(tfCfg)
+}
+
+func (s *EnvironmentRegistryService) executeProvisionStepsWithPlan(ctx context.Context, env *contracts.Environment, op *contracts.OperationLedgerEntry, steps []workflows.Step) error {
+	for _, st := range steps {
+		switch st.ID {
+		case "terraform_plan":
+			planHash, err := s.controlPlane.ExecuteTerraformPlanStep(ctx, env.EnvUID, string(env.Mode))
+			if err != nil {
+				return err
+			}
+			op.PlanHash, op.Step, op.UpdatedAt = planHash, st.ID, s.clock.Now()
+			_ = s.repo.SaveOperation(ctx, *op)
+		case "terraform_apply":
+			if strings.TrimSpace(op.PlanHash) == "" {
+				return sharedErrors.NewConflictError("saved tfplan.binary plan_hash missing prior to apply")
+			}
+			if err := s.controlPlane.ExecuteStepWithPlan(ctx, env.EnvUID, st.ID, op.PlanHash); err != nil {
+				return err
+			}
+		default:
+			if err := s.controlPlane.ExecuteStep(ctx, env.EnvUID, st.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *EnvironmentRegistryService) provisionRegionalInfra(ctx context.Context, env *contracts.Environment, regions []string) error {
@@ -526,15 +558,16 @@ func (s *EnvironmentRegistryService) syncUpdatedEnvironmentInfra(ctx context.Con
 	if s.controlPlane == nil {
 		return nil
 	}
-	if tfCfg, err := s.RenderEnvironmentTerraform(ctx, env.EnvUID); err == nil {
-		raw, _ := json.Marshal(tfCfg)
-		_, _ = s.controlPlane.CommitTerraformAndOpenPR(ctx, env.TerraformStack, "patch/"+env.EnvUID, string(raw))
-	}
 	if len(addedRegions) > 0 {
 		if err := s.provisionRegionalInfra(ctx, env, addedRegions); err != nil {
 			return err
 		}
 		_ = s.repo.SaveEnvironment(ctx, *env)
+	}
+	if mainHCL, err := s.renderPRMainHCL(ctx, env.EnvUID); err == nil {
+		_, _ = s.controlPlane.CommitTerraformAndOpenPR(ctx, env.TerraformStack, "patch/"+env.EnvUID, mainHCL)
+	}
+	if len(addedRegions) > 0 {
 		return s.executeWorkflowSteps(ctx, env.EnvUID, workflows.BuildAddRegionWorkflowSteps())
 	}
 	return nil
@@ -1226,6 +1259,10 @@ func (s *EnvironmentRegistryService) RenderEnvironmentTerraform(ctx context.Cont
 	if err != nil {
 		return rules.TerraformRenderedConfig{}, err
 	}
+	envType, err := s.repo.GetEnvType(ctx, env.TypeRef)
+	if err != nil {
+		return rules.TerraformRenderedConfig{}, err
+	}
 	envClass, err := s.repo.GetEnvClass(ctx, env.ClassRef)
 	if err != nil {
 		return rules.TerraformRenderedConfig{}, err
@@ -1234,7 +1271,7 @@ func (s *EnvironmentRegistryService) RenderEnvironmentTerraform(ctx context.Cont
 	if err != nil {
 		return rules.TerraformRenderedConfig{}, err
 	}
-	return rules.RenderTerraformConfigWithSettings(env, envClass, flows, s.settings)
+	return rules.RenderTerraformConfigFull(env, envType, envClass, flows, s.settings)
 }
 
 func (s *EnvironmentRegistryService) VerifyEnvironmentPosture(ctx context.Context, envUID string, in *contracts.PostureCheckInput) (contracts.PostureReport, error) {
