@@ -57,6 +57,7 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 		PerimeterID:            "accessPolicies/1/servicePerimeters/nonprod",
 		TTLMaxSeconds:          &ttlMax,
 		DataPolicy:             "synthetic-only",
+		TFStateBucket:          "tfstate-nonprod-test",
 		GuardrailBundleVersion: "v1.0.0",
 	})
 	require.NoError(t, err)
@@ -68,6 +69,7 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "accessPolicies/1/servicePerimeters/prod",
 		DataPolicy:             "production",
+		TFStateBucket:          "tfstate-prod-test",
 		GuardrailBundleVersion: "v1.0.0",
 	})
 	require.NoError(t, err)
@@ -262,9 +264,10 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, retireRec.Code)
 
 	tfCfg, err := rules.RenderTerraformConfig(createdEnv, contracts.EnvironmentClass{
-		ID:          "class-nonprod",
-		FolderID:    "folders/111",
-		PerimeterID: "p-1",
+		ID:            "class-nonprod",
+		FolderID:      "folders/111",
+		PerimeterID:   "p-1",
+		TFStateBucket: "tfstate-test-bucket",
 	}, nil)
 	require.NoError(t, err)
 	require.True(t, tfCfg.AdditiveIAMOnly)
@@ -290,6 +293,7 @@ func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
 		FolderID:               "folders/111",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "p-1",
+		TFStateBucket:          "tfstate-trace-test",
 		GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
@@ -365,7 +369,7 @@ func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.Environmen
 	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, newMemoryControlPlaneAdapter(), adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: "class-nonprod", Name: "nonprod", FolderID: "folders/111",
-		AllowedRegions: []string{"us-central1", "us-east1"}, PerimeterID: "p-1", GuardrailBundleVersion: "v1",
+		AllowedRegions: []string{"us-central1", "us-east1"}, PerimeterID: "p-1", TFStateBucket: "tfstate-update-test", GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "type-dev", Name: "dev", ClassRef: "class-nonprod"})
@@ -438,7 +442,7 @@ func TestServiceOrchestration_PR_Drift_FlowExpiry_Outbox_And_Rollout(t *testing.
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: "cls-prod", Name: "prod", FolderID: "folders/p", AllowedRegions: []string{"us-central1"},
-		PerimeterID: "perm-prod", GuardrailBundleVersion: "v1", ApproverRoles: []string{"sec-lead"},
+		PerimeterID: "perm-prod", TFStateBucket: "tfstate-orch-test", GuardrailBundleVersion: "v1", ApproverRoles: []string{"sec-lead"},
 	})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: "cls-prod"})
@@ -574,7 +578,7 @@ func TestCreateEnvironment_AsyncProvisioningAndPostureGates(t *testing.T) {
 	noCPSvc := service.NewEnvironmentRegistryService(repo)
 	_, err := noCPSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: "cls-gate", Name: "nonprod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
-		PerimeterID: "p-1", GuardrailBundleVersion: "v1",
+		PerimeterID: "p-1", TFStateBucket: "tfstate-gate-test", GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
 	_, err = noCPSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-gate", Name: "dev", ClassRef: "cls-gate"})

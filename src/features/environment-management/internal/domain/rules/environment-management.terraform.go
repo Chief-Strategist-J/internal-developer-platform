@@ -28,8 +28,9 @@ var (
 	ErrTerraformRegionDenied   = errors.New("plan provisions resource outside class.allowed_regions")
 	ErrTerraformAuthoritative  = errors.New("authoritative project IAM policy resources forbidden per EM-19")
 	ErrTerraformPrimitiveRole  = errors.New("primitive roles owner/editor forbidden")
-	ErrTerraformScopeViolation = errors.New("plan mutates resources outside environment projects")
-	ErrTerraformWriterConflict = errors.New("plan mutates resource owned by another writer per EM-16")
+	ErrTerraformScopeViolation    = errors.New("plan mutates resources outside environment projects")
+	ErrTerraformWriterConflict    = errors.New("plan mutates resource owned by another writer per EM-16")
+	ErrTerraformStateBucketMissing = errors.New("tf_state_bucket must be configured on environment class or settings")
 )
 
 type TerraformImportBlock struct {
@@ -38,9 +39,9 @@ type TerraformImportBlock struct {
 }
 
 type TerraformBackendGCS struct {
-	Bucket        string `json:"bucket"`
-	Prefix        string `json:"prefix"`
-	EncryptionKey string `json:"encryption_key,omitempty"`
+	Bucket           string `json:"bucket"`
+	Prefix           string `json:"prefix"`
+	KMSEncryptionKey string `json:"kms_encryption_key,omitempty"`
 }
 
 type TerraformBackend struct {
@@ -103,16 +104,24 @@ type TerraformRenderedConfig struct {
 }
 
 func RenderTerraformConfig(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) (TerraformRenderedConfig, error) {
-	return RenderTerraformConfigWithSettings(env, class, flows, contracts.DefaultRegistrySettings())
+	return RenderTerraformConfigFull(env, contracts.EnvironmentType{}, class, flows, contracts.DefaultRegistrySettings())
 }
 
 func RenderTerraformConfigWithSettings(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow, settings contracts.RegistrySettings) (TerraformRenderedConfig, error) {
+	return RenderTerraformConfigFull(env, contracts.EnvironmentType{}, class, flows, settings)
+}
+
+func RenderTerraformConfigFull(env contracts.Environment, envType contracts.EnvironmentType, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow, settings contracts.RegistrySettings) (TerraformRenderedConfig, error) {
+	tfBlock, err := buildTerraformBlock(env, class, settings)
+	if err != nil {
+		return TerraformRenderedConfig{}, err
+	}
 	cfg := TerraformRenderedConfig{
 		StackName: "env-" + env.EnvUID, EnvUID: env.EnvUID, FolderID: class.FolderID, PerimeterID: class.PerimeterID,
 		ProjectIDs: env.ProjectIDs, SubnetCIDRs: env.SubnetCIDRs, KMSKeys: env.KMSKeys, AllowedRegions: env.Regions,
 		SharedVPCHosts: class.SharedVPCHostByRegion, ActiveFlowCount: countActiveFlows(flows),
 		AdditiveIAMOnly: true, StateLocked: true, StateEncrypted: true,
-		Terraform: buildTerraformBlock(env, settings), Resources: buildGoogleResources(env, class, flows),
+		Terraform: tfBlock, Resources: buildGoogleResources(env, envType, class, flows),
 		ImportBlocks: buildAdoptImportBlocks(env),
 	}
 	raw, err := json.Marshal(cfg)
@@ -134,45 +143,75 @@ func countActiveFlows(flows []contracts.CrossEnvFlow) int {
 	return n
 }
 
-func buildTerraformBlock(env contracts.Environment, settings contracts.RegistrySettings) TerraformBlock {
-	bucket := strings.TrimSpace(settings.TFStateBucket)
+func buildTerraformBlock(env contracts.Environment, class contracts.EnvironmentClass, settings contracts.RegistrySettings) (TerraformBlock, error) {
+	bucket := strings.TrimSpace(class.TFStateBucket)
 	if bucket == "" {
-		bucket = "idp-tfstate-" + env.TenantRef
+		bucket = strings.TrimSpace(settings.TFStateBucket)
 	}
-	kmsKey := strings.TrimSpace(settings.TFStateKMSKey)
-	if kmsKey == "" {
-		for _, r := range env.Regions {
-			if k := strings.TrimSpace(env.KMSKeys[r]); k != "" {
-				kmsKey = k
-				break
-			}
-		}
+	if bucket == "" {
+		return TerraformBlock{}, ErrTerraformStateBucketMissing
 	}
+	kmsKey := resolveTFStateKMSKey(env, class, settings)
 	return TerraformBlock{
-		RequiredVersion: ">= 1.8.0",
+		RequiredVersion: ">= 1.8",
 		Backend: TerraformBackend{
-			GCS: &TerraformBackendGCS{Bucket: bucket, Prefix: "envs/" + env.TenantRef + "/" + env.EnvUID, EncryptionKey: kmsKey},
+			GCS: &TerraformBackendGCS{Bucket: bucket, Prefix: "envs/" + env.EnvUID, KMSEncryptionKey: kmsKey},
 		},
-	}
+	}, nil
 }
 
-func buildGoogleResources(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) TerraformGoogleResources {
+func resolveTFStateKMSKey(env contracts.Environment, class contracts.EnvironmentClass, settings contracts.RegistrySettings) string {
+	for _, r := range env.Regions {
+		if k := strings.TrimSpace(class.TFStateKMSKeyByRegion[r]); k != "" {
+			return k
+		}
+	}
+	if k := strings.TrimSpace(settings.TFStateKMSKey); k != "" {
+		return k
+	}
+	for _, r := range env.Regions {
+		if k := strings.TrimSpace(env.KMSKeys[r]); k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+func buildGoogleResources(env contracts.Environment, envType contracts.EnvironmentType, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) TerraformGoogleResources {
 	res := TerraformGoogleResources{
 		GoogleProject:          make(map[string]GoogleProjectResource, len(env.ProjectIDs)),
 		GoogleProjectService:   make(map[string]GoogleProjectServiceResource),
 		GoogleSharedVPC:        make(map[string]GoogleSharedVPCResource),
 		GoogleProjectIAMMember: make(map[string]GoogleIAMMemberResource),
 	}
+	apis := resolveRequiredGCPAPIs(envType)
 	for region, pid := range env.ProjectIDs {
 		key := "env_" + strings.ReplaceAll(region, "-", "_")
 		res.GoogleProject[key] = GoogleProjectResource{Name: env.AppRef + "-" + region, ProjectID: pid, FolderID: class.FolderID}
-		res.GoogleProjectService[key+"_compute"] = GoogleProjectServiceResource{Project: pid, Service: "compute.googleapis.com"}
+		appendProjectServices(res.GoogleProjectService, key, pid, apis)
 		if host := class.SharedVPCHostByRegion[region]; host != "" {
 			res.GoogleSharedVPC[key] = GoogleSharedVPCResource{HostProject: host, ServiceProject: pid}
 		}
 	}
 	appendFlowIAMMembers(res.GoogleProjectIAMMember, env, flows)
 	return res
+}
+
+func resolveRequiredGCPAPIs(envType contracts.EnvironmentType) []string {
+	apis := append([]string(nil), contracts.DefaultRequiredGCPAPIs...)
+	for _, a := range envType.RequiredAPIs {
+		if strings.TrimSpace(a) != "" && !slices.Contains(apis, a) {
+			apis = append(apis, a)
+		}
+	}
+	return apis
+}
+
+func appendProjectServices(dst map[string]GoogleProjectServiceResource, key, pid string, apis []string) {
+	for _, api := range apis {
+		suffix := strings.NewReplacer(".", "_", "-", "_").Replace(api)
+		dst[key+"_"+suffix] = GoogleProjectServiceResource{Project: pid, Service: api}
+	}
 }
 
 func appendFlowIAMMembers(dst map[string]GoogleIAMMemberResource, env contracts.Environment, flows []contracts.CrossEnvFlow) {
@@ -297,6 +336,41 @@ func BuildDownloadConfigBundle(env contracts.Environment, tfCfg TerraformRendere
 type terraformHCLMainDoc struct {
 	Terraform TerraformBlock           `json:"terraform"`
 	Resource  TerraformGoogleResources `json:"resource"`
+	Import    []TerraformImportBlock   `json:"import,omitempty"`
+}
+
+func RenderTerraformMainHCL(tfCfg TerraformRenderedConfig) (string, error) {
+	mainDoc := terraformHCLMainDoc{Terraform: tfCfg.Terraform, Resource: tfCfg.Resources, Import: tfCfg.ImportBlocks}
+	b, err := json.MarshalIndent(mainDoc, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(b) + "\n", nil
+}
+
+type TerraformPlanJSONChange struct {
+	Address string `json:"address"`
+	Type    string `json:"type"`
+	Change  struct {
+		Actions []string `json:"actions"`
+	} `json:"change"`
+}
+
+type TerraformPlanJSONDoc struct {
+	ResourceChanges []TerraformPlanJSONChange `json:"resource_changes"`
+}
+
+func ValidateAdoptPlanJSON(rawJSON string) error {
+	var doc TerraformPlanJSONDoc
+	if err := json.Unmarshal([]byte(rawJSON), &doc); err != nil {
+		return err
+	}
+	for _, rc := range doc.ResourceChanges {
+		if slices.Contains(rc.Change.Actions, "delete") {
+			return fmt.Errorf("%w: adoption plan contains delete/replace for %s", ErrTerraformDataDestroy, rc.Address)
+		}
+	}
+	return nil
 }
 
 type terraformVarsDoc struct {
@@ -317,8 +391,7 @@ type terraformImportDoc struct {
 }
 
 func buildDownloadFiles(env contracts.Environment, tfCfg TerraformRenderedConfig) (map[string]string, map[string]string, error) {
-	mainDoc := terraformHCLMainDoc{Terraform: tfCfg.Terraform, Resource: tfCfg.Resources}
-	tfBytes, err := json.MarshalIndent(mainDoc, "", "  ")
+	mainJSON, err := RenderTerraformMainHCL(tfCfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -333,7 +406,7 @@ func buildDownloadFiles(env contracts.Environment, tfCfg TerraformRenderedConfig
 	}
 	secretRefs := buildEnvSecretRefs(env)
 	files := map[string]string{
-		"main.tf.json":               string(tfBytes) + "\n",
+		"main.tf.json":               mainJSON,
 		"terraform.auto.tfvars.json": string(varBytes) + "\n",
 		"k8s-namespace.yaml":         buildDownloadK8sYAML(env, tfCfg.ConfigDigestHash, secretRefs),
 	}

@@ -53,30 +53,35 @@ func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, tenantID str
 
 func (p *PostgresRegistryAdapter) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) error {
 	return instrument.ClientSpan(ctx, "db.upsert environment_management.env_classes", func(ctx context.Context) error {
-		regJSON, vpcJSON, appJSON, err := marshalClassJSON(c)
+		regJSON, vpcJSON, appJSON, kmsJSON, err := marshalClassJSON(c)
 		if err != nil {
 			return err
 		}
 		_, err = p.db.ExecContext(ctx, queries.QueryUpsertEnvClass,
 			c.ID, c.Name, c.FolderID, regJSON, c.PerimeterID, vpcJSON,
 			appJSON, c.FreezeCalendarRef, c.TTLMaxSeconds, c.DataPolicy,
-			c.GuardrailBundleVersion, c.MaxQuotaPerTenant, c.Version, c.EffectiveFrom, c.CreatedAt, c.UpdatedAt,
+			c.GuardrailBundleVersion, c.MaxQuotaPerTenant, c.TFStateBucket, kmsJSON,
+			c.Version, c.EffectiveFrom, c.CreatedAt, c.UpdatedAt,
 		)
 		return mapPGError(err)
 	})
 }
 
-func marshalClassJSON(c contracts.EnvironmentClass) ([]byte, []byte, []byte, error) {
+func marshalClassJSON(c contracts.EnvironmentClass) ([]byte, []byte, []byte, []byte, error) {
 	r, err := json.Marshal(c.AllowedRegions)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	v, err := json.Marshal(c.SharedVPCHostByRegion)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	a, err := json.Marshal(c.ApproverRoles)
-	return r, v, a, err
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	k, err := json.Marshal(c.TFStateKMSKeyByRegion)
+	return r, v, a, k, err
 }
 
 func (p *PostgresRegistryAdapter) GetEnvClass(ctx context.Context, idOrName string) (contracts.EnvironmentClass, error) {
@@ -446,7 +451,7 @@ func (p *PostgresRegistryAdapter) SaveOperation(ctx context.Context, op contract
 	return p.withTenantTx(ctx, op.TenantRef, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.QuerySaveOperation,
 			op.ID, op.EnvUID, op.TenantRef, op.IdempotencyKey, op.OperationType,
-			op.ExternalOpName, op.Step, op.Status, op.ErrorMessage, op.RequestID, op.CreatedAt, op.UpdatedAt,
+			op.ExternalOpName, op.Step, op.PlanHash, op.Status, op.ErrorMessage, op.RequestID, op.CreatedAt, op.UpdatedAt,
 		)
 		return mapPGError(err)
 	})
@@ -456,7 +461,7 @@ func (p *PostgresRegistryAdapter) GetOperationByKey(ctx context.Context, idempot
 	var op contracts.OperationLedgerEntry
 	err := p.db.QueryRowContext(ctx, queries.QueryGetOperationByKey, idempotencyKey).Scan(
 		&op.ID, &op.EnvUID, &op.TenantRef, &op.IdempotencyKey, &op.OperationType,
-		&op.ExternalOpName, &op.Step, &op.Status, &op.ErrorMessage, &op.RequestID, &op.CreatedAt, &op.UpdatedAt,
+		&op.ExternalOpName, &op.Step, &op.PlanHash, &op.Status, &op.ErrorMessage, &op.RequestID, &op.CreatedAt, &op.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contracts.OperationLedgerEntry{}, ErrRegistryNotFound
@@ -525,12 +530,13 @@ type rowScanner interface {
 
 func scanEnvClass(s rowScanner) (contracts.EnvironmentClass, error) {
 	var c contracts.EnvironmentClass
-	var regionsJSON, vpcJSON, approversJSON []byte
+	var regionsJSON, vpcJSON, approversJSON, kmsJSON []byte
 	var ttlMax sql.NullInt64
 	err := s.Scan(
 		&c.ID, &c.Name, &c.FolderID, &regionsJSON, &c.PerimeterID, &vpcJSON,
 		&approversJSON, &c.FreezeCalendarRef, &ttlMax, &c.DataPolicy,
-		&c.GuardrailBundleVersion, &c.MaxQuotaPerTenant, &c.Version, &c.EffectiveFrom, &c.CreatedAt, &c.UpdatedAt,
+		&c.GuardrailBundleVersion, &c.MaxQuotaPerTenant, &c.TFStateBucket, &kmsJSON,
+		&c.Version, &c.EffectiveFrom, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contracts.EnvironmentClass{}, ErrRegistryNotFound
@@ -538,19 +544,24 @@ func scanEnvClass(s rowScanner) (contracts.EnvironmentClass, error) {
 	if err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
+	return decodeEnvClassTail(c, ttlMax, [][]byte{regionsJSON, vpcJSON, approversJSON, kmsJSON})
+}
+
+func decodeEnvClassTail(c contracts.EnvironmentClass, ttlMax sql.NullInt64, raw [][]byte) (contracts.EnvironmentClass, error) {
 	if ttlMax.Valid {
 		v := ttlMax.Int64
 		c.TTLMaxSeconds = &v
 	}
-	if err := json.Unmarshal(regionsJSON, &c.AllowedRegions); err != nil {
+	if err := json.Unmarshal(raw[0], &c.AllowedRegions); err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
-	if err := json.Unmarshal(vpcJSON, &c.SharedVPCHostByRegion); err != nil {
+	if err := json.Unmarshal(raw[1], &c.SharedVPCHostByRegion); err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
-	if err := json.Unmarshal(approversJSON, &c.ApproverRoles); err != nil {
+	if err := json.Unmarshal(raw[2], &c.ApproverRoles); err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
+	_ = json.Unmarshal(raw[3], &c.TFStateKMSKeyByRegion)
 	return c, nil
 }
 

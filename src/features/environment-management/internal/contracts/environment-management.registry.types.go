@@ -85,6 +85,8 @@ type EnvironmentClass struct {
 	DataPolicy             string            `json:"data_policy"`
 	GuardrailBundleVersion string            `json:"guardrail_bundle_version"`
 	MaxQuotaPerTenant      int               `json:"max_quota_per_tenant,omitempty"`
+	TFStateBucket          string            `json:"tf_state_bucket,omitempty"`
+	TFStateKMSKeyByRegion  map[string]string `json:"tf_state_kms_key_by_region,omitempty"`
 	Version                int               `json:"version"`
 	EffectiveFrom          time.Time         `json:"effective_from"`
 	CreatedAt              time.Time         `json:"created_at"`
@@ -342,6 +344,7 @@ type OperationLedgerEntry struct {
 	OperationType  string    `json:"operation_type"`
 	ExternalOpName string    `json:"external_op_name,omitempty"`
 	Step           string    `json:"step"`
+	PlanHash       string    `json:"plan_hash,omitempty"`
 	Status         string    `json:"status"`
 	ErrorMessage   string    `json:"error_message,omitempty"`
 	RequestID      string    `json:"request_id,omitempty"`

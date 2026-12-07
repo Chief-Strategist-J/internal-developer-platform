@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261207164500",
+  "last_migration": "20261207184500",
   "checksums": {
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
@@ -32,6 +32,8 @@
     "environment-management/20261207132050_force_em_tenant_projects_rls.up.sql": "e84d9a73b98405ecaaef7fb690f159aab947b561848bbd274f3aea0e022dbaa8",
     "environment-management/20261207164500_add_ipam_cidr_and_soak_columns.down.sql": "f62749da2ee4141c0f79f1af8911ece8624c0ad307f87b330584726cb4479c2c",
     "environment-management/20261207164500_add_ipam_cidr_and_soak_columns.up.sql": "fb24d45d20d6f2d01325418c4eb9e8b37a2f9a0a3ad9c19d6614de0764c04a10",
+    "environment-management/20261207184500_add_plan_hash_and_class_tfstate_columns.down.sql": "cb128efe9f1654d13d95b83aa7f2995cd05f13eaaa00776c9985f1fd81aa6aa0",
+    "environment-management/20261207184500_add_plan_hash_and_class_tfstate_columns.up.sql": "ef83e48ad88984bb870139c49b36abaf092ee7840d43559164e655ff39ae3b09",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.down.sql": "06615b70f9472d20726463ce1f07ffa93f1a1f472510e8d8a9b6508e0396e39d",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.up.sql": "3bcd8b245ed6064da3617956fa6676e6570324080d0696fbc0f188f1cab02eaf",
     "gitops-reconciliation/20261118000018_create-gitops-secret-mechanisms.down.sql": "a0027d5fb5a315db94ba1cb164776a2e08cc001122ea46cf7f3da44cf5779871",
