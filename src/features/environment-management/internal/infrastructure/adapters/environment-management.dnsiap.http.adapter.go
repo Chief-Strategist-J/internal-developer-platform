@@ -1,0 +1,281 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: PERIMETER SOAK, KMS/GKE REGIONAL, GCS STATE & DNS/IAP TEARDOWN ADAPTER
+
+ 1. Role:
+    - Implements Part B production GCP calls on ControlPlaneHTTPAdapter:
+      (a) VPC-SC Dry-Run Soak staging + Cloud Logging violation queries (EM-13, EC-E12).
+      (b) Cloud Build plan-hash verified apply execution (EM-18).
+      (c) GCS bucket object prefix scan for pre-existing Terraform state (Q-16).
+      (d) Regional Cloud KMS CMEK key + private GKE cluster creation (EC-E05).
+      (e) Ordered Cloud DNS record + IAP binding deletion for preview teardown (business-logic L621).
+ 2. Invariants:
+    - All paths resolved from config/endpoints.yaml (zero hardcoded URLs/paths).
+    - Zero inline comments below this header; <= 30 lines per function; <= 5 parameters.
+*/
+package adapters
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/errors"
+)
+
+type gcsObjectsResp struct {
+	Items []struct {
+		Name string `json:"name"`
+	} `json:"items"`
+}
+
+func (a *ControlPlaneHTTPAdapter) checkExistingGCSState(ctx context.Context, projectID string) (bool, error) {
+	bucket := strings.TrimSpace(a.cfg.TFStateBucket)
+	if bucket == "" {
+		return false, nil
+	}
+	listPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPGCSObjectsList, url.PathEscape(bucket), url.QueryEscape("envs/"+projectID))
+	if err != nil {
+		return false, err
+	}
+	var resp gcsObjectsResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.GCSBaseURL, gcpTypedSpec[struct{}, gcsObjectsResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_gcs_tfstate", method: http.MethodGet,
+		fullURL: listPath, dest: &resp, saRole: constants.RoleSAVerifier,
+	}); err != nil {
+		return false, err
+	}
+	return len(resp.Items) > 0, nil
+}
+
+type dryRunFlowPatchReq struct {
+	FlowID     string   `json:"flowId"`
+	Source     string   `json:"source"`
+	Target     string   `json:"target"`
+	Services   []string `json:"services"`
+	Methods    []string `json:"methods"`
+	Identities []string `json:"identities"`
+	DryRun     bool     `json:"useExplicitDryRunSpec"`
+}
+
+func (a *ControlPlaneHTTPAdapter) StageDryRunFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	patchPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPACMFlowPatch, perimeterID)
+	if err != nil {
+		return err
+	}
+	body := dryRunFlowPatchReq{
+		FlowID: flow.ID, Source: flow.SourceEnv, Target: flow.TargetEnv,
+		Services: flow.Services, Methods: flow.Methods, Identities: flow.Identities, DryRun: true,
+	}
+	return callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[dryRunFlowPatchReq, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "stage_dry_run_flow", method: http.MethodPatch,
+		fullURL: patchPath, reqBody: &body, saRole: constants.RoleSAPerimeterManager,
+	})
+}
+
+type loggingEntriesListReq struct {
+	ResourceNames []string `json:"resourceNames"`
+	Filter        string   `json:"filter"`
+	PageSize      int      `json:"pageSize"`
+}
+
+type loggingEntriesListResp struct {
+	Entries []struct {
+		InsertID string `json:"insertId"`
+	} `json:"entries"`
+}
+
+func (a *ControlPlaneHTTPAdapter) CheckDryRunViolations(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) (bool, error) {
+	listPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPLoggingEntriesList)
+	if err != nil {
+		return false, err
+	}
+	req := loggingEntriesListReq{
+		ResourceNames: []string{"projects/" + flow.TargetEnv},
+		Filter:        "protoPayload.metadata.violationReason:* AND resource.labels.perimeter_name=" + perimeterID,
+		PageSize:      10,
+	}
+	var resp loggingEntriesListResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.LoggingBaseURL, gcpTypedSpec[loggingEntriesListReq, loggingEntriesListResp]{
+		integrationID: posturePAMIntegrationID, op: "check_dry_run_violations", method: http.MethodPost,
+		fullURL: listPath, reqBody: &req, dest: &resp, saRole: constants.RoleSAVerifier,
+	}); err != nil {
+		return false, err
+	}
+	return len(resp.Entries) > 0, nil
+}
+
+type cloudBuildPlanReq struct {
+	Steps         []cloudBuildStep  `json:"steps"`
+	Tags          []string          `json:"tags,omitempty"`
+	Substitutions map[string]string `json:"substitutions,omitempty"`
+}
+
+type cloudBuildPlanResp struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	PlanHash string `json:"planHash,omitempty"`
+	Metadata struct {
+		Build struct {
+			ID       string `json:"id"`
+			Status   string `json:"status"`
+			PlanHash string `json:"planHash,omitempty"`
+		} `json:"build"`
+	} `json:"metadata"`
+}
+
+func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error {
+	proj := strings.TrimSpace(a.cfg.CloudBuildProjectID)
+	if proj == "" {
+		return errors.NewDownstreamUnavailableError("cloud_build_project_id not configured: fail-closed")
+	}
+	createPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPCloudBuildCreate, proj)
+	if err != nil {
+		return err
+	}
+	req := cloudBuildPlanReq{
+		Steps:         []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{stepID, "-chdir=environments/" + targetID, "saved-" + planHash + ".tfplan"}}},
+		Tags:          []string{targetID, stepID, planHash},
+		Substitutions: map[string]string{"_SAVED_PLAN_HASH": planHash},
+	}
+	var resp cloudBuildPlanResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[cloudBuildPlanReq, cloudBuildPlanResp]{
+		integrationID: ciRunnerIntegrationID, op: "execute_plan_bound_apply", method: http.MethodPost,
+		fullURL: createPath, reqBody: &req, dest: &resp,
+	}); err != nil {
+		return err
+	}
+	returnedHash := resp.PlanHash
+	if returnedHash == "" {
+		returnedHash = resp.Metadata.Build.PlanHash
+	}
+	if returnedHash != "" && returnedHash != planHash {
+		return errors.NewConflictError("cloud build plan_hash mismatch against approved promotion")
+	}
+	return nil
+}
+
+type kmsKeyCreateReq struct {
+	Purpose string `json:"purpose"`
+}
+
+type gkeClusterCreateReq struct {
+	Cluster struct {
+		Name                 string `json:"name"`
+		Subnetwork           string `json:"subnetwork"`
+		WorkloadIdentityConfig *struct {
+			WorkloadPool string `json:"workloadPool"`
+		} `json:"workloadIdentityConfig"`
+		PrivateClusterConfig *struct {
+			EnablePrivateNodes    bool   `json:"enablePrivateNodes"`
+			EnablePrivateEndpoint bool   `json:"enablePrivateEndpoint"`
+			MasterIpv4CidrBlock   string `json:"masterIpv4CidrBlock"`
+		} `json:"privateClusterConfig"`
+	} `json:"cluster"`
+}
+
+func (a *ControlPlaneHTTPAdapter) EnsureRegionalKMSAndCluster(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error) {
+	ringPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPKMSKeyRingCreate, projectID, region, "ring-"+envUID)
+	if err != nil {
+		return "", err
+	}
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.KMSBaseURL, gcpTypedSpec[struct{}, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "create_kms_keyring", method: http.MethodPost,
+		fullURL: ringPath, reqBody: &struct{}{}, saRole: constants.RoleSAProjectFactory,
+	}); err != nil && !strings.Contains(err.Error(), "409") {
+		return "", err
+	}
+	return a.createRegionalCryptoKeyAndGKE(ctx, projectID, region, envUID, subnetCIDR)
+}
+
+func (a *ControlPlaneHTTPAdapter) createRegionalCryptoKeyAndGKE(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error) {
+	keyPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPKMSKeyCreate, projectID, region, "ring-"+envUID, "key-"+region)
+	if err != nil {
+		return "", err
+	}
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.KMSBaseURL, gcpTypedSpec[kmsKeyCreateReq, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "create_kms_key", method: http.MethodPost,
+		fullURL: keyPath, reqBody: &kmsKeyCreateReq{Purpose: "ENCRYPT_DECRYPT"}, saRole: constants.RoleSAProjectFactory,
+	}); err != nil && !strings.Contains(err.Error(), "409") {
+		return "", err
+	}
+	gkePath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPGKEClusterCreate, projectID, region)
+	if err != nil {
+		return "", err
+	}
+	gkeReq := buildPrivateGKEReq(projectID, region, envUID, subnetCIDR)
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.GKEBaseURL, gcpTypedSpec[gkeClusterCreateReq, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "create_regional_gke", method: http.MethodPost,
+		fullURL: gkePath, reqBody: &gkeReq, saRole: constants.RoleSAProjectFactory,
+	}); err != nil && !strings.Contains(err.Error(), "409") {
+		return "", err
+	}
+	return "projects/" + projectID + "/locations/" + region + "/keyRings/ring-" + envUID + "/cryptoKeys/key-" + region, nil
+}
+
+func buildPrivateGKEReq(projectID, region, envUID, subnetCIDR string) gkeClusterCreateReq {
+	var req gkeClusterCreateReq
+	req.Cluster.Name = "gke-" + envUID + "-" + region
+	req.Cluster.Subnetwork = subnetCIDR
+	req.Cluster.WorkloadIdentityConfig = &struct {
+		WorkloadPool string `json:"workloadPool"`
+	}{WorkloadPool: projectID + ".svc.id.goog"}
+	req.Cluster.PrivateClusterConfig = &struct {
+		EnablePrivateNodes    bool   `json:"enablePrivateNodes"`
+		EnablePrivateEndpoint bool   `json:"enablePrivateEndpoint"`
+		MasterIpv4CidrBlock   string `json:"masterIpv4CidrBlock"`
+	}{EnablePrivateNodes: true, EnablePrivateEndpoint: true, MasterIpv4CidrBlock: "172.16.0.0/28"}
+	return req
+}
+
+func (a *ControlPlaneHTTPAdapter) CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error {
+	dnsProj := strings.TrimSpace(a.cfg.CloudDNSProjectID)
+	dnsZone := strings.TrimSpace(a.cfg.CloudDNSZone)
+	if dnsProj == "" || dnsZone == "" {
+		return errors.NewDownstreamUnavailableError("cloud_dns_project_id and cloud_dns_zone required for DNS-first preview teardown")
+	}
+	dnsPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPCloudDNSRRSetDelete, dnsProj, dnsZone, preview.DNSRecord+".")
+	if err != nil {
+		return err
+	}
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudDNSBaseURL, gcpTypedSpec[struct{}, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "delete_preview_dns", method: http.MethodDelete,
+		fullURL: dnsPath, saRole: constants.RoleSANetworkAttacher,
+	}); err != nil && !strings.Contains(err.Error(), "404") {
+		return err
+	}
+	return a.revokePreviewIAPBinding(ctx, dnsProj, preview)
+}
+
+func (a *ControlPlaneHTTPAdapter) revokePreviewIAPBinding(ctx context.Context, projectID string, preview contracts.EphemeralPreview) error {
+	svc := strings.TrimSpace(a.cfg.IAPBackendService)
+	if svc == "" {
+		return errors.NewDownstreamUnavailableError("iap_backend_service required for preview teardown")
+	}
+	getPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPIAPPolicyGet, projectID, svc)
+	if err != nil {
+		return err
+	}
+	setPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPIAPPolicySet, projectID, svc)
+	if err != nil {
+		return err
+	}
+	var policy iamConditionalPolicyPayload
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAPBaseURL, gcpTypedSpec[struct{}, iamConditionalPolicyPayload]{
+		integrationID: posturePAMIntegrationID, op: "get_iap_policy", method: http.MethodPost,
+		fullURL: getPath, reqBody: &struct{}{}, dest: &policy, saRole: constants.RoleSAIAMBinder,
+	}); err != nil {
+		return err
+	}
+	policy.Bindings = filterRemovedBindings(policy.Bindings, "preview:"+preview.ID, "roles/iap.httpsResourceAccessor")
+	return callControlPlaneTypedJSON(ctx, a, a.cfg.IAPBaseURL, gcpTypedSpec[struct {
+		Policy iamConditionalPolicyPayload `json:"policy"`
+	}, struct{}]{
+		integrationID: posturePAMIntegrationID, op: "set_iap_policy", method: http.MethodPost,
+		fullURL: setPath, reqBody: &struct {
+			Policy iamConditionalPolicyPayload `json:"policy"`
+		}{Policy: policy}, saRole: constants.RoleSAIAMBinder,
+	})
+}

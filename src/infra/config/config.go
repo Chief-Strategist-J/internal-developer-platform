@@ -170,8 +170,23 @@ type EnvironmentManagementConfig struct {
 	IAMDenyBaseURL          string `yaml:"iam_deny_base_url"`
 	ComputeBaseURL          string `yaml:"compute_base_url"`
 	LoggingBaseURL          string `yaml:"logging_base_url"`
-	IAMBaseURL              string `yaml:"iam_base_url"`
-	BearerToken             string `yaml:"bearer_token"`
+	IAMBaseURL              string            `yaml:"iam_base_url"`
+	MetadataServerBaseURL   string            `yaml:"metadata_server_base_url"`
+	GCSBaseURL              string            `yaml:"gcs_base_url"`
+	KMSBaseURL              string            `yaml:"kms_base_url"`
+	GKEBaseURL              string            `yaml:"gke_base_url"`
+	CloudDNSBaseURL         string            `yaml:"cloud_dns_base_url"`
+	IAPBaseURL              string            `yaml:"iap_base_url"`
+	WIFAudience             string            `yaml:"wif_audience"`
+	RuntimeOIDCToken        string            `yaml:"runtime_oidc_token"`
+	GitHostToken            string            `yaml:"git_host_token"`
+	TFStateBucket           string            `yaml:"tf_state_bucket"`
+	TFStateKMSKey           string            `yaml:"tf_state_kms_key"`
+	CloudDNSZone            string            `yaml:"cloud_dns_zone"`
+	CloudDNSProjectID       string            `yaml:"cloud_dns_project_id"`
+	IAPBackendService       string            `yaml:"iap_backend_service"`
+	ServiceAccounts         map[string]string `yaml:"service_accounts"`
+	BearerToken             string            `yaml:"bearer_token"`
 }
 
 type FeatureFlags struct {
@@ -589,23 +604,34 @@ func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 
 func applyEnvMgmtOverrides(cfg *AppConfig) {
 	em := &cfg.EnvironmentManagement
-	for _, b := range []strEnvBinding{
+	applyEnvBindings([]strEnvBinding{
 		{"ENV_MGMT_RM_BASE_URL", &em.ResourceManagerBaseURL}, {"ENV_MGMT_SU_BASE_URL", &em.ServiceUsageBaseURL},
 		{"ENV_MGMT_CB_BASE_URL", &em.CloudBillingBaseURL}, {"ENV_MGMT_GIT_BASE_URL", &em.GitHostBaseURL},
 		{"ENV_MGMT_CI_BASE_URL", &em.CIRunnerBaseURL}, {"ENV_MGMT_ASSET_INVENTORY_BASE_URL", &em.AssetInventoryBaseURL},
 		{"ENV_MGMT_IAM_DENY_BASE_URL", &em.IAMDenyBaseURL}, {"ENV_MGMT_COMPUTE_BASE_URL", &em.ComputeBaseURL},
 		{"ENV_MGMT_LOGGING_BASE_URL", &em.LoggingBaseURL}, {"ENV_MGMT_IAM_BASE_URL", &em.IAMBaseURL},
+		{"ENV_MGMT_METADATA_BASE_URL", &em.MetadataServerBaseURL}, {"ENV_MGMT_GCS_BASE_URL", &em.GCSBaseURL},
+		{"ENV_MGMT_KMS_BASE_URL", &em.KMSBaseURL}, {"ENV_MGMT_GKE_BASE_URL", &em.GKEBaseURL},
+		{"ENV_MGMT_CLOUD_DNS_BASE_URL", &em.CloudDNSBaseURL}, {"ENV_MGMT_IAP_BASE_URL", &em.IAPBaseURL},
 		{"ENV_MGMT_CONTROL_PLANE_FAIL_MODE", &em.ControlPlaneFailMode}, {"ENV_MGMT_GIT_PROVIDER", &em.GitProvider},
 		{"ENV_MGMT_GITHUB_OWNER", &em.GitHubOwner}, {"ENV_MGMT_GITHUB_REPO", &em.GitHubRepo},
 		{"ENV_MGMT_GITHUB_BASE_BRANCH", &em.GitHubBaseBranch}, {"ENV_MGMT_GITLAB_PROJECT_ID", &em.GitLabProjectID},
-		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID}, {"ENV_MGMT_BEARER_TOKEN", &em.BearerToken},
-	} {
+		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID}, {"ENV_MGMT_WIF_AUDIENCE", &em.WIFAudience},
+		{"ENV_MGMT_RUNTIME_OIDC_TOKEN", &em.RuntimeOIDCToken}, {"ENV_MGMT_GIT_HOST_TOKEN", &em.GitHostToken},
+		{"ENV_MGMT_TF_STATE_BUCKET", &em.TFStateBucket}, {"ENV_MGMT_TF_STATE_KMS_KEY", &em.TFStateKMSKey},
+		{"ENV_MGMT_CLOUD_DNS_ZONE", &em.CloudDNSZone}, {"ENV_MGMT_CLOUD_DNS_PROJECT_ID", &em.CloudDNSProjectID},
+		{"ENV_MGMT_IAP_BACKEND_SERVICE", &em.IAPBackendService}, {"ENV_MGMT_BEARER_TOKEN", &em.BearerToken},
+	})
+	if em.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
+		em.BearerToken = cfg.GCP.OAuthAccessToken
+	}
+}
+
+func applyEnvBindings(bindings []strEnvBinding) {
+	for _, b := range bindings {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = v
 		}
-	}
-	if em.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
-		em.BearerToken = cfg.GCP.OAuthAccessToken
 	}
 }
 

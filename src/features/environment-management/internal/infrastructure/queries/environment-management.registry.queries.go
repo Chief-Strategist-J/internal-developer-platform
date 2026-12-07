@@ -57,12 +57,13 @@ const (
 	QuerySaveEnvironment = `
 		INSERT INTO environment_management.environments (
 			env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
 		ON CONFLICT (env_uid) DO UPDATE SET
 			regions=EXCLUDED.regions, project_ids=EXCLUDED.project_ids, project_numbers=EXCLUDED.project_numbers,
+			subnet_cidrs=EXCLUDED.subnet_cidrs, kms_keys=EXCLUDED.kms_keys,
 			identities=EXCLUDED.identities, data_classes=EXCLUDED.data_classes, state=EXCLUDED.state,
 			posture_status=EXCLUDED.posture_status, retention_decision=EXCLUDED.retention_decision,
 			terraform_stack=EXCLUDED.terraform_stack, reap_at=EXCLUDED.reap_at,
@@ -70,14 +71,14 @@ const (
 
 	QueryGetEnvironment = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
 		FROM environment_management.environments WHERE env_uid = $1`
 
 	QueryListEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
 		FROM environment_management.environments WHERE ($1 = '' OR tenant_ref = $1) ORDER BY created_at DESC`
@@ -119,31 +120,46 @@ const (
 	QuerySaveFlow = `
 		INSERT INTO environment_management.cross_env_flows (
 			id, source_env, target_env, tenant_ref, kind, services, methods, identities, direction,
-			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (id) DO UPDATE SET
 			state=EXCLUDED.state, rendered_controls=EXCLUDED.rendered_controls,
-			approver=EXCLUDED.approver, approved_at=EXCLUDED.approved_at, updated_at=EXCLUDED.updated_at`
+			approver=EXCLUDED.approver, approved_at=EXCLUDED.approved_at,
+			dry_run_started_at=EXCLUDED.dry_run_started_at, soak_until=EXCLUDED.soak_until, updated_at=EXCLUDED.updated_at`
 
 	QueryGetFlow = `
-		SELECT id, source_env, target_env, kind, services, methods, identities, direction,
-			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE id = $1`
 
 	QueryListFlowsByEnv = `
-		SELECT id, source_env, target_env, kind, services, methods, identities, direction,
-			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE source_env = $1 OR target_env = $1 ORDER BY created_at DESC`
 
 	QueryListExpiringFlows = `
-		SELECT id, source_env, target_env, kind, services, methods, identities, direction,
-			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE state = 'ACTIVE' AND expires_at <= $1`
 
+	QueryListSoakedFlows = `
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
+		FROM environment_management.cross_env_flows WHERE state = 'DRY_RUN_SOAK' AND soak_until IS NOT NULL AND soak_until <= $1`
+
 	QueryListActiveFlows = `
-		SELECT id, source_env, target_env, kind, services, methods, identities, direction,
-			state, rendered_controls, approver, approved_at, expires_at, created_at, updated_at
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE state IN ('ACTIVE', 'EXPIRING_WARNED')`
+
+	QueryListAllocatedCIDRs = `
+		SELECT cidr FROM environment_management.cidr_allocations
+		WHERE env_class_id = $1 AND region = $2 FOR UPDATE`
+
+	QueryInsertAllocatedCIDR = `
+		INSERT INTO environment_management.cidr_allocations (
+			id, tenant_id, env_class_id, region, env_uid, cidr, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7)`
 
 	QuerySavePromotion = `
 		INSERT INTO environment_management.promotions (

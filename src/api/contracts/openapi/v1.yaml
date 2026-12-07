@@ -3635,6 +3635,28 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Trigger read-only Terraform drift scan for environment
       operationId: postV1EnvironmentsEnv_uidDrift
+  /v1/environments/{env_uid}:re-audit:
+    post:
+      summary: Re-audit quarantined or adopting environment and resume provisioning when clean
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Updated environment state after re-audit
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Re-audit quarantined or adopting environment and resume provisioning when clean
+      operationId: postV1EnvironmentsEnv_uidReAudit
   /v1/environments/{env_uid}:render-config:
     post:
       summary: Resolve 5-layer runtime configuration with cross-env literal guard

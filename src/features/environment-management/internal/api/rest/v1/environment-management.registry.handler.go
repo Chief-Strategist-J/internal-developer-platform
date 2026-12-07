@@ -46,7 +46,8 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, rules.ErrRegionNotAllowed), errors.Is(err, rules.ErrInvalidFlowKind), errors.Is(err, rules.ErrTTLBeyondMax),
 		errors.Is(err, rules.ErrPromotionSourceDeny), errors.Is(err, rules.ErrPromotionDigestOnly), errors.Is(err, rules.ErrApproverSameAsReq),
 		errors.Is(err, rules.ErrPlanHashMismatch), errors.Is(err, rules.ErrAccessDurationBounds), errors.Is(err, rules.ErrUnresolvedTemplate),
-		errors.Is(err, rules.ErrCrossEnvHardcoding), errors.Is(err, rules.ErrFlowExpiryRequired), errors.Is(err, rules.ErrFlowScopeRequired):
+		errors.Is(err, rules.ErrCrossEnvHardcoding), errors.Is(err, rules.ErrFlowExpiryRequired), errors.Is(err, rules.ErrFlowScopeRequired),
+		errors.Is(err, rules.ErrDataClassRegionDeny):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
 	writeProblem(w, r, status, code, err.Error())
@@ -228,6 +229,7 @@ func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r 
 		fn     func(http.ResponseWriter, *http.Request, string)
 	}{
 		{constants.EndpointEnvRetireSuffix, h.handleRetireEnv},
+		{constants.EndpointEnvReAuditSuffix, h.handleReAuditEnv},
 		{constants.EndpointTerraformSuffix, h.handleRenderTerraform},
 		{constants.EndpointPostureSuffix, h.handleVerifyPosture},
 		{constants.EndpointConfigRenderSuffix, h.handleRenderConfig},
@@ -306,6 +308,24 @@ func (h *EnvironmentRegistryHandler) handleVerifyPosture(w http.ResponseWriter, 
 		return
 	}
 	writeEnvelope(w, r, http.StatusOK, rep)
+}
+
+func (h *EnvironmentRegistryHandler) handleReAuditEnv(w http.ResponseWriter, r *http.Request, envUID string) {
+	var in contracts.AdoptionAuditInput
+	var inPtr *contracts.AdoptionAuditInput
+	if r.Body != nil && r.ContentLength > 0 {
+		if st, code, err := decodeStrictJSON(r, &in); err != nil {
+			writeProblem(w, r, st, code, err.Error())
+			return
+		}
+		inPtr = &in
+	}
+	env, err := h.svc.ReAuditEnvironment(r.Context(), envUID, inPtr)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeVersionedEnvelope(w, r, http.StatusOK, env, env.Version)
 }
 
 func (h *EnvironmentRegistryHandler) handleRenderConfig(w http.ResponseWriter, r *http.Request, envUID string) {
