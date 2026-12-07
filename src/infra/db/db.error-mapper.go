@@ -27,25 +27,38 @@ func MapPostgresError(err error, naturalConstraints map[string]string, ruleByCon
 	if !stdErrors.As(err, &pqErr) {
 		return err
 	}
+	if mapped := mapConstraintViolation(pqErr, naturalConstraints, ruleByConstraint, err); mapped != nil {
+		return mapped
+	}
+	return mapStorageCondition(pqErr, err)
+}
+
+func mapConstraintViolation(pqErr *pq.Error, nat, rules map[string]string, err error) error {
 	switch pqErr.Code {
 	case "23505":
-		if _, isNat := naturalConstraints[pqErr.Constraint]; isNat || strings.Contains(pqErr.Constraint, "natural") {
+		if _, isNat := nat[pqErr.Constraint]; isNat || strings.Contains(pqErr.Constraint, "natural") {
 			return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "resource with natural key already exists", Cause: err}
 		}
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "identifier uniqueness violation", Cause: err}
 	case "23503":
-		if ruleID, ok := ruleByConstraint[pqErr.Constraint]; ok {
+		if ruleID, ok := rules[pqErr.Constraint]; ok {
 			return sharedErrors.NewRuleViolationError(ruleID, "referenced resource does not exist")
 		}
 		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "foreign key reference invalid", Cause: err}
 	case "23514", "23P01":
 		ruleID := pqErr.Constraint
-		if mapped, ok := ruleByConstraint[pqErr.Constraint]; ok {
+		if mapped, ok := rules[pqErr.Constraint]; ok {
 			ruleID = mapped
 		}
 		return sharedErrors.NewRuleViolationError(ruleID, "constraint rule violated")
 	case "23502":
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "required column null violation", Cause: err}
+	}
+	return nil
+}
+
+func mapStorageCondition(pqErr *pq.Error, err error) error {
+	switch pqErr.Code {
 	case "40001", "40P01", "53300":
 		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "storage temporarily overloaded", Retryable: true, Cause: err}
 	case "25006":

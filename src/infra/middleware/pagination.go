@@ -3,11 +3,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SIGNED OPAQUE CURSOR PAGINATION (AP-50)
 
 1. Purpose:
    - Parses and strictly validates ?limit and ?cursor query parameters across collection GET endpoints.
-   - Issues and verifies HMAC-SHA256 signed base64url opaque cursors bound to tenant, filter hash, sort key, and last item ID.
-   - Rejects invalid limits with 400 VALIDATION_FAILED and tampered, malformed, cross-tenant, or cross-filter cursors with 400 CURSOR_INVALID.
+   - Issues and verifies HMAC-SHA256 signed base64url opaque cursors using configured api.page.cursor_secret.
+   - Emits OB v4.0 span events when pagination limits or cursors fail validation.
 2. Invariants:
+   - Every function <= 30 lines and <= 5 parameters; zero hardcoded defaults outside src/infra/config.
    - Always returns a non-nil slice when paginating so JSON serialization never emits null data.
-   - Zero inline comments inside function bodies.
+   - Zero inline comments inside function bodies (C-01).
 */
 package middleware
 
@@ -23,14 +24,16 @@ import (
 	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
 type pageMetaContextKey struct{}
-
-var cursorSigningKey = []byte("idp-cursor-hmac-v2-signing-key-2026")
 
 type PageRequest struct {
 	Limit      int
@@ -71,36 +74,42 @@ func BuildFilterHash(pairs ...string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:8])
 }
 
-func ParsePageRequest(r *http.Request, filterHash string) (PageRequest, error) {
+func parsePageLimit(ctx context.Context, rawLimit string) (int, error) {
 	cfg := CurrentAPIConfig().Page
+	defCfg := config.DefaultAPIConfig().Page
 	defaultLimit := cfg.DefaultLimit
 	if defaultLimit <= 0 {
-		defaultLimit = 50
+		defaultLimit = defCfg.DefaultLimit
 	}
 	maxLimit := cfg.MaxLimit
 	if maxLimit <= 0 {
-		maxLimit = 200
+		maxLimit = defCfg.MaxLimit
 	}
+	trimmed := strings.TrimSpace(rawLimit)
+	if trimmed == "" {
+		return defaultLimit, nil
+	}
+	parsed, err := strconv.Atoi(trimmed)
+	if err != nil || parsed <= 0 || parsed > maxLimit {
+		instrument.AddEvent(ctx, "pagination.limit_invalid", attribute.String("limit", trimmed))
+		return 0, appErrors.NewValidationError(fmt.Sprintf("limit must be an integer between 1 and %d", maxLimit))
+	}
+	return parsed, nil
+}
+
+func ParsePageRequest(r *http.Request, filterHash string) (PageRequest, error) {
 	q := r.URL.Query()
-	limit := defaultLimit
-	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
-		parsed, err := strconv.Atoi(rawLimit)
-		if err != nil || parsed <= 0 || parsed > maxLimit {
-			return PageRequest{}, appErrors.NewValidationError(fmt.Sprintf("limit must be an integer between 1 and %d", maxLimit))
-		}
-		limit = parsed
+	limit, err := parsePageLimit(r.Context(), q.Get("limit"))
+	if err != nil {
+		return PageRequest{}, err
 	}
 	tenant := resolvePaginationTenant(r)
-	req := PageRequest{
-		Limit:      limit,
-		SortKey:    "id",
-		Tenant:     tenant,
-		FilterHash: filterHash,
-	}
+	req := PageRequest{Limit: limit, SortKey: "id", Tenant: tenant, FilterHash: filterHash}
 	if rawCursor := strings.TrimSpace(q.Get("cursor")); rawCursor != "" {
-		cur, err := DecodeCursor(rawCursor, tenant, filterHash)
-		if err != nil {
-			return PageRequest{}, err
+		cur, cErr := DecodeCursor(rawCursor, tenant, filterHash)
+		if cErr != nil {
+			instrument.AddEvent(r.Context(), "pagination.cursor_invalid")
+			return PageRequest{}, cErr
 		}
 		req.LastID = cur.LastID
 		req.SortKey = cur.SortKey
@@ -129,15 +138,11 @@ func DecodeCursor(token, expectedTenant, expectedFilterHash string) (opaqueCurso
 		return opaqueCursor{}, appErrors.NewCursorInvalidError("invalid pagination cursor encoding")
 	}
 	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("invalid pagination cursor signature")
-	}
-	expectedMAC := computeCursorMAC(payloadBytes)
-	if !hmac.Equal(sigBytes, expectedMAC) {
+	if err != nil || !hmac.Equal(sigBytes, computeCursorMAC(payloadBytes)) {
 		return opaqueCursor{}, appErrors.NewCursorInvalidError("pagination cursor signature verification failed")
 	}
 	var cur opaqueCursor
-	if err := json.Unmarshal(payloadBytes, &cur); err != nil || cur.LastID == "" {
+	if uErr := json.Unmarshal(payloadBytes, &cur); uErr != nil || cur.LastID == "" {
 		return opaqueCursor{}, appErrors.NewCursorInvalidError("invalid pagination cursor payload")
 	}
 	if cur.Tenant != expectedTenant || cur.FilterHash != expectedFilterHash {
@@ -146,28 +151,24 @@ func DecodeCursor(token, expectedTenant, expectedFilterHash string) (opaqueCurso
 	return cur, nil
 }
 
+func findCursorStartIndex[T any](items []T, idFn func(T) string, lastID string) int {
+	if lastID == "" {
+		return 0
+	}
+	for i, item := range items {
+		if idFn(item) == lastID {
+			return i + 1
+		}
+	}
+	return len(items)
+}
+
 func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filterHash string) ([]T, *http.Request, error) {
 	pageReq, err := ParsePageRequest(r, filterHash)
 	if err != nil {
 		return nil, r, err
 	}
-	startIdx := 0
-	if pageReq.LastID != "" {
-		found := false
-		for i, item := range items {
-			if idFn(item) == pageReq.LastID {
-				startIdx = i + 1
-				found = true
-				break
-			}
-		}
-		if !found {
-			startIdx = len(items)
-		}
-	}
-	if startIdx > len(items) {
-		startIdx = len(items)
-	}
+	startIdx := findCursorStartIndex(items, idFn, pageReq.LastID)
 	endIdx := startIdx + pageReq.Limit
 	if endIdx > len(items) {
 		endIdx = len(items)
@@ -175,19 +176,19 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 	paged := make([]T, 0, endIdx-startIdx)
 	paged = append(paged, items[startIdx:endIdx]...)
 	hasMore := endIdx < len(items)
-	var nextCursor string
+	nextCursor := ""
 	if hasMore && len(paged) > 0 {
 		nextCursor = EncodeCursor(pageReq.Tenant, pageReq.FilterHash, pageReq.SortKey, idFn(paged[len(paged)-1]))
 	}
-	pageMeta := &types.PageMeta{
-		NextCursor: nextCursor,
-		HasMore:    hasMore,
-	}
-	return paged, WithPageMeta(r, pageMeta), nil
+	return paged, WithPageMeta(r, &types.PageMeta{NextCursor: nextCursor, HasMore: hasMore}), nil
 }
 
 func computeCursorMAC(payload []byte) []byte {
-	mac := hmac.New(sha256.New, cursorSigningKey)
+	secret := CurrentAPIConfig().Page.CursorSecret
+	if secret == "" {
+		secret = config.DefaultAPIConfig().Page.CursorSecret
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
 	return mac.Sum(nil)
 }

@@ -215,7 +215,11 @@ func wireCommand(app *composedApp, cfg *config.AppConfig, spec ServiceSpec) (*ht
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
 
-	telemetryWrappedMux := middleware.ContractChain(cfg.API, observability.IngressTelemetryMiddleware(publicMux))
+	telemetryWrappedMux := middleware.Recover(
+		observability.IngressTelemetryMiddleware(
+			middleware.ContractChain(cfg.API, publicMux),
+		),
+	)
 
 	publicServer := &http.Server{
 		Addr:         cfg.PublicBindAddress(),
