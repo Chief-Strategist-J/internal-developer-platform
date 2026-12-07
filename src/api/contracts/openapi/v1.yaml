@@ -3657,6 +3657,36 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Resolve 5-layer runtime configuration with cross-env literal guard
       operationId: postV1EnvironmentsEnv_uidRenderConfig
+  /v1/environments/{env_uid}:download-config:
+    get:
+      summary: Download declarative Terraform/tfvars/import/K8s config bundle
+      tags:
+      - environment-management
+      parameters:
+      - name: env_uid
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: format
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - json
+          - zip
+      responses:
+        '200':
+          description: Declarative config bundle (JSON or ZIP archive)
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Download declarative Terraform/tfvars/import/K8s config bundle
+      operationId: getV1EnvironmentsEnv_uidDownloadConfig
   /v1/environments/{env_uid}/promotions:
     post:
       summary: Request digest-only artifact promotion into target environment
@@ -3768,6 +3798,27 @@ paths:
       description: Extend ephemeral preview TTL up to class ttl_max
       operationId: postV1PreviewsIdExtend
   /v1/previews/{id}:
+    get:
+      summary: Fetch ephemeral preview details
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Ephemeral preview details
+        '404':
+          description: Preview not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Fetch ephemeral preview details
+      operationId: getV1PreviewsId
     delete:
       summary: Tear down ephemeral preview (DNS first)
       tags:
@@ -3833,6 +3884,28 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Request a cross-environment flow
       operationId: postV1Flows
+  /v1/flows/{id}:
+    get:
+      summary: Fetch cross-environment flow details
+      tags:
+      - environment-management
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Cross-environment flow details
+        '404':
+          description: Flow not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: Fetch cross-environment flow details
+      operationId: getV1FlowsId
   /v1/flows/{id}:approve:
     post:
       summary: Approve cross-environment flow and render perimeter/IAM/mesh controls

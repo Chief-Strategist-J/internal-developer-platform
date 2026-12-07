@@ -17,13 +17,23 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
+
+type SystemClock struct{}
+
+func (SystemClock) Now() time.Time { return time.Now().UTC() }
+
+type UUIDGenerator struct{}
+
+func (UUIDGenerator) NewID() string { return uuid.NewString() }
 
 type PostgresRepositoryAdapter struct {
 	db *sql.DB

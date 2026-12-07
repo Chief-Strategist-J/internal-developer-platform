@@ -20,10 +20,17 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	networkingv1 "k8s.io/api/networking/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/clients/argocd"
+	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -42,14 +49,43 @@ type ControlPlaneHTTPConfig struct {
 	ResourceManagerBaseURL string
 	CloudBillingBaseURL    string
 	PAMBaseURL             string
+	AssetInventoryBaseURL  string
+	IAMDenyBaseURL         string
+	ComputeBaseURL         string
+	LoggingBaseURL         string
+	IAMBaseURL             string
 	GitHostBaseURL         string
 	CIRunnerBaseURL        string
+	GitProvider            string
+	GitHubOwner            string
+	GitHubRepo             string
+	GitHubBaseBranch       string
+	GitLabProjectID        string
+	CloudBuildProjectID    string
+	FailMode               string
 	BearerToken            string
+	Endpoints              map[string]string
 	Timeout                time.Duration
+	K8sClient              *kubernetes.KubernetesClient
+	ArgoClient             *argocd.ArgoCDClient
+}
+
+func resolveConfiguredEndpoint(endpoints map[string]string, key string, args ...any) (string, error) {
+	tmpl := strings.TrimSpace(endpoints[key])
+	if tmpl == "" {
+		return "", errors.NewDownstreamUnavailableError("endpoint template not configured in config/endpoints.yaml: " + key)
+	}
+	if len(args) == 0 {
+		return tmpl, nil
+	}
+	return fmt.Sprintf(tmpl, args...), nil
 }
 
 type ControlPlaneHTTPAdapter struct {
 	cfg      ControlPlaneHTTPConfig
+	gitHost  ports.GitHostPort
+	k8s      *kubernetes.KubernetesClient
+	argo     *argocd.ArgoCDClient
 	client   *http.Client
 	executor *resilience.ResilienceExecutor
 	disabled atomic.Bool
@@ -60,8 +96,10 @@ func NewControlPlaneHTTPAdapter(cfg ControlPlaneHTTPConfig) *ControlPlaneHTTPAda
 	if timeout <= 0 {
 		timeout = defaultGCPHTTPTimeout
 	}
-	return &ControlPlaneHTTPAdapter{
+	cp := &ControlPlaneHTTPAdapter{
 		cfg:      cfg,
+		k8s:      cfg.K8sClient,
+		argo:     cfg.ArgoClient,
 		executor: resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig()),
 		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout:            timeout,
@@ -69,6 +107,8 @@ func NewControlPlaneHTTPAdapter(cfg ControlPlaneHTTPConfig) *ControlPlaneHTTPAda
 			RedirectErrMessage: "control-plane HTTP redirect blocked per I-146",
 		}),
 	}
+	cp.gitHost = NewGitHostAdapter(cfg, cp)
+	return cp
 }
 
 func (a *ControlPlaneHTTPAdapter) SetDisabled(disabled bool) {
@@ -149,29 +189,45 @@ type saTokenResp struct {
 }
 
 func (a *ControlPlaneHTTPAdapter) ExchangeSTSToken(ctx context.Context, audience, subjectToken string) (string, error) {
+	scope, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPOAuthScope)
+	if err != nil {
+		return "", err
+	}
+	tokenPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPSTSToken)
+	if err != nil {
+		return "", err
+	}
 	req := stsExchangeReq{
 		Audience: audience, GrantType: "urn:ietf:params:oauth:grant-type:token-exchange",
 		RequestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
-		Scope:              "https://www.googleapis.com/auth/cloud-platform",
+		Scope:              scope,
 		SubjectTokenType:   "urn:ietf:params:oauth:token-type:jwt", SubjectToken: subjectToken,
 	}
 	var resp accessTokenResp
-	err := callControlPlaneTypedJSON(ctx, a, a.cfg.STSBaseURL, gcpTypedSpec[stsExchangeReq, accessTokenResp]{
+	err = callControlPlaneTypedJSON(ctx, a, a.cfg.STSBaseURL, gcpTypedSpec[stsExchangeReq, accessTokenResp]{
 		integrationID: iamSTSIntegrationID, op: "sts_exchange", method: http.MethodPost,
-		fullURL: "/v1/token", reqBody: &req, dest: &resp,
+		fullURL: tokenPath, reqBody: &req, dest: &resp,
 	})
 	return resp.AccessToken, err
 }
 
 func (a *ControlPlaneHTTPAdapter) ImpersonateServiceAccount(ctx context.Context, _ string, saEmail string, lifetimeSeconds int64) (string, error) {
+	scope, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPOAuthScope)
+	if err != nil {
+		return "", err
+	}
+	impPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPSAImpersonate, saEmail)
+	if err != nil {
+		return "", err
+	}
 	req := saImpersonateReq{
-		Scope:    []string{"https://www.googleapis.com/auth/cloud-platform"},
+		Scope:    []string{scope},
 		Lifetime: fmt.Sprintf("%ds", lifetimeSeconds),
 	}
 	var resp saTokenResp
-	err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAMCredentialsURL, gcpTypedSpec[saImpersonateReq, saTokenResp]{
+	err = callControlPlaneTypedJSON(ctx, a, a.cfg.IAMCredentialsURL, gcpTypedSpec[saImpersonateReq, saTokenResp]{
 		integrationID: iamSTSIntegrationID, op: "impersonate_sa", method: http.MethodPost,
-		fullURL: "/v1/projects/-/serviceAccounts/" + saEmail + ":generateAccessToken", reqBody: &req, dest: &resp,
+		fullURL: impPath, reqBody: &req, dest: &resp,
 	})
 	return resp.AccessToken, err
 }
@@ -180,6 +236,7 @@ type orgPolicyResponse struct {
 	Spec struct {
 		Rules []struct {
 			Enforce bool `json:"enforce"`
+			DenyAll bool `json:"denyAll"`
 		} `json:"rules"`
 	} `json:"spec"`
 }
@@ -201,8 +258,26 @@ type iamPolicyPayload struct {
 	} `json:"bindings"`
 }
 
+type iamBindingCondition struct {
+	Title      string `json:"title,omitempty"`
+	Expression string `json:"expression,omitempty"`
+}
+
+type iamConditionalBinding struct {
+	Role      string               `json:"role"`
+	Members   []string             `json:"members"`
+	Condition *iamBindingCondition `json:"condition,omitempty"`
+}
+
+type iamConditionalPolicyPayload struct {
+	Version  int                     `json:"version"`
+	ETag     string                  `json:"etag"`
+	Bindings []iamConditionalBinding `json:"bindings"`
+}
+
 type projectStateResp struct {
-	State string `json:"state"`
+	State  string `json:"state"`
+	Parent string `json:"parent"`
 }
 
 type billingInfoResp struct {
@@ -210,104 +285,411 @@ type billingInfoResp struct {
 	BillingAccountName string `json:"billingAccountName"`
 }
 
+type denyPoliciesResp struct {
+	Policies []struct {
+		Name string `json:"name"`
+	} `json:"policies"`
+}
+
+type xpnHostResp struct {
+	Name string `json:"name"`
+}
+
+type loggingSinksResp struct {
+	Sinks []struct {
+		Name        string `json:"name"`
+		Destination string `json:"destination"`
+	} `json:"sinks"`
+}
+
+type assetSearchResp struct {
+	Results []struct {
+		Name      string `json:"name"`
+		AssetType string `json:"assetType"`
+		Location  string `json:"location"`
+		State     string `json:"state"`
+	} `json:"results"`
+}
+
+type serviceAccountsResp struct {
+	Accounts []struct {
+		Name  string `json:"name"`
+		Email string `json:"email"`
+	} `json:"accounts"`
+}
+
+type saKeysResp struct {
+	Keys []struct {
+		Name string `json:"name"`
+	} `json:"keys"`
+}
+
 func (a *ControlPlaneHTTPAdapter) VerifyPosture(ctx context.Context, projectID, accessPolicy, perimeter string) (contracts.PostureCheckInput, error) {
-	var orgResp orgPolicyResponse
+	orgOK, hasExtIP, err := a.verifyOrgPolicies(ctx, projectID)
+	if err != nil {
+		return contracts.PostureCheckInput{}, err
+	}
+	perimOK, err := a.verifyPerimeter(ctx, accessPolicy, perimeter)
+	if err != nil {
+		return contracts.PostureCheckInput{}, err
+	}
+	denyOK, sharedVPC, sinkOK, err := a.verifyNetworkDenyAndSinks(ctx, projectID)
+	if err != nil {
+		return contracts.PostureCheckInput{}, err
+	}
+	projOK, billOK, err := a.verifyProjectAndBilling(ctx, projectID)
+	if err != nil {
+		return contracts.PostureCheckInput{}, err
+	}
+	return contracts.PostureCheckInput{
+		ProjectExists: projOK, BillingLinked: billOK, OrgPoliciesValid: orgOK,
+		DenyPoliciesValid: denyOK, SharedVPCAttached: sharedVPC, HasExternalIPs: hasExtIP,
+		PerimeterEnforced: perimOK, AuditSinksActive: sinkOK,
+	}, nil
+}
+
+func (a *ControlPlaneHTTPAdapter) verifyOrgPolicies(ctx context.Context, projectID string) (bool, bool, error) {
+	locOK, err := a.checkOrgPolicyEnforced(ctx, projectID, "gcp.resourceLocations")
+	if err != nil {
+		return false, true, err
+	}
+	keyOK, err := a.checkOrgPolicyEnforced(ctx, projectID, "iam.disableServiceAccountKeyCreation")
+	if err != nil {
+		return false, true, err
+	}
+	extBlocked, err := a.checkOrgPolicyEnforced(ctx, projectID, "compute.vmExternalIpAccess")
+	if err != nil {
+		return false, true, err
+	}
+	return locOK && keyOK && extBlocked, !extBlocked, nil
+}
+
+func (a *ControlPlaneHTTPAdapter) checkOrgPolicyEnforced(ctx context.Context, projectID, policy string) (bool, error) {
+	path, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPOrgEffectivePolicy, projectID, policy)
+	if err != nil {
+		return false, err
+	}
+	var resp orgPolicyResponse
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.OrgPolicyBaseURL, gcpTypedSpec[struct{}, orgPolicyResponse]{
 		integrationID: posturePAMIntegrationID, op: "verify_org_policy", method: http.MethodGet,
-		fullURL: "/v2/projects/" + projectID + "/policies/gcp.resourceLocations:getEffectivePolicy", dest: &orgResp,
+		fullURL: path, dest: &resp,
 	}); err != nil {
-		return contracts.PostureCheckInput{}, err
+		return false, err
+	}
+	for _, r := range resp.Spec.Rules {
+		if r.Enforce || r.DenyAll {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (a *ControlPlaneHTTPAdapter) verifyPerimeter(ctx context.Context, accessPolicy, perimeter string) (bool, error) {
+	cleanPerim := strings.TrimPrefix(perimeter, "/")
+	var path string
+	var err error
+	if strings.HasPrefix(cleanPerim, "accessPolicies/") {
+		path, err = resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPACMPerimeterDirect, cleanPerim)
+	} else {
+		ap := strings.TrimPrefix(strings.TrimPrefix(accessPolicy, "/"), "accessPolicies/")
+		path, err = resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPACMPerimeter, ap, perimeter)
+	}
+	if err != nil {
+		return false, err
 	}
 	var acmResp perimeterResponse
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[struct{}, perimeterResponse]{
 		integrationID: posturePAMIntegrationID, op: "verify_perimeter", method: http.MethodGet,
-		fullURL: "/v1/accessPolicies/" + accessPolicy + "/servicePerimeters/" + perimeter, dest: &acmResp,
+		fullURL: path, dest: &acmResp,
 	}); err != nil {
-		return contracts.PostureCheckInput{}, err
+		return false, err
 	}
-	out := buildPostureFromResponses(orgResp, acmResp)
-	a.enrichPostureWithOptionalChecks(ctx, projectID, &out)
-	return out, nil
+	return len(acmResp.Status.Resources) > 0 && !acmResp.UseExplicitDryRunSpec, nil
 }
 
-func buildPostureFromResponses(orgResp orgPolicyResponse, acmResp perimeterResponse) contracts.PostureCheckInput {
-	orgValid := false
-	for _, r := range orgResp.Spec.Rules {
-		if r.Enforce {
-			orgValid = true
-			break
-		}
+func (a *ControlPlaneHTTPAdapter) verifyNetworkDenyAndSinks(ctx context.Context, projectID string) (bool, bool, bool, error) {
+	denyOK, err := a.verifyIAMDenyPolicies(ctx, projectID)
+	if err != nil {
+		return false, false, false, err
 	}
-	perimValid := len(acmResp.Status.Resources) > 0 && !acmResp.UseExplicitDryRunSpec
-	return contracts.PostureCheckInput{
-		ProjectExists: true, BillingLinked: true, OrgPoliciesValid: orgValid,
-		DenyPoliciesValid: orgValid, SharedVPCAttached: true,
-		PerimeterEnforced: perimValid, AuditSinksActive: orgValid,
+	vpcOK, err := a.verifySharedVPC(ctx, projectID)
+	if err != nil {
+		return false, false, false, err
 	}
+	sinkOK, err := a.verifyLoggingSinks(ctx, projectID)
+	return denyOK, vpcOK, sinkOK, err
 }
 
-func (a *ControlPlaneHTTPAdapter) enrichPostureWithOptionalChecks(ctx context.Context, projectID string, out *contracts.PostureCheckInput) {
-	if strings.TrimSpace(a.cfg.ResourceManagerBaseURL) != "" {
-		var proj projectStateResp
-		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, projectStateResp]{
-			integrationID: posturePAMIntegrationID, op: "verify_project", method: http.MethodGet,
-			fullURL: "/v3/projects/" + projectID, dest: &proj,
-		}); err != nil || proj.State != "ACTIVE" {
-			out.ProjectExists = false
+func (a *ControlPlaneHTTPAdapter) verifyIAMDenyPolicies(ctx context.Context, projectID string) (bool, error) {
+	path, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPIAMDenyPolicies, projectID)
+	if err != nil {
+		return false, err
+	}
+	var deny denyPoliciesResp
+	err = callControlPlaneTypedJSON(ctx, a, a.cfg.IAMDenyBaseURL, gcpTypedSpec[struct{}, denyPoliciesResp]{
+		integrationID: posturePAMIntegrationID, op: "verify_iam_deny", method: http.MethodGet,
+		fullURL: path, dest: &deny,
+	})
+	return len(deny.Policies) > 0, err
+}
+
+func (a *ControlPlaneHTTPAdapter) verifySharedVPC(ctx context.Context, projectID string) (bool, error) {
+	path, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPComputeXPNHost, projectID)
+	if err != nil {
+		return false, err
+	}
+	var xpn xpnHostResp
+	err = callControlPlaneTypedJSON(ctx, a, a.cfg.ComputeBaseURL, gcpTypedSpec[struct{}, xpnHostResp]{
+		integrationID: posturePAMIntegrationID, op: "verify_shared_vpc", method: http.MethodGet,
+		fullURL: path, dest: &xpn,
+	})
+	return strings.TrimSpace(xpn.Name) != "", err
+}
+
+func (a *ControlPlaneHTTPAdapter) verifyLoggingSinks(ctx context.Context, projectID string) (bool, error) {
+	path, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPLoggingSinks, projectID)
+	if err != nil {
+		return false, err
+	}
+	var sinks loggingSinksResp
+	err = callControlPlaneTypedJSON(ctx, a, a.cfg.LoggingBaseURL, gcpTypedSpec[struct{}, loggingSinksResp]{
+		integrationID: posturePAMIntegrationID, op: "verify_logging_sinks", method: http.MethodGet,
+		fullURL: path, dest: &sinks,
+	})
+	return hasValidLoggingSink(sinks), err
+}
+
+func hasValidLoggingSink(sinks loggingSinksResp) bool {
+	for _, s := range sinks.Sinks {
+		if strings.TrimSpace(s.Name) != "" && strings.TrimSpace(s.Destination) != "" {
+			return true
 		}
 	}
-	if strings.TrimSpace(a.cfg.CloudBillingBaseURL) != "" {
-		var bill billingInfoResp
-		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
-			integrationID: posturePAMIntegrationID, op: "verify_billing", method: http.MethodGet,
-			fullURL: "/v1/projects/" + projectID + "/billingInfo", dest: &bill,
-		}); err != nil || !bill.BillingEnabled {
-			out.BillingLinked = false
-		}
+	return false
+}
+
+func (a *ControlPlaneHTTPAdapter) verifyProjectAndBilling(ctx context.Context, projectID string) (bool, bool, error) {
+	projPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectGet, projectID)
+	if err != nil {
+		return false, false, err
 	}
+	var proj projectStateResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, projectStateResp]{
+		integrationID: posturePAMIntegrationID, op: "verify_project", method: http.MethodGet,
+		fullURL: projPath, dest: &proj,
+	}); err != nil {
+		return false, false, err
+	}
+	billPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectBilling, projectID)
+	if err != nil {
+		return false, false, err
+	}
+	var bill billingInfoResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
+		integrationID: posturePAMIntegrationID, op: "verify_billing", method: http.MethodGet,
+		fullURL: billPath, dest: &bill,
+	}); err != nil {
+		return false, false, err
+	}
+	return proj.State == "ACTIVE", bill.BillingEnabled, nil
 }
 
 func (a *ControlPlaneHTTPAdapter) AuditProject(ctx context.Context, projectID, expectedFolder, expectedBilling string) (contracts.AdoptionAuditInput, error) {
-	var orgResp orgPolicyResponse
-	err := callControlPlaneTypedJSON(ctx, a, a.cfg.OrgPolicyBaseURL, gcpTypedSpec[struct{}, orgPolicyResponse]{
-		integrationID: posturePAMIntegrationID, op: "audit_project", method: http.MethodGet,
-		fullURL: "/v2/projects/" + projectID + "/policies/iam.disableServiceAccountKeyCreation:getEffectivePolicy", dest: &orgResp,
-	})
+	saConstraintOK, err := a.checkOrgPolicyEnforced(ctx, projectID, "iam.disableServiceAccountKeyCreation")
 	if err != nil {
 		return contracts.AdoptionAuditInput{}, err
 	}
 	out := contracts.AdoptionAuditInput{
-		ParentFolderID: expectedFolder, BillingAccountID: expectedBilling, ExpectedBillingID: expectedBilling,
+		ParentFolderID: expectedFolder, BillingAccountID: "", ExpectedBillingID: expectedBilling,
 	}
-	if len(orgResp.Spec.Rules) == 0 || !orgResp.Spec.Rules[0].Enforce {
+	if !saConstraintOK {
 		out.ServiceAccountKeys = append(out.ServiceAccountKeys, "sa_key_constraint_disabled")
 	}
-	a.inspectIAMAndBillingForAudit(ctx, projectID, &out)
+	if err := a.inspectProjectIAMAndBilling(ctx, projectID, &out); err != nil {
+		return contracts.AdoptionAuditInput{}, err
+	}
+	if err := a.inspectAssetsAndSAKeys(ctx, projectID, &out); err != nil {
+		return contracts.AdoptionAuditInput{}, err
+	}
 	return out, nil
 }
 
-func (a *ControlPlaneHTTPAdapter) inspectIAMAndBillingForAudit(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) {
-	if strings.TrimSpace(a.cfg.ResourceManagerBaseURL) != "" {
-		var iam iamPolicyPayload
-		var iamReq iamGetPolicyReq
-		iamReq.Options.RequestedPolicyVersion = 3
-		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
-			integrationID: posturePAMIntegrationID, op: "audit_iam", method: http.MethodPost,
-			fullURL: "/v3/projects/" + projectID + ":getIamPolicy",
-			reqBody: &iamReq, dest: &iam,
-		}); err == nil {
-			collectIAMFindings(iam, out)
+func (a *ControlPlaneHTTPAdapter) inspectProjectIAMAndBilling(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) error {
+	projPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectGet, projectID)
+	if err != nil {
+		return err
+	}
+	var proj projectStateResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, projectStateResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_project_meta", method: http.MethodGet,
+		fullURL: projPath, dest: &proj,
+	}); err != nil {
+		return err
+	}
+	if strings.TrimSpace(proj.Parent) != "" {
+		out.ParentFolderID = strings.TrimSpace(proj.Parent)
+	}
+	return a.fetchAuditIAMAndBilling(ctx, projectID, out)
+}
+
+func (a *ControlPlaneHTTPAdapter) fetchAuditIAMAndBilling(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) error {
+	iamPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectGetIAMPolicy, projectID)
+	if err != nil {
+		return err
+	}
+	var iam iamPolicyPayload
+	var iamReq iamGetPolicyReq
+	iamReq.Options.RequestedPolicyVersion = 3
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamPolicyPayload]{
+		integrationID: posturePAMIntegrationID, op: "audit_iam", method: http.MethodPost,
+		fullURL: iamPath, reqBody: &iamReq, dest: &iam,
+	}); err != nil {
+		return err
+	}
+	collectIAMFindings(iam, out)
+	return a.fetchAuditBilling(ctx, projectID, out)
+}
+
+func (a *ControlPlaneHTTPAdapter) fetchAuditBilling(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) error {
+	billPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectBilling, projectID)
+	if err != nil {
+		return err
+	}
+	var bill billingInfoResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_billing", method: http.MethodGet,
+		fullURL: billPath, dest: &bill,
+	}); err != nil {
+		return err
+	}
+	out.BillingAccountID = strings.TrimPrefix(bill.BillingAccountName, "billingAccounts/")
+	return nil
+}
+
+func (a *ControlPlaneHTTPAdapter) inspectAssetsAndSAKeys(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) error {
+	assetPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPAssetSearch, projectID)
+	if err != nil {
+		return err
+	}
+	var assets assetSearchResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AssetInventoryBaseURL, gcpTypedSpec[struct{}, assetSearchResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_cloud_assets", method: http.MethodGet,
+		fullURL: assetPath, dest: &assets,
+	}); err != nil {
+		return err
+	}
+	collectAssetFindings(assets, out)
+	return a.inspectServiceAccountKeys(ctx, projectID, out)
+}
+
+func (a *ControlPlaneHTTPAdapter) inspectServiceAccountKeys(ctx context.Context, projectID string, out *contracts.AdoptionAuditInput) error {
+	saListPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPIAMServiceAccounts, projectID)
+	if err != nil {
+		return err
+	}
+	var sas serviceAccountsResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAMBaseURL, gcpTypedSpec[struct{}, serviceAccountsResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_service_accounts", method: http.MethodGet,
+		fullURL: saListPath, dest: &sas,
+	}); err != nil {
+		return err
+	}
+	for _, sa := range sas.Accounts {
+		if err := a.collectKeysForSA(ctx, projectID, sa.Name, sa.Email, out); err != nil {
+			return err
 		}
 	}
-	if strings.TrimSpace(a.cfg.CloudBillingBaseURL) != "" {
-		var bill billingInfoResp
-		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CloudBillingBaseURL, gcpTypedSpec[struct{}, billingInfoResp]{
-			integrationID: posturePAMIntegrationID, op: "audit_billing", method: http.MethodGet,
-			fullURL: "/v1/projects/" + projectID + "/billingInfo", dest: &bill,
-		}); err == nil && bill.BillingAccountName != "" {
-			out.BillingAccountID = strings.TrimPrefix(bill.BillingAccountName, "billingAccounts/")
+	return nil
+}
+
+func (a *ControlPlaneHTTPAdapter) collectKeysForSA(ctx context.Context, projectID, name, email string, out *contracts.AdoptionAuditInput) error {
+	saPath := strings.TrimPrefix(name, "/")
+	if saPath == "" {
+		saPath = "projects/" + projectID + "/serviceAccounts/" + email
+	}
+	keysPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPIAMSAKeys, saPath)
+	if err != nil {
+		return err
+	}
+	var keys saKeysResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.IAMBaseURL, gcpTypedSpec[struct{}, saKeysResp]{
+		integrationID: posturePAMIntegrationID, op: "audit_sa_keys", method: http.MethodGet,
+		fullURL: keysPath, dest: &keys,
+	}); err != nil {
+		return err
+	}
+	for _, k := range keys.Keys {
+		out.ServiceAccountKeys = append(out.ServiceAccountKeys, k.Name)
+	}
+	return nil
+}
+
+func collectAssetFindings(assets assetSearchResp, out *contracts.AdoptionAuditInput) {
+	for _, r := range assets.Results {
+		if r.AssetType == "compute.googleapis.com/Address" || r.AssetType == "compute.googleapis.com/ForwardingRule" {
+			out.ExternalIPs = append(out.ExternalIPs, r.Name)
+		}
+		if r.AssetType == "run.googleapis.com/Service" || r.AssetType == "cloudfunctions.googleapis.com/Function" {
+			out.PublicEndpoints = append(out.PublicEndpoints, r.Name)
 		}
 	}
+}
+
+func (a *ControlPlaneHTTPAdapter) UpsertAdditiveIAMBinding(ctx context.Context, projectID, member, role, conditionExpr string) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		err := a.tryAdditiveIAMOnce(ctx, projectID, member, role, conditionExpr)
+		if err == nil {
+			return nil
+		}
+		if !strings.Contains(err.Error(), "409") {
+			return err
+		}
+	}
+	return errors.NewConflictError("setIamPolicy etag conflict persisted after 3 attempts")
+}
+
+func (a *ControlPlaneHTTPAdapter) tryAdditiveIAMOnce(ctx context.Context, projectID, member, role, conditionExpr string) error {
+	getPath, setPath, err := a.resolveIAMPolicyPaths(projectID)
+	if err != nil {
+		return err
+	}
+	var iamReq iamGetPolicyReq
+	iamReq.Options.RequestedPolicyVersion = 3
+	var policy iamConditionalPolicyPayload
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamConditionalPolicyPayload]{
+		integrationID: iamSTSIntegrationID, op: "get_iam_policy_flow", method: http.MethodPost,
+		fullURL: getPath, reqBody: &iamReq, dest: &policy,
+	}); err != nil {
+		return err
+	}
+	policy.Version = 3
+	binding := iamConditionalBinding{Role: role, Members: []string{member}}
+	if strings.TrimSpace(conditionExpr) != "" {
+		binding.Condition = &iamBindingCondition{Title: "time-bounded-flow", Expression: conditionExpr}
+	}
+	policy.Bindings = append(policy.Bindings, binding)
+	return a.writeConditionalIAMPolicy(ctx, "set_iam_policy_flow", setPath, policy)
+}
+
+func (a *ControlPlaneHTTPAdapter) resolveIAMPolicyPaths(projectID string) (string, string, error) {
+	getPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectGetIAMPolicy, projectID)
+	if err != nil {
+		return "", "", err
+	}
+	setPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectSetIAMPolicy, projectID)
+	return getPath, setPath, err
+}
+
+func (a *ControlPlaneHTTPAdapter) writeConditionalIAMPolicy(ctx context.Context, op, setPath string, policy iamConditionalPolicyPayload) error {
+	req := struct {
+		Policy iamConditionalPolicyPayload `json:"policy"`
+	}{Policy: policy}
+	return callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct {
+		Policy iamConditionalPolicyPayload `json:"policy"`
+	}, struct{}]{
+		integrationID: iamSTSIntegrationID, op: op, method: http.MethodPost,
+		fullURL: setPath, reqBody: &req,
+	})
 }
 
 func collectIAMFindings(iam iamPolicyPayload, out *contracts.AdoptionAuditInput) {
@@ -318,6 +700,9 @@ func collectIAMFindings(iam iamPolicyPayload, out *contracts.AdoptionAuditInput)
 		for _, m := range b.Members {
 			if strings.HasPrefix(m, "user:") {
 				out.DirectUserBindings = append(out.DirectUserBindings, m)
+			}
+			if m == "allUsers" || m == "allAuthenticatedUsers" {
+				out.ExternalPrincipals = append(out.ExternalPrincipals, m)
 			}
 			if b.Role == "roles/editor" && strings.Contains(m, "-compute@developer.gserviceaccount.com") {
 				out.DefaultSAHasEditor = true
@@ -354,26 +739,57 @@ type applyFlowControlsReq struct {
 	Identities []string `json:"identities"`
 }
 
+type cloudBuildStep struct {
+	Name string   `json:"name"`
+	Args []string `json:"args"`
+}
+
+type cloudBuildCreateReq struct {
+	Steps []cloudBuildStep `json:"steps"`
+	Tags  []string         `json:"tags,omitempty"`
+}
+
+type cloudBuildBuild struct {
+	ID       string   `json:"id"`
+	Status   string   `json:"status"`
+	ExitCode int      `json:"exitCode"`
+	Findings []string `json:"findings"`
+}
+
+type cloudBuildOpResp struct {
+	Name     string `json:"name"`
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	ExitCode int    `json:"exitCode"`
+	Findings []string `json:"findings"`
+	Metadata struct {
+		Build cloudBuildBuild `json:"build"`
+	} `json:"metadata"`
+}
+
 func (a *ControlPlaneHTTPAdapter) CommitTerraformAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error) {
-	req := commitTFPRReq{Stack: stackName, Branch: branchName, Content: renderedJSON}
-	var resp commitTFPRResp
-	err := callControlPlaneTypedJSON(ctx, a, a.cfg.GitHostBaseURL, gcpTypedSpec[commitTFPRReq, commitTFPRResp]{
-		integrationID: gitHostIntegrationID, op: "commit_tf_pr", method: http.MethodPost,
-		fullURL: "/repos/platform/pulls", reqBody: &req, dest: &resp,
-	})
-	return resp.PRURL, err
+	return a.gitHost.CommitAndOpenPR(ctx, stackName, branchName, renderedJSON)
 }
 
 func (a *ControlPlaneHTTPAdapter) TriggerTerraformDrift(ctx context.Context, stackName string) (contracts.TerraformDriftResult, error) {
-	var resp contracts.TerraformDriftResult
-	err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[struct{}, contracts.TerraformDriftResult]{
-		integrationID: ciRunnerIntegrationID, op: "trigger_tf_drift", method: http.MethodPost,
-		fullURL: "/v1/stacks/" + stackName + "/drift", dest: &resp,
-	})
-	return resp, err
+	steps := []cloudBuildStep{{
+		Name: "hashicorp/terraform:1.8",
+		Args: []string{"plan", "-detailed-exitcode", "-no-color", "-chdir=environments/" + stackName},
+	}}
+	build, err := a.submitAndWaitCloudBuild(ctx, "trigger_tf_drift", steps, []string{stackName, "drift"}, true)
+	if err != nil {
+		return contracts.TerraformDriftResult{}, err
+	}
+	return contracts.TerraformDriftResult{
+		Stack: stackName, ExitCode: build.ExitCode, DriftDetected: build.ExitCode == 2, Findings: build.Findings,
+	}, nil
 }
 
 func (a *ControlPlaneHTTPAdapter) RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error {
+	grantPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPPAMGrants, envUID)
+	if err != nil {
+		return err
+	}
 	body := pamGrantReq{
 		RequestedDuration: fmt.Sprintf("%ds", req.DurationSeconds),
 		Requester:         req.Requester,
@@ -382,38 +798,233 @@ func (a *ControlPlaneHTTPAdapter) RequestPAMGrant(ctx context.Context, envUID st
 	body.Justification.UnstructuredJustification = req.Justification
 	return callControlPlaneTypedJSON(ctx, a, a.cfg.PAMBaseURL, gcpTypedSpec[pamGrantReq, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "request_pam_grant", method: http.MethodPost,
-		fullURL: "/v1/locations/global/entitlements/" + envUID + "/grants", reqBody: &body,
+		fullURL: grantPath, reqBody: &body,
 	})
 }
 
 func (a *ControlPlaneHTTPAdapter) ApplyFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
+	patchPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPACMFlowPatch, perimeterID)
+	if err != nil {
+		return err
+	}
 	body := applyFlowControlsReq{
 		FlowID: flow.ID, Source: flow.SourceEnv, Target: flow.TargetEnv,
 		Services: flow.Services, Methods: flow.Methods, Identities: flow.Identities,
 	}
-	return callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[applyFlowControlsReq, struct{}]{
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[applyFlowControlsReq, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "apply_flow_controls", method: http.MethodPatch,
-		fullURL: "/v1/accessPolicies/" + perimeterID + "/servicePerimeters:patchFlow", reqBody: &body,
-	})
+		fullURL: patchPath, reqBody: &body,
+	}); err != nil {
+		return err
+	}
+	if flow.TargetEnv != "" && len(flow.Identities) > 0 {
+		condExpr := fmt.Sprintf("request.time < timestamp('%s')", flow.ExpiresAt.UTC().Format(time.RFC3339))
+		if err := a.UpsertAdditiveIAMBinding(ctx, flow.TargetEnv, flow.Identities[0], "roles/viewer", condExpr); err != nil {
+			return err
+		}
+	}
+	return a.syncMeshPolicyForFlow(ctx, flow, false)
 }
 
 func (a *ControlPlaneHTTPAdapter) RevokeFlowControls(ctx context.Context, flow contracts.CrossEnvFlow, perimeterID string) error {
-	return callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[struct{}, struct{}]{
+	revokePath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPACMFlowRevoke, perimeterID, flow.ID)
+	if err != nil {
+		return err
+	}
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.AccessContextBaseURL, gcpTypedSpec[struct{}, struct{}]{
 		integrationID: posturePAMIntegrationID, op: "revoke_flow_controls", method: http.MethodDelete,
-		fullURL: "/v1/accessPolicies/" + perimeterID + "/flows/" + flow.ID,
-	})
+		fullURL: revokePath,
+	}); err != nil {
+		return err
+	}
+	if flow.TargetEnv != "" && len(flow.Identities) > 0 && strings.TrimSpace(a.cfg.ResourceManagerBaseURL) != "" {
+		if err := a.removeConditionalIAMBinding(ctx, flow.TargetEnv, flow.Identities[0], "roles/viewer"); err != nil {
+			return err
+		}
+	}
+	return a.syncMeshPolicyForFlow(ctx, flow, true)
 }
 
 func (a *ControlPlaneHTTPAdapter) ExecuteStep(ctx context.Context, targetID, stepID string) error {
-	return callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[struct{}, struct{}]{
-		integrationID: ciRunnerIntegrationID, op: "execute_workflow_step", method: http.MethodPost,
-		fullURL: "/v1/workflows/" + targetID + "/steps/" + stepID + ":execute",
-	})
+	steps := []cloudBuildStep{{
+		Name: "hashicorp/terraform:1.8",
+		Args: []string{stepID, "-chdir=environments/" + targetID},
+	}}
+	_, err := a.submitAndWaitCloudBuild(ctx, "execute_workflow_step", steps, []string{targetID, stepID}, false)
+	return err
+}
+
+func (a *ControlPlaneHTTPAdapter) submitAndWaitCloudBuild(ctx context.Context, op string, steps []cloudBuildStep, tags []string, allowExitTwo bool) (cloudBuildBuild, error) {
+	proj := strings.TrimSpace(a.cfg.CloudBuildProjectID)
+	if proj == "" {
+		return cloudBuildBuild{}, errors.NewDownstreamUnavailableError("cloud_build_project_id not configured: fail-closed")
+	}
+	createPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPCloudBuildCreate, proj)
+	if err != nil {
+		return cloudBuildBuild{}, err
+	}
+	req := cloudBuildCreateReq{Steps: steps, Tags: tags}
+	var opResp cloudBuildOpResp
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[cloudBuildCreateReq, cloudBuildOpResp]{
+		integrationID: ciRunnerIntegrationID, op: op, method: http.MethodPost,
+		fullURL: createPath, reqBody: &req, dest: &opResp,
+	}); err != nil {
+		return cloudBuildBuild{}, err
+	}
+	b := normalizeBuildFromOp(opResp)
+	if isTerminalBuild(b.Status) {
+		return validateBuildTerminal(b, allowExitTwo)
+	}
+	return a.pollCloudBuild(ctx, proj, b.ID, op, allowExitTwo)
+}
+
+func (a *ControlPlaneHTTPAdapter) pollCloudBuild(ctx context.Context, proj, buildID, op string, allowExitTwo bool) (cloudBuildBuild, error) {
+	pollPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPCloudBuildGet, proj, buildID)
+	if err != nil {
+		return cloudBuildBuild{}, err
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		var b cloudBuildBuild
+		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[struct{}, cloudBuildBuild]{
+			integrationID: ciRunnerIntegrationID, op: op + "_poll", method: http.MethodGet,
+			fullURL: pollPath, dest: &b,
+		}); err != nil {
+			return cloudBuildBuild{}, err
+		}
+		if isTerminalBuild(b.Status) {
+			return validateBuildTerminal(b, allowExitTwo)
+		}
+	}
+	return cloudBuildBuild{}, errors.NewDownstreamUnavailableError("cloud build polling deadline exceeded: " + buildID)
+}
+
+func normalizeBuildFromOp(op cloudBuildOpResp) cloudBuildBuild {
+	b := op.Metadata.Build
+	if b.ID == "" {
+		b.ID = op.ID
+	}
+	if b.Status == "" {
+		b.Status = op.Status
+	}
+	if b.ExitCode == 0 {
+		b.ExitCode = op.ExitCode
+	}
+	if len(b.Findings) == 0 {
+		b.Findings = op.Findings
+	}
+	return b
+}
+
+func isTerminalBuild(status string) bool {
+	switch status {
+	case "SUCCESS", "FAILURE", "INTERNAL_ERROR", "TIMEOUT", "CANCELLED":
+		return true
+	}
+	return false
+}
+
+func validateBuildTerminal(b cloudBuildBuild, allowExitTwo bool) (cloudBuildBuild, error) {
+	if b.Status == "SUCCESS" || (allowExitTwo && b.ExitCode == 2) {
+		return b, nil
+	}
+	return cloudBuildBuild{}, errors.NewDownstreamUnavailableError("cloud build failed: " + b.Status)
+}
+
+func (a *ControlPlaneHTTPAdapter) syncMeshPolicyForFlow(ctx context.Context, flow contracts.CrossEnvFlow, revoke bool) error {
+	if a.k8s != nil && a.k8s.Clientset() != nil {
+		ns := flow.TargetEnv
+		name := "flow-" + flow.ID
+		policies := a.k8s.Clientset().NetworkingV1().NetworkPolicies(ns)
+		if revoke {
+			if err := policies.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return err
+			}
+		} else if err := upsertFlowNetworkPolicy(ctx, policies, flow, name); err != nil {
+			return err
+		}
+	}
+	if a.argo != nil {
+		_, err := a.argo.TriggerSync(ctx, "mesh-"+flow.TargetEnv, "HEAD", false, false)
+		return err
+	}
+	return nil
+}
+
+func upsertFlowNetworkPolicy(ctx context.Context, policies interface {
+	Create(context.Context, *networkingv1.NetworkPolicy, metav1.CreateOptions) (*networkingv1.NetworkPolicy, error)
+	Update(context.Context, *networkingv1.NetworkPolicy, metav1.UpdateOptions) (*networkingv1.NetworkPolicy, error)
+}, flow contracts.CrossEnvFlow, name string) error {
+	np := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: flow.TargetEnv, Labels: map[string]string{"flow-id": flow.ID}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress: []networkingv1.NetworkPolicyIngressRule{{
+				From: []networkingv1.NetworkPolicyPeer{{
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"env-uid": flow.SourceEnv}},
+				}},
+			}},
+		},
+	}
+	if _, err := policies.Create(ctx, np, metav1.CreateOptions{}); err != nil {
+		if k8serrors.IsAlreadyExists(err) {
+			_, uErr := policies.Update(ctx, np, metav1.UpdateOptions{})
+			return uErr
+		}
+		return err
+	}
+	return nil
+}
+
+func (a *ControlPlaneHTTPAdapter) removeConditionalIAMBinding(ctx context.Context, projectID, member, role string) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		err := a.tryRemoveIAMOnce(ctx, projectID, member, role)
+		if err == nil {
+			return nil
+		}
+		if !strings.Contains(err.Error(), "409") {
+			return err
+		}
+	}
+	return errors.NewConflictError("removeIamBinding etag conflict persisted after 3 attempts")
+}
+
+func (a *ControlPlaneHTTPAdapter) tryRemoveIAMOnce(ctx context.Context, projectID, member, role string) error {
+	getPath, setPath, err := a.resolveIAMPolicyPaths(projectID)
+	if err != nil {
+		return err
+	}
+	var iamReq iamGetPolicyReq
+	iamReq.Options.RequestedPolicyVersion = 3
+	var policy iamConditionalPolicyPayload
+	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[iamGetPolicyReq, iamConditionalPolicyPayload]{
+		integrationID: iamSTSIntegrationID, op: "get_iam_policy_revoke", method: http.MethodPost,
+		fullURL: getPath, reqBody: &iamReq, dest: &policy,
+	}); err != nil {
+		return err
+	}
+	policy.Version = 3
+	policy.Bindings = filterRemovedBindings(policy.Bindings, member, role)
+	return a.writeConditionalIAMPolicy(ctx, "set_iam_policy_revoke", setPath, policy)
+}
+
+func filterRemovedBindings(bindings []iamConditionalBinding, member, role string) []iamConditionalBinding {
+	kept := make([]iamConditionalBinding, 0, len(bindings))
+	for _, b := range bindings {
+		if b.Role == role && b.Condition != nil && len(b.Members) == 1 && b.Members[0] == member {
+			continue
+		}
+		kept = append(kept, b)
+	}
+	return kept
 }
 
 func (a *ControlPlaneHTTPAdapter) PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error {
+	outboxPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyOutboxEventsPublish)
+	if err != nil {
+		return err
+	}
 	return callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[contracts.OutboxEvent, struct{}]{
 		integrationID: ciRunnerIntegrationID, op: "publish_outbox_event", method: http.MethodPost,
-		fullURL: "/v1/events/outbox", reqBody: &ev,
+		fullURL: outboxPath, reqBody: &ev,
 	})
 }

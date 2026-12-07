@@ -196,6 +196,7 @@ sql_guards = [
     ("src/features/environment-management/database/migrations/20261207132050_force_em_tenant_projects_rls.up.sql", False, True, True),
     ("src/features/role-based-access-control/database/migrations/20261207132100_replace_rbac_user_bindings_cascade.up.sql", False, False, True),
     ("src/features/role-based-access-control/database/migrations/20261207132200_replace_rbac_role_hierarchy_cascade.up.sql", False, False, True),
+    ("src/features/cost-allocation/database/migrations/20261207152500_create_tenant_billing_accounts.up.sql", True, True, True),
 ]
 for sql_path, require_pk, require_rls, require_bundle in sql_guards:
     if not os.path.isfile(sql_path):
@@ -288,6 +289,10 @@ for f in sorted(glob.glob("src/**/*.go", recursive=True)):
             violations.append(f"I-146: {f}:{i} direct &http.Client must use resilience.NewHTTPClient")
         if ("os.Getenv(" in code or "os.LookupEnv(" in code) and not f.startswith("src/infra/config/"):
             violations.append(f"CFG-01: {f}:{i} direct env access outside src/infra/config")
+        if f.startswith("src/features/environment-management/") and "NewMemory" in code:
+            violations.append(f"P0: {f}:{i} references forbidden production NewMemory adapter")
+        if f.startswith("src/features/environment-management/internal/") and any(m in code for m in ('"https://', '"http://', '"/v1/', '"/v2/', '"/v3/', '"/compute/v1/', '"/repos/', '"/api/v4/')):
+            violations.append(f"G-09: {f}:{i} hardcoded external endpoint literal must come from config/endpoints.yaml")
         if not allow_sql and sql_re.search(code):
             violations.append(f"SQL-0: {f}:{i} inline SQL statement outside queries/")
 
