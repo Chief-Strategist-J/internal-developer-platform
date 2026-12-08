@@ -53,13 +53,13 @@ func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, tenantID str
 
 func (p *PostgresRegistryAdapter) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) error {
 	return instrument.ClientSpan(ctx, "db.upsert environment_management.env_classes", func(ctx context.Context) error {
-		regJSON, vpcJSON, appJSON, kmsJSON, err := marshalClassJSON(c)
+		regJSON, vpcJSON, appJSON, kmsJSON, freezeJSON, err := marshalClassJSON(c)
 		if err != nil {
 			return err
 		}
 		_, err = p.db.ExecContext(ctx, queries.QueryUpsertEnvClass,
 			c.ID, c.Name, c.FolderID, regJSON, c.PerimeterID, vpcJSON,
-			appJSON, c.FreezeCalendarRef, c.TTLMaxSeconds, c.DataPolicy,
+			appJSON, c.FreezeCalendarRef, freezeJSON, c.TTLMaxSeconds, c.DataPolicy,
 			c.GuardrailBundleVersion, c.MaxQuotaPerTenant, c.TFStateBucket, kmsJSON,
 			c.Version, c.EffectiveFrom, c.CreatedAt, c.UpdatedAt,
 		)
@@ -67,21 +67,25 @@ func (p *PostgresRegistryAdapter) UpsertEnvClass(ctx context.Context, c contract
 	})
 }
 
-func marshalClassJSON(c contracts.EnvironmentClass) ([]byte, []byte, []byte, []byte, error) {
+func marshalClassJSON(c contracts.EnvironmentClass) ([]byte, []byte, []byte, []byte, []byte, error) {
 	r, err := json.Marshal(c.AllowedRegions)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	v, err := json.Marshal(c.SharedVPCHostByRegion)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	a, err := json.Marshal(c.ApproverRoles)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	k, err := json.Marshal(c.TFStateKMSKeyByRegion)
-	return r, v, a, k, err
+	if err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
+	f, err := json.Marshal(c.FreezeWindows)
+	return r, v, a, k, f, err
 }
 
 func (p *PostgresRegistryAdapter) GetEnvClass(ctx context.Context, idOrName string) (contracts.EnvironmentClass, error) {
@@ -156,7 +160,7 @@ func (p *PostgresRegistryAdapter) SaveEnvironment(ctx context.Context, env contr
 			_, execErr := tx.ExecContext(ctx, queries.QuerySaveEnvironment,
 				env.EnvUID, env.TenantRef, env.AppRef, env.TypeRef, env.ClassRef, string(env.Mode),
 				encoded.regions, encoded.projects, encoded.numbers, encoded.cidrs, encoded.kmsKeys,
-				encoded.identities, encoded.dataClasses, string(env.State), env.PostureStatus,
+				encoded.identities, encoded.dataClasses, env.BillingAccount, string(env.State), env.PostureStatus,
 				env.RetentionDecision, env.TerraformStack, env.ReapAt, encoded.findings,
 				env.Version, env.CreatedAt, env.UpdatedAt,
 			)
@@ -260,20 +264,22 @@ func (p *PostgresRegistryAdapter) CountActivePreviewsByTenant(ctx context.Contex
 }
 
 func (p *PostgresRegistryAdapter) ListExpiredPreviews(ctx context.Context, now time.Time) ([]contracts.EphemeralPreview, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListExpiredPreviews, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []contracts.EphemeralPreview
-	for rows.Next() {
-		pr, err := scanPreview(rows)
+	return instrument.ClientSpanResult(ctx, "db.select environment_management.ephemeral_previews", func(dbCtx context.Context) ([]contracts.EphemeralPreview, error) {
+		rows, err := p.db.QueryContext(dbCtx, queries.QueryListExpiredPreviews, now)
 		if err != nil {
-			return nil, err
+			return nil, instrument.FromExternal(err)
 		}
-		out = append(out, pr)
-	}
-	return out, rows.Err()
+		defer rows.Close()
+		var out []contracts.EphemeralPreview
+		for rows.Next() {
+			pr, err := scanPreview(rows)
+			if err != nil {
+				return nil, instrument.FromExternal(err)
+			}
+			out = append(out, pr)
+		}
+		return out, instrument.FromExternal(rows.Err())
+	})
 }
 
 func (p *PostgresRegistryAdapter) SaveFlow(ctx context.Context, f contracts.CrossEnvFlow) error {
@@ -321,27 +327,29 @@ func (p *PostgresRegistryAdapter) ListActiveFlows(ctx context.Context) ([]contra
 }
 
 func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenantRef, classRef, region, envUID string) (string, error) {
-	var allocated string
-	err := p.withTenantTx(ctx, tenantRef, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.QueryListAllocatedCIDRs, classRef, region)
-		if qErr != nil {
-			return qErr
-		}
-		used := make(map[string]bool)
-		for rows.Next() {
-			var c string
-			if err := rows.Scan(&c); err == nil {
-				used[c] = true
+	return instrument.ClientSpanResult(ctx, "db.upsert environment_management.cidr_allocations", func(dbCtx context.Context) (string, error) {
+		var allocated string
+		err := p.withTenantTx(dbCtx, tenantRef, func(tx *sql.Tx) error {
+			rows, qErr := tx.QueryContext(dbCtx, queries.QueryListAllocatedCIDRs, classRef, region)
+			if qErr != nil {
+				return instrument.FromExternal(qErr)
 			}
-		}
-		_ = rows.Close()
-		allocated = NextFreeRegionCIDR(used, classRef, region)
-		_, insErr := tx.ExecContext(ctx, queries.QueryInsertAllocatedCIDR,
-			UUIDGenerator{}.NewID(), tenantRef, classRef, region, envUID, allocated, time.Now().UTC(),
-		)
-		return mapPGError(insErr)
+			used := make(map[string]bool)
+			for rows.Next() {
+				var c string
+				if err := rows.Scan(&c); err == nil {
+					used[c] = true
+				}
+			}
+			_ = rows.Close()
+			allocated = NextFreeRegionCIDR(used, classRef, region)
+			_, insErr := tx.ExecContext(dbCtx, queries.QueryInsertAllocatedCIDR,
+				UUIDGenerator{}.NewID(), tenantRef, classRef, region, envUID, allocated, time.Now().UTC(),
+			)
+			return mapPGError(insErr)
+		})
+		return allocated, err
 	})
-	return allocated, err
 }
 
 func NextFreeRegionCIDR(used map[string]bool, classRef, region string) string {
@@ -422,10 +430,14 @@ func (p *PostgresRegistryAdapter) GetPromotion(ctx context.Context, id string) (
 
 func (p *PostgresRegistryAdapter) SaveAccessRequest(ctx context.Context, a contracts.AccessRequest) error {
 	_, err := p.db.ExecContext(ctx, queries.QuerySaveAccessRequest,
-		a.ID, a.EnvUID, "", a.Requester, a.Role, a.Justification, a.TicketRef,
+		a.ID, a.EnvUID, "", a.Requester, a.Approver, a.ApprovedAt, a.Role, a.Justification, a.TicketRef,
 		a.DurationSeconds, string(a.State), a.ExpiresAt, a.CreatedAt, a.UpdatedAt,
 	)
 	return mapPGError(err)
+}
+
+func (p *PostgresRegistryAdapter) GetAccessRequest(ctx context.Context, id string) (contracts.AccessRequest, error) {
+	return scanAccessRequest(p.db.QueryRowContext(ctx, queries.QueryGetAccessRequest, id))
 }
 
 func (p *PostgresRegistryAdapter) ListAccessRequestsByEnv(ctx context.Context, envUID string) ([]contracts.AccessRequest, error) {
@@ -436,15 +448,29 @@ func (p *PostgresRegistryAdapter) ListAccessRequestsByEnv(ctx context.Context, e
 	defer rows.Close()
 	var out []contracts.AccessRequest
 	for rows.Next() {
-		var a contracts.AccessRequest
-		var state string
-		if err := rows.Scan(&a.ID, &a.EnvUID, &a.Requester, &a.Role, &a.Justification, &a.TicketRef, &a.DurationSeconds, &state, &a.ExpiresAt, &a.CreatedAt, &a.UpdatedAt); err != nil {
-			return nil, err
+		a, scanErr := scanAccessRequest(rows)
+		if scanErr != nil {
+			return nil, scanErr
 		}
-		a.State = contracts.AccessGrantState(state)
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func scanAccessRequest(s rowScanner) (contracts.AccessRequest, error) {
+	var a contracts.AccessRequest
+	var state string
+	var approvedAt sql.NullTime
+	err := s.Scan(
+		&a.ID, &a.EnvUID, &a.Requester, &a.Approver, &approvedAt, &a.Role,
+		&a.Justification, &a.TicketRef, &a.DurationSeconds, &state, &a.ExpiresAt, &a.CreatedAt, &a.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return contracts.AccessRequest{}, ErrRegistryNotFound
+	}
+	a.State = contracts.AccessGrantState(state)
+	a.ApprovedAt = nullableTimePtr(approvedAt)
+	return a, err
 }
 
 func (p *PostgresRegistryAdapter) SaveOperation(ctx context.Context, op contracts.OperationLedgerEntry) error {
@@ -530,11 +556,11 @@ type rowScanner interface {
 
 func scanEnvClass(s rowScanner) (contracts.EnvironmentClass, error) {
 	var c contracts.EnvironmentClass
-	var regionsJSON, vpcJSON, approversJSON, kmsJSON []byte
+	var regionsJSON, vpcJSON, approversJSON, kmsJSON, freezeJSON []byte
 	var ttlMax sql.NullInt64
 	err := s.Scan(
 		&c.ID, &c.Name, &c.FolderID, &regionsJSON, &c.PerimeterID, &vpcJSON,
-		&approversJSON, &c.FreezeCalendarRef, &ttlMax, &c.DataPolicy,
+		&approversJSON, &c.FreezeCalendarRef, &freezeJSON, &ttlMax, &c.DataPolicy,
 		&c.GuardrailBundleVersion, &c.MaxQuotaPerTenant, &c.TFStateBucket, &kmsJSON,
 		&c.Version, &c.EffectiveFrom, &c.CreatedAt, &c.UpdatedAt,
 	)
@@ -544,7 +570,7 @@ func scanEnvClass(s rowScanner) (contracts.EnvironmentClass, error) {
 	if err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
-	return decodeEnvClassTail(c, ttlMax, [][]byte{regionsJSON, vpcJSON, approversJSON, kmsJSON})
+	return decodeEnvClassTail(c, ttlMax, [][]byte{regionsJSON, vpcJSON, approversJSON, kmsJSON, freezeJSON})
 }
 
 func decodeEnvClassTail(c contracts.EnvironmentClass, ttlMax sql.NullInt64, raw [][]byte) (contracts.EnvironmentClass, error) {
@@ -562,6 +588,7 @@ func decodeEnvClassTail(c contracts.EnvironmentClass, ttlMax sql.NullInt64, raw 
 		return contracts.EnvironmentClass{}, err
 	}
 	_ = json.Unmarshal(raw[3], &c.TFStateKMSKeyByRegion)
+	_ = json.Unmarshal(raw[4], &c.FreezeWindows)
 	return c, nil
 }
 
@@ -594,7 +621,7 @@ func scanEnvironment(s rowScanner) (contracts.Environment, error) {
 	var reapAt sql.NullTime
 	err := s.Scan(
 		&env.EnvUID, &env.TenantRef, &env.AppRef, &env.TypeRef, &env.ClassRef, &mode,
-		&regJSON, &projJSON, &numJSON, &cidrJSON, &kmsJSON, &idJSON, &dcJSON, &state,
+		&regJSON, &projJSON, &numJSON, &cidrJSON, &kmsJSON, &idJSON, &dcJSON, &env.BillingAccount, &state,
 		&env.PostureStatus, &env.RetentionDecision, &env.TerraformStack, &reapAt, &findJSON,
 		&env.Version, &env.CreatedAt, &env.UpdatedAt,
 	)

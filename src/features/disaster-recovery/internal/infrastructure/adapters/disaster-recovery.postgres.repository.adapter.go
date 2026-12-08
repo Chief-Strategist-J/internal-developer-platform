@@ -93,7 +93,15 @@ func (a *PostgresDRRepositoryAdapter) ListPlans(ctx context.Context, tenantID st
 		return nil, errors.NewInternalError("database connection uninitialized")
 	}
 
-	rows, err := a.db.QueryContext(ctx, queries.FlowListDRPlansByTenant, tenantID)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if tenantID == "" {
+		rows, err = a.db.QueryContext(ctx, queries.FlowListAllDRPlans)
+	} else {
+		rows, err = a.db.QueryContext(ctx, queries.FlowListDRPlansByTenant, tenantID)
+	}
 	if err != nil {
 		return nil, mapPostgresError(err)
 	}

@@ -41,7 +41,7 @@ sleep 1
 
 # Await readiness
 for i in {1..20}; do
-    if curl -s "http://127.0.0.1:${CLI_ADMIN_PORT}/readyz" | grep -q "healthy"; then
+    if curl -s "http://127.0.0.1:${CLI_ADMIN_PORT}/readyz" | grep -qE '"status":"(ready|healthy)"'; then
         echo -e "\033[1;32m[SERVER ONLINE]\033[0m Listening at http://127.0.0.1:${CLI_PORT}"
         break
     fi

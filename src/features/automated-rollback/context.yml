@@ -1,2 +1,171 @@
 feature: automated-rollback
-mode: stateless_hexagonal
+type: backend
+schema: automated_rollback
+owners: "@platform-core"
+status: active
+provides:
+  - automated-rollback
+  - canary-abort
+  - git-revert-reconciliation
+  - release-freeze-breaker
+exposes:
+  - RollbackBridgeProvider
+asks:
+  - capability: authz
+    reason: "Authorizes automated-rollback HTTP endpoints, post-promotion rollbacks, and breaker resets via middleware"
+    fallback: fail-closed
+events:
+  produces: []
+  consumes: []
+projections: []
+ports:
+  - name: rollout
+    adapters: [argo-rollouts, fake]
+  - name: gitops
+    adapters: [argocd, fake]
+  - name: git-revert
+    adapters: [github, gitlab, fake]
+  - name: signals
+    adapters: [prometheus, fake]
+  - name: repository
+    adapters: [postgres, memory]
+roles:
+  - rules
+  - machine
+  - workflow
+  - queries
+lifecycles: []
+ingress:
+  rest: contracts/openapi/automated-rollback/v1/openapi.yaml
+tiers: [rules, machine, workflow]
+deviations: []
+waivers: []
+
+entities:
+  - entity: rollback_events
+    owner_feature: automated-rollback
+    criticality: critical
+    nature: ledger
+    schema: automated_rollback
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: rollback_events
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rollback_events_pkey, rb_events_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rb_events_public_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rb_events_tenant_id_uq, rb_events_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [rb_events_service_len_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aborted_sha
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [rb_events_sha_len_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'DETECTED'"
+        normalize: upper_trim
+        constraints: [rb_events_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [rb_events_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Traffic weight reaches 0 and drain completes before canary pods scale down (RB-01)"
+        enforced_by: rollback_lifecycle_transition
+      - text: "Missing or erroring analysis signals never evaluate to SUCCESSFUL (RB-03)"
+        enforced_by: evaluate_rollback_signals_rule
+      - text: "Aborted SHAs are recorded as rolled_back and cannot be redeployed without a new commit (RB-05)"
+        enforced_by: rb_events_sha_len_ck
+
+  - entity: service_freezes
+    owner_feature: automated-rollback
+    criticality: critical
+    nature: entity
+    schema: automated_rollback
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: service_freezes
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [service_freezes_pkey, rb_freezes_tenant_service_uq]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rb_freezes_tenant_service_uq, rb_freezes_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [rb_freezes_tenant_service_uq]
+        mutability: immutable
+        data_class: internal
+      - name: breaker_state
+        type: varchar(32)
+        null: no
+        default: "'CLOSED'"
+        normalize: upper_trim
+        constraints: [rb_freezes_breaker_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [rb_freezes_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Repeat rollbacks exceeding cfg.rb.max_per_window open the service breaker until human reset (RB-06)"
+        enforced_by: rb_freezes_breaker_ck

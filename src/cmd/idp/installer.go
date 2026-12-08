@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"strings"
 
 	idpassets "internal-developer-platform"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -40,29 +42,38 @@ nodes:
     protocol: TCP
 `
 
-func installClusterStack() error {
+type namedInstallStep struct {
+	name string
+	run  func() error
+}
+
+func installClusterStack(ctx context.Context) error {
 	tmpRoot, err := extractEmbeddedDeployTree()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmpRoot) }()
-	steps := []func() error{
-		ensureKindCluster,
-		installClusterAddons,
-		pullAndLoadPlatformImages,
-		func() error { return applyPlatformManifests(tmpRoot) },
-		func() error { return ensurePostgresHealthy(tmpRoot) },
-		waitForPlatformServices,
-		startPortForwards,
-		applyDatabaseMigrations,
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
-			return err
+	for _, st := range buildInstallSteps(tmpRoot) {
+		if stepErr := instrument.Span(ctx, "idp-cli.install."+st.name, func(_ context.Context) error { return st.run() }); stepErr != nil {
+			return stepErr
 		}
 	}
 	printInstallSummary()
 	return nil
+}
+
+func buildInstallSteps(tmpRoot string) []namedInstallStep {
+	return []namedInstallStep{
+		{name: "ensure_kind", run: ensureKindCluster},
+		{name: "addons", run: installClusterAddons},
+		{name: "load_images", run: pullAndLoadPlatformImages},
+		{name: "manifests", run: func() error { return applyPlatformManifests(tmpRoot) }},
+		{name: "postgres_health", run: func() error { return ensurePostgresHealthy(tmpRoot) }},
+		{name: "migrations", run: applyDatabaseMigrations},
+		{name: "restart_workloads", run: restartPlatformWorkloads},
+		{name: "wait_services", run: waitForPlatformServices},
+		{name: "port_forwards", run: startPortForwards},
+	}
 }
 
 func extractEmbeddedDeployTree() (string, error) {
@@ -198,6 +209,10 @@ func applyPlatformManifests(root string) error {
 	}
 	_ = exec.Command("kubectl", "delete", "externalsecret", "platform-credentials", "-n", "dev", "--ignore-not-found=true").Run()
 	_ = exec.Command("kubectl", "delete", "clustersecretstore", "gcp-secret-manager", "--ignore-not-found=true").Run()
+	return nil
+}
+
+func restartPlatformWorkloads() error {
 	_ = exec.Command("kubectl", "rollout", "restart", "deployment/platform-api", "-n", "dev").Run()
 	_ = exec.Command("kubectl", "rollout", "restart", "deployment/developer-portal", "-n", "dev").Run()
 	return nil
@@ -232,12 +247,14 @@ func ensureDatabaseExists() error {
 }
 
 func waitForPlatformServices() error {
-	fmt.Println("[INFO] Waiting for cluster services in namespace 'dev'...")
+	fmt.Println("[INFO] Waiting for cluster services in namespaces 'dev' and 'argocd'...")
 	checks := [][]string{
 		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s"},
 		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=redis", "-n", "dev", "--timeout=300s"},
-		{"wait", "--for=condition=available", "deployment/platform-api", "-n", "dev", "--timeout=300s"},
-		{"wait", "--for=condition=available", "deployment/developer-portal", "-n", "dev", "--timeout=300s"},
+		{"rollout", "status", "deployment/platform-api", "-n", "dev", "--timeout=300s"},
+		{"rollout", "status", "deployment/developer-portal", "-n", "dev", "--timeout=300s"},
+		{"rollout", "status", "deployment/grafana", "-n", "dev", "--timeout=180s"},
+		{"rollout", "status", "deployment/argocd-server", "-n", "argocd", "--timeout=180s"},
 	}
 	for _, args := range checks {
 		if err := runStreamed("kubectl", args...); err != nil {
