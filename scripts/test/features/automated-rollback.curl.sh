@@ -50,7 +50,7 @@ if curl --noproxy "*" -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:3200/r
   RB_TEMPO_FOUND=0
   for delay in 1 1 2 3; do
     RB_TEMPO_RESP="$(curl --noproxy "*" -s "http://127.0.0.1:3200/api/traces/${RB_TRACE_ID}" || true)"
-    if echo "${RB_TEMPO_RESP}" | grep -q "automated-rollback"; then
+    if [[ "${RB_TEMPO_RESP}" == *"automated-rollback"* ]]; then
       RB_TEMPO_FOUND=1
       break
     fi

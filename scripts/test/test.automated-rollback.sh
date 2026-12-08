@@ -55,10 +55,11 @@ if ! grep -q "${RB_TRACE_ID}" /tmp/platform-rb-server.log; then
 fi
 echo -e "\033[1;32m[PASS]\033[0m Verified structured log-to-trace correlation in server logs (${RB_TRACE_ID})"
 
-if curl --noproxy "*" -s "http://127.0.0.1:${CLI_METRICS_PORT}/metrics" | grep -q "idp_"; then
+METRICS_BODY="$(curl --noproxy "*" -s "http://127.0.0.1:${CLI_METRICS_PORT}/metrics")"
+if [[ "${METRICS_BODY}" == *"idp_"* ]] && [[ "${METRICS_BODY}" == *"ssp_"* ]]; then
   echo -e "\033[1;32m[PASS]\033[0m Verified Prometheus metrics exposed on :${CLI_METRICS_PORT}/metrics"
 else
-  echo -e "\033[1;31m[FAIL]\033[0m Expected Prometheus idp_ metrics on :${CLI_METRICS_PORT}/metrics"
+  echo -e "\033[1;31m[FAIL]\033[0m Expected Prometheus idp_/ssp_ metrics on :${CLI_METRICS_PORT}/metrics"
   exit 1
 fi
 echo -e "\033[1;32m[PASS]\033[0m Automated Rollback E2E curl verification passed"
