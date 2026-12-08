@@ -32,6 +32,7 @@ type EnvironmentRegistryService struct {
 	repo         ports.EnvironmentRegistryRepositoryPort
 	controlPlane ports.ControlPlanePort
 	billing      ports.TenantBillingPort
+	attestation  ports.ArtifactAttestationPort
 	clock        ports.ClockPort
 	ids          ports.IDGeneratorPort
 	settings     contracts.RegistrySettings
@@ -58,6 +59,10 @@ func NewEnvironmentRegistryServiceWithDeps(repo ports.EnvironmentRegistryReposit
 
 func (s *EnvironmentRegistryService) SetBillingPort(billing ports.TenantBillingPort) {
 	s.billing = billing
+}
+
+func (s *EnvironmentRegistryService) SetAttestationPort(att ports.ArtifactAttestationPort) {
+	s.attestation = att
 }
 
 func (s *EnvironmentRegistryService) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) (contracts.EnvironmentClass, error) {
@@ -193,14 +198,24 @@ func (s *EnvironmentRegistryService) CreateOrAdoptEnvironment(ctx context.Contex
 			return contracts.Environment{}, err
 		}
 		env := s.buildNewEnvironment(req, plan, state, findings)
-		if err := s.allocateEnvRegionCIDRs(ctx, &env); err != nil {
+		if err := s.applyCreateBillingAccount(ctx, &env); err != nil {
 			return contracts.Environment{}, err
 		}
-		if err := s.repo.SaveEnvironment(ctx, env); err != nil {
+		if err := s.persistEnvAndAllocateCIDRs(ctx, &env); err != nil {
 			return contracts.Environment{}, err
 		}
 		return s.finalizeProvisionAndLedger(ctx, env)
 	})
+}
+
+func (s *EnvironmentRegistryService) persistEnvAndAllocateCIDRs(ctx context.Context, env *contracts.Environment) error {
+	if err := s.repo.SaveEnvironment(ctx, *env); err != nil {
+		return err
+	}
+	if err := s.allocateEnvRegionCIDRs(ctx, env); err != nil {
+		return err
+	}
+	return s.repo.SaveEnvironment(ctx, *env)
 }
 
 func (s *EnvironmentRegistryService) checkEnvPreconditions(ctx context.Context, req contracts.CreateEnvironmentRequest, plan contracts.EnvironmentPlan) error {
@@ -243,6 +258,18 @@ func (s *EnvironmentRegistryService) resolveExpectedBilling(ctx context.Context,
 		return "", "tenant_billing_account_missing"
 	}
 	return acct, ""
+}
+
+func (s *EnvironmentRegistryService) applyCreateBillingAccount(ctx context.Context, env *contracts.Environment) error {
+	if s.billing == nil || env.Mode != contracts.EnvironmentModeCreate {
+		return nil
+	}
+	acct, reason := s.resolveExpectedBilling(ctx, env.TenantRef)
+	if reason != "" {
+		return fmt.Errorf("%w: %s", rules.ErrBillingAccountRequired, reason)
+	}
+	env.BillingAccount = acct
+	return nil
 }
 
 func (s *EnvironmentRegistryService) resolveAdoptionAudit(ctx context.Context, req contracts.CreateEnvironmentRequest, plan contracts.EnvironmentPlan, expectedFolder, expectedBilling string) (*contracts.AdoptionAuditInput, []string) {
@@ -641,15 +668,12 @@ func (s *EnvironmentRegistryService) executeReAudit(ctx context.Context, env con
 
 func (s *EnvironmentRegistryService) RetireEnvironment(ctx context.Context, envUID string, req ...contracts.RetireEnvironmentRequest) (contracts.Environment, error) {
 	return instrument.SpanResult(ctx, "environment-management.service.retire", func(ctx context.Context) (contracts.Environment, error) {
-		env, err := s.repo.GetEnvironment(ctx, envUID)
+		env, envClass, decision, err := s.loadRetireContext(ctx, envUID, req...)
 		if err != nil {
 			return contracts.Environment{}, err
 		}
-		if _, err := machines.TransitionEnvironmentState(env.State, contracts.EnvironmentStateRetiring); err != nil {
-			return contracts.Environment{}, err
-		}
-		if len(req) > 0 && req[0].RetentionDecision != "" {
-			env.RetentionDecision = req[0].RetentionDecision
+		if decision != "" {
+			env.RetentionDecision = decision
 		}
 		now := s.clock.Now()
 		for _, pid := range env.ProjectIDs {
@@ -657,16 +681,40 @@ func (s *EnvironmentRegistryService) RetireEnvironment(ctx context.Context, envU
 				return contracts.Environment{}, err
 			}
 		}
-		return s.finalizeRetirement(ctx, env, now)
+		return s.finalizeRetirement(ctx, env, now, envClass)
 	})
 }
 
-func (s *EnvironmentRegistryService) finalizeRetirement(ctx context.Context, env contracts.Environment, now time.Time) (contracts.Environment, error) {
+func (s *EnvironmentRegistryService) loadRetireContext(ctx context.Context, envUID string, req ...contracts.RetireEnvironmentRequest) (contracts.Environment, contracts.EnvironmentClass, string, error) {
+	env, err := s.repo.GetEnvironment(ctx, envUID)
+	if err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, "", err
+	}
+	if _, err := machines.TransitionEnvironmentState(env.State, contracts.EnvironmentStateRetiring); err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, "", err
+	}
+	envClass, err := s.repo.GetEnvClass(ctx, env.ClassRef)
+	if err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, "", err
+	}
+	decision := env.RetentionDecision
+	if len(req) > 0 && strings.TrimSpace(req[0].RetentionDecision) != "" {
+		decision = strings.TrimSpace(req[0].RetentionDecision)
+	}
+	if err := rules.ValidateRetireRequest(envClass, decision); err != nil {
+		return contracts.Environment{}, contracts.EnvironmentClass{}, "", err
+	}
+	return env, envClass, decision, nil
+}
+
+func (s *EnvironmentRegistryService) finalizeRetirement(ctx context.Context, env contracts.Environment, now time.Time, _ contracts.EnvironmentClass) (contracts.Environment, error) {
+	if s.controlPlane != nil {
+		if err := s.controlPlane.RetireEnvironmentResources(ctx, env); err != nil {
+			return s.markRetireFailed(ctx, env, "retire_gcp:"+err.Error())
+		}
+	}
 	if err := s.executeWorkflowSteps(ctx, env.EnvUID, workflows.BuildOrderedRetireWorkflowSteps()); err != nil {
-		env.State = contracts.EnvironmentStateFailedNeedsHuman
-		env.AuditFindings = append(env.AuditFindings, "retire:"+err.Error())
-		_ = s.repo.SaveEnvironment(ctx, env)
-		return contracts.Environment{}, err
+		return s.markRetireFailed(ctx, env, "retire:"+err.Error())
 	}
 	env.State = contracts.EnvironmentStateRetired
 	env.Version++
@@ -679,6 +727,13 @@ func (s *EnvironmentRegistryService) finalizeRetirement(ctx context.Context, env
 		EventType: "environment-management.environment.retired.v1",
 	}, env)
 	return env, nil
+}
+
+func (s *EnvironmentRegistryService) markRetireFailed(ctx context.Context, env contracts.Environment, finding string) (contracts.Environment, error) {
+	env.State = contracts.EnvironmentStateFailedNeedsHuman
+	env.AuditFindings = append(env.AuditFindings, finding)
+	_ = s.repo.SaveEnvironment(ctx, env)
+	return contracts.Environment{}, sharedErrors.NewConflictError(finding)
 }
 
 func (s *EnvironmentRegistryService) CreatePreview(ctx context.Context, req contracts.CreatePreviewRequest) (contracts.EphemeralPreview, error) {
@@ -768,21 +823,34 @@ func (s *EnvironmentRegistryService) DeletePreview(ctx context.Context, id strin
 	if err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
-	if _, err := machines.TransitionEnvironmentState(preview.State, contracts.EnvironmentStateTearingDown); err != nil {
+	prevState := preview.State
+	if _, err := machines.TransitionEnvironmentState(prevState, contracts.EnvironmentStateTearingDown); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
 	preview.State = contracts.EnvironmentStateTearingDown
 	preview.UpdatedAt = s.clock.Now()
 	_ = s.repo.SavePreview(ctx, preview)
-	if s.controlPlane != nil {
-		if err := s.controlPlane.CleanupPreviewEdgeResources(ctx, preview); err != nil {
-			return contracts.EphemeralPreview{}, err
-		}
-	}
-	if err := s.executeWorkflowSteps(ctx, preview.ID, workflows.BuildPreviewTeardownWorkflowSteps()); err != nil {
+	if err := s.teardownPreviewResources(ctx, preview, prevState); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
-	if _, err := s.RetireEnvironment(ctx, preview.EnvUID); err != nil {
+	return s.finalizePreviewRetirement(ctx, preview, prevState)
+}
+
+func (s *EnvironmentRegistryService) teardownPreviewResources(ctx context.Context, preview contracts.EphemeralPreview, prevState contracts.EnvironmentState) error {
+	if s.controlPlane == nil {
+		return nil
+	}
+	if err := s.controlPlane.CleanupPreviewEdgeResources(ctx, preview); err != nil && prevState != contracts.EnvironmentStateFailedNeedsHuman {
+		return err
+	}
+	if err := s.executeWorkflowSteps(ctx, preview.ID, workflows.BuildPreviewTeardownWorkflowSteps()); err != nil && prevState != contracts.EnvironmentStateFailedNeedsHuman {
+		return err
+	}
+	return nil
+}
+
+func (s *EnvironmentRegistryService) finalizePreviewRetirement(ctx context.Context, preview contracts.EphemeralPreview, prevState contracts.EnvironmentState) (contracts.EphemeralPreview, error) {
+	if _, err := s.RetireEnvironment(ctx, preview.EnvUID, contracts.RetireEnvironmentRequest{RetentionDecision: "ephemeral_destroy"}); err != nil && prevState != contracts.EnvironmentStateFailedNeedsHuman {
 		return contracts.EphemeralPreview{}, err
 	}
 	preview.State = contracts.EnvironmentStateRetired
@@ -1067,24 +1135,59 @@ func (s *EnvironmentRegistryService) CreatePromotion(ctx context.Context, target
 		if err := contracts.ValidateCreatePromotionRequest(req); err != nil {
 			return contracts.Promotion{}, err
 		}
-		tgtEnv, srcEnv, tgtType, srcType, err := s.resolvePromotionContext(ctx, targetEnvUID, req.SourceEnv)
-		if err != nil {
-			return contracts.Promotion{}, err
-		}
-		if err := rules.ValidatePromotionCreation(srcEnv, tgtEnv, srcType.Name, tgtType, req); err != nil {
-			return contracts.Promotion{}, err
-		}
-		if err := rules.ValidatePromotionSoakAndAttestation(req, s.settings.PromoSoakSeconds); err != nil {
-			if req.SoakSeconds > 0 || req.AttestationValid || s.settings.PromoSoakSeconds > 0 {
-				return contracts.Promotion{}, err
-			}
-		}
-		promo := s.buildNewPromotion(tgtEnv, req)
-		if err := s.repo.SavePromotion(ctx, promo); err != nil {
-			return contracts.Promotion{}, err
-		}
-		return promo, nil
+		return s.evaluatePromotionAndSave(ctx, targetEnvUID, req)
 	})
+}
+
+func (s *EnvironmentRegistryService) evaluatePromotionAndSave(ctx context.Context, targetEnvUID string, req contracts.CreatePromotionRequest) (contracts.Promotion, error) {
+	tgtEnv, srcEnv, tgtType, srcType, err := s.resolvePromotionContext(ctx, targetEnvUID, req.SourceEnv)
+	if err != nil {
+		return contracts.Promotion{}, err
+	}
+	tgtClass, err := s.repo.GetEnvClass(ctx, tgtEnv.ClassRef)
+	if err != nil {
+		return contracts.Promotion{}, err
+	}
+	if rules.IsFreezeWindowActive(tgtClass.FreezeWindows, s.clock.Now()) {
+		req.FreezeActive = true
+	}
+	if err := rules.ValidatePromotionCreation(srcEnv, tgtEnv, srcType.Name, tgtType, req); err != nil {
+		return contracts.Promotion{}, err
+	}
+	if err := s.verifyPromotionArtifactBridge(ctx, tgtEnv.TenantRef, tgtClass.Name, req); err != nil {
+		return contracts.Promotion{}, err
+	}
+	if err := checkPromotionSoak(req, s.settings.PromoSoakSeconds); err != nil {
+		return contracts.Promotion{}, err
+	}
+	promo := s.buildNewPromotion(tgtEnv, req)
+	if err := s.repo.SavePromotion(ctx, promo); err != nil {
+		return contracts.Promotion{}, err
+	}
+	return promo, nil
+}
+
+func checkPromotionSoak(req contracts.CreatePromotionRequest, minSoakSeconds int64) error {
+	if err := rules.ValidatePromotionSoakAndAttestation(req, minSoakSeconds); err != nil {
+		if req.SoakSeconds > 0 || req.AttestationValid || minSoakSeconds > 0 {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *EnvironmentRegistryService) verifyPromotionArtifactBridge(ctx context.Context, tenantRef, className string, req contracts.CreatePromotionRequest) error {
+	if s.attestation == nil || req.Emergency {
+		return nil
+	}
+	admitted, reason, err := s.attestation.VerifyArtifactForPromotion(ctx, tenantRef, req.Digest, className)
+	if err != nil || !admitted {
+		if reason != "" {
+			return fmt.Errorf("%w: %s", rules.ErrPromotionAttestFail, reason)
+		}
+		return rules.ErrPromotionAttestFail
+	}
+	return nil
 }
 
 func (s *EnvironmentRegistryService) resolvePromotionContext(ctx context.Context, targetEnvUID, sourceEnvUID string) (contracts.Environment, contracts.Environment, contracts.EnvironmentType, contracts.EnvironmentType, error) {
@@ -1227,21 +1330,51 @@ func (s *EnvironmentRegistryService) CreateAccessRequest(ctx context.Context, en
 		if err := rules.ValidateAccessRequest(req, s.settings.JITMaxSeconds); err != nil {
 			return contracts.AccessRequest{}, err
 		}
+		if req.RequiresApproval {
+			return s.saveAccessGrant(ctx, envUID, req, contracts.AccessGrantStatePendingApproval)
+		}
 		if s.controlPlane != nil {
 			if err := s.controlPlane.RequestPAMGrant(ctx, envUID, req); err != nil {
 				return contracts.AccessRequest{}, err
 			}
 		}
-		return s.saveAccessGrant(ctx, envUID, req)
+		return s.saveAccessGrant(ctx, envUID, req, contracts.AccessGrantStateActive)
 	})
 }
 
-func (s *EnvironmentRegistryService) saveAccessGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) (contracts.AccessRequest, error) {
+func (s *EnvironmentRegistryService) ApproveAccessRequest(ctx context.Context, id string, req contracts.ApproveAccessRequest) (contracts.AccessRequest, error) {
+	grant, err := s.repo.GetAccessRequest(ctx, id)
+	if err != nil {
+		return contracts.AccessRequest{}, err
+	}
+	if strings.EqualFold(strings.TrimSpace(grant.Requester), strings.TrimSpace(req.Approver)) || strings.TrimSpace(req.Approver) == "" {
+		return contracts.AccessRequest{}, rules.ErrAccessSelfApproval
+	}
+	if s.controlPlane != nil {
+		if err := s.controlPlane.RequestPAMGrant(ctx, grant.EnvUID, contracts.CreateAccessRequest{
+			Requester: grant.Requester, Role: grant.Role, Justification: grant.Justification,
+			TicketRef: grant.TicketRef, DurationSeconds: grant.DurationSeconds,
+		}); err != nil {
+			return contracts.AccessRequest{}, err
+		}
+	}
+	now := s.clock.Now()
+	grant.Approver = req.Approver
+	grant.ApprovedAt = &now
+	grant.State = contracts.AccessGrantStateActive
+	grant.UpdatedAt = now
+	if err := s.repo.SaveAccessRequest(ctx, grant); err != nil {
+		return contracts.AccessRequest{}, err
+	}
+	return grant, nil
+}
+
+func (s *EnvironmentRegistryService) saveAccessGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest, state contracts.AccessGrantState) (contracts.AccessRequest, error) {
 	now := s.clock.Now()
 	grant := contracts.AccessRequest{
 		ID: s.ids.NewID(), EnvUID: envUID, Requester: req.Requester, Role: req.Role,
 		Justification: req.Justification, TicketRef: req.TicketRef, DurationSeconds: req.DurationSeconds,
-		State: contracts.AccessGrantStateActive, ExpiresAt: now.Add(time.Duration(req.DurationSeconds) * time.Second),
+		State: state, ExpiresAt: now.Add(time.Duration(req.DurationSeconds) * time.Second),
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.repo.SaveAccessRequest(ctx, grant); err != nil {

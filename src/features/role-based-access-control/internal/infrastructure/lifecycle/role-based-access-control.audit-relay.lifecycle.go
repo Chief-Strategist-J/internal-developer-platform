@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -94,14 +96,17 @@ func (l *AuditOutboxRelayLifecycle) relayBatch(ctx context.Context) {
 	if l.outbox == nil || l.emitter == nil {
 		return
 	}
-	events, err := l.outbox.ListPendingAuditEvents(ctx, defaultAuditRelayBatchSize)
-	if err != nil {
-		return
-	}
-	for _, ev := range events {
-		if err := l.emitter.EmitSecurityAlert(ctx, ev); err != nil {
-			continue
+	_ = instrument.Span(ctx, "role-based-access-control.lifecycle.audit_relay.tick", func(iterCtx context.Context) error {
+		events, err := l.outbox.ListPendingAuditEvents(iterCtx, defaultAuditRelayBatchSize)
+		if err != nil {
+			return err
 		}
-		_ = l.outbox.MarkAuditEventPublished(ctx, ev.ID)
-	}
+		for _, ev := range events {
+			if emitErr := l.emitter.EmitSecurityAlert(iterCtx, ev); emitErr != nil {
+				continue
+			}
+			_ = l.outbox.MarkAuditEventPublished(iterCtx, ev.ID)
+		}
+		return nil
+	}, attribute.String("app.feature", "role-based-access-control"), attribute.String("app.role", "lifecycle"))
 }

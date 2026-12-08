@@ -187,7 +187,9 @@ func buildGoogleResources(env contracts.Environment, envType contracts.Environme
 	apis := resolveRequiredGCPAPIs(envType)
 	for region, pid := range env.ProjectIDs {
 		key := "env_" + strings.ReplaceAll(region, "-", "_")
-		res.GoogleProject[key] = GoogleProjectResource{Name: env.AppRef + "-" + region, ProjectID: pid, FolderID: class.FolderID}
+		res.GoogleProject[key] = GoogleProjectResource{
+			Name: env.AppRef + "-" + region, ProjectID: pid, FolderID: class.FolderID, BillingAccount: env.BillingAccount,
+		}
 		appendProjectServices(res.GoogleProjectService, key, pid, apis)
 		if host := class.SharedVPCHostByRegion[region]; host != "" {
 			res.GoogleSharedVPC[key] = GoogleSharedVPCResource{HostProject: host, ServiceProject: pid}

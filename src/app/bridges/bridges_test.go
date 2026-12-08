@@ -20,6 +20,7 @@ import (
 	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
+	imagesecurity "internal-developer-platform/src/features/image-security"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
@@ -454,5 +455,29 @@ func TestEnvCostBridge_ResolveAndFailClosed(t *testing.T) {
 	}
 	if _, err := bridges.NewEnvCostBridge(nil).ResolveTenantBillingAccount(context.Background(), "tenant-alpha"); err == nil {
 		t.Fatal("expected nil provider EnvCostBridge to fail closed")
+	}
+}
+
+type stubEnvImageProvider struct {
+	admitted bool
+	reason   string
+}
+
+func (s *stubEnvImageProvider) AssessWorkloadImage(_ context.Context, _ imagesecurity.AdmissionCheckRequest) (imagesecurity.AdmissionCheckResult, error) {
+	return imagesecurity.AdmissionCheckResult{Admitted: s.admitted, BlockReason: s.reason}, nil
+}
+
+func TestEnvImageSecurityBridge_VerifyAndFailClosed(t *testing.T) {
+	if _, _, err := bridges.NewEnvImageSecurityBridge(nil).VerifyArtifactForPromotion(context.Background(), "t-1", "sha256:abc", "prod"); err == nil {
+		t.Fatal("expected nil provider EnvImageSecurityBridge to fail closed")
+	}
+	br := bridges.NewEnvImageSecurityBridge(&stubEnvImageProvider{admitted: true})
+	ok, _, err := br.VerifyArtifactForPromotion(context.Background(), "t-1", "sha256:abc", "prod")
+	if err != nil || !ok {
+		t.Fatalf("expected admitted=true, got ok=%v err=%v", ok, err)
+	}
+	br.SetDisabled(true)
+	if _, _, err := br.VerifyArtifactForPromotion(context.Background(), "t-1", "sha256:abc", "prod"); err == nil {
+		t.Fatal("expected disabled EnvImageSecurityBridge to fail closed")
 	}
 }

@@ -282,3 +282,32 @@ entities:
     invariants:
       - text: "IPAM CIDR allocations are atomic and unique per (env_class_id, region, cidr) with FORCE ROW LEVEL SECURITY and ON DELETE RESTRICT (EC-E09)"
         enforced_by: em_cidr_class_region_uq
+  - entity: access_requests
+    owner_feature: environment-management
+    criticality: high
+    nature: ledger
+    schema: environment_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: access_requests
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [em_access_requests_pk]
+        mutability: immutable
+        data_class: internal
+      - name: env_uid
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_access_requests_env_fk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Production and dual-control PAM grants enforce approver != requester before GCP PAM issuance (EM-05)"
+        enforced_by: em_access_requests_pk

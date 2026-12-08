@@ -291,3 +291,21 @@ flowchart LR
     MOD_ENV -.->|"Router middleware.RBACMiddleware"| MOD_RBAC
     MOD_COST -.->|"Router middleware.RBACMiddleware"| MOD_RBAC
 ```
+
+---
+
+## 11. Promotion Image Attestation Bridge, Freeze Calendar, & Dual-Control PAM Flow (`#150`)
+
+```mermaid
+flowchart TD
+    PROMO["POST /v1/environments/{target}/promotions"] --> FRZ{"IsFreezeWindowActive(tgtClass.FreezeWindows)?"}
+    FRZ -->|"Active and Not Emergency"| DENY403["403 FORBIDDEN (ErrPromotionFreeze)"]
+    FRZ -->|"Open or Emergency 2-Person"| IMG["EnvImageSecurityBridge.VerifyArtifactForPromotion (3s Hop + Kill Switch)"]
+    IMG -->|"Unattested / Blocked"| DENY422["422 ErrPromotionAttestFail (Fail-Closed)"]
+    IMG -->|"Admitted"| SAVE["Persist Promotion (PENDING_APPROVAL -> :approve)"]
+
+    ACC["POST /v1/environments/{env_uid}/access-requests (requires_approval=true)"] --> PEND["AccessRequest (PENDING_APPROVAL)"]
+    PEND --> APP["POST /v1/environments/{env_uid}/access/{id}:approve"]
+    APP -->|"Approver == Requester"| ERR422["422 ErrAccessSelfApproval"]
+    APP -->|"Distinct Approver"| PAM["RequestPAMGrant -> AccessRequest ACTIVE"]
+```

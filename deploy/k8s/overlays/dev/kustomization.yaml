@@ -8,6 +8,7 @@ secretGenerator:
     literals:
       - JWT_SECRET=platform-secure-jwt-signing-key-production
       - RBAC_BOOTSTRAP_SECRET=platform-dev-bootstrap-secret-32bytes
+      - API_PAGE_CURSOR_SECRET=idp-dev-cursor-hmac-secret-dev-kind-cluster-key
 generatorOptions:
   disableNameSuffixHash: true
 patches:
@@ -43,6 +44,14 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: RBAC_BOOTSTRAP_SECRET
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: API_PAGE_CURSOR_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: API_PAGE_CURSOR_SECRET
   - target:
       kind: Ingress
       name: platform-api-ingress

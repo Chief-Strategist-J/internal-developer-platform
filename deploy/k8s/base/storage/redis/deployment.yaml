@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: redis
-  namespace: dev
   labels:
     app.kubernetes.io/name: redis
 spec:

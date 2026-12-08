@@ -37,7 +37,7 @@ trap cleanup EXIT
 # Wait for server readiness
 echo -e "\033[1;34m[INFO]\033[0m Awaiting server readiness on admin port ${E2E_ADMIN_PORT}..."
 for i in {1..20}; do
-    if curl -s "http://127.0.0.1:${E2E_ADMIN_PORT}/readyz" | grep -q "healthy"; then
+    if curl -s "http://127.0.0.1:${E2E_ADMIN_PORT}/readyz" | grep -qE '"status":"(ready|healthy)"'; then
         echo -e "\033[1;32m[SUCCESS]\033[0m Server ready."
         break
     fi

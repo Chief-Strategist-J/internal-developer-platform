@@ -61,6 +61,7 @@ type EnvironmentRegistryRepositoryPort interface {
 	GetPromotion(ctx context.Context, id string) (contracts.Promotion, error)
 
 	SaveAccessRequest(ctx context.Context, a contracts.AccessRequest) error
+	GetAccessRequest(ctx context.Context, id string) (contracts.AccessRequest, error)
 	ListAccessRequestsByEnv(ctx context.Context, envUID string) ([]contracts.AccessRequest, error)
 
 	SaveOperation(ctx context.Context, op contracts.OperationLedgerEntry) error
@@ -88,6 +89,7 @@ type ControlPlanePort interface {
 	ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error
 	EnsureRegionalKMSAndCluster(ctx context.Context, projectID, region, envUID, subnetCIDR string) (string, error)
 	CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error
+	RetireEnvironmentResources(ctx context.Context, env contracts.Environment) error
 	BootstrapGCPControlPlane(ctx context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error)
 	PublishAlertEvent(ctx context.Context, ev contracts.OutboxEvent) error
 	RequestPAMGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest) error
@@ -95,6 +97,10 @@ type ControlPlanePort interface {
 
 type TenantBillingPort interface {
 	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+}
+
+type ArtifactAttestationPort interface {
+	VerifyArtifactForPromotion(ctx context.Context, tenantID, digest, targetClass string) (bool, string, error)
 }
 
 type GitHostPort interface {

@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: tempo
-  namespace: dev
   labels:
     app.kubernetes.io/name: tempo
 spec:
