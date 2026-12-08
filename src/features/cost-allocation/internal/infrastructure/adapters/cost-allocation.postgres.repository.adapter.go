@@ -63,7 +63,11 @@ func mapToPublicID() (string, error) {
 
 func (a *PostgresRepositoryAdapter) insertLines(ctx context.Context, tx *sql.Tx, run contracts.Run) error {
 	for index, line := range run.Result.Lines {
-		sources, err := json.Marshal(line.SourceLineIDs)
+		ids := line.SourceLineIDs
+		if ids == nil {
+			ids = []string{}
+		}
+		sources, err := json.Marshal(ids)
 		if err != nil {
 			return err
 		}
