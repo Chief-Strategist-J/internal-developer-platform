@@ -258,7 +258,9 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	mux.ServeHTTP(accRec, accReq)
 	require.Equal(t, http.StatusCreated, accRec.Code)
 
-	retireReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+":retire", nil)
+	retireBody, _ := json.Marshal(contracts.RetireEnvironmentRequest{RetentionDecision: "retain_30d"})
+	retireReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+":retire", bytes.NewReader(retireBody))
+	retireReq.Header.Set("Content-Type", "application/json")
 	retireRec := httptest.NewRecorder()
 	mux.ServeHTTP(retireRec, retireReq)
 	require.Equal(t, http.StatusAccepted, retireRec.Code)

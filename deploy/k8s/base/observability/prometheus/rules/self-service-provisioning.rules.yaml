@@ -2,7 +2,6 @@ apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
   name: self-service-provisioning-alerts
-  namespace: dev
   labels:
     role: alert-rules
     app.kubernetes.io/name: self-service-provisioning

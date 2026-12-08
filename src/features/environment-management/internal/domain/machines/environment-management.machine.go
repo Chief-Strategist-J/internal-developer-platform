@@ -22,7 +22,7 @@ var envTransitions = map[contracts.EnvironmentState][]contracts.EnvironmentState
 	contracts.EnvironmentStateAdopting:         {contracts.EnvironmentStateAdoptionBlocked, contracts.EnvironmentStateProvisioning, contracts.EnvironmentStateFailedNeedsHuman},
 	contracts.EnvironmentStateAdoptionBlocked:  {contracts.EnvironmentStateAdopting, contracts.EnvironmentStateRetiring},
 	contracts.EnvironmentStateProvisioning:     {contracts.EnvironmentStateReady, contracts.EnvironmentStateFailedNeedsHuman},
-	contracts.EnvironmentStateFailedNeedsHuman: {contracts.EnvironmentStateProvisioning, contracts.EnvironmentStateRetiring},
+	contracts.EnvironmentStateFailedNeedsHuman: {contracts.EnvironmentStateProvisioning, contracts.EnvironmentStateTearingDown, contracts.EnvironmentStateRetiring},
 	contracts.EnvironmentStateReady:            {contracts.EnvironmentStateTearingDown, contracts.EnvironmentStateRetiring, contracts.EnvironmentStateRetired},
 	contracts.EnvironmentStateTearingDown:      {contracts.EnvironmentStateRetired},
 	contracts.EnvironmentStateRetiring:         {contracts.EnvironmentStateRetired},
