@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -90,11 +92,14 @@ func (l *PruneSchedulerLifecycle) run(ctx context.Context) {
 }
 
 func (l *PruneSchedulerLifecycle) runCycleWithLease(ctx context.Context) {
-	if l.leasePort != nil {
-		acquired, err := l.leasePort.TryAcquireLeaderLease(ctx, l.Name(), l.interval)
-		if err != nil || !acquired {
-			return
+	_ = instrument.Span(ctx, "role-based-access-control.lifecycle.prune_scheduler.tick", func(iterCtx context.Context) error {
+		if l.leasePort != nil {
+			acquired, err := l.leasePort.TryAcquireLeaderLease(iterCtx, l.Name(), l.interval)
+			if err != nil || !acquired {
+				return err
+			}
 		}
-	}
-	_, _ = l.svc.RunLeastPrivilegeAuditCycle(ctx, defaultPruneStaleWindow)
+		_, err := l.svc.RunLeastPrivilegeAuditCycle(iterCtx, defaultPruneStaleWindow)
+		return err
+	}, attribute.String("app.feature", "role-based-access-control"), attribute.String("app.role", "lifecycle"))
 }

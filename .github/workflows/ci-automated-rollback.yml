@@ -1,0 +1,109 @@
+name: CI/CD — Automated Rollback
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/features/automated-rollback/**'
+      - 'contracts/openapi/automated-rollback/**'
+      - 'docs/features/automated-rollback/**'
+      - 'integrations.yml'
+      - 'database/roles.sql'
+      - 'database/schema.lock'
+      - 'scripts/check/check-automated-rollback.sh'
+      - 'scripts/test/test.automated-rollback.sh'
+      - 'scripts/test/features/automated-rollback.curl.sh'
+      - '.github/workflows/ci-automated-rollback.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/features/automated-rollback/**'
+      - 'contracts/openapi/automated-rollback/**'
+      - 'docs/features/automated-rollback/**'
+      - 'integrations.yml'
+      - 'database/roles.sql'
+      - 'database/schema.lock'
+      - 'scripts/check/check-automated-rollback.sh'
+      - 'scripts/test/test.automated-rollback.sh'
+      - 'scripts/test/features/automated-rollback.curl.sh'
+      - '.github/workflows/ci-automated-rollback.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automated-rollback-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-verify:
+    name: CI — Contracts, RLS DB Migrations, Unit/Race & Live Curl Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: idp_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      AUTOMATED_ROLLBACK_REQUIRE_DB: '1'
+      DB_PASSWORD: ci_password
+      REDIS_ADDR: 127.0.0.1:6379
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Apply Database Roles & Feature Migrations
+        run: bash scripts/migrate/migrate.sh
+
+      - name: Run Automated Rollback Contract, RLS & Query-Isolation Gate
+        run: bash scripts/check/check-automated-rollback.sh
+
+      - name: Run Repo-Wide Contract Gate
+        run: bash scripts/check/check-all-contracts.sh
+
+      - name: Run OpenAPI Parity & Schema Lock Tests
+        run: go test -v -race -timeout 120s ./src/app/... ./src/infra/db/...
+
+      - name: Run Live HTTP API Curl Suite
+        run: |
+          bash -n scripts/test/test.automated-rollback.sh scripts/test/features/automated-rollback.curl.sh
+          bash scripts/test/test.automated-rollback.sh
+
+  cd-release-gate:
+    name: CD — Binary Build, Kustomize & Rollout Gate
+    runs-on: ubuntu-latest
+    needs: [ci-verify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Build & Verify Release Binary
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o /tmp/idp-server ./src/main.go
+          rm -f /tmp/idp-server

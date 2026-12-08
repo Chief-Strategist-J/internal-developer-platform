@@ -1,7 +1,11 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261207184500",
+  "last_migration": "20261208130000",
   "checksums": {
+    "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
+    "automated-rollback/20261208120000_create_automated_rollback_schema.up.sql": "86d4880ae63d98530731cd843d6e7d097f4cf24fae11efc2fe7bf66783efbbc3",
+    "automated-rollback/20261208130000_enforce_automated_rollback_full_rls_and_tenant_isolation.down.sql": "34b259035f455315c740e046f9a63cc5525dd36b2be462bc8d47b91404d6f59f",
+    "automated-rollback/20261208130000_enforce_automated_rollback_full_rls_and_tenant_isolation.up.sql": "f3752352301c53b5e7f75296371dd7a008dcc129cb7edb000315996264d9d96b",
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
     "cost-allocation/20261207152500_create_tenant_billing_accounts.down.sql": "2a41187d902c5c52e769e6cc0d5930712b778a8e9a6e5044918172c382b22f81",
@@ -34,6 +38,8 @@
     "environment-management/20261207164500_add_ipam_cidr_and_soak_columns.up.sql": "fb24d45d20d6f2d01325418c4eb9e8b37a2f9a0a3ad9c19d6614de0764c04a10",
     "environment-management/20261207184500_add_plan_hash_and_class_tfstate_columns.down.sql": "cb128efe9f1654d13d95b83aa7f2995cd05f13eaaa00776c9985f1fd81aa6aa0",
     "environment-management/20261207184500_add_plan_hash_and_class_tfstate_columns.up.sql": "ef83e48ad88984bb870139c49b36abaf092ee7840d43559164e655ff39ae3b09",
+    "environment-management/20261208100000_add_em_billing_and_freeze_columns.down.sql": "b2a2f8a28f94c92aba8c29fe88b4c1af104789ee05f1e799b0efca6945e8819a",
+    "environment-management/20261208100000_add_em_billing_and_freeze_columns.up.sql": "40d474d720d8176e22a0d081d6282a0be978beb74839bd757e3a99939626f659",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.down.sql": "06615b70f9472d20726463ce1f07ffa93f1a1f472510e8d8a9b6508e0396e39d",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.up.sql": "3bcd8b245ed6064da3617956fa6676e6570324080d0696fbc0f188f1cab02eaf",
     "gitops-reconciliation/20261118000018_create-gitops-secret-mechanisms.down.sql": "a0027d5fb5a315db94ba1cb164776a2e08cc001122ea46cf7f3da44cf5779871",

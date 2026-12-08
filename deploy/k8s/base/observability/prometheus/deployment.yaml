@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: prometheus
-  namespace: dev
   labels:
     app.kubernetes.io/name: prometheus
 spec:

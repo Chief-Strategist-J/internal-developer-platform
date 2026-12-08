@@ -2,7 +2,9 @@ package kubernetes
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -44,29 +46,29 @@ func NewKubernetesClientFromConfig(kubeconfigPath string, masterURL string, conf
 	return NewKubernetesClient(clientset, config), nil
 }
 
+func isInClusterEndpoint(masterURL string) bool {
+	trimmed := strings.TrimSpace(masterURL)
+	return trimmed == "" || strings.HasPrefix(trimmed, "https://kubernetes.default.svc") || strings.Contains(trimmed, "k8s-api.internal")
+}
+
 func resolveRestConfig(kubeconfigPath string, masterURL string) (*rest.Config, error) {
 	if kubeconfigPath != "" {
 		return clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
 	}
-	if masterURL == "" {
-		restConfig, err := rest.InClusterConfig()
-		if err == nil {
+	if isInClusterEndpoint(masterURL) {
+		if restConfig, err := rest.InClusterConfig(); err == nil {
 			return restConfig, nil
 		}
-		if home := homedir.HomeDir(); home != "" {
-			return clientcmd.BuildConfigFromFlags("", filepath.Join(home, ".kube", "config"))
-		}
-		return nil, err
 	}
-	restConfig, err := clientcmd.BuildConfigFromFlags(masterURL, "")
-	if err != nil || restConfig != nil {
-		if home := homedir.HomeDir(); home != "" {
-			if fallbackConfig, fallbackErr := clientcmd.BuildConfigFromFlags(masterURL, filepath.Join(home, ".kube", "config")); fallbackErr == nil {
-				return fallbackConfig, nil
+	if home := homedir.HomeDir(); home != "" {
+		kubeFile := filepath.Join(home, ".kube", "config")
+		if _, statErr := os.Stat(kubeFile); statErr == nil {
+			if cfg, err := clientcmd.BuildConfigFromFlags("", kubeFile); err == nil {
+				return cfg, nil
 			}
 		}
 	}
-	return restConfig, err
+	return clientcmd.BuildConfigFromFlags(masterURL, "")
 }
 
 func (c *KubernetesClient) Clientset() kubernetes.Interface {

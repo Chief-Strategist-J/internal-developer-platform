@@ -47,7 +47,9 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, rules.ErrPromotionSourceDeny), errors.Is(err, rules.ErrPromotionDigestOnly), errors.Is(err, rules.ErrApproverSameAsReq),
 		errors.Is(err, rules.ErrPlanHashMismatch), errors.Is(err, rules.ErrAccessDurationBounds), errors.Is(err, rules.ErrUnresolvedTemplate),
 		errors.Is(err, rules.ErrCrossEnvHardcoding), errors.Is(err, rules.ErrFlowExpiryRequired), errors.Is(err, rules.ErrFlowScopeRequired),
-		errors.Is(err, rules.ErrDataClassRegionDeny), errors.Is(err, rules.ErrTerraformStateBucketMissing):
+		errors.Is(err, rules.ErrDataClassRegionDeny), errors.Is(err, rules.ErrTerraformStateBucketMissing),
+		errors.Is(err, rules.ErrRetentionRequired), errors.Is(err, rules.ErrBillingAccountRequired),
+		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrPromotionAttestFail):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
 	writeProblem(w, r, status, code, err.Error())
@@ -416,6 +418,11 @@ func encodeBundleZip(files map[string]string) ([]byte, error) {
 }
 
 func (h *EnvironmentRegistryHandler) dispatchEnvSubresource(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) == 3 && parts[1] == constants.SubresourceEnvAccess && strings.HasSuffix(parts[2], constants.EndpointAccessApproveSuffix) && r.Method == http.MethodPost {
+		grantID := strings.TrimSuffix(parts[2], constants.EndpointAccessApproveSuffix)
+		h.handleApproveAccess(w, r, grantID)
+		return true
+	}
 	if len(parts) != 2 {
 		return false
 	}
@@ -474,6 +481,20 @@ func (h *EnvironmentRegistryHandler) handleCreateAccess(w http.ResponseWriter, r
 		return
 	}
 	writeEnvelope(w, r, http.StatusCreated, grant)
+}
+
+func (h *EnvironmentRegistryHandler) handleApproveAccess(w http.ResponseWriter, r *http.Request, grantID string) {
+	var req contracts.ApproveAccessRequest
+	if st, code, err := decodeStrictJSON(r, &req); err != nil {
+		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	grant, err := h.svc.ApproveAccessRequest(r.Context(), grantID, req)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, grant)
 }
 
 func (h *EnvironmentRegistryHandler) handleListAccess(w http.ResponseWriter, r *http.Request, envUID string) {

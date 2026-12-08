@@ -189,6 +189,21 @@ func (w *CanaryRolloutWorkflow) updateStatus(ctx context.Context, exec *contract
 }
 
 func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
+	if exec.Status != contracts.RolloutStatusInitializing {
+		if err := w.awaitCanaryDrain(ctx, tenantID, exec, reason); err != nil {
+			return err
+		}
+	}
+	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
+	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
+	_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborted,
+		StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason, ExpectedVersion: exec.Version,
+	})
+	return errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason))
+}
+
+func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
 	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
 	if err := waitWithContext(ctx, w.policy.AbortDrain); err != nil {
 		_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
@@ -197,7 +212,7 @@ func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID strin
 		})
 		return errors.NewInternalError(fmt.Sprintf("rollout abort drain interrupted: %s", reason))
 	}
-	if drained := w.waitForZeroCanaryRPS(ctx, tenantID, exec.WorkloadID); !drained {
+	if !w.waitForZeroCanaryRPS(ctx, tenantID, exec.WorkloadID) {
 		drainMsg := fmt.Sprintf("%s (P0-03 drain timeout: active canary RPS > 0)", reason)
 		_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
@@ -205,12 +220,7 @@ func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID strin
 		})
 		return errors.NewInternalError(fmt.Sprintf("rollout abort held before pod teardown: %s", drainMsg))
 	}
-	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
-	_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
-		TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborted,
-		StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason, ExpectedVersion: exec.Version,
-	})
-	return errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason))
+	return nil
 }
 
 func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID, workloadID string) bool {

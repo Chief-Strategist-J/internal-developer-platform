@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/autoscaling"
+	automatedrollback "internal-developer-platform/src/features/automated-rollback"
 	"internal-developer-platform/src/features/cost-allocation"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
@@ -43,6 +44,7 @@ type OrchestratorEcosystemBridge struct {
 	Strategies   deploymentstrategies.StrategiesBridgeProvider
 	Autoscaling  autoscaling.AutoscalingBridgeProvider
 	Cost         costallocation.CostBridgeProvider
+	Rollback     automatedrollback.RollbackBridgeProvider
 }
 
 func (b *OrchestratorEcosystemBridge) EvaluatePreDeployGovernance(ctx context.Context, req deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, string, error) {
@@ -61,7 +63,32 @@ func (b *OrchestratorEcosystemBridge) runPreDeployChecks(ctx context.Context, re
 	if err := b.checkPreDeployDR(ctx, req, reports, blockReason); err != nil {
 		return err
 	}
+	if err := b.checkPreDeployRollback(ctx, req, reports, blockReason); err != nil {
+		return err
+	}
 	b.checkPreDeployHealth(ctx, reports, blockReason)
+	return nil
+}
+
+func (b *OrchestratorEcosystemBridge) checkPreDeployRollback(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) error {
+	if b.Rollback == nil {
+		return nil
+	}
+	targetSHA := req.TargetSHA
+	if targetSHA == "" {
+		targetSHA = req.RunID
+	}
+	res, err := NewOrchestratorRollbackBridge(b.Rollback).CheckReleaseAllowed(ctx, req.TenantID, req.ServiceName, targetSHA)
+	if err != nil {
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "automated-rollback", Allowed: false, Status: "FAILED", Message: err.Error()})
+		return err
+	}
+	if !res.Allowed {
+		*blockReason = res.Reason
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "automated-rollback", Allowed: false, Status: "BLOCKED", Message: res.Reason})
+		return nil
+	}
+	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "automated-rollback", Allowed: true, Status: "PASSED", Message: res.Reason})
 	return nil
 }
 

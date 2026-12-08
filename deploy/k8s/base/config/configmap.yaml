@@ -45,20 +45,238 @@ data:
       cloud_dns_url: "https://dns.googleapis.com/dns/v1"
     endpoints:
       base_path: "/api/v1"
+    environment_management:
+      jit_max_seconds: 14400
+      promo_soak_seconds: 0
+      emergency_review_seconds: 86400
+      reaper_interval_seconds: 60
+      drift_interval_seconds: 300
+      flow_warn_seconds: 86400
+      perimeter_soak_seconds: 300
+      rest_max_attempts: 3
+      token_lifetime_seconds: 3600
+      tenant_default_quota: 20
+      client_timeout_seconds: 15
+      control_plane_fail_mode: "fail_503"
+      git_provider: "github"
+      github_base_branch: "main"
+      tf_state_bucket: "idp-platform-tfstate"
+      service_accounts: {}
+      bootstrap_profiles:
+        dual:
+          - account_id: "sa-env-reader"
+            display_name: "IDP Environment Posture & Audit Reader"
+            roles:
+              - "roles/viewer"
+              - "roles/iam.securityReviewer"
+              - "roles/cloudasset.viewer"
+              - "roles/logging.viewer"
+              - "roles/storage.objectViewer"
+            role_keys: ["verifier", "logging"]
+          - account_id: "sa-env-provisioner"
+            display_name: "IDP Environment Provisioner"
+            roles:
+              - "roles/resourcemanager.projectCreator"
+              - "roles/serviceusage.serviceUsageAdmin"
+              - "roles/billing.user"
+              - "roles/resourcemanager.projectIamAdmin"
+              - "roles/compute.xpnAdmin"
+              - "roles/accesscontextmanager.policyAdmin"
+              - "roles/cloudkms.admin"
+              - "roles/container.admin"
+              - "roles/dns.admin"
+              - "roles/iap.admin"
+              - "roles/logging.configWriter"
+              - "roles/privilegedaccessmanager.admin"
+              - "roles/storage.admin"
+            role_keys: ["project_factory", "iam_binder", "api_enabler", "network_attacher", "billing_linker", "perimeter_manager", "pam_manager"]
+        nine_role:
+          - account_id: "sa-project-factory"
+            display_name: "IDP Project Factory"
+            roles: ["roles/resourcemanager.projectCreator", "roles/cloudkms.admin", "roles/container.admin"]
+            role_keys: ["project_factory"]
+          - account_id: "sa-iam-binder"
+            display_name: "IDP IAM Binder"
+            roles: ["roles/resourcemanager.projectIamAdmin", "roles/iap.admin"]
+            role_keys: ["iam_binder"]
+          - account_id: "sa-api-enabler"
+            display_name: "IDP Service Usage Enabler"
+            roles: ["roles/serviceusage.serviceUsageAdmin"]
+            role_keys: ["api_enabler"]
+          - account_id: "sa-network-attacher"
+            display_name: "IDP Shared VPC & DNS Attacher"
+            roles: ["roles/compute.xpnAdmin", "roles/dns.admin"]
+            role_keys: ["network_attacher"]
+          - account_id: "sa-logging"
+            display_name: "IDP Audit Log Sink Admin"
+            roles: ["roles/logging.configWriter"]
+            role_keys: ["logging"]
+          - account_id: "sa-verifier"
+            display_name: "IDP Posture Verifier"
+            roles: ["roles/viewer", "roles/iam.securityReviewer", "roles/cloudasset.viewer", "roles/storage.objectViewer"]
+            role_keys: ["verifier"]
+          - account_id: "sa-billing-linker"
+            display_name: "IDP Billing Linker"
+            roles: ["roles/billing.user"]
+            role_keys: ["billing_linker"]
+          - account_id: "sa-perimeter-manager"
+            display_name: "IDP VPC-SC Perimeter Manager"
+            roles: ["roles/accesscontextmanager.policyAdmin"]
+            role_keys: ["perimeter_manager"]
+          - account_id: "sa-pam-manager"
+            display_name: "IDP PAM Grant Manager"
+            roles: ["roles/privilegedaccessmanager.admin"]
+            role_keys: ["pam_manager"]
   endpoints.yaml: |
     base_path: "/api/v1"
     routes:
+      auth:
+        token: "/api/v1/auth/token"
+        me: "/api/v1/auth/me"
+        revoke: "/api/v1/auth/revoke"
+        evaluate: "/api/v1/auth/evaluate"
+        jit: "/api/v1/auth/jit/grants"
       reconciliation:
-        trigger: "/api/v1/gitops/reconciliation"
-        status: "/api/v1/gitops/reconciliation/{id}"
+        trigger: "/api/v1/reconciliations"
+        status: "/api/v1/reconciliations/{id}"
       workloads:
-        provision: "/api/v1/kubernetes/workloads"
-        status: "/api/v1/kubernetes/workloads/{id}"
+        provision: "/api/v1/workloads"
+        status: "/api/v1/workloads/{id}"
       catalog:
-        services: "/api/v1/catalog/services"
+        services: "/api/v1/services"
+      dr:
+        plans: "/api/v1/dr/plans"
+        incidents_declare: "/api/v1/dr/incidents:declare"
+        failovers: "/api/v1/dr/failovers"
+        failbacks: "/api/v1/dr/failbacks"
+        datasets_fence: "/api/v1/dr/datasets/{dataset}:fence"
+        drills: "/api/v1/dr/drills"
+        restores: "/api/v1/dr/restores"
+        breakglass_activate: "/api/v1/dr/breakglass:activate"
+      autoscaling:
+        evaluate_plan: "/api/v1/autoscaling/plans:evaluate"
+      cost_allocation:
+        runs: "/api/v1/cost-allocation/runs"
+        run: "/api/v1/cost-allocation/runs/{id}"
+      image_security:
+        assess: "/api/v1/image-security/scans:assess"
+        waivers: "/api/v1/image-security/waivers"
+        inventory: "/api/v1/image-security/inventory"
+        inventory_by_digest: "/api/v1/image-security/inventory:by-digest"
+      environment_management:
+        projects_initialize: "/api/v1/projects:initialize"
+        projects: "/api/v1/projects"
+        env_classes: "/v1/env-classes"
+        env_types: "/v1/env-types"
+        environments_plan: "/v1/environments:plan"
+        environments: "/v1/environments"
+        environments_prefix: "/v1/environments/"
+        environments_bootstrap_gcp: "/v1/environments/bootstrap:gcp"
+        previews: "/v1/previews"
+        previews_prefix: "/v1/previews/"
+        flows: "/v1/flows"
+        flows_prefix: "/v1/flows/"
+        promotions_prefix: "/v1/promotions/"
+        retire_suffix: ":retire"
+        terraform_suffix: ":terraform"
+        drift_suffix: ":drift"
+        plan_check_suffix: ":plan-check"
+        rollout_suffix: ":rollout"
+        posture_suffix: ":verify"
+        reaudit_suffix: ":re-audit"
+        render_config_suffix: ":render-config"
+        download_config_suffix: ":download-config"
+        extend_suffix: ":extend"
+        approve_suffix: ":approve"
+        revoke_suffix: ":revoke"
+        sub_audit: "audit"
+        sub_promotions: "promotions"
+        sub_access_requests: "access-requests"
+        sub_access: "access"
+      deployment_orchestrator:
+        deployments: "/api/v1/deployments"
+        deployment_run: "/api/v1/deployments/{id}"
+      identity_integration:
+        oidc_authorize: "/api/v1/identity/oidc/authorize"
+        oidc_callback: "/api/v1/identity/oidc/callback"
+        sessions_refresh: "/api/v1/identity/sessions:refresh"
+        sessions_logout: "/api/v1/identity/sessions:logout"
+        oidc_backchannel_logout: "/api/v1/identity/oidc/backchannel-logout"
+        ssf_events: "/api/v1/identity/ssf/events"
+        scim_users: "/api/v1/identity/scim/v2/Users"
+        scim_user: "/api/v1/identity/scim/v2/Users/{id}"
+        scim_groups: "/api/v1/identity/scim/v2/Groups"
+        scim_group: "/api/v1/identity/scim/v2/Groups/{id}"
+        reconcile_trigger: "/api/v1/identity/reconcile:trigger"
+        group_mappings: "/api/v1/identity/group-mappings"
+        group_mappings_approve: "/api/v1/identity/group-mappings:approve"
+        providers: "/api/v1/identity/providers"
+        issuers: "/api/v1/identity/issuers"
+        users_prefix: "/api/v1/identity/users/{id}"
+        sessions: "/api/v1/identity/sessions"
+        session_item: "/api/v1/identity/sessions/{sid}"
+        group_mappings_prefix: "/api/v1/identity/group-mappings/{id}"
+        ci_trust: "/api/v1/identity/ci-trust"
+        ci_trust_item: "/api/v1/identity/ci-trust/{id}"
+        tokens_exchange: "/api/v1/identity/tokens:exchange"
+        break_glass_activate: "/api/v1/identity/break-glass:activate"
+        users_approve: "/api/v1/identity/users:approve"
+        mfa_step_up: "/api/v1/identity/mfa:step-up"
+        workload_identities: "/api/v1/identity/workload-identities"
+        audit_logs: "/api/v1/identity/audit-logs"
       health:
         live: "/healthz"
         ready: "/readyz"
+    external:
+      environment_management:
+        gcp_oauth_scope: "https://www.googleapis.com/auth/cloud-platform"
+        gcp_metadata_token_path: "/computeMetadata/v1/instance/service-accounts/default/token"
+        gcp_sts_token_path: "/v1/token"
+        gcp_sa_impersonate_path: "/v1/projects/-/serviceAccounts/%s:generateAccessToken"
+        gcp_org_effective_policy_path: "/v2/projects/%s/policies/%s:getEffectivePolicy"
+        gcp_acm_perimeter_path: "/v1/accessPolicies/%s/servicePerimeters/%s"
+        gcp_acm_perimeter_direct_path: "/v1/%s"
+        gcp_acm_flow_patch_path: "/v1/accessPolicies/%s/servicePerimeters:patchFlow"
+        gcp_acm_flow_revoke_path: "/v1/accessPolicies/%s/flows/%s"
+        gcp_iam_deny_policies_path: "/v2/policies/cloudresourcemanager.googleapis.com%%2Fprojects%%2F%s/denypolicies"
+        gcp_compute_xpn_host_path: "/compute/v1/projects/%s/getXpnHost"
+        gcp_logging_sinks_path: "/v2/projects/%s/sinks"
+        gcp_project_get_path: "/v3/projects/%s"
+        gcp_project_delete_path: "/v3/projects/%s"
+        gcp_projects_create_path: "/v3/projects"
+        gcp_operation_poll_path: "/v3/%s"
+        gcp_project_get_iam_policy_path: "/v3/projects/%s:getIamPolicy"
+        gcp_project_set_iam_policy_path: "/v3/projects/%s:setIamPolicy"
+        gcp_project_test_iam_path: "/v3/projects/%s:testIamPermissions"
+        gcp_project_billing_path: "/v1/projects/%s/billingInfo"
+        gcp_service_usage_batch_enable_path: "/v1/projects/%s/services:batchEnable"
+        gcp_asset_search_path: "/v1/projects/%s:searchAllResources"
+        gcp_iam_service_accounts_path: "/v1/projects/%s/serviceAccounts"
+        gcp_iam_sa_get_path: "/v1/projects/%s/serviceAccounts/%s"
+        gcp_iam_sa_get_iam_path: "/v1/projects/%s/serviceAccounts/%s:getIamPolicy"
+        gcp_iam_sa_set_iam_path: "/v1/projects/%s/serviceAccounts/%s:setIamPolicy"
+        gcp_folder_get_iam_path: "/v3/%s:getIamPolicy"
+        gcp_folder_set_iam_path: "/v3/%s:setIamPolicy"
+        gcp_iam_sa_keys_path: "/v1/%s/keys?keyTypes=USER_MANAGED"
+        gcp_pam_grants_path: "/v1/locations/global/entitlements/%s/grants"
+        gcp_cloud_build_create_path: "/v1/projects/%s/builds"
+        gcp_cloud_build_get_path: "/v1/projects/%s/builds/%s"
+        gcp_logging_entries_list_path: "/v2/entries:list"
+        gcp_gcs_objects_list_path: "/storage/v1/b/%s/o?prefix=%s"
+        gcp_kms_keyring_create_path: "/v1/projects/%s/locations/%s/keyRings?keyRingId=%s"
+        gcp_kms_key_create_path: "/v1/projects/%s/locations/%s/keyRings/%s/cryptoKeys?cryptoKeyId=%s"
+        gcp_gke_cluster_create_path: "/v1/projects/%s/locations/%s/clusters"
+        gcp_cloud_dns_rrset_delete_path: "/dns/v1/projects/%s/managedZones/%s/rrsets/%s/A"
+        gcp_iap_policy_get_path: "/v1/projects/%s/iap_web/compute/services/%s:getIamPolicy"
+        gcp_iap_policy_set_path: "/v1/projects/%s/iap_web/compute/services/%s:setIamPolicy"
+        outbox_events_publish_path: "/v1/events/outbox"
+        github_get_ref_path: "/repos/%s/%s/git/ref/heads/%s"
+        github_create_ref_path: "/repos/%s/%s/git/refs"
+        github_put_contents_path: "/repos/%s/%s/contents/environments/%s/main.tf.json"
+        github_create_pull_path: "/repos/%s/%s/pulls"
+        github_app_installation_token_path: "/app/installations/%s/access_tokens"
+        gitlab_commit_path: "/api/v4/projects/%s/repository/commits"
+        gitlab_create_mr_path: "/api/v4/projects/%s/merge_requests"
   feature-flags.yaml: |
     enable_stateful_rollback: true
     enable_strict_wave_gating: true

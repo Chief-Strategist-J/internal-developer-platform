@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
 	"internal-developer-platform/src/shared/constants"
@@ -76,7 +77,7 @@ func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
 	}
 	corrID := extractHeaderValue(r, constants.HeaderXCorrelationID)
 	if corrID == "" {
-		corrID = reqID
+		corrID = uuid.NewString()
 	}
 	return utils.IngressMetadata{
 		TraceID:        extractTraceID(r),
