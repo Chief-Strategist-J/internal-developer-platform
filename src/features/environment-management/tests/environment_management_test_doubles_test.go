@@ -311,6 +311,16 @@ func (m *memoryControlPlaneAdapter) CleanupPreviewEdgeResources(_ context.Contex
 	return nil
 }
 
+func (m *memoryControlPlaneAdapter) RetireEnvironmentResources(_ context.Context, env contracts.Environment) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Disabled {
+		return sharedErrors.NewDownstreamUnavailableError("retire gcp disabled")
+	}
+	m.ExecutedSteps = append(m.ExecutedSteps, env.EnvUID+":gcp_projects_delete")
+	return nil
+}
+
 func (m *memoryControlPlaneAdapter) BootstrapGCPControlPlane(_ context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -620,6 +630,16 @@ func (m *memoryRegistryAdapter) SaveAccessRequest(_ context.Context, a contracts
 	defer m.mu.Unlock()
 	m.accessReqs[a.ID] = a
 	return nil
+}
+
+func (m *memoryRegistryAdapter) GetAccessRequest(_ context.Context, id string) (contracts.AccessRequest, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.accessReqs[id]
+	if !ok {
+		return contracts.AccessRequest{}, adapters.ErrRegistryNotFound
+	}
+	return a, nil
 }
 
 func (m *memoryRegistryAdapter) ListAccessRequestsByEnv(_ context.Context, envUID string) ([]contracts.AccessRequest, error) {

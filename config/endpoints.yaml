@@ -114,6 +114,7 @@ external:
     gcp_compute_xpn_host_path: "/compute/v1/projects/%s/getXpnHost"
     gcp_logging_sinks_path: "/v2/projects/%s/sinks"
     gcp_project_get_path: "/v3/projects/%s"
+    gcp_project_delete_path: "/v3/projects/%s"
     gcp_projects_create_path: "/v3/projects"
     gcp_operation_poll_path: "/v3/%s"
     gcp_project_get_iam_policy_path: "/v3/projects/%s:getIamPolicy"

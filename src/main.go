@@ -19,6 +19,7 @@ import (
 
 	"internal-developer-platform/src/app"
 	"internal-developer-platform/src/app/bridges"
+	automatedrollback "internal-developer-platform/src/features/automated-rollback"
 	autoscaling "internal-developer-platform/src/features/autoscaling"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
@@ -56,6 +57,7 @@ type AppServices struct {
 	IdentityModule             *identityintegration.IdentityModule
 	SelfServiceModule          *selfserviceprovisioning.SelfServiceProvisioningModule
 	AutoscalingModule          *autoscaling.AutoscalingModule
+	AutomatedRollbackModule    *automatedrollback.AutomatedRollbackModule
 	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
 	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
@@ -150,11 +152,19 @@ func buildDeliveryModules(deps chassis.Dependencies, resCfg resilience.Resilienc
 		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 		DRGuard: bridges.NewDeploymentDRBridge(out.DRModule.BridgeProvider()),
 	})
+	buildRollbackCostAndEnvModules(deps, rbacMW, idempMW, out)
+}
+
+func buildRollbackCostAndEnvModules(deps chassis.Dependencies, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) {
+	out.AutomatedRollbackModule = automatedrollback.BuildModule(automatedrollback.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
 		DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 	})
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
+		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
 		RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
 }
@@ -166,6 +176,7 @@ func buildOrchestratorModule(deps chassis.Dependencies, resCfg resilience.Resili
 		Provisioning: out.SelfServiceModule.BridgeProvider(), Workload: out.WorkloadModule.BridgeProvider(),
 		GitOps: out.GitOpsModule.BridgeProvider(), Strategies: out.DeploymentStrategiesModule.BridgeProvider(),
 		Autoscaling: out.AutoscalingModule.BridgeProvider(), Cost: out.CostAllocationModule.BridgeProvider(),
+		Rollback: out.AutomatedRollbackModule.BridgeProvider(),
 	}
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg,
@@ -180,7 +191,7 @@ func buildModuleRegistry(s *AppServices) *app.Registry {
 	return app.NewRegistry(
 		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
-		s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.OrchestratorModule,
+		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.OrchestratorModule,
 	)
 }
 
@@ -196,6 +207,7 @@ func registerAppAPIRoutes(mux *http.ServeMux, s *AppServices) {
 	s.IdentityModule.RegisterRoutes(mux)
 	s.SelfServiceModule.RegisterRoutes(mux)
 	s.AutoscalingModule.RegisterRoutes(mux)
+	s.AutomatedRollbackModule.RegisterRoutes(mux)
 	s.CostAllocationModule.RegisterRoutes(mux)
 	s.DeploymentStrategiesModule.RegisterRoutes(mux)
 	s.EnvironmentMgmtModule.RegisterRoutes(mux)

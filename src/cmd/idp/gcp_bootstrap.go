@@ -28,6 +28,7 @@ import (
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -61,13 +62,13 @@ type gcpBootstrapAPIResponse struct {
 	Error string `json:"error"`
 }
 
-func runInstallWithArgs(args []string) error {
+func runInstallWithArgs(ctx context.Context, args []string) error {
 	for _, a := range args {
 		if a == "--bootstrap-gcp" || strings.HasPrefix(a, "--bootstrap-gcp=") {
-			return runGCPBootstrapCLI(args)
+			return runGCPBootstrapCLI(ctx, args)
 		}
 	}
-	return runInstall()
+	return runInstall(ctx)
 }
 
 func parseGCPBootstrapFlags(args []string) (gcpBootstrapFlags, error) {
@@ -87,7 +88,7 @@ func parseGCPBootstrapFlags(args []string) (gcpBootstrapFlags, error) {
 	return f, nil
 }
 
-func runGCPBootstrapCLI(args []string) error {
+func runGCPBootstrapCLI(ctx context.Context, args []string) error {
 	f, err := parseGCPBootstrapFlags(args)
 	if err != nil {
 		return err
@@ -100,11 +101,11 @@ func runGCPBootstrapCLI(args []string) error {
 	if err != nil {
 		return err
 	}
-	jwtTok, err := fetchAuthToken("platform-admin")
+	jwtTok, err := fetchAuthToken(ctx, "platform-admin")
 	if err != nil {
 		return err
 	}
-	res, err := invokeBootstrapEndpoint(f, adminTok, jwtTok)
+	res, err := invokeBootstrapEndpoint(ctx, f, adminTok, jwtTok)
 	if err != nil {
 		return err
 	}
@@ -141,18 +142,25 @@ func resolveCLIAdminToken(cfg *config.AppConfig, cfgErr error, dryRun bool) (str
 	return tok.AccessToken, nil
 }
 
-func invokeBootstrapEndpoint(f gcpBootstrapFlags, adminTok, jwtTok string) (gcpBootstrapAPIResponse, error) {
-	bodyBytes, _ := json.Marshal(gcpBootstrapAPIPayload{
-		ProjectID: f.project, TargetFolderOrOrg: f.folder, RuntimeSA: f.runtime,
-		Topology: f.topology, DryRun: f.dryRun, AdminAccessToken: adminTok,
+func invokeBootstrapEndpoint(ctx context.Context, f gcpBootstrapFlags, adminTok, jwtTok string) (gcpBootstrapAPIResponse, error) {
+	return instrument.ClientSpanResult(ctx, "idp-cli.http.bootstrap_gcp", func(spanCtx context.Context) (gcpBootstrapAPIResponse, error) {
+		bodyBytes, _ := json.Marshal(gcpBootstrapAPIPayload{
+			ProjectID: f.project, TargetFolderOrOrg: f.folder, RuntimeSA: f.runtime,
+			Topology: f.topology, DryRun: f.dryRun, AdminAccessToken: adminTok,
+		})
+		req, err := http.NewRequestWithContext(spanCtx, http.MethodPost, apiURL()+constants.EndpointEnvironmentsBootstrapGCP, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return gcpBootstrapAPIResponse{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+jwtTok)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("bootstrap-gcp-%d", time.Now().UnixNano()))
+		instrument.InjectHTTPHeaders(spanCtx, req.Header)
+		return executeBootstrapHTTP(req)
 	})
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL()+constants.EndpointEnvironmentsBootstrapGCP, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return gcpBootstrapAPIResponse{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+jwtTok)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", fmt.Sprintf("bootstrap-gcp-%d", time.Now().UnixNano()))
+}
+
+func executeBootstrapHTTP(req *http.Request) (gcpBootstrapAPIResponse, error) {
 	resp, err := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
 		return gcpBootstrapAPIResponse{}, err

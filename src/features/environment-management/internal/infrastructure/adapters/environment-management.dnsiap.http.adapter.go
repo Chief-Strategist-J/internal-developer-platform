@@ -130,11 +130,7 @@ type cloudBuildPlanResp struct {
 }
 
 func (a *ControlPlaneHTTPAdapter) ExecuteTerraformPlanStep(ctx context.Context, targetID, mode string) (string, error) {
-	args := []string{"plan", "-chdir=environments/" + targetID, "-out=tfplan.binary"}
-	if mode == string(contracts.EnvironmentModeAdopt) {
-		args = append(args, "-json")
-	}
-	steps := []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: args}}
+	steps := buildCloudBuildPlanSteps(targetID, mode, strings.TrimSpace(a.cfg.TFStateBucket))
 	b, err := a.submitAndWaitCloudBuild(ctx, "execute_terraform_plan", steps, []string{targetID, "terraform_plan", mode}, false)
 	if err != nil {
 		return "", err
@@ -144,19 +140,37 @@ func (a *ControlPlaneHTTPAdapter) ExecuteTerraformPlanStep(ctx context.Context, 
 			return "", errors.NewConflictError(vErr.Error())
 		}
 	}
-	return resolvePlanHashFromBuild(targetID, b), nil
+	return resolvePlanHashFromBuild(b)
 }
 
-func resolvePlanHashFromBuild(targetID string, b cloudBuildBuild) string {
+func buildCloudBuildPlanSteps(targetID, mode, tfBucket string) []cloudBuildStep {
+	dirFlag := "-chdir=environments/" + targetID
+	steps := []cloudBuildStep{
+		{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-input=false", dirFlag}},
+	}
+	planArgs := []string{"plan", "-input=false", dirFlag, "-out=tfplan.binary"}
+	steps = append(steps, cloudBuildStep{Name: "hashicorp/terraform:1.8", Args: planArgs})
+	if mode == string(contracts.EnvironmentModeAdopt) {
+		steps = append(steps, cloudBuildStep{Name: "hashicorp/terraform:1.8", Args: []string{"show", "-json", "environments/" + targetID + "/tfplan.binary"}})
+	}
+	if tfBucket != "" {
+		steps = append(steps, cloudBuildStep{
+			Name: "gcr.io/cloud-builders/gsutil",
+			Args: []string{"cp", "environments/" + targetID + "/tfplan.binary", "gs://" + tfBucket + "/plans/" + targetID + "/tfplan.binary"},
+		})
+	}
+	return steps
+}
+
+func resolvePlanHashFromBuild(b cloudBuildBuild) (string, error) {
 	if strings.TrimSpace(b.PlanHash) != "" {
-		return strings.TrimSpace(b.PlanHash)
+		return strings.TrimSpace(b.PlanHash), nil
 	}
-	payload := b.PlanJSON
-	if payload == "" {
-		payload = targetID + ":" + b.ID + ":" + b.Status
+	if strings.TrimSpace(b.PlanJSON) != "" {
+		sum := sha256.Sum256([]byte(b.PlanJSON))
+		return "sha256:" + hex.EncodeToString(sum[:]), nil
 	}
-	sum := sha256.Sum256([]byte(payload))
-	return "sha256:" + hex.EncodeToString(sum[:])
+	return "", errors.NewConflictError("cloud build did not return saved tfplan.binary plan_hash or plan_json")
 }
 
 func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targetID, stepID, planHash string) error {
@@ -168,11 +182,7 @@ func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targe
 	if err != nil {
 		return err
 	}
-	req := cloudBuildPlanReq{
-		Steps:         []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{"apply", "-input=false", "-chdir=environments/" + targetID, "tfplan.binary"}}},
-		Tags:          []string{targetID, stepID, planHash},
-		Substitutions: map[string]string{"_SAVED_PLAN_HASH": planHash},
-	}
+	req := buildCloudBuildApplyReq(targetID, stepID, planHash, strings.TrimSpace(a.cfg.TFStateBucket))
 	var resp cloudBuildPlanResp
 	if err := callControlPlaneTypedJSON(ctx, a, a.cfg.CIRunnerBaseURL, gcpTypedSpec[cloudBuildPlanReq, cloudBuildPlanResp]{
 		integrationID: ciRunnerIntegrationID, op: "execute_plan_bound_apply", method: http.MethodPost,
@@ -188,6 +198,25 @@ func (a *ControlPlaneHTTPAdapter) ExecuteStepWithPlan(ctx context.Context, targe
 		return errors.NewConflictError("cloud build plan_hash mismatch against approved promotion")
 	}
 	return nil
+}
+
+func buildCloudBuildApplyReq(targetID, stepID, planHash, tfBucket string) cloudBuildPlanReq {
+	dirFlag := "-chdir=environments/" + targetID
+	var steps []cloudBuildStep
+	if tfBucket != "" {
+		steps = append(steps, cloudBuildStep{
+			Name: "gcr.io/cloud-builders/gsutil",
+			Args: []string{"cp", "gs://" + tfBucket + "/plans/" + targetID + "/tfplan.binary", "environments/" + targetID + "/tfplan.binary"},
+		})
+	}
+	steps = append(steps,
+		cloudBuildStep{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-input=false", dirFlag}},
+		cloudBuildStep{Name: "hashicorp/terraform:1.8", Args: []string{"apply", "-input=false", dirFlag, "tfplan.binary"}},
+	)
+	return cloudBuildPlanReq{
+		Steps: steps, Tags: []string{targetID, stepID, planHash},
+		Substitutions: map[string]string{"_SAVED_PLAN_HASH": planHash},
+	}
 }
 
 type kmsKeyCreateReq struct {
@@ -311,4 +340,24 @@ func (a *ControlPlaneHTTPAdapter) revokePreviewIAPBinding(ctx context.Context, p
 			Policy iamConditionalPolicyPayload `json:"policy"`
 		}{Policy: policy}, saRole: constants.RoleSAIAMBinder,
 	})
+}
+
+func (a *ControlPlaneHTTPAdapter) RetireEnvironmentResources(ctx context.Context, env contracts.Environment) error {
+	for _, region := range env.Regions {
+		pid := strings.TrimSpace(env.ProjectIDs[region])
+		if pid == "" || strings.TrimSpace(a.cfg.ResourceManagerBaseURL) == "" {
+			continue
+		}
+		delPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPProjectDelete, pid)
+		if err != nil {
+			return err
+		}
+		if err := callControlPlaneTypedJSON(ctx, a, a.cfg.ResourceManagerBaseURL, gcpTypedSpec[struct{}, struct{}]{
+			integrationID: posturePAMIntegrationID, op: "retire_gcp_project", method: http.MethodDelete,
+			fullURL: delPath, saRole: constants.RoleSAProjectFactory,
+		}); err != nil && !strings.Contains(err.Error(), "404") && !strings.Contains(err.Error(), "not found") {
+			return err
+		}
+	}
+	return nil
 }

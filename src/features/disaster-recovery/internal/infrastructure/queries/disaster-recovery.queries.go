@@ -56,6 +56,18 @@ const (
 		WHERE tenant_id = $1
 		ORDER BY created_at DESC;`
 
+	FlowListAllDRPlans = `
+		SELECT
+			id, public_id, tenant_id, source, external_id, correlation_id,
+			plan_name, incident_tier, primary_region, dr_region, topology,
+			target_rto_seconds, target_rpo_seconds, status, data_store_type,
+			secret_sync_source, primary_cluster_id, dr_cluster_id,
+			last_drill_at, last_drill_result, idempotency_key, version,
+			created_at, updated_at
+		FROM disaster_recovery.dr_plans
+		ORDER BY created_at DESC
+		LIMIT 200;`
+
 	FlowUpdateDRPlanStatus = `
 		UPDATE disaster_recovery.dr_plans
 		SET status = $1, last_drill_at = $2, last_drill_result = $3, version = version + 1, updated_at = NOW()

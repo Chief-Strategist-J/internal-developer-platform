@@ -2,7 +2,6 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: ssp-daily-sweeper
-  namespace: dev
   labels:
     app.kubernetes.io/name: ssp-daily-sweeper
     app.kubernetes.io/part-of: internal-developer-platform

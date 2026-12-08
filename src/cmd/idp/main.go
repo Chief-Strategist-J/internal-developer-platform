@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -24,13 +23,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type authTokenRequest struct {
@@ -104,31 +103,53 @@ var clusterForwardTargets = []forwardTarget{
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(0)
-	}
-	sub := os.Args[1]
-	if sub == "-h" || sub == "--help" || sub == "help" {
-		printUsage()
-		os.Exit(0)
-	}
-	if err := dispatchCommand(sub, os.Args[2:]); err != nil {
-		fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(runCLI(os.Args[1:]))
 }
 
-func dispatchCommand(sub string, args []string) error {
+func runCLI(args []string) int {
+	settings := config.LoadCLISettings()
+	if settings.SupervisorMode {
+		if err := runSupervisorDaemon(settings); err != nil {
+			fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		printUsage()
+		return 0
+	}
+	return executeTracedCLI(args[0], args[1:], settings)
+}
+
+func executeTracedCLI(sub string, subArgs []string, settings config.CLISettings) int {
+	_, tpStop, tpErr := observability.InitTracer("idp-cli", settings.OTLPEndpoint)
+	ctx := context.Background()
+	err := instrument.Span(ctx, "idp-cli.command."+sub, func(spanCtx context.Context) error {
+		return dispatchCommand(spanCtx, sub, subArgs)
+	})
+	if tpErr == nil && tpStop != nil {
+		drainCtx, cancel := context.WithTimeout(context.Background(), settings.StopGrace)
+		_ = tpStop(drainCtx)
+		cancel()
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func dispatchCommand(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "install":
-		return runInstallWithArgs(os.Args[2:])
+		return runInstallWithArgs(ctx, args)
 	case "start":
-		return runStart()
+		return runStart(ctx)
 	case "stop":
 		return runStop()
 	case "deploy":
-		return runDeploy(args)
+		return runDeploy(ctx, args)
 	case "view":
 		return runView()
 	case "ai":
@@ -197,9 +218,9 @@ func ensureBinaryInstalled(bin string, downloadURL string) error {
 	return os.Chmod(target, 0o755)
 }
 
-func runInstall() error {
+func runInstall(ctx context.Context) error {
 	if _, err := exec.LookPath("docker"); err != nil {
-		return errors.New("docker is required but not installed")
+		return instrument.NewError("dependency_missing", "docker is required but not installed")
 	}
 	arch := "amd64"
 	if runtime.GOARCH == "arm64" {
@@ -211,7 +232,7 @@ func runInstall() error {
 	if err := ensureBinaryInstalled("kind", fmt.Sprintf("https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-%s", arch)); err != nil {
 		return err
 	}
-	return installClusterStack()
+	return installClusterStack(ctx)
 }
 
 func waitForClusterControlPlane(ctxName string) bool {
@@ -224,22 +245,21 @@ func waitForClusterControlPlane(ctxName string) bool {
 	return false
 }
 
-func runStart() error {
+func runStart(ctx context.Context) error {
 	container := clusterName() + "-control-plane"
 	fmt.Printf("[INFO] Starting %s...\n", container)
 	_ = exec.Command("docker", "start", container).Run()
 	_ = exec.Command("kind", "export", "kubeconfig", "--name", clusterName()).Run()
 	if !waitForClusterControlPlane("kind-" + clusterName()) {
-		return errors.New("kubernetes cluster did not become ready")
+		return instrument.NewError("unavailable", "kubernetes cluster did not become ready")
 	}
-	if err := exec.Command("kubectl", "wait", "--for=condition=available", "deployment/platform-api", "-n", "dev", "--timeout=120s").Run(); err != nil {
-		return fmt.Errorf("platform-api not ready: %w", err)
-	}
-	_ = exec.Command("kubectl", "wait", "--for=condition=available", "deployment/developer-portal", "-n", "dev", "--timeout=60s").Run()
-	if err := startPortForwards(); err != nil {
+	if err := instrument.Span(ctx, "idp-cli.start.wait_services", func(_ context.Context) error { return waitForPlatformServices() }); err != nil {
 		return err
 	}
-	fmt.Printf("[SUCCESS] IDP started. API: %s | Portal: %s\n", apiURL(), portalURL())
+	if err := instrument.Span(ctx, "idp-cli.start.port_forwards", func(_ context.Context) error { return startPortForwards() }); err != nil {
+		return err
+	}
+	printInstallSummary()
 	return nil
 }
 
@@ -270,79 +290,6 @@ func waitForPortOpen(port string, timeout time.Duration) bool {
 		time.Sleep(150 * time.Millisecond)
 	}
 	return false
-}
-
-func startPortForwards() error {
-	pidsDir := filepath.Join(runDir(), "pids")
-	logsDir := filepath.Join(runDir(), "logs")
-	if err := os.MkdirAll(pidsDir, 0o755); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		return err
-	}
-	for _, t := range clusterForwardTargets {
-		if err := startSinglePortForward(t, pidsDir, logsDir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func startSinglePortForward(t forwardTarget, pidsDir string, logsDir string) error {
-	if portOpen(t.LocalPort) {
-		return nil
-	}
-	pid, err := launchPortForwardProcess(t, filepath.Join(logsDir, t.Name+".log"))
-	if err != nil {
-		return err
-	}
-	_ = os.WriteFile(filepath.Join(pidsDir, t.Name+".pid"), []byte(strconv.Itoa(pid)), 0o644)
-	if waitForPortOpen(t.LocalPort, 3*time.Second) {
-		return nil
-	}
-	if t.Name == "postgres" || t.Name == "platform-api" {
-		return fmt.Errorf("port-forward for %s (%s:%s) failed to listen on 127.0.0.1:%s", t.Name, t.Resource, t.RemotePort, t.LocalPort)
-	}
-	fmt.Printf("[WARN] port-forward for %s did not bind 127.0.0.1:%s within 3s\n", t.Name, t.LocalPort)
-	return nil
-}
-
-func launchPortForwardProcess(t forwardTarget, logPath string) (int, error) {
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return 0, err
-	}
-	cmd := exec.Command("kubectl", "port-forward", t.Resource, "-n", t.Namespace, "--address", "0.0.0.0", t.LocalPort+":"+t.RemotePort)
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		return 0, err
-	}
-	_ = logFile.Close()
-	return cmd.Process.Pid, nil
-}
-
-func stopPortForwards() {
-	pidsDir := filepath.Join(runDir(), "pids")
-	entries, err := os.ReadDir(pidsDir)
-	if err == nil {
-		for _, entry := range entries {
-			if !strings.HasSuffix(entry.Name(), ".pid") {
-				continue
-			}
-			pidBytes, readErr := os.ReadFile(filepath.Join(pidsDir, entry.Name()))
-			if readErr == nil {
-				if pid, convErr := strconv.Atoi(strings.TrimSpace(string(pidBytes))); convErr == nil && pid > 0 {
-					_ = syscall.Kill(pid, syscall.SIGTERM)
-				}
-			}
-			_ = os.Remove(filepath.Join(pidsDir, entry.Name()))
-		}
-	}
-	_ = exec.Command("pkill", "-f", "kubectl port-forward").Run()
 }
 
 func ensureAPIReachable() error {
@@ -439,26 +386,27 @@ func printDeploySummary(run deployRun) {
 	}
 }
 
-func runDeploy(args []string) error {
+func runDeploy(ctx context.Context, args []string) error {
 	target, payload, err := parseDeployArgs(args)
 	if err != nil {
 		return err
 	}
-	imageRepo, imageDigest, resolvedName, err := prepareImage(target, payload.ServiceName)
+	err = instrument.Span(ctx, "idp-cli.deploy.prepare_image", func(_ context.Context) error {
+		r, d, n, prepErr := prepareImage(target, payload.ServiceName)
+		payload.ImageRepository, payload.ImageDigest, payload.ServiceName = r, d, n
+		return prepErr
+	})
 	if err != nil {
 		return err
 	}
-	payload.ServiceName = resolvedName
-	payload.ImageRepository = imageRepo
-	payload.ImageDigest = imageDigest
 	if err := ensureAPIReachable(); err != nil {
 		return err
 	}
-	token, err := fetchAuthToken(payload.TenantID)
+	token, err := fetchAuthToken(ctx, payload.TenantID)
 	if err != nil {
 		return err
 	}
-	run, err := submitDeployment(token, payload)
+	run, err := submitDeployment(ctx, token, payload)
 	if err != nil {
 		return err
 	}
@@ -544,19 +492,20 @@ func prepareImage(target string, explicitName string) (string, string, string, e
 	return preparePrebuiltImage(target, explicitName)
 }
 
-func buildAuthTokenRequest(tenantID string) (*http.Request, error) {
+func buildAuthTokenRequest(ctx context.Context, tenantID string) (*http.Request, error) {
 	bodyBytes, _ := json.Marshal(authTokenRequest{
 		SubjectID:  "idp-cli",
 		TenantID:   tenantID,
 		Roles:      []string{"PlatformAdmin"},
 		TTLSeconds: 300,
 	})
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL()+"/api/v1/auth/token", bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL()+"/api/v1/auth/token", bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Bootstrap-Secret", bootstrapSecret())
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	return req, nil
 }
 
@@ -575,37 +524,45 @@ func parseAuthTokenResponse(raw []byte) (string, error) {
 	return token, nil
 }
 
-func fetchAuthToken(tenantID string) (string, error) {
-	req, err := buildAuthTokenRequest(tenantID)
-	if err != nil {
-		return "", err
-	}
-	client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 10 * time.Second})
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("auth token error (%d): %s", resp.StatusCode, string(raw))
-	}
-	return parseAuthTokenResponse(raw)
+func fetchAuthToken(ctx context.Context, tenantID string) (string, error) {
+	return instrument.ClientSpanResult(ctx, "idp-cli.http.auth_token", func(spanCtx context.Context) (string, error) {
+		req, err := buildAuthTokenRequest(spanCtx, tenantID)
+		if err != nil {
+			return "", err
+		}
+		client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 10 * time.Second})
+		resp, err := client.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 300 {
+			return "", fmt.Errorf("auth token error (%d): %s", resp.StatusCode, string(raw))
+		}
+		return parseAuthTokenResponse(raw)
+	})
 }
 
-func submitDeployment(token string, payload deployRequest) (deployRun, error) {
-	bodyBytes, _ := json.Marshal(payload)
-	client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Minute})
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL()+"/api/v1/deployments", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return deployRun{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Tenant-Id", payload.TenantID)
-	req.Header.Set("Idempotency-Key", fmt.Sprintf("idp-%s-%d", payload.ServiceName, time.Now().UnixNano()))
+func submitDeployment(ctx context.Context, token string, payload deployRequest) (deployRun, error) {
+	return instrument.ClientSpanResult(ctx, "idp-cli.http.deploy", func(spanCtx context.Context) (deployRun, error) {
+		bodyBytes, _ := json.Marshal(payload)
+		client := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Minute})
+		req, err := http.NewRequestWithContext(spanCtx, http.MethodPost, apiURL()+"/api/v1/deployments", bytes.NewReader(bodyBytes))
+		if err != nil {
+			return deployRun{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-Id", payload.TenantID)
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("idp-%s-%d", payload.ServiceName, time.Now().UnixNano()))
+		instrument.InjectHTTPHeaders(spanCtx, req.Header)
+		fmt.Printf("[INFO] Deploying %s (%s) to %s...\n", payload.ServiceName, payload.ImageRepository, payload.Environment)
+		return executeDeployHTTP(client, req)
+	})
+}
 
-	fmt.Printf("[INFO] Deploying %s (%s) to %s...\n", payload.ServiceName, payload.ImageRepository, payload.Environment)
+func executeDeployHTTP(client *http.Client, req *http.Request) (deployRun, error) {
 	resp, err := client.Do(req)
 	if err != nil {
 		return deployRun{}, err

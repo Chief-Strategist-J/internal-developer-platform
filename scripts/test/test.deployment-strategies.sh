@@ -5,6 +5,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/curl_helpers.sh"
+
 echo "================================================================================"
 echo "    VERIFYING DEPLOYMENT STRATEGIES API, DATABASE, TRACING & ARGO ROLLOUTS      "
 echo "================================================================================"
@@ -21,6 +24,7 @@ export ADMIN_PORT="${CLI_ADMIN_PORT}"
 export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="real-curl-bootstrap-secret-32bytes"
+export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-secret-32bytes}"
 export REDIS_ADDR="127.0.0.1:6379"
 export DATABASE_URL="postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
@@ -54,8 +58,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Wait for server readiness
-for i in {1..25}; do
-    if curl --noproxy "*" -s "http://127.0.0.1:${CLI_ADMIN_PORT}/readyz" | grep -q "healthy"; then
+for i in {1..30}; do
+    if curl --noproxy "*" -s "http://127.0.0.1:${CLI_ADMIN_PORT}/readyz" | grep -qE '"status":"(ready|healthy)"'; then
         echo -e "\033[1;32m[SERVER READY]\033[0m Platform server listening at http://127.0.0.1:${CLI_PORT}"
         break
     fi
@@ -107,7 +111,6 @@ CREATE_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   -d "{
     \"id\": \"${TEST_PLAN_ID}\",
     \"name\": \"canary-progressive-mesh\",
-    \"workloadId\": \"${TEST_WORKLOAD}\",
     \"strategyType\": \"CANARY\",
     \"steps\": [
       {\"stepIndex\": 0, \"weightPct\": 10, \"pauseDuration\": 15000000000},

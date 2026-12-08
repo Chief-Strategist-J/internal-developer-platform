@@ -79,6 +79,7 @@ type EcosystemRequest struct {
 	Environment string
 	Replicas    int32
 	RunID       string
+	TargetSHA   string
 }
 
 type EcosystemBridge interface {

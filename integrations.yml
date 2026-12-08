@@ -1593,3 +1593,294 @@ integrations:
     runbook: "docs/exit/platform-integrations.md#cross-feature"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
+
+  - id: automated-rollback-k8s-argo-rollouts
+    class: control-plane
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "automated-rollback.rollout.port"
+    adapters: [argo-rollouts, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "serviceaccount:idp-automated-rollback (argoproj.io/rollouts get,patch; networking.k8s.io/networkpolicies create,delete; core/pods get,list,patch)"
+    secrets: ["kubernetes/serviceaccount-token"]
+    egress_hosts: ["kubernetes.default.svc", "k8s-api.internal:6443"]
+    has_external_state: true
+    targets: ["idp-cluster"]
+    managed_kinds: ["argoproj.io/v1alpha1/Rollout", "networking.k8s.io/v1/NetworkPolicy"]
+    field_owner: "idp-automated-rollback"
+    field_manager: "idp-automated-rollback"
+    gitops_excluded: ["/status", "/spec/strategy/canary/steps"]
+    deletion_protection: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (DefaultResilienceConfig.ConnectTimeout)" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: src/infra/clients/kubernetes/client.go" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (DefaultResilienceConfig.MaxRetries)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (DefaultResilienceConfig.RetryMaxBudgetRatio)" }
+      limits.rps: { value: 50, formula: M-76, source: "decision: config/default.yaml (k8s client QPS ceiling)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-01)" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: config/default.yaml" }
+      cfg.rb.drain: { value: "30s", formula: M-42, source: "decision: docs/features/automated-rollback/business-logic.md (RB-01 abortScaleDownDelaySeconds)" }
+      cfg.rb.quarantine: { value: "24h", formula: M-170, source: "decision: docs/features/automated-rollback/business-logic.md (D-RB-QUARANTINE provisional default)" }
+    idempotency: "k8s-abort:{tenant}:{service}:{rollout_id}:{aborted_sha}"
+    degradation: fail-closed
+    user_effect: "Holds canary pods in place and pages platform if canary traffic weight 0 or drain cannot be confirmed (RB-01)."
+    kill_switch: "enable_automated_rollback_abort"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-01-traffic-before-pods"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-argocd-gitops
+    class: control-plane
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "automated-rollback.gitops.port"
+    adapters: [argocd, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-automated-rollback (argocd applications:get,sync)"
+    secrets: ["argocd/api-token"]
+    egress_hosts: ["argocd-server.argocd.svc:443", "127.0.0.1:8080"]
+    has_external_state: true
+    targets: ["idp-cluster"]
+    managed_kinds: ["argoproj.io/v1alpha1/Application"]
+    field_owner: "idp-automated-rollback"
+    gitops_excluded: ["/status"]
+    deletion_protection: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: config/default.yaml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04)" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: config/default.yaml" }
+      cfg.rb.git_sync: { value: "15m", formula: M-111, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04 git reconciliation SLA)" }
+    idempotency: "argocd-verify:{tenant}:{app}:{target_sha}"
+    degradation: fail-closed
+    user_effect: "Pages on-call for Git-vs-cluster drift if Argo CD revision does not match reverted SHA within cfg.rb.git_sync (RB-04)."
+    kill_switch: "enable_automated_rollback_gitops"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-04-git-catches-up"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-git-revert-bot
+    class: third-party
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Live canary abort must immediately open a signed revert PR so Git matches running stable revision (RB-04, D-RB-REVERT)."
+    port: "automated-rollback.git-revert.port"
+    adapters: [github, gitlab, fake]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "global-saas"
+    identity: "github-app:idp-revert-bot (contents:write, pull_requests:write)"
+    secrets: ["git-revert-bot/app-private-key"]
+    egress_hosts: ["api.github.com:443", "gitlab.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "500ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 10, formula: M-76, source: "vendor_doc: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04)" }
+      slo.latency: { value: "2s", formula: M-29, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 4)" }
+      cfg.rb.window: { value: 5, formula: M-142, source: "decision: docs/features/automated-rollback/business-logic.md (D-RB-POSTPROMO rollbackWindow revisions)" }
+    idempotency: "revert-pr:{tenant}:{service}:{aborted_sha}"
+    degradation: fail-closed
+    user_effect: "Keeps service frozen and pages on-call immediately if signed revert PR cannot be opened (RB-04, RB-05)."
+    kill_switch: "enable_automated_rollback_revert_bot"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-04-git-catches-up"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-prometheus-signals
+    class: runtime-infra
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Canary supervision and pre-scale-down drain verification require live canary-vs-stable error/latency/request-rate queries (RB-01, RB-03, RB-07)."
+    port: "automated-rollback.signals.port"
+    adapters: [prometheus, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-automated-rollback (read-only query_range)"
+    secrets: []
+    egress_hosts: ["prometheus.dev.svc:9090", "127.0.0.1:9090"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: docs/features/deployment-strategies/failure-cases.md" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: config/default.yaml" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-03)" }
+      slo.latency: { value: "500ms", formula: M-29, source: "decision: config/default.yaml" }
+      cfg.rb.err_delta: { value: 0.01, formula: M-07, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 S2 canary-vs-stable error ratio delta)" }
+      cfg.rb.lat_ratio: { value: 1.5, formula: M-01, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 S3 p99 latency ratio ceiling)" }
+      cfg.rb.min_sample: { value: 100, formula: M-03, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 minimum sample size)" }
+    idempotency: "promql-signal:{tenant}:{service}:{canary_sha}:{step}"
+    degradation: fail-closed
+    user_effect: "Missing or erroring signal returns INCONCLUSIVE/ERROR and never promotes canary (RB-03)."
+    kill_switch: "enable_automated_rollback_prometheus"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-03-no-silent-pass"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-postgres-ledger
+    class: runtime-infra
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Rollback ledger, SHA freeze, repeat-rollback breaker, and forensic metadata require transactional PostgreSQL persistence (RB-05, RB-06, RB-12)."
+    port: "automated-rollback.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "db-role:idp_automated_rollback_role"
+    secrets: ["postgres/automated_rollback_dsn"]
+    egress_hosts: ["127.0.0.1:5432"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: config/default.yaml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-05, RB-12)" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: config/default.yaml" }
+      cfg.rb.breaker_window: { value: "24h", formula: M-142, source: "decision: docs/features/automated-rollback/business-logic.md (RB-06 repeat-rollback window)" }
+      cfg.rb.max_per_window: { value: 3, formula: M-103, source: "decision: docs/features/automated-rollback/business-logic.md (RB-06 breaker trip count)" }
+    idempotency: "ledger:{tenant}:{service}:{sha}:{event_id}"
+    degradation: fail-closed
+    user_effect: "Blocks deployments when freeze/breaker state cannot be verified (RB-05, RB-06)."
+    kill_switch: "enable_automated_rollback_ledger"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-06-rollback-breaker"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-rbac-authz
+    class: cross-feature
+    status: active
+    owner_feature: automated-rollback
+    provider_feature: role-based-access-control
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Authorizes automated-rollback HTTP endpoints, post-promotion rollbacks, and human breaker resets via RBAC middleware."
+    port: "authz.Authorizer"
+    adapters: [bridge, fake]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "authz:{tenant}:{subject}:{action}"
+    degradation: fail-closed
+    kill_switch: "enable_automated_rollback_authz"
+    runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: deployment-orchestrator-automated-rollback-freeze-gate
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deployment orchestrator must reject deployments of rolled-back SHAs (RB-05) or services with an OPEN repeat-rollback breaker (RB-06)."
+    port: "deployment-orchestrator.rollback-guard.port"
+    bridge: "src/app/bridges/orchestrator__rollback.bridge.go"
+    adapters: [bridge, fake]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-05, RB-06)" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 2)" }
+    idempotency: "read-only:{tenant}:{service}:{sha}"
+    degradation: fail-closed
+    user_effect: "Blocks deployment promotion safely when SHA freeze or repeat-rollback breaker cannot be verified (RB-05, RB-06)."
+    kill_switch: "enable_orchestrator_rollback_bridge"
+    runbook: "docs/features/automated-rollback/failure-cases.md#rb-05-sha-freeze"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: idp-cli-kubectl-port-forward
+    class: control-plane
+    status: active
+    owner_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "idp.tunnel.port"
+    adapters: [kubectl-tunnel]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "local-loopback"
+    identity: "kubeconfig:kind-idp-cluster"
+    secrets: []
+    egress_hosts: ["127.0.0.1:8080", "127.0.0.1:7007", "127.0.0.1:3000", "127.0.0.1:8085", "127.0.0.1:4318", "127.0.0.1:3200", "127.0.0.1:5432", "127.0.0.1:6379"]
+    has_external_state: true
+    targets: ["idp-cluster"]
+    managed_kinds: [port-forward-tunnel]
+    field_owner: "idp-cli-supervisor"
+    field_manager: "idp-cli-supervisor"
+    gitops_excluded: true
+    deletion_protection: false
+    rollout_waves: "local-dev-cluster"
+    parameters:
+      port_forward.bind_timeout: { value: "12s", formula: M-42, source: "decision: Kind pod SPDY port-forward bind budget after rollout completion (src/infra/config/config.go)" }
+      port_forward.retry_base_delay: { value: "1500ms", formula: M-55, source: "decision: reconnect initial backoff after pod termination (src/infra/config/config.go)" }
+      port_forward.retry_max_delay: { value: "15s", formula: M-55, source: "decision: reconnect capped exponential backoff (src/infra/config/config.go)" }
+      port_forward.health_interval: { value: "10s", formula: M-110, source: "decision: active loopback TCP probe cadence (src/infra/config/config.go)" }
+      port_forward.probe_timeout: { value: "300ms", formula: M-42, source: "decision: loopback TCP dial budget (src/infra/config/config.go)" }
+      port_forward.probe_grace: { value: "4s", formula: M-42, source: "decision: SPDY initial bind grace window (src/infra/config/config.go)" }
+      port_forward.stop_grace: { value: "1200ms", formula: M-42, source: "decision: SIGTERM drain window before SIGKILL (src/infra/config/config.go)" }
+      port_forward.missed_threshold: { value: 2, formula: M-110, source: "decision: consecutive failed probes before tunnel recycle (src/infra/config/config.go)" }
+      port_forward.retry_budget_ratio: { value: 0.25, formula: M-58, source: "decision: supervisor reconnect retry budget ratio (src/infra/config/config.go)" }
+      port_forward.event_queue_size: { value: 64, formula: M-76, source: "decision: bounded non-blocking telemetry event channel capacity (src/infra/config/config.go)" }
+      slo.success: { value: 0.995, formula: M-10, source: "decision: local developer loopback tunnel availability SLO" }
+      slo.latency: { value: "300ms", formula: M-29, source: "decision: loopback probe response latency target" }
+    idempotency: "tunnel:{cluster}:{namespace}:{resource}:{local_port}"
+    degradation: fail-and-reconnect-with-backoff
+    kill_switch: "IDP_PORT_FORWARD_ENABLED"
+    runbook: "docs/exit/platform-integrations.md#infra"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"

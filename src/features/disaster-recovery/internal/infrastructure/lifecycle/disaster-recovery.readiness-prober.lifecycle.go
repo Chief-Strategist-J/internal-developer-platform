@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -75,7 +77,8 @@ func (l *ReadinessProberLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = l.svc.ProbeAllPlansOnce(ctx)
+			_ = instrument.Span(ctx, "disaster-recovery.lifecycle.readiness_prober.tick", l.svc.ProbeAllPlansOnce,
+				attribute.String("app.feature", "disaster-recovery"), attribute.String("app.role", "lifecycle"))
 		}
 	}
 }

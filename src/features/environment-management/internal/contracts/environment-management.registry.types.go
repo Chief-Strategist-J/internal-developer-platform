@@ -67,10 +67,17 @@ const (
 type AccessGrantState string
 
 const (
-	AccessGrantStateActive  AccessGrantState = "ACTIVE"
-	AccessGrantStateExpired AccessGrantState = "EXPIRED"
-	AccessGrantStateRevoked AccessGrantState = "REVOKED"
+	AccessGrantStatePendingApproval AccessGrantState = "PENDING_APPROVAL"
+	AccessGrantStateActive          AccessGrantState = "ACTIVE"
+	AccessGrantStateExpired         AccessGrantState = "EXPIRED"
+	AccessGrantStateRevoked         AccessGrantState = "REVOKED"
 )
+
+type FreezeWindow struct {
+	StartAt time.Time `json:"start_at"`
+	EndAt   time.Time `json:"end_at"`
+	Reason  string    `json:"reason,omitempty"`
+}
 
 type EnvironmentClass struct {
 	ID                     string            `json:"id"`
@@ -81,6 +88,7 @@ type EnvironmentClass struct {
 	SharedVPCHostByRegion  map[string]string `json:"shared_vpc_host_by_region"`
 	ApproverRoles          []string          `json:"approver_roles"`
 	FreezeCalendarRef      string            `json:"freeze_calendar_ref"`
+	FreezeWindows          []FreezeWindow    `json:"freeze_windows,omitempty"`
 	TTLMaxSeconds          *int64            `json:"ttl_max_seconds,omitempty"`
 	DataPolicy             string            `json:"data_policy"`
 	GuardrailBundleVersion string            `json:"guardrail_bundle_version"`
@@ -121,6 +129,7 @@ type Environment struct {
 	KMSKeys           map[string]string `json:"kms_keys,omitempty"`
 	Identities        map[string]string `json:"identities"`
 	DataClasses       []string          `json:"data_classes,omitempty"`
+	BillingAccount    string            `json:"billing_account,omitempty"`
 	State             EnvironmentState  `json:"state"`
 	PostureStatus     string            `json:"posture_status,omitempty"`
 	RetentionDecision string            `json:"retention_decision,omitempty"`
@@ -205,6 +214,8 @@ type AccessRequest struct {
 	ID              string           `json:"id"`
 	EnvUID          string           `json:"env_uid"`
 	Requester       string           `json:"requester"`
+	Approver        string           `json:"approver,omitempty"`
+	ApprovedAt      *time.Time       `json:"approved_at,omitempty"`
 	Role            string           `json:"role"`
 	Justification   string           `json:"justification"`
 	TicketRef       string           `json:"ticket_ref,omitempty"`
@@ -213,6 +224,10 @@ type AccessRequest struct {
 	ExpiresAt       time.Time        `json:"expires_at"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
+}
+
+type ApproveAccessRequest struct {
+	Approver string `json:"approver"`
 }
 
 type CreateEnvironmentRequest struct {
@@ -286,11 +301,12 @@ type ApprovePromotionRequest struct {
 }
 
 type CreateAccessRequest struct {
-	Requester       string `json:"requester"`
-	Role            string `json:"role"`
-	Justification   string `json:"justification"`
-	TicketRef       string `json:"ticket_ref,omitempty"`
-	DurationSeconds int64  `json:"duration_seconds"`
+	Requester        string `json:"requester"`
+	Role             string `json:"role"`
+	Justification    string `json:"justification"`
+	TicketRef        string `json:"ticket_ref,omitempty"`
+	DurationSeconds  int64  `json:"duration_seconds"`
+	RequiresApproval bool   `json:"requires_approval,omitempty"`
 }
 
 type EnvironmentAuditResponse struct {
@@ -310,7 +326,9 @@ type AdoptionAuditInput struct {
 	DefaultSAHasEditor    bool     `json:"default_sa_has_editor"`
 	DisallowedRegions     []string `json:"disallowed_regions"`
 	PublicEndpoints       []string `json:"public_endpoints"`
+	PublicBuckets         []string `json:"public_buckets,omitempty"`
 	ExternalIPs           []string `json:"external_ips"`
+	ExistingPerimeter     string   `json:"existing_perimeter,omitempty"`
 	BillingAccountID      string   `json:"billing_account_id"`
 	ExpectedBillingID     string   `json:"expected_billing_id"`
 	HasExistingTFState    bool     `json:"has_existing_tf_state"`

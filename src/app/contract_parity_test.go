@@ -49,7 +49,7 @@ func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	root := filepath.Join("..", "..")
 	validateOpenAPIFile(t, filepath.Join(root, "contracts", "openapi", "v1.yaml"))
 	features := []string{
-		"autoscaling", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
+		"automated-rollback", "autoscaling", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
 		"disaster-recovery", "environment-management", "gitops-reconciliation", "health-checks",
 		"identity-integration", "image-security", "kubernetes-workload-provisioning", "platform-regime",
 		"policy-as-code", "role-based-access-control", "self-service-provisioning", "service-catalog",

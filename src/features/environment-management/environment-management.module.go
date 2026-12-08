@@ -44,6 +44,7 @@ type ModuleDeps struct {
 	Provisioner            ports.GCPProjectProvisionerPort
 	ControlPlane           ports.ControlPlanePort
 	BillingBridge          TenantBillingBridge
+	AttestationBridge      ArtifactAttestationBridge
 	K8sClient              *kubernetes.KubernetesClient
 	ArgoClient             *argocd.ArgoCDClient
 	RBACMiddleware         *middleware.RBACMiddleware
@@ -82,6 +83,9 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 	if deps.BillingBridge != nil {
 		regSvc.SetBillingPort(deps.BillingBridge)
+	}
+	if deps.AttestationBridge != nil {
+		regSvc.SetAttestationPort(deps.AttestationBridge)
 	}
 	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
 }

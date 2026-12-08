@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -86,54 +87,76 @@ func (l *PreviewReaperLifecycle) RunOnce(ctx context.Context) {
 }
 
 func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
-	if err := instrument.Span(ctx, "environment-management.lifecycle.reaper.tick", func(iterCtx context.Context) error {
-		now := time.Now().UTC()
-		if _, err := l.svc.ReapExpiredPreviews(iterCtx, now); err != nil {
-			return err
-		}
-		if err := l.reapOrphanPreviewNamespaces(iterCtx); err != nil {
-			return err
-		}
-		if _, err := l.svc.DetectExpiringFlows(iterCtx); err != nil {
-			return err
-		}
-		if _, err := l.svc.ExpireElapsedFlows(iterCtx, now); err != nil {
-			return err
-		}
-		if _, err := l.svc.PromoteSoakedFlows(iterCtx, now); err != nil {
-			return err
-		}
-		if now.Sub(l.lastDriftAt) >= l.driftInterval {
-			_, _ = l.svc.ScanAllEnvironmentsDrift(iterCtx)
-			l.lastDriftAt = now
-		}
-		_, err := l.svc.RelayOutboxEvents(iterCtx, 50)
-		return err
-	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "lifecycle")); err != nil {
+	if err := instrument.Span(ctx, "environment-management.lifecycle.reaper.tick", l.executeReaperSteps,
+		attribute.String("app.feature", "environment-management"), attribute.String("app.role", "lifecycle")); err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "preview reaper iteration error", observability.String("error", err.Error()))
 	}
 }
 
-func (l *PreviewReaperLifecycle) reapOrphanPreviewNamespaces(ctx context.Context) error {
-	if l.k8s == nil || l.k8s.Clientset() == nil {
-		return nil
-	}
-	nsList, err := l.k8s.Clientset().CoreV1().Namespaces().List(ctx, metav1.ListOptions{
-		LabelSelector: "managed-by=idp-preview",
-	})
-	if err != nil {
+func (l *PreviewReaperLifecycle) executeReaperSteps(iterCtx context.Context) error {
+	now := time.Now().UTC()
+	if err := l.runSubStep(iterCtx, "reap_expired_previews", func(c context.Context) error { _, err := l.svc.ReapExpiredPreviews(c, now); return err }); err != nil {
 		return err
 	}
-	for _, ns := range nsList.Items {
-		previewID := ns.Labels["preview-id"]
-		if l.shouldTeardownPreviewNS(ctx, previewID) {
-			if previewID != "" {
-				l.svc.CleanupOrphanPreviewEdge(ctx, previewID)
-			}
-			l.teardownOrphanNamespace(ctx, ns.Name)
+	if err := l.reapOrphanPreviewNamespaces(iterCtx); err != nil {
+		return err
+	}
+	if err := l.runSubStep(iterCtx, "detect_expiring_flows", func(c context.Context) error { _, err := l.svc.DetectExpiringFlows(c); return err }); err != nil {
+		return err
+	}
+	if err := l.runSubStep(iterCtx, "expire_elapsed_flows", func(c context.Context) error { _, err := l.svc.ExpireElapsedFlows(c, now); return err }); err != nil {
+		return err
+	}
+	if err := l.runSubStep(iterCtx, "promote_soaked_flows", func(c context.Context) error { _, err := l.svc.PromoteSoakedFlows(c, now); return err }); err != nil {
+		return err
+	}
+	if now.Sub(l.lastDriftAt) >= l.driftInterval {
+		if err := l.runSubStep(iterCtx, "scan_all_drift", func(c context.Context) error { _, err := l.svc.ScanAllEnvironmentsDrift(c); return err }); err == nil {
+			l.lastDriftAt = now
 		}
 	}
-	return nil
+	return l.runSubStep(iterCtx, "relay_outbox_events", func(c context.Context) error { _, err := l.svc.RelayOutboxEvents(c, 50); return err })
+}
+
+func (l *PreviewReaperLifecycle) runSubStep(ctx context.Context, op string, fn func(context.Context) error) error {
+	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{
+		Feature: "environment-management", Role: "service", Op: op, MinDepth: instrument.D2,
+	}, fn)
+}
+
+func (l *PreviewReaperLifecycle) reapOrphanPreviewNamespaces(ctx context.Context) error {
+	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{
+		Feature: "environment-management", Role: "lifecycle", Op: "reap_orphan_namespaces", MinDepth: instrument.D2,
+	}, func(roleCtx context.Context) error {
+		if l.k8s == nil || l.k8s.Clientset() == nil {
+			return nil
+		}
+		items, err := l.listPreviewNamespaces(roleCtx)
+		if err != nil {
+			return err
+		}
+		for _, ns := range items {
+			previewID := ns.Labels["preview-id"]
+			if l.shouldTeardownPreviewNS(roleCtx, previewID) {
+				if previewID != "" {
+					l.svc.CleanupOrphanPreviewEdge(roleCtx, previewID)
+				}
+				l.teardownOrphanNamespace(roleCtx, ns.Name)
+			}
+		}
+		return nil
+	})
+}
+
+func (l *PreviewReaperLifecycle) listPreviewNamespaces(ctx context.Context) ([]corev1.Namespace, error) {
+	return instrument.ClientSpanResult(ctx, "k8s.list namespaces", func(k8sCtx context.Context) ([]corev1.Namespace, error) {
+		nsList, err := l.k8s.Clientset().CoreV1().Namespaces().List(k8sCtx, metav1.ListOptions{LabelSelector: "managed-by=idp-preview"})
+		if err != nil {
+			return nil, instrument.FromExternal(err)
+		}
+		instrument.AddEvent(k8sCtx, "snapshot.repository", attribute.Int("namespaces.count", len(nsList.Items)))
+		return nsList.Items, nil
+	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter"))
 }
 
 func (l *PreviewReaperLifecycle) shouldTeardownPreviewNS(ctx context.Context, previewID string) bool {
@@ -149,10 +172,21 @@ func (l *PreviewReaperLifecycle) shouldTeardownPreviewNS(ctx context.Context, pr
 
 func (l *PreviewReaperLifecycle) teardownOrphanNamespace(ctx context.Context, nsName string) {
 	if l.argo != nil {
-		_, _ = l.argo.TriggerSync(ctx, nsName, "HEAD", true, false)
+		if err := instrument.ClientSpan(ctx, "argocd.sync_application", func(argoCtx context.Context) error {
+			_, syncErr := l.argo.TriggerSync(argoCtx, nsName, "HEAD", true, false)
+			return instrument.FromExternal(syncErr)
+		}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter")); err != nil {
+			instrument.Log(ctx, observability.LogLevelWarn, "orphan preview argocd sync failed", observability.String("namespace", nsName), observability.String("error", err.Error()))
+		}
 	}
-	if err := l.k8s.Clientset().CoreV1().Namespaces().Delete(ctx, nsName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-		instrument.Log(ctx, observability.LogLevelWarn, "orphan preview namespace delete failed", observability.String("namespace", nsName))
+	if err := instrument.ClientSpan(ctx, "k8s.delete namespace", func(k8sCtx context.Context) error {
+		delErr := l.k8s.Clientset().CoreV1().Namespaces().Delete(k8sCtx, nsName, metav1.DeleteOptions{})
+		if delErr != nil && !k8serrors.IsNotFound(delErr) {
+			return instrument.FromExternal(delErr)
+		}
+		return nil
+	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter")); err != nil {
+		instrument.Log(ctx, observability.LogLevelWarn, "orphan preview namespace delete failed", observability.String("namespace", nsName), observability.String("error", err.Error()))
 	}
 }
 

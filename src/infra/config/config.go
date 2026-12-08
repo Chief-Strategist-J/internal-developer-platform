@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -710,10 +711,23 @@ func (c *AppConfig) MetricsBindAddress() string {
 }
 
 type CLISettings struct {
-	ClusterName     string
-	APIURL          string
-	PortalURL       string
-	BootstrapSecret string
+	ClusterName        string
+	APIURL             string
+	PortalURL          string
+	BootstrapSecret    string
+	OTLPEndpoint       string
+	SupervisorMode     bool
+	PortForwardEnabled bool
+	BindTimeout        time.Duration
+	RetryBaseDelay     time.Duration
+	RetryMaxDelay      time.Duration
+	HealthInterval     time.Duration
+	ProbeTimeout       time.Duration
+	ProbeGrace         time.Duration
+	StopGrace          time.Duration
+	MissedThreshold    int
+	RetryBudgetRatio   float64
+	EventQueueSize     int
 }
 
 func envSettingOrDefault(key string, fallback string) string {
@@ -728,11 +742,54 @@ func envSettingOrDefault(key string, fallback string) string {
 	return trimmed
 }
 
+func envDurationOrDefault(key string, fallback time.Duration) time.Duration {
+	if raw := envSettingOrDefault(key, ""); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func envBoolOrDefault(key string, fallback bool) bool {
+	if raw := envSettingOrDefault(key, ""); raw != "" {
+		switch strings.ToLower(raw) {
+		case "1", "true", "yes", "on":
+			return true
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
+	return fallback
+}
+
+func envIntOrDefault(key string, fallback int) int {
+	if raw := envSettingOrDefault(key, ""); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 func LoadCLISettings() CLISettings {
 	return CLISettings{
-		ClusterName:     envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
-		APIURL:          envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
-		PortalURL:       envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret: envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+		ClusterName:        envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
+		APIURL:             envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
+		PortalURL:          envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
+		BootstrapSecret:    envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+		OTLPEndpoint:       envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
+		SupervisorMode:     envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
+		PortForwardEnabled: envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
+		BindTimeout:        envDurationOrDefault("IDP_PF_BIND_TIMEOUT", 12*time.Second),
+		RetryBaseDelay:     envDurationOrDefault("IDP_PF_RETRY_BASE_DELAY", 1500*time.Millisecond),
+		RetryMaxDelay:      envDurationOrDefault("IDP_PF_RETRY_MAX_DELAY", 15*time.Second),
+		HealthInterval:     envDurationOrDefault("IDP_PF_HEALTH_INTERVAL", 10*time.Second),
+		ProbeTimeout:       envDurationOrDefault("IDP_PF_PROBE_TIMEOUT", 300*time.Millisecond),
+		ProbeGrace:         envDurationOrDefault("IDP_PF_PROBE_GRACE", 4*time.Second),
+		StopGrace:          envDurationOrDefault("IDP_PF_STOP_GRACE", 1200*time.Millisecond),
+		MissedThreshold:    envIntOrDefault("IDP_PF_MISSED_THRESHOLD", 2),
+		RetryBudgetRatio:   0.25,
+		EventQueueSize:     envIntOrDefault("IDP_PF_EVENT_QUEUE_SIZE", 64),
 	}
 }
