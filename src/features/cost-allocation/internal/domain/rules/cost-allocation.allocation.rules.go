@@ -220,7 +220,7 @@ func ensureSharedRows(context allocationContext, month string, lines []contracts
 	for _, kind := range []contracts.LineKind{contracts.LineKindPlatform, contracts.LineKindIdle} {
 		if !hasKind[kind] {
 			lines = append(lines, contracts.StatementLine{Kind: kind, CostCenter: context.platform, InvoiceMonth: month,
-				UsageMonth: month, CostType: contracts.CostTypeOther, Currency: context.currency})
+				UsageMonth: month, CostType: contracts.CostTypeOther, Currency: context.currency, SourceLineIDs: []string{}})
 		}
 	}
 	return lines
