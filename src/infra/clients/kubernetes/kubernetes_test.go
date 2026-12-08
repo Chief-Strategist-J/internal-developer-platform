@@ -142,3 +142,21 @@ func TestKubernetesClientResilienceIntegration(t *testing.T) {
 		t.Fatalf("expected error when context deadline budget is insufficient")
 	}
 }
+
+func TestIsInClusterEndpoint(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"", true},
+		{"https://kubernetes.default.svc:443", true},
+		{"https://kubernetes.default.svc", true},
+		{"https://k8s-api.internal:6443", true},
+		{"https://127.0.0.1:6443", false},
+	}
+	for _, tc := range cases {
+		if got := isInClusterEndpoint(tc.url); got != tc.want {
+			t.Fatalf("isInClusterEndpoint(%q) = %v, want %v", tc.url, got, tc.want)
+		}
+	}
+}

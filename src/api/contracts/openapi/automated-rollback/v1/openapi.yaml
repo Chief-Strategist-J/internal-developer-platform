@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: Automated Rollback API
+  version: 1.0.0
+  description: >
+    Automated Rollback control plane for canary supervision, pre-flight
+    eligibility, safe abort execution, Git revert reconciliation,
+    post-promotion rollback, and service freeze/breaker management.
+servers:
+  - url: /api/v1
+paths:
+  /automated-rollback/preflight:evaluate:
+    post:
+      operationId: evaluateRollbackPreflight
+      summary: Evaluate Tier 2 release eligibility and freeze/breaker pre-flight checks
+      description: Evaluates contract-migration, config removal, analysis coverage, freeze, and breaker state before canary start.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [serviceName, targetSha, hasContractMigration, removesStableConfigKeys, allCanaryStepsHaveAnalysis, stableHealthy]
+              properties:
+                serviceName: { type: string }
+                targetSha: { type: string }
+                hasContractMigration: { type: boolean }
+                removesStableConfigKeys: { type: boolean }
+                allCanaryStepsHaveAnalysis: { type: boolean }
+                stableHealthy: { type: boolean }
+      responses:
+        "200":
+          description: Pre-flight evaluation completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid pre-flight request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "422":
+          description: Release blocked by pre-flight rule
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/signals:evaluate:
+    post:
+      operationId: evaluateCanarySignals
+      summary: Evaluate Tier 1 canary-vs-stable supervision signals
+      description: Evaluates canary-vs-stable error ratio, latency ratio, pod health, sample size, and missing-signal fail-closed invariants.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [serviceName, rolloutId, canarySha, stableSha, sampleSize, canaryErrorRatio, stableErrorRatio, canaryP99Ms, stableP99Ms, podUnhealthy, signalErrored, syntheticProbesConfigured]
+              properties:
+                serviceName: { type: string }
+                rolloutId: { type: string }
+                canarySha: { type: string }
+                stableSha: { type: string }
+                sampleSize: { type: integer, minimum: 0 }
+                canaryErrorRatio: { type: number, minimum: 0, maximum: 1 }
+                stableErrorRatio: { type: number, minimum: 0, maximum: 1 }
+                canaryP99Ms: { type: number, minimum: 0 }
+                stableP99Ms: { type: number, minimum: 0 }
+                podUnhealthy: { type: boolean }
+                signalErrored: { type: boolean }
+                syntheticProbesConfigured: { type: boolean }
+      responses:
+        "200":
+          description: Signal evaluation decision returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid signal payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/rollbacks:
+    get:
+      operationId: listRollbacks
+      summary: List rollback events for the verified tenant
+      description: Returns cursor-paginated rollback ledger events scoped to the verified caller tenant.
+      responses:
+        "200":
+          description: Paginated rollback events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: triggerRollback
+      summary: Execute Tier 3 canary abort or Tier 5 post-promotion rollback
+      description: Executes traffic-before-pods abort or post-promotion Git revert, opens revert PR, freezes the rolled-back SHA, and updates the repeat-rollback breaker.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [serviceName, rolloutId, abortedSha, targetSha, mode, reason]
+              properties:
+                serviceName: { type: string }
+                rolloutId: { type: string }
+                abortedSha: { type: string }
+                targetSha: { type: string }
+                mode: { type: string, enum: [CANARY_ABORT, POST_PROMOTION] }
+                reason: { type: string }
+                revisionsBehind: { type: integer, minimum: 0 }
+                newWritesReadableByOldVersion: { type: boolean }
+                quarantinePod: { type: boolean }
+      responses:
+        "202":
+          description: Rollback accepted and initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid rollback payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "409":
+          description: Rollback state conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "422":
+          description: Rollback blocked by data compatibility or policy rule
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/rollbacks/{publicId}:
+    get:
+      operationId: getRollback
+      summary: Get rollback event state by publicId
+      description: Retrieves a single rollback event record and its Git reconciliation status for the verified tenant.
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Rollback event state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "404":
+          description: Rollback event not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/rollbacks/{publicId}:reconcile-git:
+    post:
+      operationId: reconcileRollbackGit
+      summary: Confirm Tier 4 signed revert PR merge and Argo CD revision convergence
+      description: Verifies that the signed revert PR merged, Argo CD synced the target SHA, and Rollout returned Healthy before transitioning to ROLLED_BACK.
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revertPrUrl, mergedSha, argocdSyncedSha, rolloutHealthy]
+              properties:
+                revertPrUrl: { type: string }
+                mergedSha: { type: string }
+                argocdSyncedSha: { type: string }
+                rolloutHealthy: { type: boolean }
+      responses:
+        "200":
+          description: Git reconciliation state updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "404":
+          description: Rollback event not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "409":
+          description: Illegal lifecycle state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/freezes/{serviceName}/breaker:reset:
+    post:
+      operationId: resetRollbackBreaker
+      summary: Reset an open repeat-rollback breaker with human approval
+      description: Resets an open service repeat-rollback breaker and unfreezes deployments once a human approver records the root cause.
+      parameters:
+        - name: serviceName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approvedBy, rootCause]
+              properties:
+                approvedBy: { type: string }
+                rootCause: { type: string }
+      responses:
+        "200":
+          description: Service freeze/breaker reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid reset request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "404":
+          description: Service freeze record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  schemas:
+    Envelope:
+      type: object
+      additionalProperties: false
+      required: [success, statusCode, data, meta]
+      properties:
+        success: { type: boolean }
+        statusCode: { type: integer }
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [hasMore]
+      properties:
+        nextCursor: { type: string }
+        hasMore: { type: boolean }
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, code, retryable]
+      properties:
+        type: { type: string }
+        title: { type: string, x-untrusted-content: true }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
+        retryable: { type: boolean }
+        traceId: { type: string }
+        requestId: { type: string }
+        correlationId: { type: string }
+        retryAfter: { type: integer }
+        timestamp: { type: string }
+        existing:
+          type: object
+          additionalProperties: true
+        truncated: { type: boolean }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              pointer: { type: string }
+              detail: { type: string }
+              issue: { type: string }
+              rule: { type: string }
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required: [requestId, timestamp, executionTimeMs, apiVersion]
+      properties:
+        traceId: { type: string }
+        requestId: { type: string }
+        correlationId: { type: string }
+        causationId: { type: string }
+        timestamp: { type: string, format: date-time }
+        executionTimeMs: { type: integer }
+        apiVersion: { type: string }
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items: { type: string }

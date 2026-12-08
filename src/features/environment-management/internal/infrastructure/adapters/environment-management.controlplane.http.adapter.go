@@ -31,6 +31,7 @@ import (
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -221,26 +222,27 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 	spec.fullURL = cleanBase + spec.fullURL
 	idempotent := spec.method == http.MethodGet
 	var out []byte
-	err := observability.WithClientSpan(ctx, "environment_management."+spec.op, func(spanCtx context.Context) error {
+	err := instrument.ClientSpan(ctx, "environment_management."+spec.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
-			return errors.NewDownstreamUnavailableError(spec.integrationID + " disabled by kill switch")
+			return instrument.FromExternal(errors.NewDownstreamUnavailableError(spec.integrationID + " disabled by kill switch"))
 		}
 		if cleanBase == "" {
-			return errors.NewDownstreamUnavailableError(spec.integrationID + " base URL not configured: fail-closed")
+			return instrument.FromExternal(errors.NewDownstreamUnavailableError(spec.integrationID + " base URL not configured: fail-closed"))
 		}
 		tok, tErr := a.resolveTokenForSpec(spanCtx, spec)
 		if tErr != nil {
-			return tErr
+			return instrument.FromExternal(tErr)
 		}
 		if tok == "skip-static" {
 			tok = ""
 		}
-		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, tok, spec)
+		execErr := a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
+			res, innerErr := executeBoundedHTTPJSON(execCtx, a.client, tok, spec)
 			out = res
-			return execErr
+			return innerErr
 		})
-	}, attribute.String("integration.id", spec.integrationID))
+		return instrument.FromExternal(execErr)
+	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter"), attribute.String("integration.id", spec.integrationID))
 	recordControlPlaneMetric(spec, start, err)
 	return out, err
 }
@@ -391,10 +393,11 @@ type loggingSinksResp struct {
 
 type assetSearchResp struct {
 	Results []struct {
-		Name      string `json:"name"`
-		AssetType string `json:"assetType"`
-		Location  string `json:"location"`
-		State     string `json:"state"`
+		Name        string `json:"name"`
+		DisplayName string `json:"displayName"`
+		AssetType   string `json:"assetType"`
+		Location    string `json:"location"`
+		State       string `json:"state"`
 	} `json:"results"`
 }
 
@@ -724,6 +727,12 @@ func collectAssetFindings(assets assetSearchResp, out *contracts.AdoptionAuditIn
 		if r.AssetType == "run.googleapis.com/Service" || r.AssetType == "cloudfunctions.googleapis.com/Function" {
 			out.PublicEndpoints = append(out.PublicEndpoints, r.Name)
 		}
+		if r.AssetType == "storage.googleapis.com/Bucket" && (strings.Contains(strings.ToLower(r.Name), "public") || strings.Contains(strings.ToLower(r.DisplayName), "public") || strings.EqualFold(r.State, "PUBLIC")) {
+			out.PublicBuckets = append(out.PublicBuckets, r.Name)
+		}
+		if r.AssetType == "accesscontextmanager.googleapis.com/ServicePerimeter" && strings.TrimSpace(r.Name) != "" {
+			out.ExistingPerimeter = strings.TrimSpace(r.Name)
+		}
 	}
 }
 
@@ -942,12 +951,38 @@ func (a *ControlPlaneHTTPAdapter) RevokeFlowControls(ctx context.Context, flow c
 }
 
 func (a *ControlPlaneHTTPAdapter) ExecuteStep(ctx context.Context, targetID, stepID string) error {
-	steps := []cloudBuildStep{{
-		Name: "hashicorp/terraform:1.8",
-		Args: []string{stepID, "-chdir=environments/" + targetID},
-	}}
+	if a.argo != nil && (stepID == "argocd_canary_apply" || stepID == "argocd_automated_rollback") {
+		_, err := a.argo.TriggerSync(ctx, targetID, "HEAD", stepID == "argocd_automated_rollback", false)
+		return err
+	}
+	steps := resolveCloudBuildStepForID(targetID, stepID)
+	if len(steps) == 0 {
+		return nil
+	}
 	_, err := a.submitAndWaitCloudBuild(ctx, "execute_workflow_step", steps, []string{targetID, stepID}, false)
 	return err
+}
+
+func resolveCloudBuildStepForID(targetID, stepID string) []cloudBuildStep {
+	dirFlag := "-chdir=environments/" + targetID
+	switch stepID {
+	case "init", "terraform_init":
+		return []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-input=false", dirFlag}}}
+	case "terraform_generate", "validate", "terraform_validate":
+		return []cloudBuildStep{
+			{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-backend=false", dirFlag}},
+			{Name: "hashicorp/terraform:1.8", Args: []string{"validate", dirFlag}},
+		}
+	case "apply", "terraform_apply":
+		return []cloudBuildStep{
+			{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-input=false", dirFlag}},
+			{Name: "hashicorp/terraform:1.8", Args: []string{"apply", "-auto-approve", "-input=false", dirFlag}},
+		}
+	case "destroy", "terraform_destroy":
+		return []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{"destroy", "-auto-approve", "-input=false", dirFlag}}}
+	default:
+		return []cloudBuildStep{{Name: "hashicorp/terraform:1.8", Args: []string{"init", "-backend=false", dirFlag}}}
+	}
 }
 
 func (a *ControlPlaneHTTPAdapter) submitAndWaitCloudBuild(ctx context.Context, op string, steps []cloudBuildStep, tags []string, allowExitTwo bool) (cloudBuildBuild, error) {

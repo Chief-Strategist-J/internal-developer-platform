@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 
 	restv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/rest/v1"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -136,6 +137,7 @@ func toEcosystemReq(runID string, req contracts.DeployRequest) EcosystemRequest 
 	return EcosystemRequest{
 		TenantID: req.TenantID, Namespace: req.Namespace, ServiceName: req.ServiceName,
 		Environment: req.Environment, Replicas: int32(req.Replicas), RunID: runID,
+		TargetSHA: strings.TrimPrefix(req.ImageDigest, "sha256:"),
 	}
 }
 

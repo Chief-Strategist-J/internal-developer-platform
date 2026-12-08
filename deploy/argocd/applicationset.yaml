@@ -2,3 +2,27 @@ apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
   name: internal-developer-platform-set
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+          - env: staging
+          - env: prod
+  template:
+    metadata:
+      name: 'internal-developer-platform-{{env}}'
+    spec:
+      project: internal-developer-platform
+      source:
+        repoURL: https://github.com/Chief-Strategist-J/internal-developer-platform.git
+        targetRevision: HEAD
+        path: 'deploy/k8s/overlays/{{env}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{env}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true

@@ -13,14 +13,15 @@ const (
 	QueryUpsertEnvClass = `
 		INSERT INTO environment_management.env_classes (
 			id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
-			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
+			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
 			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
 			version, effective_from, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT (id) DO UPDATE SET
 			name=EXCLUDED.name, folder_id=EXCLUDED.folder_id, allowed_regions=EXCLUDED.allowed_regions,
 			perimeter_id=EXCLUDED.perimeter_id, shared_vpc_host_by_region=EXCLUDED.shared_vpc_host_by_region,
 			approver_roles=EXCLUDED.approver_roles, freeze_calendar_ref=EXCLUDED.freeze_calendar_ref,
+			freeze_windows=EXCLUDED.freeze_windows,
 			ttl_max_seconds=EXCLUDED.ttl_max_seconds, data_policy=EXCLUDED.data_policy,
 			guardrail_bundle_version=EXCLUDED.guardrail_bundle_version,
 			max_quota_per_tenant=EXCLUDED.max_quota_per_tenant,
@@ -29,14 +30,14 @@ const (
 
 	QueryGetEnvClass = `
 		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
-			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
+			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
 			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
 			version, effective_from, created_at, updated_at
 		FROM environment_management.env_classes WHERE id = $1 OR name = $1 LIMIT 1`
 
 	QueryListEnvClasses = `
 		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
-			approver_roles, freeze_calendar_ref, ttl_max_seconds, data_policy,
+			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
 			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
 			version, effective_from, created_at, updated_at
 		FROM environment_management.env_classes ORDER BY name ASC`
@@ -61,28 +62,29 @@ const (
 	QuerySaveEnvironment = `
 		INSERT INTO environment_management.environments (
 			env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
 		ON CONFLICT (env_uid) DO UPDATE SET
 			regions=EXCLUDED.regions, project_ids=EXCLUDED.project_ids, project_numbers=EXCLUDED.project_numbers,
 			subnet_cidrs=EXCLUDED.subnet_cidrs, kms_keys=EXCLUDED.kms_keys,
-			identities=EXCLUDED.identities, data_classes=EXCLUDED.data_classes, state=EXCLUDED.state,
+			identities=EXCLUDED.identities, data_classes=EXCLUDED.data_classes,
+			billing_account=EXCLUDED.billing_account, state=EXCLUDED.state,
 			posture_status=EXCLUDED.posture_status, retention_decision=EXCLUDED.retention_decision,
 			terraform_stack=EXCLUDED.terraform_stack, reap_at=EXCLUDED.reap_at,
 			audit_findings=EXCLUDED.audit_findings, version=EXCLUDED.version, updated_at=EXCLUDED.updated_at`
 
 	QueryGetEnvironment = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
 		FROM environment_management.environments WHERE env_uid = $1`
 
 	QueryListEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
-			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, state,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
 		FROM environment_management.environments WHERE ($1 = '' OR tenant_ref = $1) ORDER BY created_at DESC`
@@ -181,12 +183,17 @@ const (
 
 	QuerySaveAccessRequest = `
 		INSERT INTO environment_management.access_requests (
-			id, env_uid, tenant_ref, requester, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-		ON CONFLICT (id) DO UPDATE SET state=EXCLUDED.state, updated_at=EXCLUDED.updated_at`
+			id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		ON CONFLICT (id) DO UPDATE SET
+			approver=EXCLUDED.approver, approved_at=EXCLUDED.approved_at, state=EXCLUDED.state, updated_at=EXCLUDED.updated_at`
+
+	QueryGetAccessRequest = `
+		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		FROM environment_management.access_requests WHERE id = $1`
 
 	QueryListAccessRequestsByEnv = `
-		SELECT id, env_uid, requester, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
 		FROM environment_management.access_requests WHERE env_uid = $1 ORDER BY created_at DESC`
 
 	QuerySaveOperation = `

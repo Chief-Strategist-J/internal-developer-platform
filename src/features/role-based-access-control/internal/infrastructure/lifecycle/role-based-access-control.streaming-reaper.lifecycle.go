@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -75,7 +77,11 @@ func (l *StreamingReaperLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = l.svc.ReapExpiredStreamingSessions(ctx)
+			_ = instrument.Span(ctx, "role-based-access-control.lifecycle.streaming_reaper.tick", func(iterCtx context.Context) error {
+				reaped := l.svc.ReapExpiredStreamingSessions(iterCtx)
+				instrument.SetAttrs(iterCtx, attribute.Int("reaped_sessions", reaped))
+				return nil
+			}, attribute.String("app.feature", "role-based-access-control"), attribute.String("app.role", "lifecycle"))
 		}
 	}
 }

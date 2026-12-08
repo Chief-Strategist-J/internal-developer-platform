@@ -180,10 +180,11 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
 	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, publicMux)))
+	adminWrapped := middleware.Recover(observability.IngressTelemetryMiddleware(adminMux))
 	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
 	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second
 	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: ht, IdleTimeout: it},
-		&http.Server{Addr: cfg.AdminBindAddress(), Handler: adminMux, ReadTimeout: ht, WriteTimeout: ht},
+		&http.Server{Addr: cfg.AdminBindAddress(), Handler: adminWrapped, ReadTimeout: ht, WriteTimeout: ht},
 		&http.Server{Addr: cfg.MetricsBindAddress(), Handler: metricsMux, ReadTimeout: ht, WriteTimeout: ht}
 }
 

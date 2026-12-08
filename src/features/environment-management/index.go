@@ -19,6 +19,10 @@ type TenantBillingBridge interface {
 	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
 }
 
+type ArtifactAttestationBridge interface {
+	VerifyArtifactForPromotion(ctx context.Context, tenantID, digest, targetClass string) (bool, string, error)
+}
+
 func NewModule(deps ModuleDeps) *EnvironmentManagementModule {
 	return BuildModule(deps)
 }

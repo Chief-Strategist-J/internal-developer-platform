@@ -17,6 +17,18 @@ spec:
       kind: ClusterSecretStore
     - group: 'external-secrets.io'
       kind: '*'
+    - group: 'admissionregistration.k8s.io'
+      kind: ValidatingAdmissionPolicy
+    - group: 'admissionregistration.k8s.io'
+      kind: ValidatingAdmissionPolicyBinding
+    - group: 'rbac.authorization.k8s.io'
+      kind: ClusterRole
+    - group: 'rbac.authorization.k8s.io'
+      kind: ClusterRoleBinding
+    - group: 'policy.sigstore.dev'
+      kind: ClusterImagePolicy
+    - group: 'kyverno.io'
+      kind: ClusterPolicy
   namespaceResourceWhitelist:
     - group: '*'
       kind: '*'

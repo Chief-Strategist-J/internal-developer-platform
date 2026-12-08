@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -66,7 +67,11 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 	if cfg.ReconIntervalSeconds > 0 {
 		interval = time.Duration(cfg.ReconIntervalSeconds) * time.Second
 	}
-	lc := &directoryReconciliationLifecycle{svc: svc, interval: interval}
+	lc := &directoryReconciliationLifecycle{
+		svc:        svc,
+		interval:   interval,
+		configured: deps.Directory != nil || strings.TrimSpace(deps.DirectoryBaseURL) != "",
+	}
 	return &IdentityModule{
 		svc:        svc,
 		router:     router,
@@ -148,10 +153,11 @@ func (m *IdentityModule) BridgeProvider() IdentityBridgeProvider {
 }
 
 type directoryReconciliationLifecycle struct {
-	svc      *service.IdentityService
-	interval time.Duration
-	cancel   context.CancelFunc
-	ready    atomic.Bool
+	svc        *service.IdentityService
+	interval   time.Duration
+	configured bool
+	cancel     context.CancelFunc
+	ready      atomic.Bool
 }
 
 func (l *directoryReconciliationLifecycle) Name() string {
@@ -169,6 +175,11 @@ func (l *directoryReconciliationLifecycle) Start(ctx context.Context) error {
 }
 
 func (l *directoryReconciliationLifecycle) runReconcileLoop(loopCtx context.Context) {
+	if !l.configured {
+		instrument.Log(loopCtx, observability.LogLevelInfo, "directory reconciliation auto-sync idle; directory client unconfigured")
+		<-loopCtx.Done()
+		return
+	}
 	ticker := time.NewTicker(l.interval)
 	defer ticker.Stop()
 	for {
@@ -176,21 +187,25 @@ func (l *directoryReconciliationLifecycle) runReconcileLoop(loopCtx context.Cont
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			if spanErr := instrument.Span(loopCtx, "identity.lifecycle.reconcile.run", func(iterCtx context.Context) error {
-				_, recErr := l.svc.TriggerReconciliation(iterCtx, "default", nil)
-				if recErr != nil {
-					instrument.Log(iterCtx, observability.LogLevelError, "directory reconciliation run failed",
-						observability.String("error", recErr.Error()),
-					)
-					return recErr
-				}
-				return nil
-			}, attribute.String("app.feature", "identity-integration"), attribute.String("app.role", "lifecycle")); spanErr != nil {
-				instrument.Log(loopCtx, observability.LogLevelWarn, "directory reconciliation iteration ended with error",
-					observability.String("error", spanErr.Error()),
-				)
-			}
+			l.runReconcileTick(loopCtx)
 		}
+	}
+}
+
+func (l *directoryReconciliationLifecycle) runReconcileTick(loopCtx context.Context) {
+	if spanErr := instrument.Span(loopCtx, "identity.lifecycle.reconcile.run", func(iterCtx context.Context) error {
+		_, recErr := l.svc.TriggerReconciliation(iterCtx, "default", nil)
+		if recErr != nil {
+			instrument.Log(iterCtx, observability.LogLevelError, "directory reconciliation run failed",
+				observability.String("error", recErr.Error()),
+			)
+			return recErr
+		}
+		return nil
+	}, attribute.String("app.feature", "identity-integration"), attribute.String("app.role", "lifecycle")); spanErr != nil {
+		instrument.Log(loopCtx, observability.LogLevelWarn, "directory reconciliation iteration ended with error",
+			observability.String("error", spanErr.Error()),
+		)
 	}
 }
 

@@ -36,4 +36,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: ["kube-system", "kube-public", "kube-node-lease", "dev"]
+          values: ["kube-system", "kube-public", "kube-node-lease", "dev", "staging", "idp"]

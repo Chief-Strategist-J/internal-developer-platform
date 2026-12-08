@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	restv1 "internal-developer-platform/src/features/image-security/internal/api/rest/v1"
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
@@ -189,6 +191,12 @@ func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
 }
 
 func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
+	_ = instrument.Span(runCtx, "image-security.lifecycle.runtime_inventory.tick", func(iterCtx context.Context) error {
+		return l.executeRescanTick(iterCtx)
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "lifecycle"))
+}
+
+func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) error {
 	if l.k8sInv != nil {
 		if podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx); kErr == nil {
 			for _, pe := range podEntries {
@@ -198,7 +206,7 @@ func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 	}
 	entries, err := l.svc.ListRuntimeInventory(runCtx, "default")
 	if err != nil {
-		return
+		return err
 	}
 	cutoff := time.Now().UTC().Add(-l.maxAge)
 	staleCount := 0
@@ -212,6 +220,7 @@ func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 		}
 	}
 	observability.SetImageSecurityStaleDigests(staleCount)
+	return nil
 }
 
 func (l *runtimeInventoryLifecycle) Stop(_ context.Context) error {

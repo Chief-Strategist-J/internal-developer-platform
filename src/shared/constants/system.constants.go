@@ -193,6 +193,7 @@ const (
 	EndpointFlowApproveSuffix        = ":approve"
 	EndpointFlowRevokeSuffix         = ":revoke"
 	EndpointPromotionApproveSuffix   = ":approve"
+	EndpointAccessApproveSuffix      = ":approve"
 	SubresourceEnvAudit              = "audit"
 	SubresourceEnvPromotions         = "promotions"
 	SubresourceEnvAccessRequests     = "access-requests"
@@ -211,6 +212,7 @@ const (
 	ExtEndpointKeyGCPComputeXPNHost        = "gcp_compute_xpn_host_path"
 	ExtEndpointKeyGCPLoggingSinks          = "gcp_logging_sinks_path"
 	ExtEndpointKeyGCPProjectGet            = "gcp_project_get_path"
+	ExtEndpointKeyGCPProjectDelete         = "gcp_project_delete_path"
 	ExtEndpointKeyGCPProjectsCreate        = "gcp_projects_create_path"
 	ExtEndpointKeyGCPOperationPoll         = "gcp_operation_poll_path"
 	ExtEndpointKeyGCPProjectGetIAMPolicy   = "gcp_project_get_iam_policy_path"
@@ -266,6 +268,12 @@ const (
 	EndpointDeploymentStrategiesRollouts = "/api/v1/deployment-strategies/rollouts"
 	EndpointDeploymentStrategiesPrefix   = "/api/v1/deployment-strategies/rollouts/"
 	EndpointDeploymentStrategiesRollout  = "/api/v1/deployment-strategies/rollouts/{id}"
+
+	EndpointAutomatedRollbackPreflight     = "/api/v1/automated-rollback/preflight:evaluate"
+	EndpointAutomatedRollbackSignals       = "/api/v1/automated-rollback/signals:evaluate"
+	EndpointAutomatedRollbackRollbacks     = "/api/v1/automated-rollback/rollbacks"
+	EndpointAutomatedRollbackPrefix        = "/api/v1/automated-rollback/rollbacks/"
+	EndpointAutomatedRollbackFreezesPrefix = "/api/v1/automated-rollback/freezes/"
 
 	EndpointIdentityOIDCAuthorize         = "/api/v1/identity/oidc/authorize"
 	EndpointIdentityOIDCCallback          = "/api/v1/identity/oidc/callback"

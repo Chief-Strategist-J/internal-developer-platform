@@ -45,6 +45,8 @@ var (
 	ErrUnresolvedTemplate   = errors.New("unresolved configuration placeholder")
 	ErrCrossEnvHardcoding   = errors.New("configuration contains literal referencing another environment without active flow")
 	ErrRetentionRequired    = errors.New("retention decision required before retirement")
+	ErrBillingAccountRequired = errors.New("active tenant billing account required before project provisioning")
+	ErrAccessSelfApproval     = errors.New("access request approver cannot be same as requester")
 	ErrDataClassRegionDeny  = errors.New("data classification restricted from requested region")
 )
 
@@ -144,7 +146,11 @@ func EvaluateAdoptionAudit(in contracts.AdoptionAuditInput, expectedFolder strin
 	}
 	findings = appendTaggedFindings(findings, "resource:disallowed_region:", in.DisallowedRegions)
 	findings = appendTaggedFindings(findings, "resource:public_endpoint:", in.PublicEndpoints)
+	findings = appendTaggedFindings(findings, "resource:public_bucket:", in.PublicBuckets)
 	findings = appendTaggedFindings(findings, "resource:external_ip:", in.ExternalIPs)
+	if strings.TrimSpace(in.ExistingPerimeter) != "" {
+		findings = append(findings, "network:existing_perimeter_conflict:"+strings.TrimSpace(in.ExistingPerimeter))
+	}
 	if in.ExpectedBillingID != "" && in.BillingAccountID != in.ExpectedBillingID {
 		findings = append(findings, "billing:account_mismatch")
 	}
@@ -304,6 +310,22 @@ func ValidatePromotionApproval(promo contracts.Promotion, req contracts.ApproveP
 func ValidateAccessRequest(req contracts.CreateAccessRequest, maxSeconds int64) error {
 	if req.DurationSeconds <= 0 || (maxSeconds > 0 && req.DurationSeconds > maxSeconds) {
 		return ErrAccessDurationBounds
+	}
+	return nil
+}
+
+func IsFreezeWindowActive(windows []contracts.FreezeWindow, now time.Time) bool {
+	for _, w := range windows {
+		if !w.StartAt.IsZero() && !w.EndAt.IsZero() && !now.Before(w.StartAt) && !now.After(w.EndAt) {
+			return true
+		}
+	}
+	return false
+}
+
+func ValidateRetireRequest(class contracts.EnvironmentClass, decision string) error {
+	if class.TTLMaxSeconds == nil && strings.TrimSpace(decision) == "" {
+		return ErrRetentionRequired
 	}
 	return nil
 }
