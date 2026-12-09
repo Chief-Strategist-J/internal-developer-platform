@@ -1,3 +1,16 @@
+# Repository Agent Mandates: GitHub `protect-main` & Pre-Push Rules
+
+All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules before committing or pushing:
+
+1. **Protected `main` Branch (Zero Bypass):** Never commit directly to, create, delete, or force-push `main`. Always branch from updated `main` (`feat/...`, `fix/...`, `docs/...`) and merge only via Pull Request.
+2. **Signed Commits Required (`required_signatures`):** Every commit MUST be cryptographically signed (`git config commit.gpgsign true` + registered SSH/GPG signing key on GitHub). Abort if no signing key is configured.
+3. **Mandatory Pre-Commit & Pre-Push Verification:** Install tracked hooks via `bash scripts/git-hooks/install.sh`. Before any `git push` or PR update:
+   - Verify no secrets/private keys or `.env` files are staged and no unsigned commits exist in `origin/main..HEAD`.
+   - Run `go mod verify`, `bash scripts/check/check-all-contracts.sh`, `go vet ./...`, and `go test -race -timeout 300s ./...`.
+   - If `deploy/k8s/` changed, validate `kubectl kustomize` on `deploy/k8s/base/observability`, `deploy/k8s/base/apps`, and `deploy/k8s/overlays/dev`.
+   - If `typescript-modules/` changed, run `npm run typecheck && npm test` inside `typescript-modules/`.
+4. **PR Merge Gates (`protect-main`):** Do not auto-merge a PR until CI workflows (`.github/workflows/ci-platform-main.yml`, affected `ci-<feature>.yml`), **CodeQL** (`high_or_higher` security / `errors` alerts), and **Code Quality** (`errors` severity) pass, review threads are resolved, and required approvals (including extra approval for unattributed AI/Copilot PRs) are satisfied.
+
 <!-- gortex:communities:start -->
 ## Community Skills
 

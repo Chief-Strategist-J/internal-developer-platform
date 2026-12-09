@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${HOME}/.local/bin:/usr/local/go/bin:${PATH}"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "${REPO_ROOT}"
+
+ZERO_OID="0000000000000000000000000000000000000000"
+PUSH_RANGE_BASE=""
+CHANGED_BASE="origin/main"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n "${local_ref:-}" ]] || continue
+  if [[ "${remote_ref}" == "refs/heads/main" || "${remote_ref}" == "refs/heads/master" ]]; then
+    echo "[HOOK FAIL] Direct push, update, creation, or deletion on protected ref '${remote_ref}' is blocked." >&2
+    echo "            Push a feature branch and open a Pull Request instead." >&2
+    exit 1
+  fi
+  if [[ "${local_sha}" == "${ZERO_OID}" ]]; then
+    continue
+  fi
+  if [[ "${remote_sha}" != "${ZERO_OID}" ]]; then
+    if ! git merge-base --is-ancestor "${remote_sha}" "${local_sha}" 2>/dev/null; then
+      echo "[HOOK FAIL] Non-fast-forward (force) push rejected on '${remote_ref}'." >&2
+      exit 1
+    fi
+    PUSH_RANGE_BASE="${remote_sha}..${local_sha}"
+  elif git rev-parse --verify origin/main >/dev/null 2>&1; then
+    PUSH_RANGE_BASE="origin/main..${local_sha}"
+  else
+    PUSH_RANGE_BASE="${local_sha}"
+  fi
+
+  UNSIGNED=""
+  for sha in $(git rev-list "${PUSH_RANGE_BASE}"); do
+    if ! git cat-file commit "${sha}" | grep -q '^gpgsig '; then
+      UNSIGNED="${UNSIGNED} ${sha}"
+    fi
+  done
+  if [[ -n "${UNSIGNED}" ]]; then
+    echo "[HOOK FAIL] Unsigned commit(s) detected in push range (${PUSH_RANGE_BASE}):${UNSIGNED}" >&2
+    echo "            protect-main requires cryptographically signed commits on all PR branches." >&2
+    exit 1
+  fi
+done
+
+if git rev-parse --verify origin/main >/dev/null 2>&1; then
+  DIFF_FILES="$(git diff --name-only "${CHANGED_BASE}...HEAD" || true)"
+else
+  DIFF_FILES=""
+fi
+
+echo "[HOOK] Running CI/CodeQL pre-push parity gates..."
+go mod verify
+bash scripts/check/check-all-contracts.sh
+go vet ./...
+go test -race -timeout 300s ./...
+
+if echo "${DIFF_FILES}" | grep -qE '^deploy/k8s/' && command -v kubectl >/dev/null 2>&1; then
+  echo "[HOOK] Verifying Kustomize manifests..."
+  kubectl kustomize deploy/k8s/base/observability >/dev/null
+  kubectl kustomize deploy/k8s/base/apps >/dev/null
+  kubectl kustomize deploy/k8s/overlays/dev >/dev/null
+fi
+
+if echo "${DIFF_FILES}" | grep -qE '^typescript-modules/' && [[ -f "typescript-modules/package.json" ]] && command -v npm >/dev/null 2>&1; then
+  echo "[HOOK] Verifying TypeScript developer portal..."
+  (cd typescript-modules && npm run typecheck && npm test)
+fi
