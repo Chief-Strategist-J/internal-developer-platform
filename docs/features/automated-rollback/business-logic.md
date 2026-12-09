@@ -2,6 +2,8 @@
 
 Nov 28, 2026 · @Chief
 
+> **Implementation status (`2026-12-09`)**: see the section "Implementation status notes" at the end of this file. `D-RB-QUARANTINE`, `D-RB-EXTERNAL` and `D-RB-FLAGS` are decided in [adr.md](./adr.md) (ADR-001 to ADR-003); the other items below still carry their provisional defaults.
+
 ## Pending selections
 
 Ten choices are open. D-RB-MIGRATE and D-RB-QUARANTINE carry the most risk: one decides whether rollback can lose data, the other whether forensic capture leaks government data.
@@ -647,3 +649,26 @@ AUTOMATED ROLLBACK — DELIVERY ROADMAP TREE (exit gates, no dates)
 | An aborted Rollout stays Degraded while Git holds the rejected version; reconciliation needs a revert | [OneUptime: Argo Rollouts abort vs rollback](https://oneuptime.com/blog/post/2026-08-02-argo-rollouts-abort-vs-rollback/view) |
 | Inconclusive pauses the Rollout for a human; Error differs from Failed | [OneUptime: AnalysisRun stuck, inconclusive or failing](https://oneuptime.com/blog/post/2026-08-02-argo-rollouts-analysisrun-stuck-inconclusive-failing/view) |
 | Argo CD won't retry a failed automated sync of the same SHA and blocks rollback under automated sync | [Argo CD: Automated sync policy](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/) |
+
+## Implementation status notes (`2026-12-09`)
+
+This section records what the code does today against the decisions above. The design tree above is unchanged. Status words: **Implemented**, **Partial**, **Planned**. Details and risks are in [adr.md](./adr.md), [diagrams.md](./diagrams.md) and [failure-cases.md](./failure-cases.md).
+
+| Decision | Provisional default | Status in code |
+| --- | --- | --- |
+| D-RB-AUTO | Auto-abort during canary for every tier; after promotion automatic only for stateless | **Partial**: the abort is started by `POST /api/v1/automated-rollback/rollbacks` (caller supplies the decision); no component triggers it automatically. Post-promotion rollback is allowed only when the caller asserts `newWritesReadableByOldVersion` (rule `RB-02`) |
+| D-RB-SIGNALS | Canary vs stable on error ratio and latency; business SLO for tier-critical | **Implemented in rules** (error delta, latency ratio, pod health, saturation, segment SLO burn, soak) from values the caller sends; the service does not query Prometheus for canary metrics, only for the drain check and the peer check. Synthetic probes (`signals:evaluate`), the first-deploy gate (pre-flight), correlation and notifications are now called by the service, but the probe and notifier are built only when `probe.url` / `notify.routing_key` are set (off by default) |
+| D-RB-REVERT | Bot opens signed revert PR; on-call approves | **Partial**: PR is opened through GitHub or GitLab adapters; creating the branch and the signed commit is not done by this feature (known gap) |
+| D-RB-POSTPROMO | Git revert; fast-track within `cfg.rb.window` revisions | **Implemented in rules** (`fastTrack` flag); post-promotion workflow lacks a `verify_argocd_converge` handler |
+| D-RB-MIGRATE | Forward-only expand/contract | **Implemented as a block**: contract migration blocks canary eligibility and unreadable new writes block post-promotion rollback (`RB-02`) |
+| D-RB-QUARANTINE | Logs, traces, profiles captured; one pod isolated; heap dumps need approval | **Decided and implemented** (ADR-001); approver identity comes from the request body |
+| D-RB-FREEZE | Per-service freeze plus breaker after `cfg.rb.max_per_window` | **Implemented** (ADR-007); reset approver comes from the request body |
+| D-RB-EXTERNAL | Peer check as a second signal | **Decided and implemented** (ADR-002) |
+| D-RB-FLAGS | None until a flag system is chosen | **Decided** (ADR-003); an HTTP adapter exists and is used when `rollback.feature_flags.*` is set |
+| B-2 | RTO per tier | **Planned**: not verified in code; no per-tier RTO value is read |
+
+Operational notes:
+
+- The status values persisted by the code are `DETECTED`, `PAUSED_INCONCLUSIVE`, `ABORTING`, `ABORTED`, `REVERT_PR_OPENED`, `ROLLED_BACK`, `FAILED`. Names used in older text such as `ABORTED_AWAITING_GIT`, `RECONCILE_TIMED_OUT` or `TRIGGERED` do not exist in code.
+- A rollback record is created in `ABORTING`; `DETECTED` and `PAUSED_INCONCLUSIVE` exist in the machine but no service path persists them yet.
+- The in-cluster ConfigMap now has the core `rollback:` block; forensics, feature-flag, peer-check, saturation and reaper keys are absent from both the ConfigMap and `config/default.yaml` (known gap, see ADR-011).
