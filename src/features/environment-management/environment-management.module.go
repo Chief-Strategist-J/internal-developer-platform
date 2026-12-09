@@ -277,7 +277,7 @@ func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
 	overrideInt64(&s.JITMaxSeconds, em.JITMaxSeconds)
 	overrideInt64(&s.PromoSoakSeconds, em.PromoSoakSeconds)
 	overrideInt64(&s.ReaperIntervalSeconds, em.ReaperIntervalSeconds)
-	overrideInt64(&s.DriftIntervalSeconds, em.DriftIntervalSeconds)
+	s.DriftIntervalSeconds = int64(em.DriftIntervalSeconds)
 	overrideInt64(&s.FlowWarnSeconds, em.FlowWarnSeconds)
 	overrideInt64(&s.PerimeterSoakSeconds, em.PerimeterSoakSeconds)
 	overrideInt64(&s.EmergencyReviewSeconds, em.EmergencyReviewSeconds)

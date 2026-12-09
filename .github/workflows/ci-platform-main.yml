@@ -16,6 +16,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/ci-platform-main.yml'
+      - 'config/**'
   pull_request:
     branches: [main]
     paths:
@@ -30,6 +31,10 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/ci-platform-main.yml'
+      - 'config/**'
+
+permissions:
+  contents: read
 
 concurrency:
   group: platform-main-${{ github.ref }}
@@ -41,12 +46,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Setup Go 1.22
-        uses: actions/setup-go@v5
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.22'
+          go-version-file: go.mod
           cache: true
 
       - name: Verify Dependencies

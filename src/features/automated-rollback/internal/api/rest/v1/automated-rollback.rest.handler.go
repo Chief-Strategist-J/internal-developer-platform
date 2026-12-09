@@ -13,6 +13,7 @@ package restv1
 
 import (
 	"context"
+	stderrors "errors"
 	"net/http"
 	"strings"
 
@@ -24,6 +25,8 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
+	sharederrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type AutomatedRollbackHandler struct {
@@ -38,7 +41,8 @@ func wrapHandler(r *http.Request, op string, fn func(context.Context) error) err
 	meta := middleware.ExtractIngressMetadata(r)
 	ctx := observability.WithTenantID(r.Context(), meta.TenantID)
 	spec := instrument.RoleSpanSpec{Feature: "automated-rollback", Role: "handler", Op: op, MinDepth: instrument.D2}
-	return instrument.WrapRole(ctx, spec, fn, attribute.String("http.method", r.Method))
+	instrument.RecordRoute(r)
+	return instrument.WrapRole(ctx, spec, fn, attribute.String("http.method", r.Method), attribute.String(instrument.AttrHTTPRoute, r.Pattern))
 }
 
 type decodeErrMeta struct {
@@ -62,19 +66,37 @@ func failHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, er
 		observability.Int("http.status_code", status),
 		observability.String("error", err.Error()),
 	)
-	middleware.WriteDomainError(w, r, err, status)
+	middleware.WriteDomainError(w, r, err, boundaryStatus(err, status))
 	return err
+}
+
+func boundaryStatus(err error, fallback int) int {
+	if _, typed := sharederrors.AsApplicationError(err); typed {
+		return fallback
+	}
+	var portErr *kernel.PortError
+	if stderrors.As(err, &portErr) {
+		return fallback
+	}
+	return http.StatusInternalServerError
+}
+
+func principalTenantOr401(w http.ResponseWriter, r *http.Request) (string, bool) {
+	tenant, ok := middleware.PrincipalTenant(r)
+	if !ok {
+		middleware.WriteApplicationProblem(w, r, sharederrors.NewUnauthorizedError("authenticated tenant principal is required"))
+	}
+	return tenant, ok
 }
 
 func (h *AutomatedRollbackHandler) HandlePreflight(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "preflight", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
 		var in contracts.PreflightInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
 		if in.TenantID == "" {
-			in.TenantID = meta.TenantID
+			in.TenantID, _ = middleware.PrincipalTenant(r)
 		}
 		if err := middleware.VerifyPrincipalMatch(r, in.TenantID); err != nil {
 			return failHandler(ctx, w, r, err, http.StatusForbidden)
@@ -91,13 +113,12 @@ func (h *AutomatedRollbackHandler) HandlePreflight(w http.ResponseWriter, r *htt
 
 func (h *AutomatedRollbackHandler) HandleSignals(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "signals", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
 		var in contracts.SignalInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
 		if in.TenantID == "" {
-			in.TenantID = meta.TenantID
+			in.TenantID, _ = middleware.PrincipalTenant(r)
 		}
 		if err := middleware.VerifyPrincipalMatch(r, in.TenantID); err != nil {
 			return failHandler(ctx, w, r, err, http.StatusForbidden)
@@ -120,10 +141,13 @@ func (h *AutomatedRollbackHandler) HandleTriggerRollback(w http.ResponseWriter, 
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
 		if in.TenantID == "" {
-			in.TenantID = meta.TenantID
+			in.TenantID, _ = middleware.PrincipalTenant(r)
 		}
 		if err := middleware.VerifyPrincipalMatch(r, in.TenantID); err != nil {
 			return failHandler(ctx, w, r, err, http.StatusForbidden)
+		}
+		if in.HeapDumpApprovedBy != "" && !middleware.BindPrincipalActor(w, r, &in.HeapDumpApprovedBy) {
+			return nil
 		}
 		in.CorrelationID = meta.CorrelationID
 		instrument.Snapshot(ctx, "handler", instrument.SnapshotField{Key: "service", Value: in.ServiceName, Class: instrument.DataClassInternal})
@@ -138,15 +162,15 @@ func (h *AutomatedRollbackHandler) HandleTriggerRollback(w http.ResponseWriter, 
 
 func (h *AutomatedRollbackHandler) HandleListRollbacks(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "list_rollbacks", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		if err := middleware.VerifyPrincipalMatch(r, meta.TenantID); err != nil {
-			return failHandler(ctx, w, r, err, http.StatusForbidden)
+		tenant, ok := principalTenantOr401(w, r)
+		if !ok {
+			return nil
 		}
-		items, err := h.svc.ListRollbacks(ctx, meta.TenantID)
+		items, err := h.svc.ListRollbacks(ctx, tenant)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusInternalServerError)
 		}
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), items, func(e contracts.RollbackEvent) string { return e.PublicID }, middleware.BuildFilterHash("tenantId="+meta.TenantID))
+		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), items, func(e contracts.RollbackEvent) string { return e.PublicID }, middleware.BuildFilterHash("tenantId="+tenant))
 		if pErr != nil {
 			return failHandler(ctx, w, r, pErr, http.StatusBadRequest)
 		}
@@ -157,58 +181,75 @@ func (h *AutomatedRollbackHandler) HandleListRollbacks(w http.ResponseWriter, r 
 
 func (h *AutomatedRollbackHandler) HandleGetRollback(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "get_rollback", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		if err := middleware.VerifyPrincipalMatch(r, meta.TenantID); err != nil {
-			return failHandler(ctx, w, r, err, http.StatusForbidden)
+		tenant, ok := principalTenantOr401(w, r)
+		if !ok {
+			return nil
 		}
 		pubID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackPrefix))
-		ev, err := h.svc.GetRollback(ctx, meta.TenantID, pubID)
+		ev, err := h.svc.GetRollback(ctx, tenant, pubID)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusNotFound)
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, ev)
+		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, ev, ev.Version)
 		return nil
 	})
 }
 
 func (h *AutomatedRollbackHandler) HandleReconcileGit(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "reconcile_git", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		if err := middleware.VerifyPrincipalMatch(r, meta.TenantID); err != nil {
-			return failHandler(ctx, w, r, err, http.StatusForbidden)
+		tenant, ok := principalTenantOr401(w, r)
+		if !ok {
+			return nil
 		}
 		var in contracts.ReconcileGitInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
-		in.TenantID = meta.TenantID
+		in.TenantID = tenant
 		in.PublicID = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackPrefix), ":reconcile-git")
+		cur, gErr := h.svc.GetRollback(ctx, tenant, in.PublicID)
+		if gErr != nil {
+			return failHandler(ctx, w, r, gErr, http.StatusNotFound)
+		}
+		if !middleware.RequireIfMatch(w, r, cur.Version) {
+			return nil
+		}
 		ev, err := h.svc.ReconcileGit(ctx, in)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusConflict)
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, ev)
+		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, ev, ev.Version)
 		return nil
 	})
 }
 
 func (h *AutomatedRollbackHandler) HandleResetBreaker(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "reset_breaker", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		if err := middleware.VerifyPrincipalMatch(r, meta.TenantID); err != nil {
-			return failHandler(ctx, w, r, err, http.StatusForbidden)
+		tenant, ok := principalTenantOr401(w, r)
+		if !ok {
+			return nil
 		}
 		var in contracts.ResetBreakerInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
-		in.TenantID = meta.TenantID
+		if !middleware.BindPrincipalActor(w, r, &in.ApprovedBy) {
+			return nil
+		}
+		in.TenantID = tenant
 		in.ServiceName = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackFreezesPrefix), "/breaker:reset")
+		cur, gErr := h.svc.GetServiceFreeze(ctx, tenant, in.ServiceName)
+		if gErr != nil {
+			return failHandler(ctx, w, r, gErr, http.StatusNotFound)
+		}
+		if !middleware.RequireIfMatch(w, r, cur.Version) {
+			return nil
+		}
 		freeze, err := h.svc.ResetBreaker(ctx, in)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusNotFound)
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, freeze)
+		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, freeze, freeze.Version)
 		return nil
 	})
 }

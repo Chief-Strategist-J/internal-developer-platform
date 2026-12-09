@@ -1,0 +1,715 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: service-templates API'
+  version: 1.0.0
+paths:
+  /api/v1/service-templates:
+    get:
+      summary: List published service template versions
+      description: Lists service template versions for the tenant with opaque cursor pagination.
+      operationId: listServiceTemplates
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Service templates returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream or persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Publish a service template version
+      description: Validates signed tag, reviews, secret/path checks, fixtures, policy suite, and sandbox CI before registering ACTIVE.
+      operationId: publishServiceTemplate
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishTemplateRequest'
+      responses:
+        '201':
+          description: Template version published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Request validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Duplicate template version or conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Publishing gate rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream CI or persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/{id}:
+    get:
+      summary: Get service template version by ID
+      description: Retrieves a service template version record for the authenticated tenant.
+      operationId: getServiceTemplateById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Template version returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Template version not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/{id}:lifecycle:
+    post:
+      summary: Transition service template version lifecycle
+      description: Transitions a template version across DRAFT, ACTIVE, DEPRECATED, and YANKED with optimistic concurrency check.
+      operationId: transitionServiceTemplateLifecycle
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleTransitionRequest'
+      responses:
+        '200':
+          description: Template lifecycle transitioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error or missing expected version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal state transition or version conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Optimistic precondition version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/{id}:instantiate:
+    post:
+      summary: Instantiate a new service from a golden path template
+      description: Authorizes caller, validates parameters against injection/traversal, renders in sandbox, verifies policy/CI, creates repo, records lineage, and submits Workload API request.
+      operationId: instantiateServiceTemplate
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstantiateTemplateRequest'
+      responses:
+        '201':
+          description: Service scaffolded and Workload API request submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Request validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks permission for template or owner group
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Service name already exists or state conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Parameter validation, policy gate, or yanked template violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream SCM, CI, or Workload API unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/instantiations/{id}:
+    get:
+      summary: Get scaffold request status
+      description: Returns the current instantiation state and lineage reference for a scaffold request.
+      operationId: getScaffoldRequestById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Scaffold request returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Scaffold request not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/instantiations/{id}:workload-status:
+    post:
+      summary: Observe Workload API handoff status for scaffolded service
+      description: Advances SCAFFOLDED to FIRST_DEPLOY_READY when READY is observed, or to PENDING_ARCHIVE on rejection.
+      operationId: observeScaffoldWorkloadStatus
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkloadStatusUpdateRequest'
+      responses:
+        '200':
+          description: Scaffold state updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error or missing expected version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal instantiation state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Optimistic precondition version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/lineage:
+    get:
+      summary: List service template lineage records
+      description: Queries template provenance records across the tenant fleet with cursor pagination.
+      operationId: listServiceTemplateLineage
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Lineage records returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/{id}:upgrade-fleet:
+    post:
+      summary: Trigger 3-way template upgrade across fleet lineage
+      description: Re-renders old and target template versions with stored answers and opens non-destructive 3-way merge PRs.
+      operationId: triggerTemplateFleetUpgrade
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeFleetRequest'
+      responses:
+        '200':
+          description: Fleet upgrade batch initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Target template version not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Target template version is not ACTIVE or policy gate failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream SCM or persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/upgrades/{id}:
+    get:
+      summary: Get upgrade PR status
+      description: Retrieves the state, conflict list, and SLA deadline of a template upgrade PR.
+      operationId: getTemplateUpgradeById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Upgrade PR returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Upgrade PR not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/service-templates/upgrades/{id}:resolve:
+    post:
+      summary: Update upgrade PR check or resolution state
+      description: Transitions upgrade PR status through conflict resolution, CI/policy verification, merge, or off-path flagging.
+      operationId: resolveTemplateUpgrade
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveUpgradeRequest'
+      responses:
+        '200':
+          description: Upgrade PR status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error or missing expected version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal upgrade PR state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Optimistic precondition version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Persistence dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  schemas:
+    PublishTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [tenantId, templateId, name, runtime, variant, semver, commitSha, tagSignature, signedByKeyId, ownerGroup, allowedGroups, repoUrl, policySha, goldenPathEvidence]
+      properties:
+        tenantId: { type: string }
+        templateId: { type: string }
+        name: { type: string }
+        runtime: { type: string }
+        variant: { type: string, enum: [STATELESS, WORKER, BATCH, STATEFUL] }
+        semver: { type: string }
+        commitSha: { type: string }
+        tagSignature: { type: string }
+        signedByKeyId: { type: string }
+        reviewedByPlatform: { type: boolean }
+        reviewedBySecurity: { type: boolean }
+        ownerGroup: { type: string }
+        allowedGroups: { type: array, items: { type: string } }
+        repoUrl: { type: string }
+        policySha: { type: string }
+        secretScanClean: { type: boolean }
+        sandboxBuildPassed: { type: boolean }
+        goldenPathEvidence: { type: object }
+    LifecycleTransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [targetStatus, version]
+      properties:
+        targetStatus: { type: string, enum: [ACTIVE, DEPRECATED, YANKED] }
+        reason: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+    InstantiateTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [tenantId, serviceName, namespace, ownerGroup, costCenter, environment, imageRef, answers]
+      properties:
+        tenantId: { type: string }
+        serviceName: { type: string }
+        namespace: { type: string }
+        ownerGroup: { type: string }
+        costCenter: { type: string }
+        environment: { type: string }
+        imageRef: { type: string }
+        incidentTier: { type: string }
+        onCallPager: { type: string }
+        runbookUrl: { type: string }
+        answers:
+          type: array
+          items:
+            type: object
+            required: [key, value]
+            properties:
+              key: { type: string }
+              value: { type: string }
+    WorkloadStatusUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [observedReady, rejected, version]
+      properties:
+        observedReady: { type: boolean }
+        rejected: { type: boolean }
+        reason: { type: string }
+        version: { type: integer, format: int64, minimum: 1 }
+    UpgradeFleetRequest:
+      type: object
+      additionalProperties: false
+      required: [tenantId, class]
+      properties:
+        tenantId: { type: string }
+        class: { type: string, enum: [ROUTINE, SECURITY, POLICY_DRIVEN] }
+        cveId: { type: string }
+        policyPromoted: { type: boolean }
+        templateFixedPre: { type: boolean }
+    ResolveUpgradeRequest:
+      type: object
+      additionalProperties: false
+      required: [event, ciPassed, policyPassed, version]
+      properties:
+        event: { type: string }
+        ciPassed: { type: boolean }
+        policyPassed: { type: boolean }
+        version: { type: integer, format: int64, minimum: 1 }
+    PageMeta:
+      type: object
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+      required: [hasMore]
+    ResponseMeta:
+      type: object
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+          format: int64
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+      required: [traceId, requestId, correlationId, timestamp, executionTimeMs, apiVersion]
+    ProblemFieldError:
+      type: object
+      properties:
+        pointer:
+          type: string
+        detail:
+          type: string
+        rule:
+          type: string
+      required: [detail]
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        existing:
+          type: string
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProblemFieldError'
+      required: [type, title, status, detail, code, retryable, traceId]
+    GenericEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      required: [success, statusCode, data, meta]

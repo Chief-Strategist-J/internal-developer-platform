@@ -11,6 +11,13 @@
 | **ADR-005** | VPC-SC Dry-Run Soak Workflow, Atomic Postgres IPAM CIDRs, Sovereignty, & Regional KMS/GKE | `#140` (`73926fd`) | Accepted | Costly |
 | **ADR-006** | Adoption Quarantine Resume (`POST :re-audit`), GCS `.tfstate` Inspection, & Ordered DNS/IAP Teardown | `#140` (`73926fd`) | Accepted | Reversible |
 | **ADR-007** | Native Terraform HCL-JSON PR Generation, CMEK `backend "gcs"`, Saved `tfplan.binary` Hash Ledger, & Adopt Plan Guard | `#144` (`dccb618`) | Accepted | Costly |
+| **ADR-008** | Cloud Build Artifact Continuity, Create-Mode Dynamic Billing, Mandatory Retention, & Promotion/PAM Guards | `#150` | Accepted | Costly |
+| **ADR-009** | Versioned environment registry: classes, types, environments, `If-Match` on `PATCH` | `EM-01`..`EM-04` | Accepted (known gap: no DB-level version check) | Reversible |
+| **ADR-010** | Preview TTL clamp, extension limit, reaper loop and edge-first teardown | `P3-1`..`P3-4`, `EC-E11` | Accepted | Reversible |
+| **ADR-011** | Promotions: digest-only, plan-hash dual control, freeze and attestation gates, rollout outcome | `EM-14`, `EC-E19` | Accepted (known gaps: approver from body, rollout outcome from caller) | Costly |
+| **ADR-012** | Tenant isolation model: `app.current_tenant` GUC, FORCE RLS, tenant checks at the API | `DC-71`, `DC-72` | Accepted for the model; implementation has **known gaps**; fixes **Proposed** | Costly |
+| **ADR-013** | Transactional outbox and reaper-driven relay | `DM-14` | Accepted for the write side; relay behaviour has a **known gap** | Reversible |
+| **ADR-014** | Centralised configuration: `environment_management:` block and route templates in the ConfigMap | `ADR-002` | Accepted (known gap: ConfigMap and default file differ) | Reversible |
 
 ---
 
@@ -276,3 +283,97 @@ startAppWorkers [src/main.go] -> PreviewReaperLifecycle.Start(ctx) [environment-
   3. **Freeze Windows, `EnvImageSecurityBridge`, & Dual-Control PAM Approval:** `CreatePromotion` evaluates `EnvironmentClass.FreezeWindows` (`IsFreezeWindowActive`) and invokes `EnvImageSecurityBridge.VerifyArtifactForPromotion` (`src/app/bridges/env__imagesecurity.bridge.go`, 3s hop, fail-closed). `POST /v1/environments/{env_uid}/access/{id}:approve` enforces `ApproveAccessRequest` (`approver != requester`) prior to `RequestPAMGrant`.
 - **Consequences:** Static retirement, Cloud Build `tfplan` portability, create-mode billing assignment, promotion image attestation, and dual-control PAM approvals are enforced end-to-end across REST, Postgres, Cloud Build, and cross-feature bridges.
 
+
+
+---
+
+## Code-Verified Addendum (`2026-12-09`)
+
+ADR-009 to ADR-014 record decisions that exist in `src/features/environment-management` on `2026-12-09`, read from the code (service, rules, machine, lifecycle, router, migrations) and checked against the live `idp_db` schema `environment_management`. The table above now also lists ADR-008, which existed below but was missing from the index. Statements about behaviour the code does not have are marked **Planned** or **Known gap**.
+
+---
+
+## ADR-009: Versioned Environment Registry
+
+- **Status:** Accepted (`2026-12-09`)
+- **Context:** Environments must be created from governed templates (class and type), not from free-form input, and must be adoptable from existing projects.
+- **Decision:**
+  1. `env_classes` (folder, allowed regions, perimeter, approver roles, TTL max, freeze windows, tenant quota, state bucket, KMS keys per region) and `env_types` (class reference, `promotion_from`, gates, required APIs, `allow_emergency`) are upserted through `GET/POST/PATCH /v1/env-classes` and `/v1/env-types`. Both carry a `version` column.
+  2. `POST /v1/environments:plan` validates the request, the region subset of the class, data-class and region sovereignty, and allocates opaque project ids. `POST /v1/environments` runs the same plan, then checks tenant quota, requester role, retired project ids, adoption audit (adopt mode) or billing (create mode), persists the environment, allocates one CIDR per region and drives provisioning through the control-plane port.
+  3. Environment states: `REQUESTED`, `PENDING_APPROVAL`, `ADOPTING`, `ADOPTION_BLOCKED`, `PROVISIONING`, `READY`, `FAILED_NEEDS_HUMAN`, `TEARING_DOWN`, `RETIRING`, `RETIRED`, with edges enforced by `machines.TransitionEnvironmentState`.
+  4. `PATCH /v1/environments/{env_uid}` requires `If-Match: "<version>"`; a missing header returns `428`, a stale one `412`.
+- **Consequences:**
+  - Provisioning runs inside the `POST` request. A control-plane failure moves the environment to `FAILED_NEEDS_HUMAN` and the call still returns `202` with that state (no error status).
+  - With no control-plane adapter configured the environment stays `PROVISIONING` and is not advanced.
+  - **Known gap:** the `If-Match` comparison is done in the handler after a read; the save is an upsert (`version = EXCLUDED.version`) without a `WHERE version = ?` check, so two concurrent `PATCH` calls with the same `If-Match` can both succeed.
+  - **Known gap:** the settings `env_ready_static_seconds`, `env_ready_preview_seconds`, `adopt_sla_seconds` and `env_stuck_seconds` are loaded into configuration but no code reads them, so readiness and stuck-state SLAs are not enforced. No worker resumes an environment left in `PROVISIONING`.
+
+---
+
+## ADR-010: Preview TTL Clamp, Extension Limit, Reaper Loop, Edge-First Teardown
+
+- **Status:** Accepted (`2026-12-09`)
+- **Decision:**
+  1. `CreatePreview` clamps the requested TTL to the class `ttl_max_seconds` (a value of zero or less is rejected) and creates a one-region environment through the normal create path, then stores a preview with `reap_at`, namespace `preview-<pr_ref>` and DNS record `<pr_ref>.<app_ref>.preview.internal`.
+  2. `:extend` is allowed only while the new `reap_at` stays within `created_at + ttl_max`.
+  3. A preview in `TEARING_DOWN` blocks re-creation for the same `(tenant, app, pr)` until it is `RETIRED` (`409`).
+  4. `DeletePreview` (API or reaper) moves the preview to `TEARING_DOWN`, removes DNS/IAP edge resources first, then the Argo CD application and namespace workflow, then retires the environment with `retention_decision = ephemeral_destroy`. A failure aborts before the later steps unless the preview was already `FAILED_NEEDS_HUMAN`.
+  5. `PreviewReaperLifecycle` ticks every `reaper_interval_seconds` and runs, in order: reap expired previews, reap orphan `managed-by=idp-preview` namespaces, warn on expiring flows, expire elapsed flows, promote soaked flows, scan drift when `drift_interval_seconds` has passed, relay the outbox (50 per tick). One failing step does not stop the others; the first error is returned for logging.
+- **Consequences:** The reaper does not start (the lifecycle returns an error) when `drift_interval_seconds` is unset. Preview states reuse the environment state names; there is no separate preview state type.
+
+---
+
+## ADR-011: Promotions Are Digest-Only, Plan-Hash Dual Control, Gated
+
+- **Status:** Accepted (`2026-12-09`); approver identity is a known gap.
+- **Decision:**
+  1. `ValidatePromotionCreation` requires source and target to share tenant and app, a digest starting with `sha256:` (immutable digest only, no tags), and the source environment type to be in the target type's `promotion_from`.
+  2. Gates: an active freeze window (from the class `freeze_windows`) blocks unless `emergency` with an incident link and two distinct break-glass approvers; blocking vulnerabilities block non-emergency promotions; soak and attestation are checked against `promo_soak_seconds` (`ValidatePromotionSoakAndAttestation`), and `EnvImageSecurityBridge` verifies the digest for the target class unless emergency.
+  3. `:approve` requires `approver != requester`, `plan_hash` equal to the promotion's plan hash, and (when roles are configured) an allowed approver role. Approval opens a Terraform PR through the control plane before the state becomes `APPROVED`.
+  4. `:rollout` applies the saved plan through `ExecuteStepWithPlan` (hash-checked) or, on failure, an automated rollback step; the state ends `COMPLETED` (`HEALTHY`) or `REJECTED` (`ROLLED_BACK`).
+  5. Promotion states: `PENDING_APPROVAL`, `APPROVED`, `ROLLING_OUT`, `COMPLETED`, `REJECTED`.
+- **Consequences / Known gaps:**
+  - `approver`, `approver_role` and `requester` are fields of the request body, not the authenticated principal, so "approver differs from requester" compares two claimed strings.
+  - The rollout outcome (`failed`) is a boolean in the request body; the service does not observe Argo CD health itself. `ROLLING_OUT` is checked but never persisted (the state jumps to `COMPLETED` or `REJECTED` inside one call).
+  - If persisting the promotion fails after the PR was opened, the PR is orphaned (no compensation).
+  - `soak_seconds`, `attestation_valid` and `vuln_blocking_count` are caller-supplied unless the image-security bridge is wired; the bridge is wired in `src/main.go`.
+
+---
+
+## ADR-012: Tenant Isolation Model and Its Gaps
+
+- **Status:** Model Accepted; fixes **Proposed**
+- **Decision (in code):**
+  1. Tenant-scoped repository calls (`ListEnvironments`, quota counts, preview-by-key, CIDR allocation, project onboarding) run in a transaction that executes `set_config('app.current_tenant', <tenant>, true)`. RLS is enabled and forced on the tenant tables.
+  2. REST handlers that carry a tenant in the body or query (`environments` create, list, `plan`, `previews` create, `projects:initialize`) call `VerifyPrincipalMatch`, which rejects a body tenant different from the verified credential.
+- **In-progress change observed while writing (uncommitted):** `PostgresRegistryAdapter.scoped` now requires a tenant or platform scope from the request context (`db.ScopeFromContext`), returns not found when a tenant-scoped caller names another tenant's entity, opens the transaction through `db.BeginFeatureTx` (which sets `app.current_tenant_id`, not `app.current_tenant`), and id lookups gain an `AND ($2 = '' OR tenant_ref = $2)` filter; the list query is split into a tenant query and a list-all query. At the time of the last check no non-test code called `db.WithTenantScope` or `db.WithPlatformScope`, no migration changed the live policies, and the live policies still read `app.current_tenant` and still carry the empty-string bypass. Treat the gaps below as open until the scope is wired in the request path and a migration aligns the policies; update this section when that lands.
+- **Verified gaps (code and live database):**
+  1. **Id-only handlers have no tenant check.** `GET/PATCH /v1/environments/{env_uid}`, `:retire`, `:re-audit`, `:terraform`, `:verify`, `:render-config`, `:drift`, `:plan-check`, `/audit`, `/promotions`, `/access-requests`, `/access`, `GET/DELETE /v1/previews/{id}`, `:extend`, `GET /v1/flows/{id}`, `:approve`, `:revoke`, `GET /v1/promotions/{id}`, `:approve`, `:rollout` look up by id with `p.db` directly (no tenant transaction) and never compare the record's tenant with the caller. Only `:download-config` checks the bundle's tenant. The `env_uid` is an opaque id, which limits guessing but is not an authorisation check.
+  2. **Empty tenant lists everything.** `GET /v1/environments` passes `tenant` from the query string; `VerifyPrincipalMatch` accepts an empty value, and the SQL is `WHERE ($1 = '' OR tenant_ref = $1)`, so omitting `?tenant=` returns every tenant's environments. `GET /v1/flows?env=` has no tenant argument.
+  3. **RLS empty-string bypass on five tables.** The live policies on `access_requests`, `cross_env_flows`, `operation_ledger`, `outbox` and `promotions` are `tenant_ref = current_setting('app.current_tenant', true) OR current_setting('app.current_tenant', true) = ''`. An unset or empty GUC therefore matches every row. (`environments`, `ephemeral_previews`, `tenant_projects` and `project_onboarding_transitions` use strict equality.)
+  4. **`cidr_allocations` GUC mismatch.** Its policy reads `app.current_tenant_id` while the repository sets `app.current_tenant`, so the policy never sees the tenant the code set; the table only works because the connection role bypasses RLS or because the GUC is unset (verify per environment).
+  5. The development database role `postgres` is a superuser with `BYPASSRLS`, so RLS is not exercised in local runs; the service role used in production must not carry that attribute (not verified here).
+- **Proposed fix:** make every id-only service method load the record, compare `tenant_ref` with the verified principal tenant and return not found on mismatch; reject an empty tenant on list; replace `OR ... = ''` with strict equality (platform scope via an explicit `app.statement_scope = 'platform'` as the rollback feature does); unify the GUC name to `app.current_tenant_id` or change the policy to `app.current_tenant`; run id lookups inside the tenant transaction.
+- **Consequences:** Until fixed, a caller with `infrastructure` read or write permission and a valid `env_uid`, flow id, promotion id or preview id from another tenant can read or change it, subject only to RBAC.
+
+---
+
+## ADR-013: Transactional Outbox and Reaper-Driven Relay
+
+- **Status:** Write side Accepted; relay **Known gap**
+- **Decision:** Registry events (`environment.provisioned`, `environment.retired`, `flow.promoted`, `flow.revoked`, `flow.expired`, `flow.dry_run_violation_revoked`, `preview.reaped`, `promotion.approved`, `promotion.rollout`, `terraform.plan_blocked`, `terraform.drift_detected`, all prefixed `environment-management.` and suffixed `.v1`) are appended to `environment_management.outbox` with `tenant_ref`, aggregate type/id/version, schema version, headers and payload. `RelayOutboxEvents(limit 50)` runs on every reaper tick: for each pending row it calls `ControlPlanePort.PublishAlertEvent`, then `MarkOutboxPublished`.
+- **Known gaps:**
+  1. When no control-plane adapter is configured (`controlPlane == nil`) the relay skips the publisher and still marks the row `published_at`, so events are recorded as delivered without being sent.
+  2. A publish error returns immediately; the failing row is retried first on the next tick and blocks every later row (head-of-line blocking). There is no attempt counter or dead-letter state.
+  3. Flow events are written with an empty tenant (`emitTypedRegistryEvent(ctx, s, "", ...)`); the outbox RLS policy accepts an empty tenant, but tenant-based routing of those events is not possible.
+  4. Of these event types `context.yml` declares only part (for example `drift.detected` is declared there but the code emits `terraform.drift_detected`); the AsyncAPI document and `problem-types.yaml` carry no `environment-management` entries.
+
+---
+
+## ADR-014: Centralised Configuration and Route Templates
+
+- **Status:** Accepted (`2026-12-09`)
+- **Decision:** All timings, base URLs, git provider choice and failure mode live under `environment_management:` (`config/default.yaml`, `EnvironmentManagementConfig`). The ConfigMap `internal-developer-platform-config` embeds a `default.yaml` with the same block and the `endpoints.external.environment_management` route templates (paths and suffixes such as `:retire`, `:re-audit`, `:download-config`) and `external.environment_management` GCP and Git path templates. `control_plane_fail_mode` is `fail_503` (adapters answer `503` when a base URL is unset) or `fail_boot` (module construction fails when required URLs are missing).
+- **Consequences:**
+  - **Known gap:** the ConfigMap block is a subset of `config/default.yaml` (no `env_ready_*`, `adopt_sla_seconds`, `env_stuck_seconds`, the per-API `*_base_url` keys) (about 40 keys, including the per-API `*_base_url` entries and `github_owner`, `github_repo`, `gitlab_project_id`, `wif_audience`); the values it does carry match the default file (an earlier `promo_soak_seconds: 0` was corrected to `300` while this ADR was written). A deployment using only the ConfigMap therefore has unset URLs where local tests have defaults.
+  - Several routes are not in the OpenAPI document: `POST /v1/environments/bootstrap:gcp`, `POST /v1/environments/{env_uid}:re-audit`, `GET /v1/environments/{env_uid}:download-config`, `GET /v1/flows/{id}`.

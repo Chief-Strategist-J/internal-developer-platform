@@ -213,6 +213,7 @@ type Promotion struct {
 type AccessRequest struct {
 	ID              string           `json:"id"`
 	EnvUID          string           `json:"env_uid"`
+	TenantRef       string           `json:"tenant_ref,omitempty"`
 	Requester       string           `json:"requester"`
 	Approver        string           `json:"approver,omitempty"`
 	ApprovedAt      *time.Time       `json:"approved_at,omitempty"`
