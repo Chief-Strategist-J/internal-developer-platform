@@ -68,6 +68,17 @@ func problemDetail(code string, err error) string {
 	return err.Error()
 }
 
+func safeDetail(status int, code string, err error) string {
+	if status >= http.StatusInternalServerError && code != constants.ErrCodeDependencyUnavailable {
+		return "internal server error"
+	}
+	return problemDetail(code, err)
+}
+
+func bindPrincipalActor(w http.ResponseWriter, r *http.Request, field *string) bool {
+	return middleware.BindPrincipalActor(w, r, field)
+}
+
 func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code := mapStatusAndCode(err, http.StatusBadRequest)
 	middleware.WriteProblem(w, r, status, code, problemDetail(code, err))

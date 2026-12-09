@@ -226,6 +226,7 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 
 	lc := lifecycle.NewPreviewReaperLifecycle(regSvc, 50*time.Millisecond)
 	require.Equal(t, "preview-reaper", lc.Name())
+	lc.SetDriftInterval(time.Minute)
 	require.NoError(t, lc.Start(ctx))
 	require.True(t, lc.Ready())
 	require.NoError(t, lc.Stop(ctx))
