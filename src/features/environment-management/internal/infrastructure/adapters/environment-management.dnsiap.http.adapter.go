@@ -3,11 +3,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PERIMETER SOAK, KMS/GKE REGIONAL, GCS STATE 
 
  1. Role:
     - Implements Part B production GCP calls on ControlPlaneHTTPAdapter:
-      (a) VPC-SC Dry-Run Soak staging + Cloud Logging violation queries (EM-13, EC-E12).
-      (b) Cloud Build plan-hash verified apply execution (EM-18).
-      (c) GCS bucket object prefix scan for pre-existing Terraform state (Q-16).
-      (d) Regional Cloud KMS CMEK key + private GKE cluster creation (EC-E05).
-      (e) Ordered Cloud DNS record + IAP binding deletion for preview teardown (business-logic L621).
+    (a) VPC-SC Dry-Run Soak staging + Cloud Logging violation queries (EM-13, EC-E12).
+    (b) Cloud Build plan-hash verified apply execution (EM-18).
+    (c) GCS bucket object prefix scan for pre-existing Terraform state (Q-16).
+    (d) Regional Cloud KMS CMEK key + private GKE cluster creation (EC-E05).
+    (e) Ordered Cloud DNS record + IAP binding deletion for preview teardown (business-logic L621).
  2. Invariants:
     - All paths resolved from config/endpoints.yaml (zero hardcoded URLs/paths).
     - Zero inline comments below this header; <= 30 lines per function; <= 5 parameters.
@@ -225,8 +225,8 @@ type kmsKeyCreateReq struct {
 
 type gkeClusterCreateReq struct {
 	Cluster struct {
-		Name                 string `json:"name"`
-		Subnetwork           string `json:"subnetwork"`
+		Name                   string `json:"name"`
+		Subnetwork             string `json:"subnetwork"`
 		WorkloadIdentityConfig *struct {
 			WorkloadPool string `json:"workloadPool"`
 		} `json:"workloadIdentityConfig"`
@@ -292,11 +292,32 @@ func buildPrivateGKEReq(projectID, region, envUID, subnetCIDR string) gkeCluster
 	return req
 }
 
+const (
+	cloudDNSProjectConfigKey = "environment_management.cloud_dns_project_id"
+	cloudDNSZoneConfigKey    = "environment_management.cloud_dns_zone"
+)
+
+func missingDNSTeardownConfig(project, zone string) []string {
+	var missing []string
+	if project == "" {
+		missing = append(missing, cloudDNSProjectConfigKey)
+	}
+	if zone == "" {
+		missing = append(missing, cloudDNSZoneConfigKey)
+	}
+	return missing
+}
+
+func dnsTeardownConfigMessage(missing []string) string {
+	return "DNS-first preview teardown cannot run: set " + strings.Join(missing, " and ") +
+		" to the Cloud DNS project and managed zone that hold the preview records; teardown stays fail-closed so DNS records are never orphaned"
+}
+
 func (a *ControlPlaneHTTPAdapter) CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error {
 	dnsProj := strings.TrimSpace(a.cfg.CloudDNSProjectID)
 	dnsZone := strings.TrimSpace(a.cfg.CloudDNSZone)
-	if dnsProj == "" || dnsZone == "" {
-		return errors.NewDownstreamUnavailableError("cloud_dns_project_id and cloud_dns_zone required for DNS-first preview teardown")
+	if missing := missingDNSTeardownConfig(dnsProj, dnsZone); len(missing) > 0 {
+		return errors.NewDownstreamUnavailableError(dnsTeardownConfigMessage(missing))
 	}
 	dnsPath, err := resolveConfiguredEndpoint(a.cfg.Endpoints, constants.ExtEndpointKeyGCPCloudDNSRRSetDelete, dnsProj, dnsZone, preview.DNSRecord+".")
 	if err != nil {
