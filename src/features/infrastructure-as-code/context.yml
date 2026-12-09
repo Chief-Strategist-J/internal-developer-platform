@@ -1,2 +1,780 @@
 feature: infrastructure-as-code
+type: backend
+schema: infrastructure_as_code
+owners: "@platform-core"
+status: active
 mode: stateless_hexagonal
+provides:
+  - infrastructure-as-code
+exposes: []
+asks:
+  - capability: authz
+    reason: "Authorizes every /api/v1/iac endpoint through RBAC middleware; approver roles are read from the verified principal"
+    fallback: fail-closed
+events:
+  produces:
+    - iac.run.requested.v1
+    - iac.run.transitioned.v1
+    - iac.alert.page-security.v1
+    - iac.alert.page-platform.v1
+    - iac.settings.updated.v1
+    - iac.drift.detected.v1
+    - iac.savings.accepted.v1
+  consumes: []
+projections: []
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: engine
+    adapters: [runner-http, fake]
+  - name: pricing
+    adapters: [catalog, fake]
+  - name: scm
+    adapters: [fake]
+  - name: state
+    adapters: [fake]
+  - name: publisher
+    adapters: [webhook, fake]
+roles:
+  - rules
+  - machine
+  - workflow
+  - queries
+lifecycles:
+  - name: runner
+    roles: [api, worker]
+  - name: outbox-relay
+    roles: [api, worker]
+ingress:
+  rest: contracts/openapi/infrastructure-as-code/v1/openapi.yaml
+tiers: [rules, machine, workflow]
+deviations:
+  - rule: F-04
+    reason: "ports role is one file for six ports (as in automated-rollback); split per target when a port gains a second real adapter"
+waivers: []
+
+entities:
+  - entity: runs
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: ledger
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: runs
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: requester_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: cloud
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: stack_key
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'REQUESTED'"
+        normalize: upper_trim
+        constraints: [iac_runs_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(256)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: request_hash
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: doc
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_runs_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [iac_runs_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_runs_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_runs_pkey]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "A run applies only the approved plan: apply is reachable solely from APPROVED with approvals bound to the plan hash (IAC-07)"
+        enforced_by: iac_runs_status_ck
+      - text: "Requester, tenant and idempotency key never change after creation"
+        enforced_by: trg_iac_runs_immutable
+  - entity: stacks
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: stacks
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_stacks_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_stacks_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: cloud
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [iac_stacks_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'ACTIVE'"
+        normalize: upper_trim
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: lock_run_id
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: locked_at
+        type: timestamptz
+        null: no
+        default: "epoch"
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: state_hash
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: lineage
+        type: varchar(256)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: resource_count
+        type: integer
+        null: no
+        default: 0
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: serial
+        type: bigint
+        null: no
+        default: 0
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: last_drift_at
+        type: timestamptz
+        null: no
+        default: "epoch"
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [iac_stacks_pkey]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One stack never spans clouds, tenants or environment classes and runs one change at a time (IAC-05, EC-C05)"
+        enforced_by: iac_stacks_pkey
+      - text: "A frozen stack accepts no new run until investigated (EC-C06)"
+        enforced_by: iac_stacks_status_ck
+  - entity: resources
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: resources
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: stack_key
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: cloud
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: env
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: module
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: data_bearing
+        type: boolean
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: monthly
+        type: numeric(14,2)
+        null: no
+        default: 0
+        normalize: none
+        constraints: [iac_resources_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'ACTIVE'"
+        normalize: upper_trim
+        constraints: [iac_resources_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: [iac_resources_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: doc
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_resources_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [iac_resources_pkey]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Inventory comes from verified runs only; data-bearing resources never auto-expire (IAC-01)"
+        enforced_by: iac_resources_status_ck
+  - entity: tenant_settings
+    owner_feature: infrastructure-as-code
+    criticality: standard
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: tenant_settings
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_tenant_settings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_tenant_settings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: budget_usd
+        type: numeric(14,2)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_tenant_settings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: change_threshold_usd
+        type: numeric(14,2)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_tenant_settings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: updated_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_tenant_settings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_tenant_settings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [iac_tenant_settings_pkey]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Settings are versioned and audited; every write emits an outbox event (IAC-09)"
+        enforced_by: iac_settings_version_ck
+  - entity: savings
+    owner_feature: infrastructure-as-code
+    criticality: standard
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: savings
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_savings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_savings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_savings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: resource_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_savings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'OPEN'"
+        normalize: upper_trim
+        constraints: [iac_savings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: doc
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_savings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 0
+        normalize: none
+        constraints: [iac_savings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_savings_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Savings never remove encryption, backups, HA or data; acceptance becomes a normal run (IAC-14)"
+        enforced_by: iac_savings_status_ck
+  - entity: drift_findings
+    owner_feature: infrastructure-as-code
+    criticality: standard
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: drift_findings
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_drift_findings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_drift_findings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_drift_findings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: stack_key
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_drift_findings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'OPEN'"
+        normalize: upper_trim
+        constraints: [iac_drift_findings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: doc
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_drift_findings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 0
+        normalize: none
+        constraints: [iac_drift_findings_pkey]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_drift_findings_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every drift finding is classified before anything is changed; data-bearing drift is never auto-reverted"
+        enforced_by: iac_drift_status_ck
+  - entity: state_versions
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: ledger
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: state_versions
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: run_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: stack_key
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: state_hash
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: lineage
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: serial
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: resource_count
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_state_versions_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every state version hash is recorded with its run id (IAC-02)"
+        enforced_by: iac_state_versions_count_ck
+  - entity: outbox
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: ledger
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: outbox
+    fields:
+      - name: id
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [iac_outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: [iac_outbox_pkey]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "An event is written in the same transaction as its state change and marked published only after a publisher accepted it (G-09)"
+        enforced_by: iac_outbox_type_ck

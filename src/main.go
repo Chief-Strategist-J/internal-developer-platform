@@ -30,6 +30,7 @@ import (
 	healthchecks "internal-developer-platform/src/features/health-checks"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
 	imagesecurity "internal-developer-platform/src/features/image-security"
+	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
@@ -58,6 +59,7 @@ type AppServices struct {
 	SelfServiceModule          *selfserviceprovisioning.SelfServiceProvisioningModule
 	AutoscalingModule          *autoscaling.AutoscalingModule
 	AutomatedRollbackModule    *automatedrollback.AutomatedRollbackModule
+	InfrastructureAsCodeModule *infrastructureascode.InfrastructureAsCodeModule
 	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
 	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
@@ -114,6 +116,9 @@ func buildAppServices(deps chassis.Dependencies) (*AppServices, error) {
 	buildCoreDomainModules(deps, resConfig, rbacMW, idempMW, out)
 	buildDeliveryModules(deps, resConfig, rbacMW, idempMW, out)
 	buildOrchestratorModule(deps, resConfig, rbacMW, idempMW, out)
+	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
+		DB: deps.DB, Config: deps.Config, ResilienceCfg: resConfig, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
 	out.Registry = buildModuleRegistry(out)
 	return out, nil
 }
@@ -192,6 +197,7 @@ func buildModuleRegistry(s *AppServices) *app.Registry {
 		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.OrchestratorModule,
+		s.InfrastructureAsCodeModule,
 	)
 }
 
@@ -212,6 +218,7 @@ func registerAppAPIRoutes(mux *http.ServeMux, s *AppServices) {
 	s.DeploymentStrategiesModule.RegisterRoutes(mux)
 	s.EnvironmentMgmtModule.RegisterRoutes(mux)
 	s.OrchestratorModule.RegisterRoutes(mux)
+	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 

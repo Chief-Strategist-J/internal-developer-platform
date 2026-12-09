@@ -34,20 +34,21 @@ ON CONFLICT (tenant_id) DO NOTHING;`
 INSERT INTO automated_rollback.rollback_events (
     tenant_id, id, public_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
     reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-    correlation_id, version, created_at, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);`
+    correlation_id, version, created_at, updated_at,
+    page_outcome, outcome, stable_at, git_synced_at, outcome_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23);`
 
 	QueryGetRollbackByPublicID = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1 AND public_id = $2;`
 
 	QueryListRollbacksByTenant = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1
 ORDER BY created_at DESC, id DESC;`
@@ -59,6 +60,11 @@ SET status = $1,
     argocd_synced_sha = $3,
     quarantined_pod = $4,
     forensic_bundle_ref = $5,
+    page_outcome = $9,
+    outcome = $10,
+    stable_at = $11,
+    git_synced_at = $12,
+    outcome_at = $13,
     version = version + 1,
     updated_at = NOW()
 WHERE tenant_id = $6 AND id = $7 AND version = $8;`

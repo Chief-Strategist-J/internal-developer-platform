@@ -45,7 +45,7 @@ var allowedTransitions = map[contracts.RollbackStatus][]contracts.RollbackStatus
 
 func CanTransition(from, to contracts.RollbackStatus) bool {
 	if from == to {
-		return true
+		return !from.IsTerminal()
 	}
 	for _, candidate := range allowedTransitions[from] {
 		if candidate == to {

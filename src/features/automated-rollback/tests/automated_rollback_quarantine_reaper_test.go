@@ -93,8 +93,15 @@ func TestK8sForensicPodAdapter_ListsAndDeletesQuarantinedPodWithItsPolicy(t *tes
 	if err != nil || len(listed) != 1 || listed[0].Name != "p-canary-a" || listed[0].RolloutID != "r1" || listed[0].ExpiresAt.IsZero() {
 		t.Fatalf("only the quarantined pod, with its rollout and expiry, must be listed: %+v err=%v", listed, err)
 	}
+	policies, _ := kube.NetworkingV1().NetworkPolicies("ns").List(ctx, metav1.ListOptions{})
+	if len(policies.Items) != 1 || len(policies.Items[0].Spec.Ingress) != 0 || len(policies.Items[0].Spec.Egress) != 0 {
+		t.Fatalf("exactly one deny-all policy must be applied on quarantine: %+v", policies.Items)
+	}
 	if err := a.DeleteQuarantinedPod(ctx, "p-canary-a"); err != nil {
 		t.Fatalf("delete: %v", err)
+	}
+	if left, _ := kube.NetworkingV1().NetworkPolicies("ns").List(ctx, metav1.ListOptions{}); len(left.Items) != 0 {
+		t.Fatalf("reaper must remove the deny-all policy with the pod: %+v", left.Items)
 	}
 	if _, gErr := kube.CoreV1().Pods("ns").Get(ctx, "p-canary-a", metav1.GetOptions{}); gErr == nil {
 		t.Fatal("quarantined pod must be gone")

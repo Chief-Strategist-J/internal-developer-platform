@@ -32,3 +32,17 @@ END $$;
 
 REVOKE ALL ON SCHEMA platform FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA platform TO svc_platform;
+
+-- Non-bypass application login role: RLS applies (NOSUPERUSER NOBYPASSRLS); features reach their schema via SET LOCAL ROLE svc_*.
+-- The password is provisioned out-of-band (ALTER ROLE idp_app PASSWORD ...) and injected through the DATABASE_URL secret; never committed.
+DO $$
+DECLARE
+    role_name TEXT;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'idp_app') THEN
+        CREATE ROLE idp_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+    END IF;
+    FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'svc\_%' LOOP
+        EXECUTE format('GRANT %I TO idp_app', role_name);
+    END LOOP;
+END $$;

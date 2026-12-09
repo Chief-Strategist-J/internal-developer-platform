@@ -52,7 +52,7 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrPromotionAttestFail):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
-	writeProblem(w, r, status, code, problemDetail(code, err))
+	writeProblem(w, r, status, code, safeDetail(status, code, err))
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *http.Request) {
@@ -159,8 +159,8 @@ func (h *EnvironmentRegistryHandler) HandleEnvironments(w http.ResponseWriter, r
 }
 
 func (h *EnvironmentRegistryHandler) handleListEnvironments(w http.ResponseWriter, r *http.Request) {
-	tenant := r.URL.Query().Get("tenant")
-	if err := verifyPrincipalMatch(r, tenant); err != nil {
+	tenant, _ := middleware.PrincipalTenant(r)
+	if err := verifyPrincipalMatch(r, r.URL.Query().Get("tenant")); err != nil {
 		writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
 		return
 	}
@@ -461,6 +461,9 @@ func (h *EnvironmentRegistryHandler) handleCreatePromo(w http.ResponseWriter, r 
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Requester) {
+		return
+	}
 	promo, err := h.svc.CreatePromotion(r.Context(), envUID, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
@@ -475,6 +478,9 @@ func (h *EnvironmentRegistryHandler) handleCreateAccess(w http.ResponseWriter, r
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Requester) {
+		return
+	}
 	grant, err := h.svc.CreateAccessRequest(r.Context(), envUID, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
@@ -487,6 +493,9 @@ func (h *EnvironmentRegistryHandler) handleApproveAccess(w http.ResponseWriter, 
 	var req contracts.ApproveAccessRequest
 	if st, code, err := decodeStrictJSON(r, &req); err != nil {
 		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
 		return
 	}
 	grant, err := h.svc.ApproveAccessRequest(r.Context(), grantID, req)
@@ -699,6 +708,9 @@ func (h *EnvironmentRegistryHandler) handleApproveFlow(w http.ResponseWriter, r 
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
+		return
+	}
 	flow, err := h.svc.ApproveFlow(r.Context(), id, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusNotFound)
@@ -733,6 +745,9 @@ func (h *EnvironmentRegistryHandler) handleApprovePromotion(w http.ResponseWrite
 	var req contracts.ApprovePromotionRequest
 	if st, code, err := decodeStrictJSON(r, &req); err != nil {
 		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
 		return
 	}
 	promo, err := h.svc.ApprovePromotion(r.Context(), id, req)

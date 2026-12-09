@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT REST ROUTER (V.3 role
 
  1. Role:
     - Mounts /api/v1/projects* and /v1/{env-classes,env-types,environments,previews,flows,promotions}
-      with method-aware RBAC (Read vs Write) and IdempotencyMiddleware on unsafe mutations.
+    with method-aware RBAC (Read vs Write) and IdempotencyMiddleware on unsafe mutations.
  2. Invariants:
     - Zero business logic; zero inline comments below this header; <= 30 lines per function.
 */
@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"strings"
 
+	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -82,22 +84,26 @@ func (r *EnvironmentManagementRouter) methodSplit(next http.HandlerFunc) http.Ha
 }
 
 func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc(r.routePath("projects_initialize", constants.EndpointProjectsInitialize), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleInitializeProject))))
-	mux.HandleFunc(r.routePath("projects", constants.EndpointProjects), r.guardMethod(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleListProjects)))
+	mux.HandleFunc(r.routePath("projects_initialize", constants.EndpointProjectsInitialize), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(instrument.TracedHandler(contracts.SpanHandlerRequest, r.handler.HandleInitializeProject)))))
+	mux.HandleFunc(r.routePath("projects", constants.EndpointProjects), r.guardMethod(http.MethodGet, r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerRequest, r.handler.HandleListProjects))))
 	if r.regHandler == nil {
 		return
 	}
 	mux.HandleFunc(r.routePath("env_classes", constants.EndpointEnvClasses), r.methodSplit(r.regHandler.HandleEnvClasses))
 	mux.HandleFunc(r.routePath("env_types", constants.EndpointEnvTypes), r.methodSplit(r.regHandler.HandleEnvTypes))
-	mux.HandleFunc(r.routePath("environments_plan", constants.EndpointEnvironmentsPlan), r.guard(authz.ActionRead, r.regHandler.HandlePlanEnvironment))
-	mux.HandleFunc(r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandleBootstrapGCP))))
-	mux.HandleFunc(r.routePath("environments", constants.EndpointEnvironments), r.methodSplit(r.regHandler.HandleEnvironments))
-	mux.HandleFunc(r.routePath("environments_prefix", constants.EndpointEnvironmentsPrefix), r.methodSplit(r.regHandler.HandleEnvironmentByID))
-	mux.HandleFunc(r.routePath("previews", constants.EndpointPreviews), r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandlePreviews)))
-	mux.HandleFunc(r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), r.methodSplit(r.regHandler.HandlePreviewByID))
-	mux.HandleFunc(r.routePath("flows", constants.EndpointFlows), r.methodSplit(r.regHandler.HandleFlows))
-	mux.HandleFunc(r.routePath("flows_prefix", constants.EndpointFlowsPrefix), r.methodSplit(r.regHandler.HandleFlowByID))
-	mux.HandleFunc(r.routePath("promotions_prefix", constants.EndpointPromotionsPrefix), r.methodSplit(r.regHandler.HandlePromotionByID))
+	mux.HandleFunc(r.routePath("environments_plan", constants.EndpointEnvironmentsPlan), r.guard(authz.ActionRead, r.scoped(r.regHandler.HandlePlanEnvironment)))
+	mux.HandleFunc(r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.scoped(r.regHandler.HandleBootstrapGCP)))))
+	mux.HandleFunc(r.routePath("environments", constants.EndpointEnvironments), r.methodSplit(r.scoped(r.regHandler.HandleEnvironments)))
+	mux.HandleFunc(r.routePath("environments_prefix", constants.EndpointEnvironmentsPrefix), r.methodSplit(r.scoped(r.regHandler.HandleEnvironmentByID)))
+	mux.HandleFunc(r.routePath("previews", constants.EndpointPreviews), r.guard(authz.ActionWrite, r.wrapUnsafe(r.scoped(r.regHandler.HandlePreviews))))
+	mux.HandleFunc(r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), r.methodSplit(r.scoped(r.regHandler.HandlePreviewByID)))
+	mux.HandleFunc(r.routePath("flows", constants.EndpointFlows), r.methodSplit(r.scoped(r.regHandler.HandleFlows)))
+	mux.HandleFunc(r.routePath("flows_prefix", constants.EndpointFlowsPrefix), r.methodSplit(r.scoped(r.regHandler.HandleFlowByID)))
+	mux.HandleFunc(r.routePath("promotions_prefix", constants.EndpointPromotionsPrefix), r.methodSplit(r.scoped(r.regHandler.HandlePromotionByID)))
+}
+
+func (r *EnvironmentManagementRouter) scoped(next http.HandlerFunc) http.HandlerFunc {
+	return middleware.RequireTenantScope(instrument.TracedHandler(contracts.SpanHandlerRequest, next))
 }
 
 func (r *EnvironmentManagementRouter) guardMethod(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -125,23 +131,26 @@ func (r *EnvironmentManagementRouter) registryKernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
+		{Method: http.MethodPatch, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPlan, Handler: http.HandlerFunc(r.regHandler.HandlePlanEnvironment)},
-		{Method: http.MethodPost, Pattern: r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), Handler: http.HandlerFunc(r.regHandler.HandleBootstrapGCP)},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.regHandler.HandleEnvironments)},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.regHandler.HandleEnvironments)},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.regHandler.HandleEnvironmentByID)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.regHandler.HandleEnvironmentByID)},
-		{Method: http.MethodPost, Pattern: r.routePath("previews", constants.EndpointPreviews), Handler: http.HandlerFunc(r.regHandler.HandlePreviews)},
-		{Method: http.MethodGet, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.regHandler.HandlePreviewByID)},
-		{Method: http.MethodPost, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.regHandler.HandlePreviewByID)},
-		{Method: http.MethodDelete, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.regHandler.HandlePreviewByID)},
-		{Method: http.MethodGet, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.regHandler.HandleFlows)},
-		{Method: http.MethodPost, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.regHandler.HandleFlows)},
-		{Method: http.MethodGet, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.regHandler.HandleFlowByID)},
-		{Method: http.MethodPost, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.regHandler.HandleFlowByID)},
-		{Method: http.MethodGet, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.regHandler.HandlePromotionByID)},
-		{Method: http.MethodPost, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.regHandler.HandlePromotionByID)},
+		{Method: http.MethodPatch, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
+		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPlan, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePlanEnvironment))},
+		{Method: http.MethodPost, Pattern: r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleBootstrapGCP))},
+		{Method: http.MethodGet, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironments))},
+		{Method: http.MethodPost, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironments))},
+		{Method: http.MethodGet, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
+		{Method: http.MethodPatch, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
+		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
+		{Method: http.MethodPost, Pattern: r.routePath("previews", constants.EndpointPreviews), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviews))},
+		{Method: http.MethodGet, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
+		{Method: http.MethodPost, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
+		{Method: http.MethodDelete, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
+		{Method: http.MethodGet, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlows))},
+		{Method: http.MethodPost, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlows))},
+		{Method: http.MethodGet, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlowByID))},
+		{Method: http.MethodPost, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlowByID))},
+		{Method: http.MethodGet, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
+		{Method: http.MethodPost, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
 	}
 }

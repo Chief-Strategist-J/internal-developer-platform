@@ -1,0 +1,16 @@
+topics:
+  - name: iac.run.v1
+    events: [iac.run.requested.v1, iac.run.transitioned.v1]
+    key: aggregateId
+    partitions: 6
+    retention: 7d
+  - name: iac.alert.v1
+    events: [iac.alert.page-security.v1, iac.alert.page-platform.v1]
+    key: tenantId
+    partitions: 3
+    retention: 14d
+  - name: iac.governance.v1
+    events: [iac.settings.updated.v1, iac.drift.detected.v1, iac.savings.accepted.v1]
+    key: tenantId
+    partitions: 3
+    retention: 30d

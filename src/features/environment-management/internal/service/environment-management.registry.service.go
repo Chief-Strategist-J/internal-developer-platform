@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/domain/machines"
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
@@ -518,7 +520,11 @@ func (s *EnvironmentRegistryService) emitEvent(ctx context.Context, tenant strin
 	ev.Payload = string(rawPayload)
 	ev.Headers = map[string]string{"tenant_id": tenant}
 	ev.OccurredAt = s.clock.Now()
-	return s.repo.AppendOutbox(ctx, ev)
+	return instrument.Span(ctx, contracts.SpanOutboxAppend, func(octx context.Context) error {
+		instrument.InjectMap(octx, ev.Headers)
+		instrument.AddEvent(octx, contracts.EventOutboxAppended, attribute.String(contracts.AttrEventType, ev.EventType), attribute.String(contracts.AttrEventID, ev.ID))
+		return s.repo.AppendOutbox(octx, ev)
+	})
 }
 
 func emitTypedRegistryEvent[T any](ctx context.Context, s *EnvironmentRegistryService, tenant string, ev contracts.OutboxEvent, payload T) error {
@@ -915,14 +921,14 @@ func (s *EnvironmentRegistryService) CreateFlow(ctx context.Context, req contrac
 		if err := contracts.ValidateCreateFlowRequest(req); err != nil {
 			return contracts.CrossEnvFlow{}, err
 		}
-		srcClass, tgtClass, err := s.resolveFlowClasses(ctx, req.SourceEnv, req.TargetEnv)
+		srcClass, tgtClass, tenantRef, err := s.resolveFlowClasses(ctx, req.SourceEnv, req.TargetEnv)
 		if err != nil {
 			return contracts.CrossEnvFlow{}, err
 		}
 		if err := rules.ValidateFlowCreation(srcClass.Name, tgtClass.Name, req); err != nil {
 			return contracts.CrossEnvFlow{}, err
 		}
-		flow := s.buildNewFlow(req)
+		flow := s.buildNewFlow(req, tenantRef)
 		if err := s.repo.SaveFlow(ctx, flow); err != nil {
 			return contracts.CrossEnvFlow{}, err
 		}
@@ -930,27 +936,30 @@ func (s *EnvironmentRegistryService) CreateFlow(ctx context.Context, req contrac
 	})
 }
 
-func (s *EnvironmentRegistryService) resolveFlowClasses(ctx context.Context, srcUID, tgtUID string) (contracts.EnvironmentClass, contracts.EnvironmentClass, error) {
+func (s *EnvironmentRegistryService) resolveFlowClasses(ctx context.Context, srcUID, tgtUID string) (contracts.EnvironmentClass, contracts.EnvironmentClass, string, error) {
 	srcEnv, err := s.repo.GetEnvironment(ctx, srcUID)
 	if err != nil {
-		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, err
+		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, "", err
 	}
 	tgtEnv, err := s.repo.GetEnvironment(ctx, tgtUID)
 	if err != nil {
-		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, err
+		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, "", err
+	}
+	if srcEnv.TenantRef == "" || srcEnv.TenantRef != tgtEnv.TenantRef {
+		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, "", sharedErrors.NewValidationError("flow environments must belong to one tenant")
 	}
 	srcClass, err := s.repo.GetEnvClass(ctx, srcEnv.ClassRef)
 	if err != nil {
-		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, err
+		return contracts.EnvironmentClass{}, contracts.EnvironmentClass{}, "", err
 	}
 	tgtClass, err := s.repo.GetEnvClass(ctx, tgtEnv.ClassRef)
-	return srcClass, tgtClass, err
+	return srcClass, tgtClass, srcEnv.TenantRef, err
 }
 
-func (s *EnvironmentRegistryService) buildNewFlow(req contracts.CreateFlowRequest) contracts.CrossEnvFlow {
+func (s *EnvironmentRegistryService) buildNewFlow(req contracts.CreateFlowRequest, tenantRef string) contracts.CrossEnvFlow {
 	now := s.clock.Now()
 	return contracts.CrossEnvFlow{
-		ID: s.ids.NewID(), SourceEnv: req.SourceEnv, TargetEnv: req.TargetEnv, Kind: req.Kind,
+		ID: s.ids.NewID(), TenantRef: tenantRef, SourceEnv: req.SourceEnv, TargetEnv: req.TargetEnv, Kind: req.Kind,
 		Services: req.Services, Methods: req.Methods, Identities: req.Identities, Direction: req.Direction,
 		State: contracts.FlowStatePendingApproval, ExpiresAt: now.Add(time.Duration(req.TTLSeconds) * time.Second),
 		CreatedAt: now, UpdatedAt: now,
@@ -1341,21 +1350,22 @@ func (s *EnvironmentRegistryService) CreateAccessRequest(ctx context.Context, en
 		if err := contracts.ValidateCreateAccessRequest(req); err != nil {
 			return contracts.AccessRequest{}, err
 		}
-		if _, err := s.repo.GetEnvironment(ctx, envUID); err != nil {
+		env, err := s.repo.GetEnvironment(ctx, envUID)
+		if err != nil {
 			return contracts.AccessRequest{}, err
 		}
 		if err := rules.ValidateAccessRequest(req, s.settings.JITMaxSeconds); err != nil {
 			return contracts.AccessRequest{}, err
 		}
 		if req.RequiresApproval {
-			return s.saveAccessGrant(ctx, envUID, req, contracts.AccessGrantStatePendingApproval)
+			return s.saveAccessGrant(ctx, env.TenantRef, envUID, req, contracts.AccessGrantStatePendingApproval)
 		}
 		if s.controlPlane != nil {
 			if err := s.controlPlane.RequestPAMGrant(ctx, envUID, req); err != nil {
 				return contracts.AccessRequest{}, err
 			}
 		}
-		return s.saveAccessGrant(ctx, envUID, req, contracts.AccessGrantStateActive)
+		return s.saveAccessGrant(ctx, env.TenantRef, envUID, req, contracts.AccessGrantStateActive)
 	})
 }
 
@@ -1386,10 +1396,10 @@ func (s *EnvironmentRegistryService) ApproveAccessRequest(ctx context.Context, i
 	return grant, nil
 }
 
-func (s *EnvironmentRegistryService) saveAccessGrant(ctx context.Context, envUID string, req contracts.CreateAccessRequest, state contracts.AccessGrantState) (contracts.AccessRequest, error) {
+func (s *EnvironmentRegistryService) saveAccessGrant(ctx context.Context, tenantRef, envUID string, req contracts.CreateAccessRequest, state contracts.AccessGrantState) (contracts.AccessRequest, error) {
 	now := s.clock.Now()
 	grant := contracts.AccessRequest{
-		ID: s.ids.NewID(), EnvUID: envUID, Requester: req.Requester, Role: req.Role,
+		ID: s.ids.NewID(), TenantRef: tenantRef, EnvUID: envUID, Requester: req.Requester, Role: req.Role,
 		Justification: req.Justification, TicketRef: req.TicketRef, DurationSeconds: req.DurationSeconds,
 		State: state, ExpiresAt: now.Add(time.Duration(req.DurationSeconds) * time.Second),
 		CreatedAt: now, UpdatedAt: now,
@@ -1609,23 +1619,35 @@ func (s *EnvironmentRegistryService) ScanAllEnvironmentsDrift(ctx context.Contex
 }
 
 func (s *EnvironmentRegistryService) RelayOutboxEvents(ctx context.Context, limit int) (int, error) {
-	pending, err := s.repo.ListPendingOutbox(ctx, limit)
-	if err != nil {
-		return 0, err
-	}
 	relayed := 0
-	for _, ev := range pending {
+	err := instrument.Span(ctx, contracts.SpanOutboxRelayRun, func(runCtx context.Context) error {
+		pending, err := s.repo.ListPendingOutbox(runCtx, limit)
+		if err != nil {
+			return err
+		}
+		instrument.SetAttrs(runCtx, attribute.Int(contracts.AttrRelayBatch, len(pending)))
+		for _, ev := range pending {
+			if err := s.relayOneOutbox(runCtx, ev); err != nil {
+				return err
+			}
+			relayed++
+		}
+		instrument.SetAttrs(runCtx, attribute.Int(contracts.AttrRelayRelayed, relayed))
+		return nil
+	})
+	return relayed, err
+}
+
+func (s *EnvironmentRegistryService) relayOneOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
+	origin := instrument.ExtractMap(ctx, ev.Headers)
+	return instrument.ProducerSpan(origin, contracts.SpanOutboxPublish, func(pubCtx context.Context) error {
 		if s.controlPlane != nil {
-			if err := s.controlPlane.PublishAlertEvent(ctx, ev); err != nil {
-				return relayed, err
+			if err := s.controlPlane.PublishAlertEvent(pubCtx, ev); err != nil {
+				return err
 			}
 		}
-		if err := s.repo.MarkOutboxPublished(ctx, ev.ID, s.clock.Now()); err != nil {
-			return relayed, err
-		}
-		relayed++
-	}
-	return relayed, nil
+		return s.repo.MarkOutboxPublished(pubCtx, ev.ID, s.clock.Now())
+	}, attribute.String(contracts.AttrEventType, ev.EventType), attribute.String(contracts.AttrEventID, ev.ID))
 }
 
 func (s *EnvironmentRegistryService) BootstrapGCPControlPlane(ctx context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error) {

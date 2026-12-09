@@ -1,2 +1,941 @@
+# context.yml — service-templates feature (v3.0 schema, XI.1)
 feature: service-templates
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes:
+  - GetServiceLineage
+
+asks:
+  - capability: authz
+    reason: "Route authorization for template publishing, scaffolding, lineage, and fleet upgrades"
+    fallback: fail-closed
+
+events:
+  produces:
+    - type: service-templates.template.published.v1
+      schema: contracts/asyncapi/service-templates/v1/template.published.json
+      retention: 90d
+    - type: service-templates.template.lifecycle.v1
+      schema: contracts/asyncapi/service-templates/v1/template.lifecycle.json
+      retention: 90d
+    - type: service-templates.scaffold.completed.v1
+      schema: contracts/asyncapi/service-templates/v1/scaffold.completed.json
+      retention: 90d
+    - type: service-templates.upgrade.opened.v1
+      schema: contracts/asyncapi/service-templates/v1/upgrade.opened.json
+      retention: 90d
+    - type: service-templates.upgrade.updated.v1
+      schema: contracts/asyncapi/service-templates/v1/upgrade.updated.json
+      retention: 90d
+  consumes: []
+
+projections: []
+
+persistence:
+  schema: service_templates
+  role: svc_service_templates
+  tenant_scoped: true
+  data_classes:
+    tenant_id: internal
+    owner_group: internal
+    requested_by: personal
+    repo_url: internal
+  erasure: none
+
+ports:
+  - name: repository
+    adapters: [postgres]
+  - name: renderer
+    adapters: [sandbox-gotemplate]
+  - name: policy-evaluator
+    adapters: [cel-admission]
+  - name: scm
+    adapters: [http]
+  - name: ci-sandbox
+    adapters: [http]
+  - name: workload-handoff
+    adapters: [http]
+  - name: merge-engine
+    adapters: [git-merge3]
+
+lifecycles: []
+
+ingress:
+  rest: contracts/openapi/service-templates/v1/openapi.yaml
+
+tiers: [rules, machine, workflow]
+
+deviations:
+  - rule: "F-05 / Appendix A"
+    reason: "Uses dotted Go feature filenames (e.g. service-templates.types.go, service-templates.service.go) matching active v3.0 Go features (cost-allocation, policy-as-code, gitops-reconciliation)"
+    approved_by: "@platform-core"
+
+waivers: []
+
+entities:
+  - entity: tenant_ref
+    owner_feature: service-templates
+    criticality: critical
+    nature: projection
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: tenant_ref
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_tenant_ref_pk, st_tenant_ref_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [st_tenant_ref_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_tenant_ref_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_tenant_ref_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_tenant_ref_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every tenant-scoped service_templates write requires an ACTIVE tenant_ref projection under strict RLS (DC-71, DC-72)"
+        enforced_by: st_tenant_ref_tenant_isolation
+  - entity: service_templates
+    owner_feature: service-templates
+    criticality: critical
+    nature: entity
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: service_templates
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_pk, st_templates_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_pk, st_templates_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_public_uk, st_templates_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: template_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_family_ver_uk, st_templates_tpl_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_name_ck]
+        mutability: immutable
+        data_class: internal
+      - name: runtime
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_runtime_ck]
+        mutability: immutable
+        data_class: internal
+      - name: variant
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_templates_variant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: semver
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_family_ver_uk, st_templates_semver_ck]
+        mutability: immutable
+        data_class: internal
+      - name: commit_sha
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_sha_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tag_signature
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_templates_sig_ck]
+        mutability: immutable
+        data_class: internal
+      - name: signed_by_key_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_sig_ck]
+        mutability: immutable
+        data_class: internal
+      - name: reviewed_by_platform
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_templates_pk]
+        mutability: immutable
+        data_class: internal
+      - name: reviewed_by_security
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_templates_pk]
+        mutability: immutable
+        data_class: internal
+      - name: owner_group
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_owner_ck]
+        mutability: immutable
+        data_class: internal
+      - name: repo_url
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_repo_ck]
+        mutability: immutable
+        data_class: internal
+      - name: policy_sha
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_templates_pol_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'DRAFT'"
+        normalize: none
+        constraints: [st_templates_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: spec_json
+        type: jsonb
+        null: no
+        default: "'{}'::jsonb"
+        normalize: none
+        constraints: [st_templates_spec_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_templates_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_templates_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_templates_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Published template versions require signed tags, platform+security review, clean secret/path checks, active tenant RLS, and 100% policy/CI fixture pass (ST-01)"
+        enforced_by: st_templates_tenant_isolation
+  - entity: template_instantiations
+    owner_feature: service-templates
+    criticality: critical
+    nature: entity
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: template_instantiations
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_pk, st_instantiations_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_pk, st_instantiations_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_public_uk, st_instantiations_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_idemp_uk, st_instantiations_idemp_ck]
+        mutability: immutable
+        data_class: internal
+      - name: template_version_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_instantiations_tpl_fk]
+        mutability: immutable
+        data_class: internal
+      - name: template_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_tpl_fk]
+        mutability: immutable
+        data_class: internal
+      - name: template_semver
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_tpl_fk]
+        mutability: immutable
+        data_class: internal
+      - name: template_sha
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_tpl_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_service_uk, st_instantiations_dns_ck]
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_ns_ck]
+        mutability: immutable
+        data_class: internal
+      - name: owner_group
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_owner_ck]
+        mutability: immutable
+        data_class: internal
+      - name: requested_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_req_by_ck]
+        mutability: immutable
+        data_class: personal
+      - name: cost_center
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_instantiations_cost_ck]
+        mutability: immutable
+        data_class: internal
+      - name: repo_url
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [st_instantiations_pk]
+        mutability: mutable
+        data_class: internal
+      - name: initial_commit_sha
+        type: varchar(64)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [st_instantiations_pk]
+        mutability: mutable
+        data_class: internal
+      - name: workload_request_id
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [st_instantiations_pk]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING'"
+        normalize: none
+        constraints: [st_instantiations_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: failure_reason
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [st_instantiations_pk]
+        mutability: mutable
+        data_class: internal
+      - name: answers_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: [st_instantiations_answers_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_instantiations_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_instantiations_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_instantiations_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Instantiations enforce strict tenant isolation, active tenant FK/trigger, and submit infrastructure mutations exclusively via Workload API (ST-02)"
+        enforced_by: st_instantiations_tenant_isolation
+  - entity: template_lineage
+    owner_feature: service-templates
+    criticality: critical
+    nature: entity
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: template_lineage
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_pk, st_lineage_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_pk, st_lineage_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_public_uk, st_lineage_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_service_uk, st_lineage_svc_ck]
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_pk]
+        mutability: immutable
+        data_class: internal
+      - name: owner_group
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_pk]
+        mutability: immutable
+        data_class: internal
+      - name: template_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_tpl_fk]
+        mutability: immutable
+        data_class: internal
+      - name: template_version_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_lineage_tpl_fk]
+        mutability: mutable
+        data_class: internal
+      - name: template_version
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_tpl_fk]
+        mutability: mutable
+        data_class: internal
+      - name: template_commit_sha
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_sha_ck]
+        mutability: mutable
+        data_class: internal
+      - name: generator_version
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_pk]
+        mutability: mutable
+        data_class: internal
+      - name: parameters_digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_digest_ck]
+        mutability: mutable
+        data_class: internal
+      - name: repo_url
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_lineage_repo_ck]
+        mutability: immutable
+        data_class: internal
+      - name: base_branch
+        type: varchar(128)
+        null: no
+        default: "'platform/template-base'"
+        normalize: trim
+        constraints: [st_lineage_branch_ck]
+        mutability: immutable
+        data_class: internal
+      - name: off_path
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_lineage_pk]
+        mutability: mutable
+        data_class: internal
+      - name: conflict_streak
+        type: int
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [st_lineage_streak_ck]
+        mutability: mutable
+        data_class: internal
+      - name: answers_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: [st_lineage_answers_json_ck]
+        mutability: mutable
+        data_class: internal
+      - name: scaffolded_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_lineage_pk]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_lineage_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_lineage_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_lineage_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every scaffolded service persists immutable provenance under tenant RLS without credentials in answers or source URLs (ST-03)"
+        enforced_by: st_lineage_tenant_isolation
+  - entity: template_upgrade_prs
+    owner_feature: service-templates
+    criticality: critical
+    nature: entity
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: template_upgrade_prs
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_pk, st_upgrades_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_pk, st_upgrades_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_public_uk, st_upgrades_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: lineage_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_upgrades_lineage_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: from_version
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: to_version
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: upgrade_class
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_upgrades_class_ck]
+        mutability: immutable
+        data_class: internal
+      - name: sla_deadline
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: pr_url
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: branch_name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_upgrades_branch_ck]
+        mutability: immutable
+        data_class: internal
+      - name: has_conflicts
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: conflict_files_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: [st_upgrades_conflicts_json_ck]
+        mutability: mutable
+        data_class: internal
+      - name: ci_passed
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: mutable
+        data_class: internal
+      - name: policy_passed
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING'"
+        normalize: none
+        constraints: [st_upgrades_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_upgrades_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_upgrades_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_upgrades_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Template upgrades use 3-way merge only under tenant RLS, never force-push, and mark conflicts NEEDS_MANUAL_RESOLUTION (ST-04)"
+        enforced_by: st_upgrades_tenant_isolation
+  - entity: template_outbox_events
+    owner_feature: service-templates
+    criticality: critical
+    nature: ledger
+    schema: service_templates
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: template_outbox_events
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_outbox_pk, st_outbox_tenant_fk, st_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_outbox_pk, st_outbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_outbox_agg_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [st_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [st_outbox_evt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: schema_version
+        type: varchar(32)
+        null: no
+        default: "'v1'"
+        normalize: trim
+        constraints: [st_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: payload_json
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [st_outbox_payload_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [st_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: "NULL"
+        normalize: none
+        constraints: [st_outbox_immutable_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox events append atomically with mutations, forbid DELETE/content mutation via trigger, and enforce tenant RLS (ST-05)"
+        enforced_by: st_outbox_immutable_tg

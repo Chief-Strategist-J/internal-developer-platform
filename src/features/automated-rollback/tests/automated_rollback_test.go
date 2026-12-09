@@ -38,6 +38,7 @@ func testPolicy() contracts.RollbackPolicyConfig {
 		DrainDuration: 30 * time.Second, QuarantineTTL: 24 * time.Hour,
 		GitSyncWindow: 15 * time.Minute, BreakerWindow: 24 * time.Hour,
 		MaxPerWindow: 2, RollbackWindow: 5, InconclusiveMax: 10 * time.Minute,
+		ScaleDownDelay: 30 * time.Second,
 	}
 }
 
