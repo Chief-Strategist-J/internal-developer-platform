@@ -256,40 +256,41 @@ type Transition struct {
 }
 
 type Run struct {
-	ID                string         `json:"-"`
-	PublicID          string         `json:"id"`
-	TenantID          string         `json:"tenantId"`
-	RequesterID       string         `json:"requesterId"`
-	Cloud             string         `json:"cloud"`
-	Env               string         `json:"env"`
-	EnvClass          string         `json:"envClass"`
-	Module            string         `json:"module"`
-	ModuleVersion     string         `json:"moduleVersion"`
-	StackKind         string         `json:"stackKind"`
-	StackKey          string         `json:"stackKey"`
-	Operation         string         `json:"operation"`
-	ResourceID        string         `json:"resourceId,omitempty"`
-	Inputs            map[string]any `json:"inputs"`
-	Status            string         `json:"status"`
-	PlanHash          string         `json:"planHash,omitempty"`
-	Plan              PlanSummary    `json:"plan"`
-	Policy            PolicyResult   `json:"policy"`
-	Cost              CostResult     `json:"cost"`
-	ChangeClass       string         `json:"changeClass"`
-	RequiredApprovals []string       `json:"requiredApprovals"`
-	Approvals         []Approval     `json:"approvals"`
-	Retention         string         `json:"retentionDecision,omitempty"`
-	FailureClass      string         `json:"failureClass,omitempty"`
-	IdempotencyKey    string         `json:"-"`
-	RequestHash       string         `json:"-"`
-	Attempt           int            `json:"attempt"`
-	Automated         bool           `json:"automated"`
-	SourceRef         string         `json:"sourceRef,omitempty"`
-	Transitions       []Transition   `json:"transitions"`
-	PlannedAt         time.Time      `json:"plannedAt"`
-	CreatedAt         time.Time      `json:"createdAt"`
-	UpdatedAt         time.Time      `json:"updatedAt"`
-	Version           int64          `json:"version"`
+	ID                string            `json:"-"`
+	PublicID          string            `json:"id"`
+	TenantID          string            `json:"tenantId"`
+	RequesterID       string            `json:"requesterId"`
+	Cloud             string            `json:"cloud"`
+	Env               string            `json:"env"`
+	EnvClass          string            `json:"envClass"`
+	Module            string            `json:"module"`
+	ModuleVersion     string            `json:"moduleVersion"`
+	StackKind         string            `json:"stackKind"`
+	StackKey          string            `json:"stackKey"`
+	Operation         string            `json:"operation"`
+	ResourceID        string            `json:"resourceId,omitempty"`
+	Inputs            map[string]any    `json:"inputs"`
+	Status            string            `json:"status"`
+	PlanHash          string            `json:"planHash,omitempty"`
+	Plan              PlanSummary       `json:"plan"`
+	Policy            PolicyResult      `json:"policy"`
+	Cost              CostResult        `json:"cost"`
+	ChangeClass       string            `json:"changeClass"`
+	RequiredApprovals []string          `json:"requiredApprovals"`
+	Approvals         []Approval        `json:"approvals"`
+	Retention         string            `json:"retentionDecision,omitempty"`
+	FailureClass      string            `json:"failureClass,omitempty"`
+	IdempotencyKey    string            `json:"-"`
+	RequestHash       string            `json:"-"`
+	Attempt           int               `json:"attempt"`
+	Automated         bool              `json:"automated"`
+	SourceRef         string            `json:"sourceRef,omitempty"`
+	Transitions       []Transition      `json:"transitions"`
+	TraceContext      map[string]string `json:"traceContext,omitempty"`
+	PlannedAt         time.Time         `json:"plannedAt"`
+	CreatedAt         time.Time         `json:"createdAt"`
+	UpdatedAt         time.Time         `json:"updatedAt"`
+	Version           int64             `json:"version"`
 }
 
 type Stack struct {
@@ -393,12 +394,13 @@ type Backend struct {
 }
 
 type OutboxEvent struct {
-	ID          string
-	TenantID    string
-	AggregateID string
-	EventType   string
-	Payload     []byte
-	OccurredAt  time.Time
+	ID           string
+	TenantID     string
+	AggregateID  string
+	EventType    string
+	Payload      []byte
+	OccurredAt   time.Time
+	TraceContext map[string]string
 }
 
 type RunnerIdentity struct {

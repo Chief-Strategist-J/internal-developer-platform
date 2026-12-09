@@ -55,7 +55,8 @@ func clone[T any](v T) T {
 	return out
 }
 
-func (a *MemoryRepositoryAdapter) enqueue(ev contracts.OutboxEvent) {
+func (a *MemoryRepositoryAdapter) enqueue(ctx context.Context, ev contracts.OutboxEvent) {
+	ev.TraceContext = stampTrace(ctx, ev.TraceContext)
 	if _, exists := a.outbox[ev.ID]; exists {
 		return
 	}
@@ -63,7 +64,7 @@ func (a *MemoryRepositoryAdapter) enqueue(ev contracts.OutboxEvent) {
 	a.order = append(a.order, ev.ID)
 }
 
-func (a *MemoryRepositoryAdapter) CreateRun(_ context.Context, run contracts.Run, ev contracts.OutboxEvent) (contracts.Run, bool, error) {
+func (a *MemoryRepositoryAdapter) CreateRun(ctx context.Context, run contracts.Run, ev contracts.OutboxEvent) (contracts.Run, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, existing := range a.runs {
@@ -76,7 +77,7 @@ func (a *MemoryRepositoryAdapter) CreateRun(_ context.Context, run contracts.Run
 	}
 	run.Version = 1
 	a.runs[scoped(run.TenantID, run.PublicID)] = clone(run)
-	a.enqueue(ev)
+	a.enqueue(ctx, ev)
 	return clone(run), true, nil
 }
 
@@ -105,7 +106,7 @@ func (a *MemoryRepositoryAdapter) ListRuns(_ context.Context, tenantID string, f
 	return out, nil
 }
 
-func (a *MemoryRepositoryAdapter) SaveRun(_ context.Context, run contracts.Run, ev *contracts.OutboxEvent) error {
+func (a *MemoryRepositoryAdapter) SaveRun(ctx context.Context, run contracts.Run, ev *contracts.OutboxEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur, ok := a.runs[scoped(run.TenantID, run.PublicID)]
@@ -118,7 +119,7 @@ func (a *MemoryRepositoryAdapter) SaveRun(_ context.Context, run contracts.Run, 
 	run.Version++
 	a.runs[scoped(run.TenantID, run.PublicID)] = clone(run)
 	if ev != nil {
-		a.enqueue(*ev)
+		a.enqueue(ctx, *ev)
 	}
 	return nil
 }
@@ -175,7 +176,7 @@ func (a *MemoryRepositoryAdapter) GetSettings(_ context.Context, tenantID string
 	return &s, nil
 }
 
-func (a *MemoryRepositoryAdapter) SaveSettings(_ context.Context, s contracts.Settings, ev contracts.OutboxEvent) error {
+func (a *MemoryRepositoryAdapter) SaveSettings(ctx context.Context, s contracts.Settings, ev contracts.OutboxEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur, ok := a.settings[s.TenantID]
@@ -183,7 +184,7 @@ func (a *MemoryRepositoryAdapter) SaveSettings(_ context.Context, s contracts.Se
 		return contracts.ErrVersion
 	}
 	a.settings[s.TenantID] = s
-	a.enqueue(ev)
+	a.enqueue(ctx, ev)
 	return nil
 }
 
@@ -210,7 +211,7 @@ func (a *MemoryRepositoryAdapter) GetSavings(_ context.Context, tenantID, public
 	return clone(s), nil
 }
 
-func (a *MemoryRepositoryAdapter) SaveSavings(_ context.Context, s contracts.Savings, ev *contracts.OutboxEvent) error {
+func (a *MemoryRepositoryAdapter) SaveSavings(ctx context.Context, s contracts.Savings, ev *contracts.OutboxEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur, ok := a.savings[scoped(s.TenantID, s.PublicID)]
@@ -220,7 +221,7 @@ func (a *MemoryRepositoryAdapter) SaveSavings(_ context.Context, s contracts.Sav
 	s.Version++
 	a.savings[scoped(s.TenantID, s.PublicID)] = clone(s)
 	if ev != nil {
-		a.enqueue(*ev)
+		a.enqueue(ctx, *ev)
 	}
 	return nil
 }
@@ -248,7 +249,7 @@ func (a *MemoryRepositoryAdapter) GetDrift(_ context.Context, tenantID, publicID
 	return clone(f), nil
 }
 
-func (a *MemoryRepositoryAdapter) SaveDrift(_ context.Context, f contracts.DriftFinding, ev *contracts.OutboxEvent) error {
+func (a *MemoryRepositoryAdapter) SaveDrift(ctx context.Context, f contracts.DriftFinding, ev *contracts.OutboxEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur, ok := a.drift[scoped(f.TenantID, f.PublicID)]
@@ -258,7 +259,7 @@ func (a *MemoryRepositoryAdapter) SaveDrift(_ context.Context, f contracts.Drift
 	f.Version++
 	a.drift[scoped(f.TenantID, f.PublicID)] = clone(f)
 	if ev != nil {
-		a.enqueue(*ev)
+		a.enqueue(ctx, *ev)
 	}
 	return nil
 }
@@ -313,10 +314,10 @@ func (a *MemoryRepositoryAdapter) RecordState(_ context.Context, tenantID, runID
 	return nil
 }
 
-func (a *MemoryRepositoryAdapter) AppendOutbox(_ context.Context, ev contracts.OutboxEvent) error {
+func (a *MemoryRepositoryAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.enqueue(ev)
+	a.enqueue(ctx, ev)
 	return nil
 }
 
