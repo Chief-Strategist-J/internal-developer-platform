@@ -292,6 +292,10 @@ func (a *K8sForensicPodAdapter) DeleteQuarantinedPod(ctx context.Context, podNam
 		if pErr != nil && !apierrors.IsNotFound(pErr) {
 			return instrument.FromExternal(pErr)
 		}
+		nErr := a.kube.NetworkingV1().NetworkPolicies(a.namespace).Delete(bctx, queries.BuildQuarantinePolicyName(podName), metav1.DeleteOptions{})
+		if nErr != nil && !apierrors.IsNotFound(nErr) {
+			return instrument.FromExternal(nErr)
+		}
 		return nil
 	})
 	return recordCPMetric("automated-rollback-k8s-argo-rollouts", "delete_quarantined_pod", start, err)

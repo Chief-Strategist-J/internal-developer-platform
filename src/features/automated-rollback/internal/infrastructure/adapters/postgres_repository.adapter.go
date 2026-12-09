@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
@@ -47,6 +48,10 @@ var (
 )
 
 func mapPGError(err error) error {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == contracts.ActiveRolloutConstraint {
+		return contracts.ErrRolloutAlreadyRollingBack
+	}
 	mapped := db.MapPostgresError(err, naturalConstraints, ruleByConstraint)
 	if mapped != nil {
 		return instrument.FromExternal(mapped)
@@ -166,6 +171,7 @@ func (a *PostgresRepositoryAdapter) execSaveTx(ctx context.Context, tx *sql.Tx, 
 				event.AbortedSHA, event.TargetSHA, string(event.Mode), string(event.Status),
 				event.Reason, event.RevertPRURL, event.ArgoCDSyncedSHA, event.QuarantinedPod,
 				event.ForensicBundleRef, sanitizeUUID(event.CorrelationID), event.Version, event.CreatedAt, event.UpdatedAt,
+				string(event.PageOutcome), string(event.Outcome), event.StableAt, event.GitSyncedAt, event.OutcomeAt,
 			)
 			return mapPGError(err)
 		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT"))
@@ -242,11 +248,13 @@ func (a *PostgresRepositoryAdapter) GetRollbackByPublicID(ctx context.Context, t
 
 func scanRollbackRow(scanner interface{ Scan(...any) error }) (*contracts.RollbackEvent, error) {
 	var ev contracts.RollbackEvent
-	var modeStr, statusStr string
+	var modeStr, statusStr, pageStr, outcomeStr string
+	var stableAt, syncedAt, outcomeAt sql.NullTime
 	err := scanner.Scan(
 		&ev.ID, &ev.PublicID, &ev.TenantID, &ev.ServiceName, &ev.RolloutID, &ev.AbortedSHA,
 		&ev.TargetSHA, &modeStr, &statusStr, &ev.Reason, &ev.RevertPRURL, &ev.ArgoCDSyncedSHA,
 		&ev.QuarantinedPod, &ev.ForensicBundleRef, &ev.CorrelationID, &ev.Version, &ev.CreatedAt, &ev.UpdatedAt,
+		&pageStr, &outcomeStr, &stableAt, &syncedAt, &outcomeAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, sharederrors.NewNotFoundError("rollback event not found")
@@ -256,7 +264,17 @@ func scanRollbackRow(scanner interface{ Scan(...any) error }) (*contracts.Rollba
 	}
 	ev.Mode = contracts.RollbackMode(modeStr)
 	ev.Status = contracts.RollbackStatus(statusStr)
+	ev.PageOutcome, ev.Outcome = contracts.PageOutcome(pageStr), contracts.RollbackOutcome(outcomeStr)
+	ev.StableAt, ev.GitSyncedAt, ev.OutcomeAt = nullTimePtr(stableAt), nullTimePtr(syncedAt), nullTimePtr(outcomeAt)
 	return &ev, nil
+}
+
+func nullTimePtr(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }
 
 func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID string) ([]contracts.RollbackEvent, error) {
@@ -326,6 +344,7 @@ func (a *PostgresRepositoryAdapter) execUpdateRollbackTx(ctx context.Context, tx
 			res, execErr := tx.ExecContext(dctx, queries.QueryUpdateRollbackStatusCAS,
 				string(event.Status), event.RevertPRURL, event.ArgoCDSyncedSHA, event.QuarantinedPod,
 				event.ForensicBundleRef, event.TenantID, event.ID, event.Version,
+				string(event.PageOutcome), string(event.Outcome), event.StableAt, event.GitSyncedAt, event.OutcomeAt,
 			)
 			if execErr != nil {
 				return mapPGError(execErr)
@@ -371,6 +390,22 @@ func (a *PostgresRepositoryAdapter) execResetBreakerTx(ctx context.Context, tx *
 			return updateFreezeCASTx(dctx, tx, freeze, shasJSON)
 		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
 	})
+}
+
+func (a *PostgresRepositoryAdapter) AppendOutboxEvent(ctx context.Context, tenantID, aggregateID, eventType string, payload any) error {
+	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{
+		Feature: "automated-rollback", Role: "uow", Op: "append_outbox_event", MinDepth: instrument.D2,
+	}, func(ctx context.Context) error {
+		tx, err := a.beginTx(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := appendOutboxTx(ctx, tx, outboxEntry{tenantID: tenantID, aggregateID: aggregateID, eventType: eventType, payload: payload}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}, attribute.String("tenant.id", tenantID))
 }
 
 type outboxEntry struct {

@@ -64,6 +64,7 @@ const (
 	LedgerEventFailed         LedgerEvent = "automated_rollback.failed"
 	LedgerEventGitReconciled  LedgerEvent = "automated_rollback.git_reconciled"
 	LedgerEventBreakerReset   LedgerEvent = "automated_rollback.breaker_reset"
+	LedgerEventGitSyncPage    LedgerEvent = "automated_rollback.git_sync_page"
 )
 
 type RuleID string
@@ -80,6 +81,9 @@ const (
 	RuleIDRB09  RuleID = "RB-09"
 	RuleIDRB10  RuleID = "RB-10"
 	RuleIDRB11  RuleID = "RB-11"
+	RuleIDRB12  RuleID = "RB-12"
+	RuleIDEC11  RuleID = "EC-R11"
+	RuleIDEC12  RuleID = "EC-R12"
 	RuleIDEC02  RuleID = "EC-R02"
 	RuleIDEC04  RuleID = "EC-R04"
 	RuleIDFlags RuleID = "D-RB-FLAGS"
@@ -91,6 +95,8 @@ const (
 	SignalS1 SignalID = "S1"
 	SignalS2 SignalID = "S2"
 	SignalS3 SignalID = "S3"
+	SignalS4 SignalID = "S4"
+	SignalS5 SignalID = "S5"
 )
 
 type PreflightPath string
@@ -118,6 +124,13 @@ const (
 	StepVerifyArgoCDConverge StepName = "verify_argocd_convergence"
 )
 
+type PageOutcome string
+
+const (
+	PageOutcomeNone   PageOutcome = ""
+	PageOutcomeOnCall PageOutcome = "PAGE_ON_CALL"
+)
+
 type RollbackPolicyConfig struct {
 	ErrDelta          float64
 	LatRatio          float64
@@ -132,7 +145,72 @@ type RollbackPolicyConfig struct {
 	InconclusiveMax   time.Duration
 	PeerErrThreshold  float64
 	PeerMinDegraded   int
+	SaturationMax     float64
+	ScaleDownDelay    time.Duration
+	SLOTarget         float64
+	SLOShortWindow    time.Duration
+	SLOLongWindow     time.Duration
+	SLOFastBurn       float64
+	SLOSlowBurn       float64
+	SLOSegments       []string
+	Soak              time.Duration
+	ProbeThreshold    float64
+	FirstDeployRole   string
+	FirstDeployWait   time.Duration
+	CorrelationWindow time.Duration
+	CorrelationMin    int
 }
+
+func (p RollbackPolicyConfig) ValidateSLO() error {
+	if p.SLOTarget > 0 && p.SLOTarget < 1 && p.SLOFastBurn > 0 && p.SLOSlowBurn > 0 && p.SLOShortWindow > 0 && p.SLOLongWindow > p.SLOShortWindow && len(p.SLOSegments) > 0 {
+		return nil
+	}
+	return sharederrors.NewDownstreamUnavailableError("automated-rollback policy not configured: slo target, burn rates, windows (short < long), segments")
+}
+
+func (p RollbackPolicyConfig) ValidateFirstDeploy() error {
+	if strings.TrimSpace(p.FirstDeployRole) != "" && p.FirstDeployWait > 0 {
+		return nil
+	}
+	return sharederrors.NewDownstreamUnavailableError("automated-rollback policy not configured: first_deploy approver_role, approval_timeout_seconds")
+}
+
+func (p RollbackPolicyConfig) ValidateCorrelation() error {
+	if p.CorrelationWindow > 0 && p.CorrelationMin > 1 {
+		return nil
+	}
+	return sharederrors.NewDownstreamUnavailableError("automated-rollback policy not configured: correlation window_seconds, min_services (> 1)")
+}
+
+type SegmentSLO struct {
+	Segment         string  `json:"segment"`
+	ShortErrorRatio float64 `json:"shortErrorRatio"`
+	LongErrorRatio  float64 `json:"longErrorRatio"`
+	Observed        bool    `json:"observed"`
+	Errored         bool    `json:"errored"`
+}
+
+type ProbeResult struct {
+	Total     int
+	Succeeded int
+}
+
+type Notification struct {
+	TenantID       string
+	ServiceName    string
+	PublicID       string
+	Summary        string
+	RuleID         RuleID
+	RevertPRURL    string
+	ForensicBundle string
+}
+
+const (
+	NotifyProviderPagerDuty = "pagerduty"
+	NotifyProviderWebhook   = "webhook"
+)
+
+const LedgerEventPlatformIncident LedgerEvent = "automated_rollback.platform_incident"
 
 func (p RollbackPolicyConfig) ValidatePeerCheck() error {
 	if p.PeerErrThreshold > 0 && p.PeerMinDegraded > 0 {
@@ -158,6 +236,7 @@ func (p RollbackPolicyConfig) Validate() error {
 		{"quarantine", p.QuarantineTTL > 0}, {"git_sync", p.GitSyncWindow > 0},
 		{"breaker_window", p.BreakerWindow > 0}, {"max_per_window", p.MaxPerWindow > 0},
 		{"window", p.RollbackWindow >= 0},
+		{"abort_scale_down_delay_seconds (>= drain_seconds)", p.ScaleDownDelay >= p.DrainDuration},
 	}
 	var missing []string
 	for _, c := range checks {
@@ -172,25 +251,30 @@ func (p RollbackPolicyConfig) Validate() error {
 }
 
 type RollbackEvent struct {
-	ID                string         `json:"-"`
-	PublicID          string         `json:"publicId"`
-	TenantID          string         `json:"tenantId"`
-	ServiceName       string         `json:"serviceName"`
-	RolloutID         string         `json:"rolloutId"`
-	AbortedSHA        string         `json:"abortedSha"`
-	TargetSHA         string         `json:"targetSha"`
-	Mode              RollbackMode   `json:"mode"`
-	Status            RollbackStatus `json:"status"`
-	Reason            string         `json:"reason"`
-	RevertPRURL       string         `json:"revertPrUrl,omitempty"`
-	ArgoCDSyncedSHA   string         `json:"argocdSyncedSha,omitempty"`
-	QuarantinedPod    string         `json:"quarantinedPod,omitempty"`
-	ForensicBundleRef string         `json:"forensicBundleRef,omitempty"`
-	FastTracked       bool           `json:"fastTracked"`
-	CorrelationID     string         `json:"correlationId,omitempty"`
-	Version           int64          `json:"version"`
-	CreatedAt         time.Time      `json:"createdAt"`
-	UpdatedAt         time.Time      `json:"updatedAt"`
+	ID                string          `json:"-"`
+	PublicID          string          `json:"publicId"`
+	TenantID          string          `json:"tenantId"`
+	ServiceName       string          `json:"serviceName"`
+	RolloutID         string          `json:"rolloutId"`
+	AbortedSHA        string          `json:"abortedSha"`
+	TargetSHA         string          `json:"targetSha"`
+	Mode              RollbackMode    `json:"mode"`
+	Status            RollbackStatus  `json:"status"`
+	Reason            string          `json:"reason"`
+	RevertPRURL       string          `json:"revertPrUrl,omitempty"`
+	ArgoCDSyncedSHA   string          `json:"argocdSyncedSha,omitempty"`
+	QuarantinedPod    string          `json:"quarantinedPod,omitempty"`
+	ForensicBundleRef string          `json:"forensicBundleRef,omitempty"`
+	PageOutcome       PageOutcome     `json:"pageOutcome,omitempty"`
+	Outcome           RollbackOutcome `json:"outcome,omitempty"`
+	StableAt          *time.Time      `json:"stableAt,omitempty"`
+	GitSyncedAt       *time.Time      `json:"gitSyncedAt,omitempty"`
+	OutcomeAt         *time.Time      `json:"outcomeAt,omitempty"`
+	FastTracked       bool            `json:"fastTracked"`
+	CorrelationID     string          `json:"correlationId,omitempty"`
+	Version           int64           `json:"version"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
 }
 
 type ServiceFreeze struct {
@@ -212,13 +296,17 @@ type ServiceFreeze struct {
 }
 
 type PreflightInput struct {
-	TenantID                   string `json:"tenantId,omitempty"`
-	ServiceName                string `json:"serviceName"`
-	TargetSHA                  string `json:"targetSha"`
-	HasContractMigration       bool   `json:"hasContractMigration"`
-	RemovesStableConfigKeys    bool   `json:"removesStableConfigKeys"`
-	AllCanaryStepsHaveAnalysis bool   `json:"allCanaryStepsHaveAnalysis"`
-	StableHealthy              bool   `json:"stableHealthy"`
+	TenantID                   string    `json:"tenantId,omitempty"`
+	ServiceName                string    `json:"serviceName"`
+	TargetSHA                  string    `json:"targetSha"`
+	FirstDeploy                bool      `json:"firstDeploy,omitempty"`
+	ApprovedByRole             string    `json:"approvedByRole,omitempty"`
+	PrincipalRoles             []string  `json:"-"`
+	ApprovalRequestedAt        time.Time `json:"approvalRequestedAt,omitempty"`
+	HasContractMigration       bool      `json:"hasContractMigration"`
+	RemovesStableConfigKeys    bool      `json:"removesStableConfigKeys"`
+	AllCanaryStepsHaveAnalysis bool      `json:"allCanaryStepsHaveAnalysis"`
+	StableHealthy              bool      `json:"stableHealthy"`
 }
 
 type PreflightDecision struct {
@@ -229,21 +317,27 @@ type PreflightDecision struct {
 }
 
 type SignalInput struct {
-	TenantID                  string  `json:"tenantId,omitempty"`
-	ServiceName               string  `json:"serviceName"`
-	RolloutID                 string  `json:"rolloutId"`
-	CanarySHA                 string  `json:"canarySha"`
-	StableSHA                 string  `json:"stableSha"`
-	SampleSize                int     `json:"sampleSize"`
-	CanaryErrorRatio          float64 `json:"canaryErrorRatio"`
-	StableErrorRatio          float64 `json:"stableErrorRatio"`
-	CanaryP99Ms               float64 `json:"canaryP99Ms"`
-	StableP99Ms               float64 `json:"stableP99Ms"`
-	PodUnhealthy              bool    `json:"podUnhealthy"`
-	SignalErrored             bool    `json:"signalErrored"`
-	ConsecutiveErrors         int     `json:"consecutiveErrors,omitempty"`
-	SyntheticProbesConfigured bool    `json:"syntheticProbesConfigured"`
-	Dependency                string  `json:"dependency,omitempty"`
+	TenantID                  string       `json:"tenantId,omitempty"`
+	ServiceName               string       `json:"serviceName"`
+	RolloutID                 string       `json:"rolloutId"`
+	CanarySHA                 string       `json:"canarySha"`
+	StableSHA                 string       `json:"stableSha"`
+	SampleSize                int          `json:"sampleSize"`
+	CanaryErrorRatio          float64      `json:"canaryErrorRatio"`
+	StableErrorRatio          float64      `json:"stableErrorRatio"`
+	CanaryP99Ms               float64      `json:"canaryP99Ms"`
+	StableP99Ms               float64      `json:"stableP99Ms"`
+	PodUnhealthy              bool         `json:"podUnhealthy"`
+	SignalErrored             bool         `json:"signalErrored"`
+	ConsecutiveErrors         int          `json:"consecutiveErrors,omitempty"`
+	SyntheticProbesConfigured bool         `json:"syntheticProbesConfigured"`
+	Dependency                string       `json:"dependency,omitempty"`
+	CanarySaturation          float64      `json:"canarySaturation,omitempty"`
+	SaturationObserved        bool         `json:"saturationObserved,omitempty"`
+	SaturationErrored         bool         `json:"saturationErrored,omitempty"`
+	SLOSegments               []SegmentSLO `json:"sloSegments,omitempty"`
+	SoakElapsedSeconds        int          `json:"soakElapsedSeconds,omitempty"`
+	ProbeFailed               bool         `json:"-"`
 }
 
 type SignalDecision struct {
@@ -286,6 +380,22 @@ type ResetBreakerInput struct {
 	ServiceName string `json:"-"`
 	ApprovedBy  string `json:"approvedBy"`
 	RootCause   string `json:"rootCause"`
+}
+
+const GitProviderGitLab = "gitlab"
+
+const ActiveRolloutConstraint = "rb_events_active_rollout_uq"
+
+var ErrRolloutAlreadyRollingBack = &sharederrors.ApplicationError{
+	StatusCode: 409, CanonicalCode: "ROLLOUT_ALREADY_ROLLING_BACK", Message: "a rollback is already in progress for this rollout",
+}
+
+var ErrRollbackTerminal = &sharederrors.ApplicationError{
+	StatusCode: 409, CanonicalCode: "ROLLBACK_TERMINAL", Message: "rollback is already in a terminal state",
+}
+
+func (s RollbackStatus) IsTerminal() bool {
+	return s == RollbackStatusRolledBack || s == RollbackStatusFailed
 }
 
 const (

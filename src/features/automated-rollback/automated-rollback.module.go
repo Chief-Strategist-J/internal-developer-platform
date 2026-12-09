@@ -55,7 +55,7 @@ func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	cp := resolveControlPlanePorts(deps.Config)
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: cp.rollout, GitOps: cp.gitops, GitRevert: cp.gitrev, Signals: cp.signals,
-		ForensicPods: cp.forensicPods, ForensicTelemetry: cp.telemetry, ForensicStore: cp.store, Peers: cp.peers, Flags: cp.flags,
+		ForensicPods: cp.forensicPods, ForensicTelemetry: cp.telemetry, ForensicStore: cp.store, Peers: cp.peers, Flags: cp.flags, Probe: cp.probe, Notifier: cp.notifier,
 		Policy: policyFromConfig(deps.Config),
 	})
 	handler := restv1.NewAutomatedRollbackHandler(svc)
@@ -97,6 +97,11 @@ func policyFromConfig(cfg *config.AppConfig) contracts.RollbackPolicyConfig {
 		GitSyncWindow: seconds(rb.GitSyncSeconds), BreakerWindow: seconds(rb.BreakerWindowSeconds),
 		MaxPerWindow: rb.MaxPerWindow, RollbackWindow: rb.RollbackWindow, InconclusiveMax: seconds(rb.InconclusiveMaxSeconds),
 		PeerErrThreshold: rb.PeerErrThreshold, PeerMinDegraded: rb.PeerMinDegraded,
+		SLOTarget: rb.SLO.Target, SLOShortWindow: seconds(rb.SLO.ShortWindowSeconds), SLOLongWindow: seconds(rb.SLO.LongWindowSeconds),
+		SLOFastBurn: rb.SLO.FastBurn, SLOSlowBurn: rb.SLO.SlowBurn, SLOSegments: rb.SLO.Segments, Soak: seconds(rb.SoakSeconds),
+		ProbeThreshold: rb.Probe.SuccessThreshold, FirstDeployRole: rb.FirstDeploy.ApproverRole, FirstDeployWait: seconds(rb.FirstDeploy.ApprovalTimeoutSeconds),
+		CorrelationWindow: seconds(rb.Correlation.WindowSeconds), CorrelationMin: rb.Correlation.MinServices,
+		SaturationMax: rb.SaturationMax, ScaleDownDelay: seconds(rb.AbortScaleDownDelaySecs),
 	}
 }
 
@@ -110,6 +115,8 @@ type controlPlane struct {
 	store        ports.ForensicStorePort
 	peers        ports.PeerSignalsPort
 	flags        ports.FeatureFlagPort
+	probe        ports.ProbePort
+	notifier     ports.NotifierPort
 }
 
 func failClosedControlPlane(reason string) controlPlane {
@@ -152,7 +159,9 @@ func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, kube kuberne
 		telemetry:    resolveForensicTelemetryPort(rb.Forensics),
 		store:        resolveForensicStorePort(rb.Forensics, cfg.GCP.OAuthAccessToken),
 		peers:        peers,
-		flags:        unconfiguredPort("feature-flag provider (D-RB-FLAGS: none chosen)"),
+		flags:        resolveFeatureFlagPort(rb.FeatureFlags),
+		probe:        resolveProbePort(rb.Probe),
+		notifier:     resolveNotifierPort(rb.Notify),
 	}
 }
 
@@ -207,9 +216,49 @@ func resolveGitOpsPort(argo config.ArgoCDConfig, timeoutSeconds int) ports.GitOp
 	return adapters.NewHTTPArgoCDGitOpsAdapter(argo.Endpoint, argo.Token, seconds(timeoutSeconds))
 }
 
+func resolveProbePort(p config.ProbeConfig) ports.ProbePort {
+	if strings.TrimSpace(p.URL) == "" || p.Count <= 0 || p.IntervalSeconds <= 0 || p.TimeoutSeconds <= 0 || p.SuccessThreshold <= 0 {
+		return nil
+	}
+	return adapters.NewHTTPProbeAdapter(adapters.ProbeSettings{URL: p.URL, Count: p.Count, Interval: seconds(p.IntervalSeconds), Timeout: seconds(p.TimeoutSeconds)}, waitFor)
+}
+
+func waitFor(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func resolveNotifierPort(n config.NotifyConfig) ports.NotifierPort {
+	if strings.TrimSpace(n.URL) == "" || strings.TrimSpace(n.RoutingKey) == "" || n.TimeoutSeconds <= 0 {
+		return nil
+	}
+	switch strings.ToLower(n.Provider) {
+	case contracts.NotifyProviderPagerDuty:
+		return adapters.NewPagerDutyNotifierAdapter(n.URL, n.RoutingKey, seconds(n.TimeoutSeconds))
+	case contracts.NotifyProviderWebhook:
+		return adapters.NewWebhookNotifierAdapter(n.URL, n.RoutingKey, seconds(n.TimeoutSeconds))
+	default:
+		return nil
+	}
+}
+
+func resolveFeatureFlagPort(ff config.FeatureFlagsConfig) ports.FeatureFlagPort {
+	if strings.TrimSpace(ff.Endpoint) == "" || strings.TrimSpace(ff.Token) == "" || ff.TimeoutSeconds <= 0 {
+		return unconfiguredPort("feature-flag provider (D-RB-FLAGS: endpoint, token, timeout_seconds)")
+	}
+	return adapters.NewHTTPFeatureFlagAdapter(ff.Endpoint, ff.Token, seconds(ff.TimeoutSeconds))
+}
+
 func resolveGitRevertPort(gr config.GitRevertConfig, timeoutSeconds int) ports.GitRevertPort {
 	if strings.TrimSpace(gr.Endpoint) == "" || strings.TrimSpace(gr.Token) == "" || strings.TrimSpace(gr.Repository) == "" || strings.TrimSpace(gr.BaseBranch) == "" || timeoutSeconds <= 0 {
 		return unconfiguredPort("git revert provider (endpoint, token, repository, base branch, timeout)")
+	}
+	if strings.EqualFold(gr.Provider, contracts.GitProviderGitLab) {
+		return adapters.NewGitLabGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, seconds(timeoutSeconds))
 	}
 	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, seconds(timeoutSeconds))
 }

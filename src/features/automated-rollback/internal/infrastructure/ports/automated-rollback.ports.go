@@ -64,7 +64,16 @@ type FeatureFlagPort interface {
 	DisableFlags(ctx context.Context, tenantID, serviceName string, flags []string) error
 }
 
+type ProbePort interface {
+	RunProbes(ctx context.Context, tenantID, serviceName, rolloutID string) (contracts.ProbeResult, error)
+}
+
+type NotifierPort interface {
+	Notify(ctx context.Context, n contracts.Notification) error
+}
+
 type RepositoryPort interface {
+	AppendOutboxEvent(ctx context.Context, tenantID, aggregateID, eventType string, payload any) error
 	GetServiceFreeze(ctx context.Context, tenantID, serviceName string) (*contracts.ServiceFreeze, error)
 	SaveRollbackAndFreeze(ctx context.Context, event contracts.RollbackEvent, freeze contracts.ServiceFreeze, eventType string) error
 	GetRollbackByPublicID(ctx context.Context, tenantID, publicID string) (*contracts.RollbackEvent, error)
