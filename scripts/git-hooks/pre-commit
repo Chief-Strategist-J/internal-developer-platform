@@ -7,10 +7,10 @@ HOOKS_SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 # shellcheck source=./lib.sh
 source "${HOOKS_SCRIPT_DIR}/lib.sh"
 
-INDEX_SNAPSHOT=""
+INDEX_ROOT=""
 cleanup_snapshot() {
-  if [[ -n "${INDEX_SNAPSHOT}" && -d "${INDEX_SNAPSHOT}" ]]; then
-    rm -rf "${INDEX_SNAPSHOT}"
+  if [[ -n "${INDEX_ROOT}" && -d "${INDEX_ROOT}" ]]; then
+    rm -rf "${INDEX_ROOT}"
   fi
 }
 
@@ -56,6 +56,16 @@ check_staged_private_keys() {
   fi
 }
 
+materialize_index_snapshot() {
+  if [[ -z "${INDEX_ROOT}" ]]; then
+    INDEX_ROOT="$(mktemp -d)"
+    local snapshot_dir="${INDEX_ROOT}/internal-developer-platform"
+    mkdir -p "${snapshot_dir}"
+    git checkout-index --all --prefix="${snapshot_dir}/"
+  fi
+  echo "${INDEX_ROOT}/internal-developer-platform"
+}
+
 check_staged_gofmt() {
   local staged_files="$1"
   local snapshot_dir="$2"
@@ -80,14 +90,26 @@ check_staged_gofmt() {
 
 check_staged_gates() {
   local staged_files="$1"
-  local snapshot_dir="$2"
-  check_staged_gofmt "${staged_files}" "${snapshot_dir}"
+  local needs_go needs_contracts needs_k8s snapshot_dir
+  needs_go=0
+  needs_contracts=0
+  needs_k8s=0
 
-  if matches_any_file "${staged_files}" '^(src/|contracts/|go\.(mod|sum)|scripts/check/|violations\.todo\.yml)'; then
+  matches_any_file "${staged_files}" '\.go$' && needs_go=1
+  matches_any_file "${staged_files}" '^(src/|contracts/|go\.(mod|sum)|scripts/check/|violations\.todo\.yml)' && needs_contracts=1
+  matches_any_file "${staged_files}" '^deploy/k8s/' && needs_k8s=1
+  (( needs_go || needs_contracts || needs_k8s )) || return 0
+
+  snapshot_dir="$(materialize_index_snapshot)"
+  if (( needs_go )); then
+    check_staged_gofmt "${staged_files}" "${snapshot_dir}"
+  fi
+  if (( needs_contracts )); then
     echo "[HOOK] Running go mod verify and contract gates against index snapshot..."
+    (cd "${snapshot_dir}" && go mod verify)
     run_go_contracts_gate "${snapshot_dir}"
   fi
-  if matches_any_file "${staged_files}" '^deploy/k8s/'; then
+  if (( needs_k8s )); then
     echo "[HOOK] Validating staged Kubernetes Kustomize manifests..."
     run_kustomize_checks "${snapshot_dir}"
   fi
@@ -108,10 +130,7 @@ main() {
   check_staged_private_keys
 
   trap cleanup_snapshot EXIT
-  INDEX_SNAPSHOT="$(mktemp -d)"
-  git checkout-index --all --prefix="${INDEX_SNAPSHOT}/"
-
-  check_staged_gates "${staged_files}" "${INDEX_SNAPSHOT}"
+  check_staged_gates "${staged_files}"
 }
 
 main "$@"

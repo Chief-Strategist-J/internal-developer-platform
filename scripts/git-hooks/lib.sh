@@ -73,8 +73,16 @@ run_go_contracts_gate() {
   local snapshot_dir="$1"
   (
     cd "${snapshot_dir}"
-    go mod verify
     bash scripts/check/check-all-contracts.sh
+  )
+}
+
+run_go_full_suite() {
+  local snapshot_dir="$1"
+  (
+    cd "${snapshot_dir}"
+    go mod verify
+    go test -vet=all -race -timeout 300s ./...
   )
 }
 

@@ -8,11 +8,11 @@ HOOKS_SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 source "${HOOKS_SCRIPT_DIR}/lib.sh"
 
 readonly ZERO_OID="0000000000000000000000000000000000000000"
-PUSH_TMP=""
+PUSH_ROOT=""
 
 cleanup_push_snapshot() {
-  if [[ -n "${PUSH_TMP}" && -d "${PUSH_TMP}" ]]; then
-    rm -rf "${PUSH_TMP}"
+  if [[ -n "${PUSH_ROOT}" && -d "${PUSH_ROOT}" ]]; then
+    rm -rf "${PUSH_ROOT}"
   fi
 }
 
@@ -69,14 +69,14 @@ verify_commit_signatures() {
   done
 }
 
-run_go_full_suite() {
-  local snapshot_dir="$1"
-  run_go_contracts_gate "${snapshot_dir}"
-  (
-    cd "${snapshot_dir}"
-    go vet ./...
-    go test -race -timeout 300s ./...
-  )
+materialize_commit_snapshot() {
+  local local_sha="$1"
+  local snapshot_dir
+  PUSH_ROOT="$(mktemp -d)"
+  snapshot_dir="${PUSH_ROOT}/internal-developer-platform"
+  mkdir -p "${snapshot_dir}"
+  git archive --format=tar "${local_sha}" | tar -x -C "${snapshot_dir}"
+  echo "${snapshot_dir}"
 }
 
 run_typescript_checks() {
@@ -95,7 +95,7 @@ run_typescript_checks() {
 validate_pushed_snapshot() {
   local local_sha="$1"
   local remote_sha="$2"
-  local diff_base diff_files
+  local diff_base diff_files snapshot_dir
 
   if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
     fail_hook "Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths."
@@ -106,22 +106,24 @@ validate_pushed_snapshot() {
     return 1
   fi
 
-  PUSH_TMP="$(mktemp -d)"
-  git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_TMP}"
+  snapshot_dir="$(materialize_commit_snapshot "${local_sha}")"
+  echo "[HOOK] Running contract gate on pushed commit ${local_sha:0:12}..."
+  run_go_contracts_gate "${snapshot_dir}"
 
-  echo "[HOOK] Running CI/CodeQL pre-push parity gates on pushed commit ${local_sha:0:12}..."
-  run_go_full_suite "${PUSH_TMP}"
-
+  if matches_any_file "${diff_files}" '^(src/|contracts/|go\.(mod|sum)|\.github/workflows/)'; then
+    echo "[HOOK] Go/contract paths changed; running go mod verify and go test -vet=all -race..."
+    run_go_full_suite "${snapshot_dir}"
+  fi
   if matches_any_file "${diff_files}" '^deploy/k8s/'; then
     echo "[HOOK] Verifying Kustomize manifests on pushed snapshot..."
-    run_kustomize_checks "${PUSH_TMP}"
+    run_kustomize_checks "${snapshot_dir}"
   fi
   if matches_any_file "${diff_files}" '^typescript-modules/'; then
-    run_typescript_checks "${PUSH_TMP}"
+    run_typescript_checks "${snapshot_dir}"
   fi
 
-  rm -rf "${PUSH_TMP}"
-  PUSH_TMP=""
+  rm -rf "${PUSH_ROOT}"
+  PUSH_ROOT=""
 }
 
 process_push_ref() {
