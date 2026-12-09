@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT REST HANDLER (V.3 rol
 
  1. Role:
     - Exposes HTTP endpoints for API-driven GCP project onboarding (CREATE_NEW / ATTACH_EXISTING)
-      and tenant project listing.
+    and tenant project listing.
  2. Invariants:
     - Zero business logic; zero inline comments below this header.
 */
@@ -16,6 +16,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -49,8 +50,8 @@ func mapStatusAndCode(err error, fallback int) (int, string) {
 		return http.StatusUnauthorized, "UNAUTHENTICATED"
 	case errors.IsForbiddenError(err):
 		return http.StatusForbidden, "FORBIDDEN"
-	case strings.Contains(err.Error(), "unavailable") || strings.Contains(err.Error(), "rate limited"):
-		return http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE"
+	case errors.IsDownstreamUnavailableError(err), strings.Contains(err.Error(), "unavailable"), strings.Contains(err.Error(), "rate limited"):
+		return http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable
 	case fallback == http.StatusUnprocessableEntity:
 		return http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	default:
@@ -58,9 +59,18 @@ func mapStatusAndCode(err error, fallback int) (int, string) {
 	}
 }
 
+const dependencyUnavailableDetail = "a required dependency is unavailable; retry the same request later"
+
+func problemDetail(code string, err error) string {
+	if code == constants.ErrCodeDependencyUnavailable {
+		return dependencyUnavailableDetail
+	}
+	return err.Error()
+}
+
 func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code := mapStatusAndCode(err, http.StatusBadRequest)
-	middleware.WriteProblem(w, r, status, code, err.Error())
+	middleware.WriteProblem(w, r, status, code, problemDetail(code, err))
 }
 
 func decodeStrictJSON[T any](r *http.Request, dst *T) (int, string, error) {

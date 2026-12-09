@@ -20,6 +20,11 @@ idp install
 
 Commands: `idp install` · `idp start` · `idp stop` · `idp deploy <dir-or-image>` · `idp view` · `idp ai`
 
+### Local URLs & Credentials (after `idp install` / `idp start`)
+- **Grafana:** `http://127.0.0.1:3000` (`admin` / `admin`)
+- **ArgoCD:** `https://127.0.0.1:8085` (`admin` / password from `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d`)
+- **Platform API:** `http://127.0.0.1:8080` · **Developer Portal:** `http://127.0.0.1:7007`
+
 ---
 
 ## Target Goal

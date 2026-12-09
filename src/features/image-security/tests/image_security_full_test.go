@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY FULL SUITE (V.3 role 14)
 
  1. Purpose:
     - Verifies architecture invariants (no inline comments, no cross-feature imports),
-      HTTP scanner failure injection (I-146 redirect block, I-147 4 MiB cap, I-15 kill switch),
-      REST API endpoints, and live PostgreSQL persistence/RLS when DATABASE_URL is present.
+    HTTP scanner failure injection (I-146 redirect block, I-147 4 MiB cap, I-15 kill switch),
+    REST API endpoints, and live PostgreSQL persistence/RLS when DATABASE_URL is present.
 */
 package tests
 
@@ -365,5 +365,33 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	mux.ServeHTTP(gcpRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", bytes.NewReader(shBody)))
 	if gcpRec.Code != http.StatusServiceUnavailable || !strings.Contains(gcpRec.Body.String(), "GCP Artifact Analysis") {
 		t.Fatalf("expected 503 fail-closed when GCP backend unconfigured, got %d body=%s", gcpRec.Code, gcpRec.Body.String())
+	}
+}
+
+func TestImageSecurityREST_CloudGCPUnconfiguredIsContract503WithoutConfigDetail(t *testing.T) {
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: adapters.NewMemoryImageScannerAdapter()})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+	body := `{"tenantId":"tenant-1","namespace":"payments","imageRepository":"registry.example/app:1","imageDigest":"` + testDigest + `"}`
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", strings.NewReader(body)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("an unconfigured cloud backend must fail closed with 503, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Header().Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("a 503 needs Retry-After and a problem+json body: %v", rec.Header())
+	}
+	var problem struct {
+		Code   string `json:"code"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem.Code != "DEPENDENCY_UNAVAILABLE" {
+		t.Fatalf("expected DEPENDENCY_UNAVAILABLE problem, got %q err=%v", rec.Body.String(), err)
+	}
+	if !strings.Contains(problem.Detail, "GCP Artifact Analysis") || !strings.Contains(problem.Detail, "fail-closed") {
+		t.Fatalf("the client must be told which backend blocked the scan and that it failed closed: %q", problem.Detail)
+	}
+	if strings.Contains(rec.Body.String(), "image_security.") || strings.Contains(rec.Body.String(), "gcp_") {
+		t.Fatalf("config key names belong in logs, not in the client response: %s", rec.Body.String())
 	}
 }

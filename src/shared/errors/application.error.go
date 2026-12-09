@@ -128,7 +128,7 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 		detail = "internal server error"
 	}
 	return ProblemDetails{
-		Type: strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
+		Type:  strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
 		Title: spec.Title, Status: status, Detail: detail, Instance: instance, Code: code,
 		Retryable: spec.Retryable || e.Retryable, TraceID: traceID, RequestID: requestID,
 		Existing: e.ExistingID, Truncated: truncated, Errors: fieldErrs,
@@ -257,6 +257,14 @@ func IsConflictError(err error) bool {
 	var appErr *ApplicationError
 	if stdErrors.As(err, &appErr) {
 		return appErr.StatusCode == 409
+	}
+	return false
+}
+
+func IsDownstreamUnavailableError(err error) bool {
+	var appErr *ApplicationError
+	if stdErrors.As(err, &appErr) {
+		return appErr.StatusCode == 503 && appErr.CanonicalCode == "DEPENDENCY_UNAVAILABLE"
 	}
 	return false
 }

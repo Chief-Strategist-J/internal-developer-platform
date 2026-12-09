@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY REST HANDLER (V.3 role 
 
  1. Role:
     - HTTP handlers for /v1/env-classes, /v1/env-types, /v1/environments, /v1/previews,
-      /v1/flows, /v1/promotions, and /v1/environments/{env_uid}/access*.
+    /v1/flows, /v1/promotions, and /v1/environments/{env_uid}/access*.
  2. Invariants:
     - Zero business logic; zero inline comments below this header; <= 30 lines per function.
 */
@@ -52,7 +52,7 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrPromotionAttestFail):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
-	writeProblem(w, r, status, code, err.Error())
+	writeProblem(w, r, status, code, problemDetail(code, err))
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *http.Request) {

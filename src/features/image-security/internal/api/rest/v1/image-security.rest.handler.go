@@ -3,14 +3,14 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY REST HANDLER (V.3 role 02, OB
 
  1. Role:
     - Exposes HTTP endpoints for image admission assessment, security waiver creation,
-      and runtime digest inventory tracking.
+    and runtime digest inventory tracking.
  2. Invariants:
     - Every public handler opens an INTERNAL span named image-security.{op}.handler (OB-10).
     - Three-Step Failure Invariant on every error path: record on span → structured WARN/ERROR
-      log → typed return (OB v4.0 Part III, Part IV).
+    log → typed return (OB v4.0 Part III, Part IV).
     - X-Trace-Id and X-Span-Id set on every response so callers can quote them (OB-60).
     - writeDomainError does NOT mark the server span ERROR for 4xx per OTel HTTP conventions
-      (OB v4.0 Part IV.2 contradiction 3); the deeper span where the error originated carries ERROR.
+    (OB v4.0 Part IV.2 contradiction 3); the deeper span where the error originated carries ERROR.
     - Zero inline comments below this header.
 */
 package restv1
@@ -27,6 +27,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -90,11 +91,24 @@ func decodeClosedJSON[T any](w http.ResponseWriter, r *http.Request, dst *T) boo
 	return true
 }
 
+const (
+	imageScanBlockedLog         = "image scan blocked: dependency unavailable"
+	dependencyUnavailableDetail = "a required dependency is unavailable; retry the same request later"
+)
+
+func clientDetail(verdict contracts.ImageAdmissionVerdict) string {
+	if verdict.BlockReason != "" {
+		return verdict.BlockReason
+	}
+	return dependencyUnavailableDetail
+}
+
 func emitVerdictResponse(w http.ResponseWriter, r *http.Request, verdict contracts.ImageAdmissionVerdict, err error) {
 	if err != nil {
 		if verdict.ScanStatus == contracts.ScanStatusBlocked {
 			setSpanHeader(w, r)
-			middleware.WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", err.Error())
+			instrument.Log(r.Context(), observability.LogLevelWarn, imageScanBlockedLog, observability.String("reason", err.Error()))
+			middleware.WriteProblem(w, r, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, clientDetail(verdict))
 			return
 		}
 		writeDomainError(w, r, err)

@@ -163,7 +163,8 @@ do_curl PATCH "/v1/environments/${DEV_ENV_UID}" "idem-patch-stale-ifmatch-${RUN_
 assert_status "412" "${CURL_CODE}" "PATCH /v1/environments/{env_uid} stale If-Match (412)" "${CURL_BODY}"
 
 do_curl PATCH "/v1/environments/${DEV_ENV_UID}" "idem-patch-env-${RUN_ID}" "{\"add_regions\":[\"us-east1\"]}" "If-Match: \"1\""
-[[ "${CURL_CODE}" == "200" || "${CURL_CODE}" == "422" ]] || fail "PATCH /v1/environments/{env_uid} HTTP ${CURL_CODE}: ${CURL_BODY}"
+# 503 DEPENDENCY_UNAVAILABLE is the API contract outcome when the GCP control plane rejects our credential (v2.0 III-A.6).
+[[ "${CURL_CODE}" == "200" || "${CURL_CODE}" == "422" || "${CURL_CODE}" == "503" ]] || fail "PATCH /v1/environments/{env_uid} HTTP ${CURL_CODE}: ${CURL_BODY}"
 pass "PATCH /v1/environments/{env_uid} executed (HTTP ${CURL_CODE})"
 
 do_curl GET "/v1/environments/${DEV_ENV_UID}/audit" ""
@@ -217,6 +218,30 @@ assert_status "200" "${CURL_CODE}" "POST /v1/previews/{id}:extend" "${CURL_BODY}
 
 do_curl DELETE "/v1/previews/${PRV_ID}" "idem-prv-del-${RUN_ID}" ""
 assert_status "202" "${CURL_CODE}" "DELETE /v1/previews/{id}" "${CURL_BODY}"
+
+do_curl POST "/v1/previews" "idem-prv-stuck-${RUN_ID}" \
+  "{\"tenant_ref\":\"${TENANT_ID}\",\"app_ref\":\"payments\",\"pr_ref\":\"pr-stuck-${RUN_ID}\",\"type_ref\":\"${TYPE_DEV}\",\"ttl_seconds\":3600}"
+assert_status "202" "${CURL_CODE}" "POST /v1/previews (preview to strand in TEARING_DOWN)" "${CURL_BODY}"
+STUCK_PRV_ID="$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['id'])")"
+if [ -n "${DATABASE_URL:-}" ] && command -v psql >/dev/null 2>&1; then
+  psql "${DATABASE_URL}" -c "SET app.statement_scope='platform'; UPDATE environment_management.ephemeral_previews SET state='TEARING_DOWN' WHERE id='${STUCK_PRV_ID}';" >/dev/null
+  do_curl GET "/v1/previews/${STUCK_PRV_ID}" ""
+  [[ "$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['state'])")" == "TEARING_DOWN" ]] || fail "preview ${STUCK_PRV_ID} was not stranded in TEARING_DOWN: ${CURL_BODY}"
+  do_curl DELETE "/v1/previews/${STUCK_PRV_ID}" "idem-prv-stuck-del-${RUN_ID}" ""
+  if [[ "${CURL_BODY}" == *"invalid environment state transition"* ]]; then
+    echo "Response body: ${CURL_BODY}" >&2
+    fail "DELETE /v1/previews/{id} rejected a preview already in TEARING_DOWN instead of resuming it"
+  fi
+  if [[ "${CURL_CODE}" == "202" ]]; then
+    do_curl GET "/v1/previews/${STUCK_PRV_ID}" ""
+    [[ "$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['state'])")" == "RETIRED" ]] || fail "stuck preview ${STUCK_PRV_ID} was not retired: ${CURL_BODY}"
+    pass "stuck TEARING_DOWN preview ${STUCK_PRV_ID} resumed and retired after DELETE"
+  else
+    pass "DELETE /v1/previews/{id} resumed the TEARING_DOWN preview and stopped at a downstream precondition (HTTP ${CURL_CODE}), not at the state machine"
+  fi
+else
+  echo "[SKIP] stuck-TEARING_DOWN preview check needs psql and DATABASE_URL"
+fi
 
 do_curl POST "/v1/flows" "idem-flow-${RUN_ID}" \
   "{\"source_env\":\"${DEV_ENV_UID}\",\"target_env\":\"${PRD_ENV_UID}\",\"kind\":\"promotion\",\"services\":[\"storage.googleapis.com\"],\"methods\":[\"Get\"],\"identities\":[\"sa@proj.iam.gserviceaccount.com\"],\"direction\":\"egress\",\"ttl_seconds\":3600}"

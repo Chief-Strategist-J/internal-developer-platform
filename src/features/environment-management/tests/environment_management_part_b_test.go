@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PART B INTEGRATION & PRODUCTION BEHAVIOR TES
 
  1. Purpose:
     - Verifies WIF/STS -> per-function SA impersonation & split Git token, DRY_RUN_SOAK workflow,
-      full HCL-JSON backend "gcs" + google_* resources, Cloud Build plan_hash enforcement,
-      atomic IPAM CIDR allocation + DataClasses residency + regional KMS/GKE provisioning,
-      GCS state detection + POST :re-audit quarantine resume, and DNS -> IAP preview teardown order.
+    full HCL-JSON backend "gcs" + google_* resources, Cloud Build plan_hash enforcement,
+    atomic IPAM CIDR allocation + DataClasses residency + regional KMS/GKE provisioning,
+    GCS state detection + POST :re-audit quarantine resume, and DNS -> IAP preview teardown order.
  2. Invariants:
     - Zero inline comments below this header; real httptest.Server wires for every HTTP path.
 */
@@ -62,7 +62,7 @@ func seedClassAndTypes(t *testing.T, svc *service.EnvironmentRegistryService, cl
 		ID: classID, Name: classID, FolderID: "folders/1", AllowedRegions: regions,
 		PerimeterID: "perim-1", TFStateBucket: "tfstate-" + classID,
 		SharedVPCHostByRegion: map[string]string{regions[0]: "host-net-proj"},
-		TTLMaxSeconds: &ttl, GuardrailBundleVersion: "v1",
+		TTLMaxSeconds:         &ttl, GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: classID})
@@ -640,4 +640,26 @@ func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *test
 	_, httpErr := httpCP.ExecuteTerraformPlanStep(ctx, "env-x", "adopt")
 	require.Error(t, httpErr)
 	require.Contains(t, httpErr.Error(), "delete/replace")
+}
+
+func TestDeletePreviewResumesTeardownLeftInTearingDown(t *testing.T) {
+	ctx := context.Background()
+	regRepo := newMemoryRegistryAdapter()
+	cp := newMemoryControlPlaneAdapter()
+	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	seedClassAndTypes(t, svc, "ephemeral", []string{"us-central1"})
+	prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{
+		TenantRef: "t-1", AppRef: "web", TypeRef: "typ-dev", PRRef: "pr-43", TTLSeconds: 600,
+	})
+	require.NoError(t, err)
+	stuck := prv
+	stuck.State = contracts.EnvironmentStateTearingDown
+	require.NoError(t, regRepo.SavePreview(ctx, stuck))
+
+	reaped, err := svc.ReapExpiredPreviews(ctx, prv.ReapAt.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, reaped)
+	got, err := regRepo.GetPreview(ctx, prv.ID)
+	require.NoError(t, err)
+	require.Equal(t, contracts.EnvironmentStateRetired, got.State)
 }

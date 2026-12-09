@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY SERVICE (V.3 role 06)
 
  1. Role:
     - Orchestrates EnvironmentClass, EnvironmentType, Environment (create/adopt/add-region/retire),
-      EphemeralPreview (create/extend/teardown/reap), CrossEnvFlow, Promotion (gates + emergency),
-      PAM AccessRequest, Terraform rendering/drift, Posture verification, and Config rendering.
+    EphemeralPreview (create/extend/teardown/reap), CrossEnvFlow, Promotion (gates + emergency),
+    PAM AccessRequest, Terraform rendering/drift, Posture verification, and Config rendering.
  2. Invariants:
     - Uses injected ClockPort and IDGeneratorPort (zero time.Now() or direct concurrency in service/).
     - Zero inline comments below this header; <= 30 lines per function.
@@ -24,6 +24,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/domain/workflows"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -824,16 +825,27 @@ func (s *EnvironmentRegistryService) DeletePreview(ctx context.Context, id strin
 		return contracts.EphemeralPreview{}, err
 	}
 	prevState := preview.State
-	if _, err := machines.TransitionEnvironmentState(prevState, contracts.EnvironmentStateTearingDown); err != nil {
-		return contracts.EphemeralPreview{}, err
+	if prevState != contracts.EnvironmentStateTearingDown {
+		if preview, err = s.beginPreviewTeardown(ctx, preview); err != nil {
+			return contracts.EphemeralPreview{}, err
+		}
 	}
-	preview.State = contracts.EnvironmentStateTearingDown
-	preview.UpdatedAt = s.clock.Now()
-	_ = s.repo.SavePreview(ctx, preview)
 	if err := s.teardownPreviewResources(ctx, preview, prevState); err != nil {
 		return contracts.EphemeralPreview{}, err
 	}
 	return s.finalizePreviewRetirement(ctx, preview, prevState)
+}
+
+func (s *EnvironmentRegistryService) beginPreviewTeardown(ctx context.Context, preview contracts.EphemeralPreview) (contracts.EphemeralPreview, error) {
+	if _, err := machines.TransitionEnvironmentState(preview.State, contracts.EnvironmentStateTearingDown); err != nil {
+		return contracts.EphemeralPreview{}, err
+	}
+	preview.State = contracts.EnvironmentStateTearingDown
+	preview.UpdatedAt = s.clock.Now()
+	if err := s.repo.SavePreview(ctx, preview); err != nil {
+		return contracts.EphemeralPreview{}, err
+	}
+	return preview, nil
 }
 
 func (s *EnvironmentRegistryService) teardownPreviewResources(ctx context.Context, preview contracts.EphemeralPreview, prevState contracts.EnvironmentState) error {
@@ -879,9 +891,14 @@ func (s *EnvironmentRegistryService) ReapExpiredPreviews(ctx context.Context, no
 			return 0, err
 		}
 		reaped := 0
+		var firstErr error
 		for _, p := range expired {
 			if _, err := s.DeletePreview(ctx, p.ID); err != nil {
-				return reaped, err
+				instrument.Log(ctx, observability.LogLevelWarn, "preview reap failed; continuing with remaining previews", observability.String("preview_id", p.ID), observability.String("error", err.Error()))
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
 			}
 			_ = emitTypedRegistryEvent(ctx, s, p.TenantRef, contracts.OutboxEvent{
 				AggregateType: "preview", AggregateID: p.ID, AggregateVersion: 1,
@@ -889,7 +906,7 @@ func (s *EnvironmentRegistryService) ReapExpiredPreviews(ctx context.Context, no
 			}, p)
 			reaped++
 		}
-		return reaped, nil
+		return reaped, firstErr
 	})
 }
 
