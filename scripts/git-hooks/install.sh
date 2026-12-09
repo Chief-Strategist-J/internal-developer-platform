@@ -8,11 +8,16 @@ source "${SCRIPT_DIR}/lib.sh"
 
 ensure_no_shared_hooks_path() {
   local repo_root="$1"
-  local shared_hooks_path
-  shared_hooks_path="$(git -C "${repo_root}" config --get core.hooksPath || true)"
-  if [[ -n "${shared_hooks_path}" ]]; then
-    fail_hook "Git config 'core.hooksPath' is set to '${shared_hooks_path}'." \
-      "            Unset it so other repositories are not affected: git config --unset core.hooksPath"
+  local shared_info scope_flag origin_info path_val unset_cmd
+  shared_info="$(git -C "${repo_root}" config --show-scope --show-origin --get core.hooksPath 2>/dev/null || true)"
+  if [[ -n "${shared_info}" ]]; then
+    read -r scope_flag origin_info path_val <<< "${shared_info}"
+    unset_cmd="git config --${scope_flag} --unset core.hooksPath"
+    if [[ "${scope_flag}" == "local" ]]; then
+      unset_cmd="git -C \"${repo_root}\" config --local --unset core.hooksPath"
+    fi
+    fail_hook "Git config 'core.hooksPath' (${scope_flag}, ${origin_info}) is set to '${path_val}'." \
+      "            Wait: unsetting a non-local core.hooksPath affects other repositories using that config.\n            If intentional, run: ${unset_cmd}"
     return 1
   fi
 }
