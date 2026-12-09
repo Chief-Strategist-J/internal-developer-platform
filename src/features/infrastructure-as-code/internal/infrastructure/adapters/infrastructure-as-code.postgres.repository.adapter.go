@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -46,6 +47,12 @@ func NewPostgresRepositoryAdapter(pool *sql.DB) *PostgresRepositoryAdapter {
 }
 
 func (a *PostgresRepositoryAdapter) inTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+		return a.inTxScoped(spanCtx, tenantID, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (a *PostgresRepositoryAdapter) inTxScoped(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
 	if tenantID == "" {
 		return contracts.ErrNotFound
 	}
@@ -57,6 +64,12 @@ func (a *PostgresRepositoryAdapter) inTx(ctx context.Context, tenantID string, f
 }
 
 func (a *PostgresRepositoryAdapter) inPlatformTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+		return a.inPlatformTxScoped(spanCtx, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (a *PostgresRepositoryAdapter) inPlatformTxScoped(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: pgSchema, Role: pgRole})
 	if err != nil {
 		return err
@@ -77,7 +90,11 @@ func finish(tx *sql.Tx, err error) error {
 }
 
 func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.OutboxEvent) error {
-	_, err := tx.ExecContext(ctx, queries.InsertOutboxSQL, ev.TenantID, ev.ID, ev.AggregateID, ev.EventType, string(ev.Payload), ev.OccurredAt)
+	trace, err := json.Marshal(stampTrace(ctx, ev.TraceContext))
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, queries.InsertOutboxSQL, ev.TenantID, ev.ID, ev.AggregateID, ev.EventType, string(ev.Payload), ev.OccurredAt, string(trace))
 	return err
 }
 
@@ -485,11 +502,12 @@ func (a *PostgresRepositoryAdapter) PlatformFetchUnpublished(ctx context.Context
 		defer rows.Close()
 		for rows.Next() {
 			var ev contracts.OutboxEvent
-			var payload string
-			if sErr := rows.Scan(&ev.TenantID, &ev.ID, &ev.AggregateID, &ev.EventType, &payload, &ev.OccurredAt); sErr != nil {
+			var payload, trace string
+			if sErr := rows.Scan(&ev.TenantID, &ev.ID, &ev.AggregateID, &ev.EventType, &payload, &ev.OccurredAt, &trace); sErr != nil {
 				return sErr
 			}
 			ev.Payload = []byte(payload)
+			ev.TraceContext = decodeTrace(trace)
 			out = append(out, ev)
 		}
 		return rows.Err()

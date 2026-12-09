@@ -64,7 +64,7 @@ const (
 
 	InsertStateVersionSQL = `INSERT INTO state_versions (tenant_id, id, run_id, stack_key, state_hash, lineage, serial, resource_count)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
-	InsertOutboxSQL = `INSERT INTO outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`
+	InsertOutboxSQL = `INSERT INTO outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at, trace_context) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`
 
 	PlatformActiveRunsSQL  = `SELECT id, requester_id, idempotency_key, request_hash, doc, version FROM runs WHERE status <> ALL($1) ORDER BY created_at, id LIMIT $2`
 	PlatformCountActiveSQL = `SELECT COUNT(*) FROM runs WHERE cloud = $1 AND status = ANY($2)`
@@ -73,7 +73,7 @@ const (
 	PlatformDriftStacksSQL = `SELECT tenant_id, id, cloud, status, lock_run_id, locked_at, state_hash, lineage, resource_count, serial, last_drift_at, version
 		FROM stacks WHERE status = $1 AND lock_run_id = '' AND last_drift_at < $2 ORDER BY last_drift_at LIMIT $3`
 	PlatformExpiredResourcesSQL = `SELECT doc, version FROM resources WHERE status = $1 AND expires_at IS NOT NULL AND expires_at < $2 ORDER BY expires_at LIMIT $3`
-	PlatformFetchOutboxSQL      = `SELECT tenant_id, id, aggregate_id, event_type, payload::text, occurred_at FROM outbox
+	PlatformFetchOutboxSQL      = `SELECT tenant_id, id, aggregate_id, event_type, payload::text, occurred_at, trace_context::text FROM outbox
 		WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`
 	PlatformMarkPublishedSQL = `UPDATE outbox SET published_at = $2 WHERE id = $1 AND published_at IS NULL`
 )

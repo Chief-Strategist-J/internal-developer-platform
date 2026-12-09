@@ -55,15 +55,21 @@ func unavailable(msg string, cause error) error {
 	return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: msg, Cause: cause, Retryable: true}
 }
 
-func (a *RunnerHTTPEngineAdapter) post(ctx context.Context, path, key string, in, out any, retry bool) error {
+type runnerCall struct {
+	path  string
+	key   string
+	retry bool
+}
+
+func (a *RunnerHTTPEngineAdapter) post(ctx context.Context, call runnerCall, in, out any) error {
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "encode runner request", Cause: err}
 	}
-	return a.exec.Execute(ctx, retry, func(callCtx context.Context) error {
+	return a.exec.Execute(ctx, call.retry, func(callCtx context.Context) error {
 		cctx, cancel := context.WithTimeout(callCtx, a.timeout)
 		defer cancel()
-		return a.roundTrip(cctx, path, key, raw, out)
+		return a.roundTrip(cctx, call.path, call.key, raw, out)
 	})
 }
 
@@ -99,7 +105,7 @@ type runnerPlanWire struct {
 
 func (a *RunnerHTTPEngineAdapter) Plan(ctx context.Context, req contracts.PlanRequest) (contracts.PlanResult, error) {
 	var wire runnerPlanWire
-	if err := a.post(ctx, runnerPathPlan, req.Key, req, &wire, true); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathPlan, req.Key, true}, req, &wire); err != nil {
 		return contracts.PlanResult{}, err
 	}
 	doc := contracts.PlanDoc{Scope: wire.Scope, Resources: wire.Items}
@@ -109,7 +115,7 @@ func (a *RunnerHTTPEngineAdapter) Plan(ctx context.Context, req contracts.PlanRe
 func (a *RunnerHTTPEngineAdapter) Apply(ctx context.Context, run contracts.Run, id contracts.RunnerIdentity, key string) (contracts.ApplyResult, error) {
 	var out contracts.ApplyResult
 	body := map[string]any{"runId": run.PublicID, "planHash": run.PlanHash, "stackKey": run.StackKey, "identity": id}
-	if err := a.post(ctx, runnerPathApply, key, body, &out, false); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathApply, key, false}, body, &out); err != nil {
 		return contracts.ApplyResult{}, err
 	}
 	return out, nil
@@ -120,7 +126,7 @@ func (a *RunnerHTTPEngineAdapter) Verify(ctx context.Context, run contracts.Run,
 		OK bool `json:"ok"`
 	}
 	body := map[string]any{"runId": run.PublicID, "stackKey": run.StackKey, "identity": id}
-	err := a.post(ctx, runnerPathVerify, key, body, &out, true)
+	err := a.post(ctx, runnerCall{runnerPathVerify, key, true}, body, &out)
 	return out.OK, err
 }
 
@@ -132,7 +138,7 @@ type driftWire struct {
 func (a *RunnerHTTPEngineAdapter) Drift(ctx context.Context, tenantID, stackKey string, id contracts.RunnerIdentity) (contracts.DriftScan, error) {
 	var wire driftWire
 	body := map[string]any{"tenantId": tenantID, "stackKey": stackKey, "identity": id, "readOnly": true}
-	if err := a.post(ctx, runnerPathDrift, "iac-drift-read:"+tenantID+":"+stackKey+":"+id.SessionName, body, &wire, true); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathDrift, "iac-drift-read:"+tenantID+":"+stackKey+":"+id.SessionName, true}, body, &wire); err != nil {
 		return contracts.DriftScan{}, err
 	}
 	return contracts.DriftScan{Changes: wire.Changes, Unmanaged: wire.Unmanaged}, nil

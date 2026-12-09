@@ -68,17 +68,23 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 			return nil, execErr
 		}
 	}
+	if err := applyScopeSettings(ctx, tx, scope); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) error {
 	if scope.TenantID != "" {
-		if _, tenantErr := tx.ExecContext(ctx, queries.SetCurrentTenantSessionSQL, scope.TenantID); tenantErr != nil {
-			_ = tx.Rollback()
-			return nil, tenantErr
+		if _, err := tx.ExecContext(ctx, queries.SetCurrentTenantSessionSQL, scope.TenantID); err != nil {
+			return err
 		}
 	}
 	if scope.Platform {
-		if _, platErr := tx.ExecContext(ctx, queries.SetPlatformScopeSessionSQL); platErr != nil {
-			_ = tx.Rollback()
-			return nil, platErr
+		if _, err := tx.ExecContext(ctx, queries.SetPlatformScopeSessionSQL); err != nil {
+			return err
 		}
 	}
-	return tx, nil
+	return nil
 }
