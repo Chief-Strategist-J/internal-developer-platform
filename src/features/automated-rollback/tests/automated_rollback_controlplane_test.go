@@ -12,11 +12,14 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
+	"internal-developer-platform/src/features/automated-rollback/internal/domain/rules"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/adapters"
 )
 
@@ -92,5 +95,69 @@ func TestArgoCDConvergenceRequiresSyncedRevisionAndHealth(t *testing.T) {
 				t.Fatalf("converged = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestGitRevertAdapterUsesConfiguredRepositoryAndReadsPullRequestURL(t *testing.T) {
+	var gotPath, gotAuth, gotBase string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotBase = body["base"]
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"html_url":"https://git.example.test/org/repo/pull/7"}`))
+	}))
+	t.Cleanup(srv.Close)
+	adapter := adapters.NewHTTPGitRevertAdapter(srv.URL, "tok", "org/repo", "release", 2*time.Second)
+	in := contracts.TriggerRollbackInput{ServiceName: "svc", AbortedSHA: "abc123"}
+	url, err := adapter.OpenSignedRevertPR(context.Background(), in)
+	if err != nil || url != "https://git.example.test/org/repo/pull/7" {
+		t.Fatalf("url = %q err = %v", url, err)
+	}
+	if gotPath != "/repos/org/repo/pulls" || gotAuth != "Bearer tok" || gotBase != "release" {
+		t.Fatalf("path=%q auth=%q base=%q", gotPath, gotAuth, gotBase)
+	}
+}
+
+func TestGitRevertAdapterMapsProviderFailures(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"unauthorized", 401, `{}`},
+		{"throttled", 429, `{}`},
+		{"server error", 502, `{}`},
+		{"validation", 422, `{}`},
+		{"created without url", 201, `{}`},
+		{"created with malformed body", 201, `not json`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := serveBody(t, tc.status, tc.body)
+			adapter := adapters.NewHTTPGitRevertAdapter(srv.URL, "tok", "org/repo", "main", 2*time.Second)
+			url, err := adapter.OpenSignedRevertPR(context.Background(), contracts.TriggerRollbackInput{ServiceName: "svc", AbortedSHA: "abc123"})
+			if err == nil || url != "" {
+				t.Fatalf("expected error and empty url, got url=%q err=%v", url, err)
+			}
+		})
+	}
+}
+
+func TestFreezeGateBlocksRolledBackSHAAndOpenBreakerWithoutAssumingPreflight(t *testing.T) {
+	frozen := &contracts.ServiceFreeze{FrozenUntilNewSHA: true, LastRolledBackSHA: "bad", RolledBackSHAs: []string{"bad"}}
+	blocked := rules.EvaluateFreezeGate("bad", frozen)
+	if blocked.Allowed || len(blocked.Reasons) == 0 {
+		t.Fatalf("expected rolled-back SHA blocked, got %+v", blocked)
+	}
+	open := rules.EvaluateFreezeGate("new", &contracts.ServiceFreeze{BreakerState: contracts.BreakerOpen})
+	if open.Allowed {
+		t.Fatalf("expected open breaker to block, got %+v", open)
+	}
+	clear := rules.EvaluateFreezeGate("new", nil)
+	if !clear.Allowed {
+		t.Fatalf("expected no freeze record to allow, got %+v", clear)
 	}
 }
