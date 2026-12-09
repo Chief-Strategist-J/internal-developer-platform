@@ -349,4 +349,6 @@ if violations:
 print(f"check-all-contracts OK ({len(active_features)} active features verified)")
 PY
 
+bash "${REPO_ROOT}/scripts/check/check-analysis-templates.sh"
+
 go vet ./src/...

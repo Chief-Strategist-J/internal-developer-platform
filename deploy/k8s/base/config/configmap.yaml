@@ -45,9 +45,71 @@ data:
       cloud_dns_url: "https://dns.googleapis.com/dns/v1"
     endpoints:
       base_path: "/api/v1"
+    rollback:
+      err_delta: 0.01
+      lat_ratio: 1.5
+      min_sample: 100
+      consecutive_err_max: 4
+      drain_seconds: 30
+      quarantine_seconds: 86400
+      git_sync_seconds: 900
+      breaker_window_seconds: 86400
+      max_per_window: 3
+      rollback_window: 5
+      namespace: "default"
+      argocd_timeout_seconds: 15
+      kubernetes_timeout_seconds: 10
+      git_revert_timeout_seconds: 15
+      prometheus_timeout_seconds: 5
+      abort_scale_down_delay_seconds: 30
+      soak_seconds: 1800
+      slo:
+        target: 0.999
+        short_window_seconds: 3600
+        long_window_seconds: 21600
+        fast_burn: 14.4
+        slow_burn: 6
+        segments: ["region", "tenant_class"]
+      probe:
+        url: ""
+        count: 5
+        interval_seconds: 30
+        timeout_seconds: 5
+        success_threshold: 0.95
+      first_deploy:
+        approver_role: "platform-oncall"
+        approval_timeout_seconds: 1800
+      notify:
+        provider: "pagerduty"
+        url: "https://events.pagerduty.com/v2/enqueue"
+        routing_key: ""
+        timeout_seconds: 10
+      correlation:
+        window_seconds: 600
+        min_services: 3
+      # Sustained canary CPU/memory saturation ratio (0.8 = 80%) above which S4 aborts; gold-standard default so S4 is on by default.
+      saturation_max: 0.8
+      # A rollback is recorded as false_positive only if judged unnecessary within this window (7 days).
+      false_positive_window_seconds: 604800
+      outbox:
+        relay_interval_seconds: 5
+        batch_size: 50
+        max_attempts: 10
+      # Platform floors/ceilings: tenant overrides via /automated-rollback/settings can never loosen past these.
+      settings_bounds:
+        err_delta_max: 0.05
+        lat_ratio_max: 3.0
+        min_sample_min: 30
+        saturation_max_ceiling: 0.95
+        soak_seconds_min: 300
+        slo_target_min: 0.99
+        probe_success_threshold_min: 0.8
+        max_per_window_ceiling: 10
+        drain_seconds_min: 10
+        correlation_min_services_floor: 2
     environment_management:
       jit_max_seconds: 14400
-      promo_soak_seconds: 0
+      promo_soak_seconds: 300
       emergency_review_seconds: 86400
       reaper_interval_seconds: 60
       drift_interval_seconds: 300
@@ -127,6 +189,166 @@ data:
             display_name: "IDP PAM Grant Manager"
             roles: ["roles/privilegedaccessmanager.admin"]
             role_keys: ["pam_manager"]
+    iac:
+      engine: opentofu
+      kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false }
+      runner: { url: "", token: "", timeout_seconds: 600 }
+      plan: { max_age_seconds: 14400, approval_timeout_seconds: 86400 }
+      cost:
+        change_threshold_usd: 500
+        default_budget_usd: 5000
+        warn_ratio: 0.8
+        unallocated_max: 0.02
+        block_when_exhausted: true
+        egress_usd_per_gb: 0.09
+        spot_env_classes: [nonprod, preview]
+      state_backends:
+        gcp: { type: gcs, bucket: idp-iac-state-gcp, key_root: tenants, kms_key: idp-iac-state-cmek, lock: true }
+        aws: { type: s3, bucket: idp-iac-state-aws, key_root: tenants, kms_key: idp-iac-state-kms, lock: true }
+      state_max_drop: 0
+      aws_session_max_seconds: 3600
+      drift: { interval_seconds: 21600, sla_seconds: 604800, security_sla_seconds: 86400 }
+      lock_max_age_seconds: 7200
+      idle_window_seconds: 1209600
+      ttl_hours: { preview: 72, dev: 168 }
+      env_classes: { prod: prod, staging: nonprod, dev: nonprod, preview: preview }
+      regions: { gcp: [us-central1], aws: [] }
+      registered_flows: []
+      approvals:
+        tenant_owner_role: TenantOwner
+        budget_role: BudgetApprover
+        data_owner_role: DataOwner
+        security_role: SecurityApprover
+        settings_admin_role: BudgetApprover
+        normal_self_approve: true
+        data_approver_minimum: 2
+      policy:
+        required_tags: [owner, cost-center, env, tenant, request-id]
+        encrypted_types: [google_sql_database_instance, aws_db_instance, google_storage_bucket, aws_s3_bucket, google_redis_instance, aws_elasticache_replication_group]
+        data_bearing_types: [google_sql_database_instance, google_sql_database, aws_db_instance, google_storage_bucket, aws_s3_bucket, google_redis_instance, aws_elasticache_replication_group]
+        primitive_roles: [roles/owner, roles/editor, roles/viewer]
+        admin_policies: [AdministratorAccess, PowerUserAccess]
+        open_cidrs: ["0.0.0.0/0", "::/0"]
+        protected_inputs: [encryption, backup_class, ha, deletion_protection, data_class]
+        iam_types: [google_project_iam_member, google_service_account, aws_iam_role, aws_iam_policy, aws_iam_role_policy]
+        wildcard_tokens: ["*"]
+        customer_key_label: customer-managed
+      runtime: { runner_interval_seconds: 5, sweeper_interval_seconds: 60, batch_size: 10, per_cloud_concurrency: 4, sse_poll_seconds: 2, step_timeout_seconds: 120, active_scan_limit: 500 }
+      outbox: { interval_seconds: 5, batch_size: 50, publisher_url: "", publisher_token: "", timeout_seconds: 5, retention_seconds: 604800 }
+      identity:
+        role_template: "tf-{kind}-{envclass}"
+        service_account_template: "sa-tf-{cloud}-{kind}-{envclass}"
+        aws_audience: "sts.amazonaws.com"
+      catalog:
+        - name: postgres-database
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: data
+          data_bearing: true
+          spot_tolerant: false
+          clouds: [gcp, aws]
+          allowed_types: [google_sql_database_instance, google_sql_database, aws_db_instance, aws_db_subnet_group]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small, medium, large] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+            - { name: ha, type: bool, required: false }
+            - { name: backup_class, type: string, required: false, enum: [standard, extended] }
+            - { name: data_class, type: string, required: true, enum: [internal, confidential, restricted] }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 25, aws: 30 } }
+            - { name: medium, prices_usd_month: { gcp: 90, aws: 110 } }
+            - { name: large, prices_usd_month: { gcp: 300, aws: 340 } }
+        - name: object-bucket
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: data
+          data_bearing: true
+          spot_tolerant: false
+          clouds: [gcp, aws]
+          allowed_types: [google_storage_bucket, aws_s3_bucket, aws_s3_bucket_versioning]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small, medium, large] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+            - { name: data_class, type: string, required: true, enum: [internal, confidential, restricted] }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 5, aws: 5 } }
+            - { name: medium, prices_usd_month: { gcp: 50, aws: 55 } }
+            - { name: large, prices_usd_month: { gcp: 400, aws: 420 } }
+        - name: private-network
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: network
+          data_bearing: false
+          spot_tolerant: false
+          clouds: [gcp, aws]
+          allowed_types: [google_compute_network, google_compute_subnetwork, aws_vpc, aws_subnet]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 0, aws: 32 } }
+        - name: message-queue
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: compute
+          data_bearing: false
+          spot_tolerant: true
+          clouds: [gcp, aws]
+          allowed_types: [google_pubsub_topic, google_pubsub_subscription, aws_sqs_queue]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small, medium] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 2, aws: 2 } }
+            - { name: medium, prices_usd_month: { gcp: 20, aws: 22 } }
+        - name: kubernetes-cluster
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: compute
+          data_bearing: false
+          spot_tolerant: true
+          clouds: [gcp, aws]
+          allowed_types: [google_container_cluster, google_container_node_pool, aws_eks_cluster, aws_eks_node_group]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small, medium, large] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 75, aws: 90 } }
+            - { name: medium, prices_usd_month: { gcp: 300, aws: 340 } }
+            - { name: large, prices_usd_month: { gcp: 900, aws: 980 } }
+        - name: cache
+          version: "1.0.0"
+          status: ACTIVE
+          stack_kind: data
+          data_bearing: true
+          spot_tolerant: false
+          clouds: [gcp, aws]
+          allowed_types: [google_redis_instance, aws_elasticache_replication_group]
+          inputs:
+            - { name: size_class, type: string, required: true, enum: [small, medium] }
+            - { name: justification, type: string, required: false }
+            - { name: schedule, type: string, required: false, enum: [always, office-hours] }
+            - { name: peer_cloud, type: string, required: false }
+            - { name: flow_id, type: string, required: false }
+            - { name: data_class, type: string, required: true, enum: [internal, confidential, restricted] }
+          size_classes:
+            - { name: small, prices_usd_month: { gcp: 35, aws: 38 } }
+            - { name: medium, prices_usd_month: { gcp: 140, aws: 150 } }
   endpoints.yaml: |
     base_path: "/api/v1"
     routes:
