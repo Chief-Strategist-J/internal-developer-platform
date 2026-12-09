@@ -24,8 +24,10 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/clients/argocd"
 	"internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 type PreviewReaperLifecycle struct {
@@ -48,7 +50,7 @@ func NewPreviewReaperLifecycle(svc *service.EnvironmentRegistryService, interval
 	if interval <= 0 {
 		interval = 60 * time.Second
 	}
-	return &PreviewReaperLifecycle{svc: svc, interval: interval, driftInterval: 5 * time.Minute}
+	return &PreviewReaperLifecycle{svc: svc, interval: interval}
 }
 
 func (l *PreviewReaperLifecycle) SetDriftInterval(d time.Duration) {
@@ -62,6 +64,9 @@ func (l *PreviewReaperLifecycle) Name() string {
 }
 
 func (l *PreviewReaperLifecycle) Start(ctx context.Context) error {
+	if l.driftInterval <= 0 {
+		return sharederrors.NewDownstreamUnavailableError("environment-management drift interval not configured: cfg.drift.interval (drift_interval_seconds)")
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
 	l.ready.Store(true)
@@ -87,6 +92,7 @@ func (l *PreviewReaperLifecycle) RunOnce(ctx context.Context) {
 }
 
 func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
+	ctx = db.WithPlatformScope(ctx)
 	if err := instrument.Span(ctx, "environment-management.lifecycle.reaper.tick", l.executeReaperSteps,
 		attribute.String("app.feature", "environment-management"), attribute.String("app.role", "lifecycle")); err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "preview reaper iteration error", observability.String("error", err.Error()))
@@ -117,7 +123,7 @@ func (l *PreviewReaperLifecycle) executeReaperSteps(iterCtx context.Context) err
 }
 
 func (l *PreviewReaperLifecycle) scanDriftIfDue(ctx context.Context, now time.Time) {
-	if now.Sub(l.lastDriftAt) < l.driftInterval {
+	if l.driftInterval <= 0 || now.Sub(l.lastDriftAt) < l.driftInterval {
 		return
 	}
 	if err := l.runSubStep(ctx, "scan_all_drift", func(c context.Context) error { _, err := l.svc.ScanAllEnvironmentsDrift(c); return err }); err == nil {

@@ -24,6 +24,8 @@ import (
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -66,19 +68,25 @@ func mapPGError(err error) error {
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	tx, err := a.db.BeginTx(ctx, nil)
+	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+		return a.withTenantTxScoped(spanCtx, tenantID, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (a *PostgresRepositoryAdapter) withTenantTxScoped(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	if tenantID == "" {
+		return sharedErrors.NewUnauthorizedError("tenant scope is required")
+	}
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: tenantID})
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return sharedErrors.NewInternalError("database transaction failed", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.QuerySetCurrentTenant, tenantID); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
-	}
 	if err := fn(tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return sharedErrors.NewInternalError("database commit failed", err)
 	}
 	return nil
 }

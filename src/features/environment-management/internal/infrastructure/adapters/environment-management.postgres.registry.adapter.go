@@ -17,10 +17,18 @@ import (
 	"fmt"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+)
+
+const (
+	registrySchema = "environment_management"
+	registryRole   = "svc_environment_management"
 )
 
 var ErrRegistryNotFound = errors.New("registry record not found")
@@ -33,22 +41,59 @@ func NewPostgresRegistryAdapter(db *sql.DB) *PostgresRegistryAdapter {
 	return &PostgresRegistryAdapter{db: db}
 }
 
-func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	tx, err := p.db.BeginTx(ctx, nil)
+func repositoryTxAttrs() []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(contracts.AttrDBSystem, contracts.AttrDBSystemValue),
+		attribute.String(contracts.AttrDBNamespace, registrySchema),
+		attribute.String(contracts.AttrDBOperation, contracts.AttrDBOperationTx),
+	}
+}
+
+func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, entityTenant string, fn func(tx *sql.Tx) error) error {
+	return p.scoped(ctx, entityTenant, func(tx *sql.Tx, _ string) error { return fn(tx) })
+}
+
+func (p *PostgresRegistryAdapter) scoped(ctx context.Context, entityTenant string, fn func(tx *sql.Tx, tenant string) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+		return p.scopedTx(spanCtx, entityTenant, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (p *PostgresRegistryAdapter) scopedTx(ctx context.Context, entityTenant string, fn func(tx *sql.Tx, tenant string) error) error {
+	sc, err := db.ScopeFromContext(ctx)
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return sharedErrors.NewUnauthorizedError("tenant scope is required")
+	}
+	tenant := sc.TenantID
+	if sc.Platform {
+		tenant = entityTenant
+	} else if entityTenant != "" && entityTenant != sc.TenantID {
+		return ErrRegistryNotFound
+	}
+	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{
+		Schema: registrySchema, Role: registryRole, TenantID: tenant, Platform: sc.Platform,
+	})
+	if err != nil {
+		return sharedErrors.NewInternalError("database transaction failed", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.QuerySetCurrentTenant, tenantID); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
-	}
-	if err := fn(tx); err != nil {
+	if err := fn(tx, tenant); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return sharedErrors.NewInternalError("database commit failed", err)
 	}
 	return nil
+}
+
+func scopedRow[T any](ctx context.Context, p *PostgresRegistryAdapter, fn func(tx *sql.Tx, tenant string) (T, error)) (T, error) {
+	var out T
+	err := p.scoped(ctx, "", func(tx *sql.Tx, tenant string) error {
+		v, e := fn(tx, tenant)
+		out = v
+		return e
+	})
+	return out, err
 }
 
 func (p *PostgresRegistryAdapter) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) error {
@@ -188,14 +233,20 @@ func encodeEnvFields(env contracts.Environment) (envEncodedJSON, error) {
 
 func (p *PostgresRegistryAdapter) GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.environments", func(ctx context.Context) (contracts.Environment, error) {
-		return scanEnvironment(p.db.QueryRowContext(ctx, queries.QueryGetEnvironment, envUID))
+		return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.Environment, error) {
+			return scanEnvironment(tx.QueryRowContext(ctx, queries.QueryGetEnvironment, envUID, tenant))
+		})
 	})
 }
 
 func (p *PostgresRegistryAdapter) ListEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error) {
 	var out []contracts.Environment
-	err := p.withTenantTx(ctx, tenantRef, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, queries.QueryListEnvironments, tenantRef)
+	err := p.scoped(ctx, tenantRef, func(tx *sql.Tx, tenant string) error {
+		query, args := queries.QueryListEnvironments, []any{tenant}
+		if tenant == "" {
+			query, args = queries.QueryListAllEnvironments, nil
+		}
+		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
@@ -242,7 +293,9 @@ func (p *PostgresRegistryAdapter) SavePreview(ctx context.Context, pr contracts.
 }
 
 func (p *PostgresRegistryAdapter) GetPreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
-	return scanPreview(p.db.QueryRowContext(ctx, queries.QueryGetPreview, id))
+	return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.EphemeralPreview, error) {
+		return scanPreview(tx.QueryRowContext(ctx, queries.QueryGetPreview, id, tenant))
+	})
 }
 
 func (p *PostgresRegistryAdapter) GetPreviewByKey(ctx context.Context, tenantRef, appRef, prRef string) (contracts.EphemeralPreview, error) {
@@ -265,65 +318,75 @@ func (p *PostgresRegistryAdapter) CountActivePreviewsByTenant(ctx context.Contex
 
 func (p *PostgresRegistryAdapter) ListExpiredPreviews(ctx context.Context, now time.Time) ([]contracts.EphemeralPreview, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.ephemeral_previews", func(dbCtx context.Context) ([]contracts.EphemeralPreview, error) {
-		rows, err := p.db.QueryContext(dbCtx, queries.QueryListExpiredPreviews, now)
-		if err != nil {
-			return nil, instrument.FromExternal(err)
-		}
-		defer rows.Close()
 		var out []contracts.EphemeralPreview
-		for rows.Next() {
-			pr, err := scanPreview(rows)
+		err := p.scoped(dbCtx, "", func(tx *sql.Tx, _ string) error {
+			rows, err := tx.QueryContext(dbCtx, queries.QueryListExpiredPreviews, now)
 			if err != nil {
-				return nil, instrument.FromExternal(err)
+				return err
 			}
-			out = append(out, pr)
-		}
-		return out, instrument.FromExternal(rows.Err())
+			defer rows.Close()
+			for rows.Next() {
+				pr, err := scanPreview(rows)
+				if err != nil {
+					return err
+				}
+				out = append(out, pr)
+			}
+			return rows.Err()
+		})
+		return out, instrument.FromExternal(err)
 	})
 }
 
 func (p *PostgresRegistryAdapter) SaveFlow(ctx context.Context, f contracts.CrossEnvFlow) error {
-	svcJSON, err := json.Marshal(f.Services)
+	if f.TenantRef == "" {
+		return sharedErrors.NewValidationError("flow tenant_ref is required")
+	}
+	args, err := flowArgs(f)
 	if err != nil {
 		return err
 	}
-	methodsJSON, err := json.Marshal(f.Methods)
-	if err != nil {
-		return err
+	return p.withTenantTx(ctx, f.TenantRef, func(tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(ctx, queries.QuerySaveFlow, args...)
+		return mapPGError(execErr)
+	})
+}
+
+func flowArgs(f contracts.CrossEnvFlow) ([]any, error) {
+	parts := make([][]byte, 4)
+	for i, v := range []any{f.Services, f.Methods, f.Identities, f.RenderedControls} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		parts[i] = raw
 	}
-	idsJSON, err := json.Marshal(f.Identities)
-	if err != nil {
-		return err
-	}
-	ctrlJSON, err := json.Marshal(f.RenderedControls)
-	if err != nil {
-		return err
-	}
-	_, err = p.db.ExecContext(ctx, queries.QuerySaveFlow,
-		f.ID, f.SourceEnv, f.TargetEnv, f.TenantRef, string(f.Kind), svcJSON, methodsJSON, idsJSON,
-		f.Direction, string(f.State), ctrlJSON, f.Approver, f.ApprovedAt, f.DryRunStartedAt, f.SoakUntil, f.ExpiresAt, f.CreatedAt, f.UpdatedAt,
-	)
-	return mapPGError(err)
+	return []any{
+		f.ID, f.SourceEnv, f.TargetEnv, f.TenantRef, string(f.Kind), parts[0], parts[1], parts[2],
+		f.Direction, string(f.State), parts[3], f.Approver, f.ApprovedAt, f.DryRunStartedAt, f.SoakUntil, f.ExpiresAt, f.CreatedAt, f.UpdatedAt,
+	}, nil
 }
 
 func (p *PostgresRegistryAdapter) GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
-	return scanFlow(p.db.QueryRowContext(ctx, queries.QueryGetFlow, id))
+	return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.CrossEnvFlow, error) {
+		return scanFlow(tx.QueryRowContext(ctx, queries.QueryGetFlow, id, tenant))
+	})
 }
 
 func (p *PostgresRegistryAdapter) ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error) {
-	return p.queryFlows(ctx, queries.QueryListFlowsByEnv, envUID)
+	return p.queryFlows(ctx, true, queries.QueryListFlowsByEnv, envUID)
 }
 
 func (p *PostgresRegistryAdapter) ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error) {
-	return p.queryFlows(ctx, queries.QueryListExpiringFlows, warnBefore)
+	return p.queryFlows(ctx, false, queries.QueryListExpiringFlows, warnBefore)
 }
 
 func (p *PostgresRegistryAdapter) ListDryRunFlowsReadyToPromote(ctx context.Context, now time.Time) ([]contracts.CrossEnvFlow, error) {
-	return p.queryFlows(ctx, queries.QueryListSoakedFlows, now)
+	return p.queryFlows(ctx, false, queries.QueryListSoakedFlows, now)
 }
 
 func (p *PostgresRegistryAdapter) ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error) {
-	return p.queryFlows(ctx, queries.QueryListActiveFlows)
+	return p.queryFlows(ctx, false, queries.QueryListActiveFlows)
 }
 
 func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenantRef, classRef, region, envUID string) (string, error) {
@@ -367,21 +430,27 @@ func NextFreeRegionCIDR(used map[string]bool, classRef, region string) string {
 	return fmt.Sprintf("10.%d.252.0/22", secondOctet)
 }
 
-func (p *PostgresRegistryAdapter) queryFlows(ctx context.Context, query string, args ...any) ([]contracts.CrossEnvFlow, error) {
-	rows, err := p.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+func (p *PostgresRegistryAdapter) queryFlows(ctx context.Context, tenantArg bool, query string, args ...any) ([]contracts.CrossEnvFlow, error) {
 	var out []contracts.CrossEnvFlow
-	for rows.Next() {
-		f, err := scanFlow(rows)
-		if err != nil {
-			return nil, err
+	err := p.scoped(ctx, "", func(tx *sql.Tx, tenant string) error {
+		if tenantArg {
+			args = append(args, tenant)
 		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			f, err := scanFlow(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, f)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 func (p *PostgresRegistryAdapter) SavePromotion(ctx context.Context, pr contracts.Promotion) error {
@@ -404,10 +473,16 @@ func (p *PostgresRegistryAdapter) SavePromotion(ctx context.Context, pr contract
 }
 
 func (p *PostgresRegistryAdapter) GetPromotion(ctx context.Context, id string) (contracts.Promotion, error) {
+	return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.Promotion, error) {
+		return scanPromotion(tx.QueryRowContext(ctx, queries.QueryGetPromotion, id, tenant))
+	})
+}
+
+func scanPromotion(row rowScanner) (contracts.Promotion, error) {
 	var pr contracts.Promotion
 	var state string
 	var gatesJSON, bgJSON []byte
-	err := p.db.QueryRowContext(ctx, queries.QueryGetPromotion, id).Scan(
+	err := row.Scan(
 		&pr.ID, &pr.TargetEnv, &pr.SourceEnv, &pr.TenantRef, &pr.AppRef, &pr.Digest, &pr.PlanHash,
 		&pr.Requester, &pr.Approver, &pr.Emergency, &pr.IncidentLink, &bgJSON,
 		&state, &gatesJSON, &pr.RolloutStatus, &pr.PRURL, &pr.CreatedAt, &pr.UpdatedAt,
@@ -429,32 +504,42 @@ func (p *PostgresRegistryAdapter) GetPromotion(ctx context.Context, id string) (
 }
 
 func (p *PostgresRegistryAdapter) SaveAccessRequest(ctx context.Context, a contracts.AccessRequest) error {
-	_, err := p.db.ExecContext(ctx, queries.QuerySaveAccessRequest,
-		a.ID, a.EnvUID, "", a.Requester, a.Approver, a.ApprovedAt, a.Role, a.Justification, a.TicketRef,
-		a.DurationSeconds, string(a.State), a.ExpiresAt, a.CreatedAt, a.UpdatedAt,
-	)
-	return mapPGError(err)
+	if a.TenantRef == "" {
+		return sharedErrors.NewValidationError("access request tenant_ref is required")
+	}
+	return p.withTenantTx(ctx, a.TenantRef, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.QuerySaveAccessRequest,
+			a.ID, a.EnvUID, a.TenantRef, a.Requester, a.Approver, a.ApprovedAt, a.Role, a.Justification, a.TicketRef,
+			a.DurationSeconds, string(a.State), a.ExpiresAt, a.CreatedAt, a.UpdatedAt,
+		)
+		return mapPGError(err)
+	})
 }
 
 func (p *PostgresRegistryAdapter) GetAccessRequest(ctx context.Context, id string) (contracts.AccessRequest, error) {
-	return scanAccessRequest(p.db.QueryRowContext(ctx, queries.QueryGetAccessRequest, id))
+	return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.AccessRequest, error) {
+		return scanAccessRequest(tx.QueryRowContext(ctx, queries.QueryGetAccessRequest, id, tenant))
+	})
 }
 
 func (p *PostgresRegistryAdapter) ListAccessRequestsByEnv(ctx context.Context, envUID string) ([]contracts.AccessRequest, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListAccessRequestsByEnv, envUID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []contracts.AccessRequest
-	for rows.Next() {
-		a, scanErr := scanAccessRequest(rows)
-		if scanErr != nil {
-			return nil, scanErr
+	err := p.scoped(ctx, "", func(tx *sql.Tx, tenant string) error {
+		rows, err := tx.QueryContext(ctx, queries.QueryListAccessRequestsByEnv, envUID, tenant)
+		if err != nil {
+			return err
 		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		defer rows.Close()
+		for rows.Next() {
+			a, scanErr := scanAccessRequest(rows)
+			if scanErr != nil {
+				return scanErr
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 func scanAccessRequest(s rowScanner) (contracts.AccessRequest, error) {
@@ -484,15 +569,17 @@ func (p *PostgresRegistryAdapter) SaveOperation(ctx context.Context, op contract
 }
 
 func (p *PostgresRegistryAdapter) GetOperationByKey(ctx context.Context, idempotencyKey string) (contracts.OperationLedgerEntry, error) {
-	var op contracts.OperationLedgerEntry
-	err := p.db.QueryRowContext(ctx, queries.QueryGetOperationByKey, idempotencyKey).Scan(
-		&op.ID, &op.EnvUID, &op.TenantRef, &op.IdempotencyKey, &op.OperationType,
-		&op.ExternalOpName, &op.Step, &op.PlanHash, &op.Status, &op.ErrorMessage, &op.RequestID, &op.CreatedAt, &op.UpdatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return contracts.OperationLedgerEntry{}, ErrRegistryNotFound
-	}
-	return op, err
+	return scopedRow(ctx, p, func(tx *sql.Tx, tenant string) (contracts.OperationLedgerEntry, error) {
+		var op contracts.OperationLedgerEntry
+		err := tx.QueryRowContext(ctx, queries.QueryGetOperationByKey, idempotencyKey, tenant).Scan(
+			&op.ID, &op.EnvUID, &op.TenantRef, &op.IdempotencyKey, &op.OperationType,
+			&op.ExternalOpName, &op.Step, &op.PlanHash, &op.Status, &op.ErrorMessage, &op.RequestID, &op.CreatedAt, &op.UpdatedAt,
+		)
+		if errors.Is(err, sql.ErrNoRows) {
+			return contracts.OperationLedgerEntry{}, ErrRegistryNotFound
+		}
+		return op, err
+	})
 }
 
 func (p *PostgresRegistryAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
@@ -500,8 +587,7 @@ func (p *PostgresRegistryAdapter) AppendOutbox(ctx context.Context, ev contracts
 	if err != nil {
 		return err
 	}
-	tenant := ev.Headers["tenant_id"]
-	return p.withTenantTx(ctx, tenant, func(tx *sql.Tx) error {
+	return p.scoped(ctx, ev.Headers["tenant_id"], func(tx *sql.Tx, tenant string) error {
 		_, execErr := tx.ExecContext(ctx, queries.QueryAppendOutbox,
 			ev.ID, tenant, ev.AggregateType, ev.AggregateID, ev.AggregateVersion,
 			ev.EventType, ev.SchemaVersion, ev.Payload, hdrJSON, ev.OccurredAt, ev.PublishedAt,
@@ -522,32 +608,37 @@ func (p *PostgresRegistryAdapter) ListPendingOutbox(ctx context.Context, limit i
 }
 
 func (p *PostgresRegistryAdapter) MarkOutboxPublished(ctx context.Context, id string, publishedAt time.Time) error {
-	_, err := p.db.ExecContext(ctx, queries.QueryMarkOutboxPublished, id, publishedAt)
-	return mapPGError(err)
+	return p.withTenantTx(ctx, "", func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.QueryMarkOutboxPublished, id, publishedAt)
+		return mapPGError(err)
+	})
 }
 
 func (p *PostgresRegistryAdapter) queryOutbox(ctx context.Context, query string, args ...any) ([]contracts.OutboxEvent, error) {
-	rows, err := p.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []contracts.OutboxEvent
-	for rows.Next() {
-		var ev contracts.OutboxEvent
-		var hdrJSON []byte
-		var pubAt sql.NullTime
-		if err := rows.Scan(&ev.ID, &ev.AggregateType, &ev.AggregateID, &ev.AggregateVersion, &ev.EventType, &ev.SchemaVersion, &ev.Payload, &hdrJSON, &ev.OccurredAt, &pubAt); err != nil {
-			return nil, err
+	err := p.scoped(ctx, "", func(tx *sql.Tx, _ string) error {
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
 		}
-		if pubAt.Valid {
-			t := pubAt.Time
-			ev.PublishedAt = &t
+		defer rows.Close()
+		for rows.Next() {
+			var ev contracts.OutboxEvent
+			var hdrJSON []byte
+			var pubAt sql.NullTime
+			if err := rows.Scan(&ev.ID, &ev.AggregateType, &ev.AggregateID, &ev.AggregateVersion, &ev.EventType, &ev.SchemaVersion, &ev.Payload, &hdrJSON, &ev.OccurredAt, &pubAt); err != nil {
+				return err
+			}
+			if pubAt.Valid {
+				t := pubAt.Time
+				ev.PublishedAt = &t
+			}
+			_ = json.Unmarshal(hdrJSON, &ev.Headers)
+			out = append(out, ev)
 		}
-		_ = json.Unmarshal(hdrJSON, &ev.Headers)
-		out = append(out, ev)
-	}
-	return out, rows.Err()
+		return rows.Err()
+	})
+	return out, err
 }
 
 type rowScanner interface {

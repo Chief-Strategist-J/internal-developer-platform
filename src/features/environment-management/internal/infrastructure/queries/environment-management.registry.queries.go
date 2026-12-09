@@ -80,14 +80,21 @@ const (
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments WHERE env_uid = $1`
+		FROM environment_management.environments WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments WHERE ($1 = '' OR tenant_ref = $1) ORDER BY created_at DESC`
+		FROM environment_management.environments WHERE tenant_ref = $1 ORDER BY created_at DESC`
+
+	QueryListAllEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments ORDER BY created_at DESC`
 
 	QueryCountActiveEnvsByTenantClass = `
 		SELECT COUNT(*) FROM environment_management.environments
@@ -109,7 +116,7 @@ const (
 
 	QueryGetPreview = `
 		SELECT id, tenant_ref, app_ref, pr_ref, env_uid, namespace, dns_record, ttl_seconds, reap_at, state, created_at, updated_at
-		FROM environment_management.ephemeral_previews WHERE id = $1`
+		FROM environment_management.ephemeral_previews WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryGetPreviewByKey = `
 		SELECT id, tenant_ref, app_ref, pr_ref, env_uid, namespace, dns_record, ttl_seconds, reap_at, state, created_at, updated_at
@@ -136,12 +143,12 @@ const (
 	QueryGetFlow = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
-		FROM environment_management.cross_env_flows WHERE id = $1`
+		FROM environment_management.cross_env_flows WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListFlowsByEnv = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
-		FROM environment_management.cross_env_flows WHERE source_env = $1 OR target_env = $1 ORDER BY created_at DESC`
+		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
 	QueryListExpiringFlows = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
@@ -179,7 +186,7 @@ const (
 	QueryGetPromotion = `
 		SELECT id, target_env, source_env, tenant_ref, app_ref, digest, plan_hash, requester, approver,
 			emergency, incident_link, break_glass_approvers, state, gates_status, rollout_status, pr_url, created_at, updated_at
-		FROM environment_management.promotions WHERE id = $1`
+		FROM environment_management.promotions WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QuerySaveAccessRequest = `
 		INSERT INTO environment_management.access_requests (
@@ -190,11 +197,11 @@ const (
 
 	QueryGetAccessRequest = `
 		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		FROM environment_management.access_requests WHERE id = $1`
+		FROM environment_management.access_requests WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListAccessRequestsByEnv = `
 		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		FROM environment_management.access_requests WHERE env_uid = $1 ORDER BY created_at DESC`
+		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
 	QuerySaveOperation = `
 		INSERT INTO environment_management.operation_ledger (
@@ -206,7 +213,7 @@ const (
 
 	QueryGetOperationByKey = `
 		SELECT id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, plan_hash, status, error_message, request_id, created_at, updated_at
-		FROM environment_management.operation_ledger WHERE idempotency_key = $1 LIMIT 1`
+		FROM environment_management.operation_ledger WHERE idempotency_key = $1 AND ($2 = '' OR tenant_ref = $2) LIMIT 1`
 
 	QueryAppendOutbox = `
 		INSERT INTO environment_management.outbox (
