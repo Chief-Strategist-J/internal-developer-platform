@@ -284,40 +284,75 @@ func applicationConverged(body io.Reader, targetSHA string) (bool, error) {
 }
 
 type HTTPGitRevertAdapter struct {
-	baseURL string
-	token   string
-	client  *http.Client
+	baseURL    string
+	token      string
+	repository string
+	baseBranch string
+	client     *http.Client
 }
 
-func NewHTTPGitRevertAdapter(baseURL, token string, timeout time.Duration) *HTTPGitRevertAdapter {
+func NewHTTPGitRevertAdapter(baseURL, token, repository, baseBranch string, timeout time.Duration) *HTTPGitRevertAdapter {
 	return &HTTPGitRevertAdapter{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		client:  resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		token:      token,
+		repository: strings.Trim(repository, "/"),
+		baseBranch: baseBranch,
+		client:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
 	}
+}
+
+type gitPullRequestResponse struct {
+	HTMLURL string `json:"html_url"`
 }
 
 func (g *HTTPGitRevertAdapter) OpenSignedRevertPR(ctx context.Context, in contracts.TriggerRollbackInput) (string, error) {
 	start := time.Now()
 	prURL, err := instrument.ClientSpanResult(ctx, "POST git_provider open_revert_pr", func(cctx context.Context) (string, error) {
-		payload, _ := json.Marshal(map[string]string{"title": "revert(" + in.ServiceName + "): " + in.AbortedSHA, "head": "revert-" + in.AbortedSHA, "base": "main"})
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, g.baseURL+"/pulls", bytes.NewReader(payload))
+		payload, marshalErr := json.Marshal(map[string]string{"title": "revert(" + in.ServiceName + "): " + in.AbortedSHA, "head": "revert-" + in.AbortedSHA, "base": g.baseBranch})
+		if marshalErr != nil {
+			return "", instrument.FromExternal(marshalErr)
+		}
+		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, g.baseURL+"/repos/"+g.repository+"/pulls", bytes.NewReader(payload))
 		if reqErr != nil {
 			return "", instrument.FromExternal(reqErr)
 		}
 		instrument.InjectHTTPHeaders(cctx, req.Header)
-		if g.token != "" {
-			req.Header.Set("Authorization", "Bearer "+g.token)
-		}
+		req.Header.Set("Authorization", "Bearer "+g.token)
 		resp, doErr := g.client.Do(req)
 		if doErr != nil {
 			return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("git revert PR API failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", instrument.NewError("unavailable", "git revert PR rejected")
+		if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
+			return "", instrument.NewError(kind, fmt.Sprintf("git revert PR API returned status %d", resp.StatusCode))
 		}
-		return fmt.Sprintf("%s/pulls/%s", g.baseURL, in.AbortedSHA), nil
+		return decodePullRequestURL(io.LimitReader(resp.Body, maxControlPlaneBody))
 	})
 	return prURL, recordCPMetric("automated-rollback-git-revert-bot", "open_revert_pr", start, err)
+}
+
+func gitProviderErrorKind(status int) string {
+	switch {
+	case status >= 200 && status < 300:
+		return ""
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return "credential_failure"
+	case status == http.StatusTooManyRequests:
+		return "throttled"
+	case status >= 500:
+		return "unavailable"
+	default:
+		return "rejected"
+	}
+}
+
+func decodePullRequestURL(body io.Reader) (string, error) {
+	var parsed gitPullRequestResponse
+	if err := json.NewDecoder(body).Decode(&parsed); err != nil {
+		return "", instrument.FromExternal(err)
+	}
+	if !strings.HasPrefix(parsed.HTMLURL, "https://") && !strings.HasPrefix(parsed.HTMLURL, "http://") {
+		return "", instrument.NewError("unavailable", "git revert PR API response carried no pull request URL")
+	}
+	return parsed.HTMLURL, nil
 }

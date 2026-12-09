@@ -86,7 +86,7 @@ func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.G
 		if err == nil {
 			rollout := adapters.NewK8sArgoRolloutsAdapter(dyn, "default")
 			gitops := adapters.NewHTTPArgoCDGitOpsAdapter(cfg.ArgoCD.Endpoint, cfg.ArgoCD.Token, 15*time.Second)
-			gitrev := adapters.NewHTTPGitRevertAdapter(cfg.ArgoCD.Endpoint, cfg.ArgoCD.Token, 15*time.Second)
+			gitrev := resolveGitRevertPort(cfg.GitRevert)
 			signals := resolveSignalsPort(cfg.Observability.PrometheusURL, isProd)
 			return rollout, gitops, gitrev, signals
 		}
@@ -101,6 +101,13 @@ func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.G
 	}
 	fk := adapters.NewFakeControlPlaneAdapter()
 	return fk, fk, fk, fk
+}
+
+func resolveGitRevertPort(gr config.GitRevertConfig) ports.GitRevertPort {
+	if strings.TrimSpace(gr.Endpoint) == "" || strings.TrimSpace(gr.Token) == "" || strings.TrimSpace(gr.Repository) == "" || strings.TrimSpace(gr.BaseBranch) == "" {
+		return adapters.NewFailClosedAdapter("automated-rollback git revert provider unconfigured: endpoint, token, repository and base branch are required")
+	}
+	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, 15*time.Second)
 }
 
 func resolveSignalsPort(promURL string, isProd bool) ports.SignalsPort {
@@ -152,9 +159,8 @@ type rollbackBridgeProvider struct {
 }
 
 func (p *rollbackBridgeProvider) CheckReleaseAllowed(ctx context.Context, tenantID, serviceName, targetSHA string) (bool, string, error) {
-	dec, err := p.svc.EvaluatePreflight(ctx, contracts.PreflightInput{
+	dec, err := p.svc.CheckFreezeGate(ctx, contracts.PreflightInput{
 		TenantID: tenantID, ServiceName: serviceName, TargetSHA: targetSHA,
-		AllCanaryStepsHaveAnalysis: true, StableHealthy: true,
 	})
 	if err != nil {
 		return false, "", err

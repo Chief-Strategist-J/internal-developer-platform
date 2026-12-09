@@ -100,6 +100,31 @@ func (s *AutomatedRollbackService) EvaluatePreflight(ctx context.Context, in con
 	return decision, err
 }
 
+func (s *AutomatedRollbackService) CheckFreezeGate(ctx context.Context, in contracts.PreflightInput) (contracts.PreflightDecision, error) {
+	var decision contracts.PreflightDecision
+	err := wrapService(ctx, "check_freeze_gate", func(ctx context.Context) error {
+		var clean contracts.PreflightInput
+		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
+			var vErr error
+			clean, vErr = contracts.ValidatePreflightInput(in)
+			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
+			return vErr
+		}); err != nil {
+			return err
+		}
+		freeze, rErr := s.deps.Repo.GetServiceFreeze(ctx, clean.TenantID, clean.ServiceName)
+		if rErr != nil {
+			return rErr
+		}
+		return wrapRoleStep(ctx, "rules", "evaluate_freeze_gate", func(rctx context.Context) error {
+			decision = rules.EvaluateFreezeGate(clean.TargetSHA, freeze)
+			instrument.AddEvent(rctx, "rule.decision", attribute.Bool("allowed", decision.Allowed), attribute.String("path", decision.Path))
+			return nil
+		})
+	})
+	return decision, err
+}
+
 func (s *AutomatedRollbackService) EvaluateSignals(ctx context.Context, in contracts.SignalInput) (contracts.SignalDecision, error) {
 	var decision contracts.SignalDecision
 	err := wrapService(ctx, "evaluate_signals", func(ctx context.Context) error {

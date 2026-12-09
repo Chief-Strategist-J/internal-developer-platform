@@ -47,6 +47,16 @@ func EvaluatePreflight(in contracts.PreflightInput, freeze *contracts.ServiceFre
 	return contracts.PreflightDecision{CanaryEligible: canaryEligible, Allowed: allowed, Path: path, Reasons: reasons}
 }
 
+func EvaluateFreezeGate(targetSHA string, freeze *contracts.ServiceFreeze) contracts.PreflightDecision {
+	reasons := checkFreezeAndBreaker(targetSHA, freeze)
+	allowed := len(reasons) == 0
+	path := "FREEZE_GATE_CLEAR"
+	if !allowed {
+		path = "BLOCKED"
+	}
+	return contracts.PreflightDecision{CanaryEligible: allowed, Allowed: allowed, Path: path, Reasons: reasons}
+}
+
 func checkFreezeAndBreaker(targetSHA string, freeze *contracts.ServiceFreeze) []string {
 	if freeze == nil {
 		return nil
