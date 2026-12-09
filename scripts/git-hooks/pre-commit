@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${HOME}/.local/bin:/usr/local/go/bin:${PATH}"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+HOOKS_SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+# shellcheck source=./lib.sh
+source "${HOOKS_SCRIPT_DIR}/lib.sh"
+
+INDEX_ROOT=""
+INDEX_SNAPSHOT=""
+
+cleanup_snapshot() {
+  if [[ -n "${INDEX_ROOT}" && -d "${INDEX_ROOT}" ]]; then
+    rm -rf "${INDEX_ROOT}"
+  fi
+}
+
+guard_commit_branch() {
+  local branch
+  branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo "DETACHED")"
+  if is_protected_branch "${branch}"; then
+    fail_hook "Direct commits to protected branch '${branch}' are blocked by protect-main." \
+      "            Cut a branch from latest main first: git checkout -b feat/<issue>-<slug>"
+    return 1
+  fi
+}
+
+check_staged_env_variants() {
+  local path base
+  while IFS= read -r -d '' path; do
+    base="$(basename "${path}")"
+    if [[ "${base}" == .env || "${base}" == .env.* ]]; then
+      case "${base}" in
+        .env.example|.env.schema|.env.template)
+          ;;
+        *)
+          fail_hook "Refusing to stage secret environment file variant: ${path}"
+          return 1
+          ;;
+      esac
+    fi
+  done < <(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR)
+}
+
+check_staged_private_keys() {
+  local staged_diff pem_prefix key_pattern
+  if ! staged_diff="$(git diff --cached -U0)"; then
+    fail_hook "Failed to read staged diff for secret scanning."
+    return 1
+  fi
+  pem_prefix="-----BEGIN "
+  key_pattern="^\+.*${pem_prefix}(RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----"
+  if printf '%s\n' "${staged_diff}" | grep -E "${key_pattern}" >/dev/null; then
+    fail_hook "Private key material detected in staged diff."
+    return 1
+  fi
+}
+
+materialize_index_snapshot() {
+  if [[ -z "${INDEX_ROOT}" ]]; then
+    INDEX_ROOT="$(mktemp -d)"
+    INDEX_SNAPSHOT="${INDEX_ROOT}/internal-developer-platform"
+    mkdir -p "${INDEX_SNAPSHOT}"
+    git checkout-index --all --prefix="${INDEX_SNAPSHOT}/"
+  fi
+}
+
+check_staged_gofmt() {
+  local snapshot_dir="$1"
+  local -a snapshot_go=()
+  local rel_go unformatted
+
+  while IFS= read -r -d '' rel_go; do
+    if [[ "${rel_go}" == *.go ]]; then
+      snapshot_go+=("${snapshot_dir}/${rel_go}")
+    fi
+  done < <(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR)
+
+  [[ "${#snapshot_go[@]}" -gt 0 ]] || return 0
+  if ! unformatted="$(gofmt -l "${snapshot_go[@]}")"; then
+    fail_hook "gofmt failed while parsing staged Go files."
+    return 1
+  fi
+  if [[ -n "${unformatted}" ]]; then
+    fail_hook "Run gofmt on staged Go files:" "${unformatted}"
+    return 1
+  fi
+}
+
+check_staged_gates() {
+  local needs_go=0 needs_contracts=0 needs_k8s=0 path
+  while IFS= read -r -d '' path; do
+    [[ "${path}" == *.go ]] && needs_go=1
+    [[ "${path}" =~ ^(src/|config/|database/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml) ]] && needs_contracts=1
+    [[ "${path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
+  done < <(git -c core.quotePath=false diff --cached --name-only -z)
+
+  (( needs_go || needs_contracts || needs_k8s )) || return 0
+  materialize_index_snapshot
+
+  if (( needs_go )); then
+    check_staged_gofmt "${INDEX_SNAPSHOT}"
+  fi
+  if (( needs_contracts )); then
+    echo "[HOOK] Running go mod verify and contract gates against index snapshot..."
+    (cd "${INDEX_SNAPSHOT}" && go mod verify)
+    run_go_contracts_gate "${INDEX_SNAPSHOT}"
+  fi
+  if (( needs_k8s )); then
+    echo "[HOOK] Validating staged Kubernetes Kustomize manifests..."
+    run_kustomize_checks "${INDEX_SNAPSHOT}"
+  fi
+}
+
+main() {
+  local repo_root
+  repo_root="$(git rev-parse --show-toplevel)"
+  cd "${repo_root}"
+
+  guard_commit_branch
+  ensure_local_signing_configured
+  if git diff --cached --quiet; then
+    return 0
+  fi
+
+  check_staged_env_variants
+  check_staged_private_keys
+
+  trap cleanup_snapshot EXIT
+  check_staged_gates
+}
+
+main "$@"

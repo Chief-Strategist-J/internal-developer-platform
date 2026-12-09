@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${HOME}/.local/bin:/usr/local/go/bin:${PATH}"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+HOOKS_SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+# shellcheck source=./lib.sh
+source "${HOOKS_SCRIPT_DIR}/lib.sh"
+
+readonly ZERO_OID="0000000000000000000000000000000000000000"
+PUSH_ROOT=""
+PUSH_SNAPSHOT=""
+
+cleanup_push_snapshot() {
+  if [[ -n "${PUSH_ROOT}" && -d "${PUSH_ROOT}" ]]; then
+    rm -rf "${PUSH_ROOT}"
+  fi
+  PUSH_ROOT=""
+  PUSH_SNAPSHOT=""
+}
+
+resolve_diff_base() {
+  local remote_sha="$1"
+  if [[ "${remote_sha}" != "${ZERO_OID}" ]]; then
+    echo "${remote_sha}"
+    return 0
+  fi
+  if git rev-parse --verify --quiet origin/main >/dev/null; then
+    echo "origin/main"
+    return 0
+  fi
+  if git rev-parse --verify --quiet main >/dev/null; then
+    echo "main"
+    return 0
+  fi
+  return 1
+}
+
+resolve_push_rev_range() {
+  local local_sha="$1"
+  local remote_sha="$2"
+  local remote_ref="$3"
+  if [[ "${remote_sha}" != "${ZERO_OID}" ]]; then
+    if ! git merge-base --is-ancestor "${remote_sha}" "${local_sha}" 2>/dev/null; then
+      fail_hook "Non-fast-forward (force) push rejected on '${remote_ref}'."
+      return 1
+    fi
+    echo "${remote_sha}..${local_sha}"
+    return 0
+  fi
+  if git rev-parse --verify --quiet origin/main >/dev/null; then
+    echo "origin/main..${local_sha}"
+    return 0
+  fi
+  echo "${local_sha}"
+}
+
+verify_commit_signatures() {
+  local rev_range="$1"
+  local gpg_fmt commits sha
+  gpg_fmt="$(git config gpg.format 2>/dev/null || echo "openpgp")"
+  if [[ "${gpg_fmt}" == "ssh" ]]; then
+    ensure_ssh_allowed_signers
+  fi
+
+  commits="$(git rev-list "${rev_range}")"
+  for sha in ${commits}; do
+    if ! git verify-commit "${sha}" >/dev/null 2>&1; then
+      fail_hook "Commit ${sha} failed cryptographic signature verification (protect-main: required_signatures)."
+      return 1
+    fi
+  done
+}
+
+run_typescript_checks() {
+  local snapshot_dir="$1"
+  [[ -f "${snapshot_dir}/typescript-modules/package.json" ]] || return 0
+  require_tool npm "Install Node.js and npm to validate typescript-modules changes."
+  echo "[HOOK] Verifying TypeScript developer portal on pushed snapshot..."
+  (
+    cd "${snapshot_dir}/typescript-modules"
+    npm ci
+    npm run typecheck
+    npm test
+  )
+}
+
+validate_pushed_snapshot() {
+  local local_sha="$1"
+  local remote_sha="$2"
+  local diff_base changed_path diff_list_file
+  local needs_go=0 needs_k8s=0 needs_ts=0
+
+  if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
+    fail_hook "Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths."
+    return 1
+  fi
+  PUSH_ROOT="$(mktemp -d)"
+  diff_list_file="${PUSH_ROOT}/.diff_paths"
+  if ! git -c core.quotePath=false diff --name-only -z "${diff_base}..${local_sha}" > "${diff_list_file}"; then
+    fail_hook "Failed to compute diff between '${diff_base}' and '${local_sha}'."
+    return 1
+  fi
+  while IFS= read -r -d '' changed_path; do
+    [[ "${changed_path}" =~ ^(src/|config/|database/|deploy/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml|\.github/workflows/) ]] && needs_go=1
+    [[ "${changed_path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
+    [[ "${changed_path}" =~ ^typescript-modules/ ]] && needs_ts=1
+  done < "${diff_list_file}"
+
+  PUSH_SNAPSHOT="${PUSH_ROOT}/internal-developer-platform"
+  mkdir -p "${PUSH_SNAPSHOT}"
+  git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_SNAPSHOT}"
+  echo "[HOOK] Running contract gate on pushed commit ${local_sha:0:12}..."
+  run_go_contracts_gate "${PUSH_SNAPSHOT}"
+
+  if (( needs_go )); then
+    echo "[HOOK] Runtime/Go/config/deploy paths changed; running go mod verify and go test -vet=all -race..."
+    run_go_full_suite "${PUSH_SNAPSHOT}"
+  fi
+  if (( needs_k8s )); then
+    echo "[HOOK] Verifying Kustomize manifests on pushed snapshot..."
+    run_kustomize_checks "${PUSH_SNAPSHOT}"
+  fi
+  if (( needs_ts )); then
+    run_typescript_checks "${PUSH_SNAPSHOT}"
+  fi
+
+  cleanup_push_snapshot
+}
+
+process_push_ref() {
+  local local_ref="$1"
+  local local_sha="$2"
+  local remote_ref="$3"
+  local remote_sha="$4"
+  local rev_range branch_name
+
+  branch_name="${remote_ref#refs/heads/}"
+  if is_protected_branch "${branch_name}"; then
+    fail_hook "Direct push, update, creation, or deletion on protected ref '${remote_ref}' is blocked." \
+      "            Push a feature branch and open a Pull Request instead."
+    return 1
+  fi
+  [[ "${local_sha}" != "${ZERO_OID}" ]] || return 0
+
+  rev_range="$(resolve_push_rev_range "${local_sha}" "${remote_sha}" "${remote_ref}")"
+  verify_commit_signatures "${rev_range}"
+  validate_pushed_snapshot "${local_sha}" "${remote_sha}"
+}
+
+main() {
+  local repo_root local_ref local_sha remote_ref remote_sha
+  repo_root="$(git rev-parse --show-toplevel)"
+  cd "${repo_root}"
+  trap cleanup_push_snapshot EXIT
+
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ -n "${local_ref:-}" ]] || continue
+    process_push_ref "${local_ref}" "${local_sha}" "${remote_ref}" "${remote_sha}"
+  done
+}
+
+main "$@"
