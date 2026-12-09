@@ -1,39 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
-SHARED_HOOKS_PATH="$(git -C "${REPO_ROOT}" config --get core.hooksPath || true)"
-if [[ -n "${SHARED_HOOKS_PATH}" ]]; then
-  echo "[HOOK FAIL] Git config 'core.hooksPath' is set to '${SHARED_HOOKS_PATH}'." >&2
-  echo "            Unset it or manage shared hooks explicitly so other repositories are not overwritten:" >&2
-  echo "              git config --unset core.hooksPath" >&2
-  exit 1
-fi
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+# shellcheck source=./lib.sh
+source "${SCRIPT_DIR}/lib.sh"
 
-HOOKS_DIR="$(git -C "${REPO_ROOT}" rev-parse --git-path hooks)"
-if [[ "${HOOKS_DIR}" != /* ]]; then
-  HOOKS_DIR="${REPO_ROOT}/${HOOKS_DIR}"
-fi
+ensure_no_shared_hooks_path() {
+  local repo_root="$1"
+  local shared_hooks_path
+  shared_hooks_path="$(git -C "${repo_root}" config --get core.hooksPath || true)"
+  if [[ -n "${shared_hooks_path}" ]]; then
+    fail_hook "Git config 'core.hooksPath' is set to '${shared_hooks_path}'." \
+      "            Unset it so other repositories are not affected: git config --unset core.hooksPath"
+    return 1
+  fi
+}
 
-mkdir -p "${HOOKS_DIR}"
-for hook in pre-commit pre-push; do
-  src="${SCRIPT_DIR}/${hook}"
-  dst="${HOOKS_DIR}/${hook}"
+resolve_hooks_dir() {
+  local repo_root="$1"
+  local hooks_dir
+  hooks_dir="$(git -C "${repo_root}" rev-parse --git-path hooks)"
+  if [[ "${hooks_dir}" != /* ]]; then
+    hooks_dir="${repo_root}/${hooks_dir}"
+  fi
+  echo "${hooks_dir}"
+}
+
+install_single_hook() {
+  local script_dir="$1"
+  local hooks_dir="$2"
+  local hook_name="$3"
+  local src dst current_target expected_target backup
+
+  src="${script_dir}/${hook_name}"
+  dst="${hooks_dir}/${hook_name}"
   chmod +x "${src}"
+
   if [[ -L "${dst}" ]]; then
     current_target="$(readlink -f "${dst}" 2>/dev/null || true)"
     expected_target="$(readlink -f "${src}")"
     if [[ "${current_target}" == "${expected_target}" ]]; then
       echo "[OK] ${dst} already linked -> ${src}"
-      continue
+      return 0
     fi
   fi
+
   if [[ -e "${dst}" || -L "${dst}" ]]; then
     backup="${dst}.pre-idp.$(date +%s).bak"
     mv "${dst}" "${backup}"
     echo "[BACKUP] Preserved existing hook at ${backup}"
   fi
+
   ln -s "${src}" "${dst}"
   echo "[INSTALLED] ${dst} -> ${src}"
-done
+}
+
+main() {
+  local repo_root hooks_dir hook_name
+  repo_root="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+  ensure_no_shared_hooks_path "${repo_root}"
+  hooks_dir="$(resolve_hooks_dir "${repo_root}")"
+
+  mkdir -p "${hooks_dir}"
+  chmod +x "${SCRIPT_DIR}/lib.sh"
+  for hook_name in pre-commit pre-push; do
+    install_single_hook "${SCRIPT_DIR}" "${hooks_dir}" "${hook_name}"
+  done
+}
+
+main "$@"
