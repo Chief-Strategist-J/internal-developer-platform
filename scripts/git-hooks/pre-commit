@@ -18,10 +18,9 @@ GPGFMT="$(git config gpg.format 2>/dev/null || echo "openpgp")"
 if [[ "${GPGSIGN}" != "true" || -z "${SIGNKEY}" ]]; then
   echo "[HOOK FAIL] Signed commits are required (protect-main: required_signatures)." >&2
   echo "            Configure SSH signing before committing:" >&2
-  echo "              git config gpg.format ssh" >&2
-  echo "              git config user.signingkey ~/.ssh/id_ed25519.pub" >&2
-  echo "              git config commit.gpgsign true" >&2
-  echo "              gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title \"$(hostname)-signing\"" >&2
+  echo "              git config --global gpg.format ssh" >&2
+  echo "              git config --global user.signingkey ~/.ssh/id_ed25519.pub" >&2
+  echo "              git config --global commit.gpgsign true" >&2
   exit 1
 fi
 
@@ -42,20 +41,49 @@ if [[ -z "${STAGED_FILES}" ]]; then
 fi
 
 while IFS= read -r path; do
-  if [[ "${path}" == ".env" || "${path}" == */.env ]]; then
-    echo "[HOOK FAIL] Refusing to stage environment secret file: ${path}" >&2
-    exit 1
+  base="$(basename "${path}")"
+  if [[ "${base}" == .env || "${base}" == .env.* ]]; then
+    case "${base}" in
+      .env.example|.env.schema|.env.template)
+        ;;
+      *)
+        echo "[HOOK FAIL] Refusing to stage secret environment file variant: ${path}" >&2
+        exit 1
+        ;;
+    esac
   fi
 done <<< "${STAGED_FILES}"
 
-if git diff --cached -U0 -- ':!scripts/git-hooks/*' | grep -qE '^\+.*-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----'; then
+if ! STAGED_DIFF="$(git diff --cached -U0)"; then
+  echo "[HOOK FAIL] Failed to read staged diff for secret scanning." >&2
+  exit 1
+fi
+
+PEM_PREFIX="-----BEGIN "
+KEY_PATTERN="^\+.*${PEM_PREFIX}(RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"
+if printf '%s\n' "${STAGED_DIFF}" | grep -E "${KEY_PATTERN}" >/dev/null; then
   echo "[HOOK FAIL] Private key material detected in staged diff." >&2
   exit 1
 fi
 
-STAGED_GO="$(echo "${STAGED_FILES}" | grep -E '\.go$' || true)"
-if [[ -n "${STAGED_GO}" ]]; then
-  UNFORMATTED="$(gofmt -l ${STAGED_GO} || true)"
+INDEX_SNAPSHOT="$(mktemp -d)"
+cleanup_snapshot() {
+  rm -rf "${INDEX_SNAPSHOT}"
+}
+trap cleanup_snapshot EXIT
+
+git checkout-index --all --prefix="${INDEX_SNAPSHOT}/"
+
+mapfile -t STAGED_GO_FILES < <(printf '%s\n' "${STAGED_FILES}" | grep -E '\.go$' || true)
+if [[ "${#STAGED_GO_FILES[@]}" -gt 0 ]]; then
+  SNAPSHOT_GO_PATHS=()
+  for rel_go in "${STAGED_GO_FILES[@]}"; do
+    SNAPSHOT_GO_PATHS+=("${INDEX_SNAPSHOT}/${rel_go}")
+  done
+  if ! UNFORMATTED="$(gofmt -l "${SNAPSHOT_GO_PATHS[@]}")"; then
+    echo "[HOOK FAIL] gofmt failed while parsing staged Go files." >&2
+    exit 1
+  fi
   if [[ -n "${UNFORMATTED}" ]]; then
     echo "[HOOK FAIL] Run gofmt on staged Go files:" >&2
     echo "${UNFORMATTED}" >&2
@@ -63,15 +91,25 @@ if [[ -n "${STAGED_GO}" ]]; then
   fi
 fi
 
-if echo "${STAGED_FILES}" | grep -qE '^(src/|contracts/|go\.(mod|sum)|scripts/check/|violations\.todo\.yml)'; then
-  echo "[HOOK] Running go mod verify and contract gates..."
-  go mod verify
-  bash scripts/check/check-all-contracts.sh
+if printf '%s\n' "${STAGED_FILES}" | grep -E '^(src/|contracts/|go\.(mod|sum)|scripts/check/|violations\.todo\.yml)' >/dev/null; then
+  echo "[HOOK] Running go mod verify and contract gates against index snapshot..."
+  (
+    cd "${INDEX_SNAPSHOT}"
+    go mod verify
+    bash scripts/check/check-all-contracts.sh
+  )
 fi
 
-if echo "${STAGED_FILES}" | grep -qE '^deploy/k8s/' && command -v kubectl >/dev/null 2>&1; then
+if printf '%s\n' "${STAGED_FILES}" | grep -E '^deploy/k8s/' >/dev/null; then
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "[HOOK FAIL] Staged deploy/k8s/ changes require 'kubectl' for kustomize validation. Install kubectl and retry." >&2
+    exit 1
+  fi
   echo "[HOOK] Validating staged Kubernetes Kustomize manifests..."
-  kubectl kustomize deploy/k8s/base/observability >/dev/null
-  kubectl kustomize deploy/k8s/base/apps >/dev/null
-  kubectl kustomize deploy/k8s/overlays/dev >/dev/null
+  (
+    cd "${INDEX_SNAPSHOT}"
+    kubectl kustomize deploy/k8s/base/observability >/dev/null
+    kubectl kustomize deploy/k8s/base/apps >/dev/null
+    kubectl kustomize deploy/k8s/overlays/dev >/dev/null
+  )
 fi
