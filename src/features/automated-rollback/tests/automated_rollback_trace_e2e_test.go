@@ -54,7 +54,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	repo := adapters.NewMemoryRepositoryAdapter()
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
 	})
 	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
@@ -75,10 +75,10 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 
 	spans := rec.Ended()
 	expected := map[string]bool{
-		"automated-rollback.handler.trigger_rollback": false,
-		"automated-rollback.service.trigger_rollback": false,
-		"automated-rollback.schema.from_api":          false,
-		"automated-rollback.rules.post_promotion":     false,
+		"automated-rollback.handler.trigger_rollback":        false,
+		"automated-rollback.service.trigger_rollback":        false,
+		"automated-rollback.schema.from_api":                 false,
+		"automated-rollback.rules.post_promotion":            false,
 		"automated-rollback.workflow.set_canary_weight_zero": false,
 		"automated-rollback.rules.apply_freeze_breaker":      false,
 	}
@@ -149,7 +149,7 @@ func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
 	repo := adapters.NewPostgresRepositoryAdapter(db)
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
 	})
 	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
