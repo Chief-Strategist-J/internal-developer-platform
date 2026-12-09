@@ -157,7 +157,7 @@ func WriteDomainError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		return
 	}
 	code := constants.ErrCodeRuleViolated
-	msg := err.Error()
+	msg := http.StatusText(fallbackStatus)
 	if fallbackStatus >= http.StatusInternalServerError {
 		code = constants.ErrCodeInternalError
 		msg = "internal server error"
@@ -259,7 +259,7 @@ func advanceJSONBoundsStack(stack []int, tok any, maxDepth, maxItems int) ([]int
 func VerifyPrincipalMatch(r *http.Request, bodyTenant string) error {
 	sub := GetSubjectFromContext(r.Context())
 	if sub == nil {
-		return nil
+		return sharedErrors.NewUnauthorizedError("authenticated principal is required")
 	}
 	if hdrTenant := strings.TrimSpace(r.Header.Get(constants.HeaderXTenantID)); hdrTenant != "" && sub.TenantID != "" && hdrTenant != sub.TenantID {
 		return sharedErrors.NewTenantMismatchError("x-tenant-id does not match verified credential")

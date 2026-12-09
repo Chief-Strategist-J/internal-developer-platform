@@ -10,4 +10,5 @@ package queries
 
 const (
 	SetCurrentTenantSessionSQL = `SELECT set_config('app.current_tenant_id', $1, true)`
+	SetPlatformScopeSessionSQL = `SELECT set_config('app.statement_scope', 'platform', true)`
 )

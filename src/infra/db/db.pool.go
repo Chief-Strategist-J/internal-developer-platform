@@ -24,6 +24,7 @@ type FeatureTxScope struct {
 	Schema   string
 	Role     string
 	TenantID string
+	Platform bool
 }
 
 func ValidateIdentifier(ident string) error {
@@ -71,6 +72,12 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 		if _, tenantErr := tx.ExecContext(ctx, queries.SetCurrentTenantSessionSQL, scope.TenantID); tenantErr != nil {
 			_ = tx.Rollback()
 			return nil, tenantErr
+		}
+	}
+	if scope.Platform {
+		if _, platErr := tx.ExecContext(ctx, queries.SetPlatformScopeSessionSQL); platErr != nil {
+			_ = tx.Rollback()
+			return nil, platErr
 		}
 	}
 	return tx, nil

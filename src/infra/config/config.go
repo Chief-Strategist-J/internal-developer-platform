@@ -57,6 +57,13 @@ type GitRevertConfig struct {
 	Token      string `yaml:"token"`
 	Repository string `yaml:"repository"`
 	BaseBranch string `yaml:"base_branch"`
+	Provider   string `yaml:"provider"`
+}
+
+type FeatureFlagsConfig struct {
+	Endpoint       string `yaml:"endpoint"`
+	Token          string `yaml:"token"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
 }
 
 type ForensicsConfig struct {
@@ -74,28 +81,93 @@ type ForensicsConfig struct {
 	TraceLookbackSeconds int    `yaml:"trace_lookback_seconds"`
 }
 
+type SLOConfig struct {
+	Target             float64  `yaml:"target"`
+	ShortWindowSeconds int      `yaml:"short_window_seconds"`
+	LongWindowSeconds  int      `yaml:"long_window_seconds"`
+	FastBurn           float64  `yaml:"fast_burn"`
+	SlowBurn           float64  `yaml:"slow_burn"`
+	Segments           []string `yaml:"segments"`
+}
+
+type ProbeConfig struct {
+	URL              string  `yaml:"url"`
+	Count            int     `yaml:"count"`
+	IntervalSeconds  int     `yaml:"interval_seconds"`
+	TimeoutSeconds   int     `yaml:"timeout_seconds"`
+	SuccessThreshold float64 `yaml:"success_threshold"`
+}
+
+type FirstDeployConfig struct {
+	ApproverRole           string `yaml:"approver_role"`
+	ApprovalTimeoutSeconds int    `yaml:"approval_timeout_seconds"`
+}
+
+type NotifyConfig struct {
+	Provider       string `yaml:"provider"`
+	URL            string `yaml:"url"`
+	RoutingKey     string `yaml:"routing_key"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+}
+
+type CorrelationConfig struct {
+	WindowSeconds int `yaml:"window_seconds"`
+	MinServices   int `yaml:"min_services"`
+}
+
 type RollbackConfig struct {
-	ErrDelta                 float64         `yaml:"err_delta"`
-	LatRatio                 float64         `yaml:"lat_ratio"`
-	MinSample                int             `yaml:"min_sample"`
-	ConsecutiveErrMax        int             `yaml:"consecutive_err_max"`
-	DrainSeconds             int             `yaml:"drain_seconds"`
-	QuarantineSeconds        int             `yaml:"quarantine_seconds"`
-	GitSyncSeconds           int             `yaml:"git_sync_seconds"`
-	BreakerWindowSeconds     int             `yaml:"breaker_window_seconds"`
-	MaxPerWindow             int             `yaml:"max_per_window"`
-	RollbackWindow           int             `yaml:"rollback_window"`
-	InconclusiveMaxSeconds   int             `yaml:"inconclusive_max_seconds"`
-	QuarantineReapSeconds    int             `yaml:"quarantine_reap_interval_seconds"`
-	KubernetesTimeoutSeconds int             `yaml:"kubernetes_timeout_seconds"`
-	Namespace                string          `yaml:"namespace"`
-	ArgoCDTimeoutSeconds     int             `yaml:"argocd_timeout_seconds"`
-	GitRevertTimeoutSeconds  int             `yaml:"git_revert_timeout_seconds"`
-	PrometheusTimeoutSeconds int             `yaml:"prometheus_timeout_seconds"`
-	PeerErrThreshold         float64         `yaml:"peer_err_threshold"`
-	PeerMinDegraded          int             `yaml:"peer_min_degraded"`
-	PeerErrorQuery           string          `yaml:"peer_error_query"`
-	Forensics                ForensicsConfig `yaml:"forensics"`
+	ErrDelta                 float64              `yaml:"err_delta"`
+	LatRatio                 float64              `yaml:"lat_ratio"`
+	MinSample                int                  `yaml:"min_sample"`
+	ConsecutiveErrMax        int                  `yaml:"consecutive_err_max"`
+	DrainSeconds             int                  `yaml:"drain_seconds"`
+	QuarantineSeconds        int                  `yaml:"quarantine_seconds"`
+	GitSyncSeconds           int                  `yaml:"git_sync_seconds"`
+	BreakerWindowSeconds     int                  `yaml:"breaker_window_seconds"`
+	MaxPerWindow             int                  `yaml:"max_per_window"`
+	RollbackWindow           int                  `yaml:"rollback_window"`
+	InconclusiveMaxSeconds   int                  `yaml:"inconclusive_max_seconds"`
+	QuarantineReapSeconds    int                  `yaml:"quarantine_reap_interval_seconds"`
+	KubernetesTimeoutSeconds int                  `yaml:"kubernetes_timeout_seconds"`
+	Namespace                string               `yaml:"namespace"`
+	ArgoCDTimeoutSeconds     int                  `yaml:"argocd_timeout_seconds"`
+	GitRevertTimeoutSeconds  int                  `yaml:"git_revert_timeout_seconds"`
+	PrometheusTimeoutSeconds int                  `yaml:"prometheus_timeout_seconds"`
+	PeerErrThreshold         float64              `yaml:"peer_err_threshold"`
+	PeerMinDegraded          int                  `yaml:"peer_min_degraded"`
+	PeerErrorQuery           string               `yaml:"peer_error_query"`
+	SaturationMax            float64              `yaml:"saturation_max"`
+	AbortScaleDownDelaySecs  int                  `yaml:"abort_scale_down_delay_seconds"`
+	FeatureFlags             FeatureFlagsConfig   `yaml:"feature_flags"`
+	SLO                      SLOConfig            `yaml:"slo"`
+	Probe                    ProbeConfig          `yaml:"probe"`
+	FirstDeploy              FirstDeployConfig    `yaml:"first_deploy"`
+	Notify                   NotifyConfig         `yaml:"notify"`
+	Correlation              CorrelationConfig    `yaml:"correlation"`
+	SoakSeconds              int                  `yaml:"soak_seconds"`
+	Forensics                ForensicsConfig      `yaml:"forensics"`
+	FalsePositiveWindowSecs  int                  `yaml:"false_positive_window_seconds"`
+	Outbox                   RollbackOutboxConfig `yaml:"outbox"`
+	SettingsBounds           RollbackBoundsConfig `yaml:"settings_bounds"`
+}
+
+type RollbackOutboxConfig struct {
+	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
+	BatchSize            int `yaml:"batch_size"`
+	MaxAttempts          int `yaml:"max_attempts"`
+}
+
+type RollbackBoundsConfig struct {
+	ErrDeltaMax          float64 `yaml:"err_delta_max"`
+	LatRatioMax          float64 `yaml:"lat_ratio_max"`
+	MinSampleMin         int     `yaml:"min_sample_min"`
+	SaturationMaxCeiling float64 `yaml:"saturation_max_ceiling"`
+	SoakSecondsMin       int     `yaml:"soak_seconds_min"`
+	SLOTargetMin         float64 `yaml:"slo_target_min"`
+	ProbeThresholdMin    float64 `yaml:"probe_success_threshold_min"`
+	MaxPerWindowCeiling  int     `yaml:"max_per_window_ceiling"`
+	DrainSecondsMin      int     `yaml:"drain_seconds_min"`
+	CorrelationMinFloor  int     `yaml:"correlation_min_services_floor"`
 }
 
 type GCPConfig struct {
@@ -362,6 +434,7 @@ type AppConfig struct {
 	ArgoCD                ArgoCDConfig                `yaml:"argocd"`
 	GitRevert             GitRevertConfig             `yaml:"git_revert"`
 	Rollback              RollbackConfig              `yaml:"rollback"`
+	IaC                   IaCConfig                   `yaml:"iac"`
 	GCP                   GCPConfig                   `yaml:"gcp"`
 	RBAC                  RBACConfig                  `yaml:"rbac"`
 	Identity              IdentityConfig              `yaml:"identity_integration"`
@@ -503,8 +576,18 @@ func applyGitRevertEnvOverrides(cfg *AppConfig) {
 		{"GIT_REVERT_TOKEN", &cfg.GitRevert.Token},
 		{"GIT_REVERT_REPOSITORY", &cfg.GitRevert.Repository},
 		{"GIT_REVERT_BASE_BRANCH", &cfg.GitRevert.BaseBranch},
+		{"GIT_REVERT_PROVIDER", &cfg.GitRevert.Provider},
+		{"ROLLBACK_NOTIFY_ROUTING_KEY", &cfg.Rollback.Notify.RoutingKey},
+		{"ROLLBACK_NOTIFY_URL", &cfg.Rollback.Notify.URL},
+		{"ROLLBACK_PROBE_URL", &cfg.Rollback.Probe.URL},
+		{"ROLLBACK_FEATURE_FLAGS_URL", &cfg.Rollback.FeatureFlags.Endpoint},
+		{"ROLLBACK_FEATURE_FLAGS_TOKEN", &cfg.Rollback.FeatureFlags.Token},
 		{"ROLLBACK_FORENSICS_ACCESS_KEY", &cfg.Rollback.Forensics.AccessKey},
 		{"ROLLBACK_FORENSICS_SECRET_KEY", &cfg.Rollback.Forensics.SecretKey},
+		{"IAC_RUNNER_URL", &cfg.IaC.Runner.URL},
+		{"IAC_RUNNER_TOKEN", &cfg.IaC.Runner.Token},
+		{"IAC_EVENTS_PUBLISHER_URL", &cfg.IaC.Outbox.PublisherURL},
+		{"IAC_EVENTS_PUBLISHER_TOKEN", &cfg.IaC.Outbox.PublisherToken},
 	})
 }
 

@@ -53,11 +53,13 @@ type AutomatedRollbackModule struct {
 func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	repo := resolveRepository(deps.DB)
 	cp := resolveControlPlanePorts(deps.Config)
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
+	sdeps := service.ServiceDeps{
 		Repo: repo, Rollout: cp.rollout, GitOps: cp.gitops, GitRevert: cp.gitrev, Signals: cp.signals,
 		ForensicPods: cp.forensicPods, ForensicTelemetry: cp.telemetry, ForensicStore: cp.store, Peers: cp.peers, Flags: cp.flags, Probe: cp.probe, Notifier: cp.notifier,
 		Policy: policyFromConfig(deps.Config),
-	})
+	}
+	applySettingsDeps(&sdeps, deps.Config)
+	svc := service.NewAutomatedRollbackService(sdeps)
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, deps.Config)}
@@ -72,6 +74,7 @@ func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfi
 	if rb.QuarantineReapSeconds > 0 && rb.KubernetesTimeoutSeconds > 0 {
 		out = append(out, lifecycle.NewQuarantineReaperLifecycle(svc, seconds(rb.QuarantineReapSeconds), seconds(rb.KubernetesTimeoutSeconds)))
 	}
+	out = append(out, outboxLifecycles(svc, cfg)...)
 	return out
 }
 
