@@ -16,8 +16,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,9 +176,50 @@ func (p *HTTPPrometheusSignalsAdapter) VerifyCanaryRPSZero(ctx context.Context, 
 			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("prometheus drain query failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return resp.StatusCode == http.StatusOK, nil
+		if resp.StatusCode != http.StatusOK {
+			return false, instrument.NewError("unavailable", "prometheus drain query returned a non-200 status")
+		}
+		return canaryRPSIsZero(io.LimitReader(resp.Body, maxControlPlaneBody))
 	})
 	return ok, recordCPMetric("automated-rollback-prometheus-signals", "verify_rps_zero", start, err)
+}
+
+const maxControlPlaneBody = 1 << 20
+
+type promInstantResponse struct {
+	Status string `json:"status"`
+	Data   struct {
+		Result []struct {
+			Value [2]any `json:"value"`
+		} `json:"result"`
+	} `json:"data"`
+}
+
+func canaryRPSIsZero(body io.Reader) (bool, error) {
+	var parsed promInstantResponse
+	if err := json.NewDecoder(body).Decode(&parsed); err != nil {
+		return false, instrument.FromExternal(err)
+	}
+	if parsed.Status != "success" {
+		return false, instrument.NewError("unavailable", "prometheus drain query did not succeed")
+	}
+	if len(parsed.Data.Result) == 0 {
+		return false, nil
+	}
+	for _, sample := range parsed.Data.Result {
+		raw, isString := sample.Value[1].(string)
+		if !isString {
+			return false, instrument.NewError("unavailable", "prometheus sample value is not a string")
+		}
+		rps, parseErr := strconv.ParseFloat(raw, 64)
+		if parseErr != nil {
+			return false, instrument.FromExternal(parseErr)
+		}
+		if rps != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 type HTTPArgoCDGitOpsAdapter struct {
@@ -209,9 +252,35 @@ func (a *HTTPArgoCDGitOpsAdapter) VerifyRevisionSynced(ctx context.Context, _, s
 			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("argocd verification failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return resp.StatusCode == http.StatusOK && targetSHA != "", nil
+		if resp.StatusCode != http.StatusOK {
+			return false, instrument.NewError("unavailable", "argocd application query returned a non-200 status")
+		}
+		if targetSHA == "" {
+			return false, nil
+		}
+		return applicationConverged(io.LimitReader(resp.Body, maxControlPlaneBody), targetSHA)
 	})
 	return ok, recordCPMetric("automated-rollback-argocd-gitops", "verify_sync", start, err)
+}
+
+type argoApplicationStatus struct {
+	Status struct {
+		Sync struct {
+			Status   string `json:"status"`
+			Revision string `json:"revision"`
+		} `json:"sync"`
+		Health struct {
+			Status string `json:"status"`
+		} `json:"health"`
+	} `json:"status"`
+}
+
+func applicationConverged(body io.Reader, targetSHA string) (bool, error) {
+	var app argoApplicationStatus
+	if err := json.NewDecoder(body).Decode(&app); err != nil {
+		return false, instrument.FromExternal(err)
+	}
+	return app.Status.Sync.Status == "Synced" && app.Status.Sync.Revision == targetSHA && app.Status.Health.Status == "Healthy", nil
 }
 
 type HTTPGitRevertAdapter struct {
