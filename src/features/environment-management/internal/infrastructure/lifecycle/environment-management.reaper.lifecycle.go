@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT PREVIEW REAPER LIFECY
 
  1. Role:
     - Long-running background worker implementing kernel.Lifecycle to reap expired ephemeral
-      previews and warn on expiring cross-environment flows.
+    previews and warn on expiring cross-environment flows.
  2. Invariants:
     - Started exclusively by the composition root (G-11); idempotent Stop() draining cleanly.
     - Zero inline comments below this header; <= 30 lines per function.
@@ -95,27 +95,34 @@ func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
 
 func (l *PreviewReaperLifecycle) executeReaperSteps(iterCtx context.Context) error {
 	now := time.Now().UTC()
-	if err := l.runSubStep(iterCtx, "reap_expired_previews", func(c context.Context) error { _, err := l.svc.ReapExpiredPreviews(c, now); return err }); err != nil {
-		return err
+	step := func(op string, fn func(context.Context) error) func() error {
+		return func() error { return l.runSubStep(iterCtx, op, fn) }
 	}
-	if err := l.reapOrphanPreviewNamespaces(iterCtx); err != nil {
-		return err
+	steps := []func() error{
+		step("reap_expired_previews", func(c context.Context) error { _, err := l.svc.ReapExpiredPreviews(c, now); return err }),
+		func() error { return l.reapOrphanPreviewNamespaces(iterCtx) },
+		step("detect_expiring_flows", func(c context.Context) error { _, err := l.svc.DetectExpiringFlows(c); return err }),
+		step("expire_elapsed_flows", func(c context.Context) error { _, err := l.svc.ExpireElapsedFlows(c, now); return err }),
+		step("promote_soaked_flows", func(c context.Context) error { _, err := l.svc.PromoteSoakedFlows(c, now); return err }),
+		func() error { l.scanDriftIfDue(iterCtx, now); return nil },
+		step("relay_outbox_events", func(c context.Context) error { _, err := l.svc.RelayOutboxEvents(c, 50); return err }),
 	}
-	if err := l.runSubStep(iterCtx, "detect_expiring_flows", func(c context.Context) error { _, err := l.svc.DetectExpiringFlows(c); return err }); err != nil {
-		return err
-	}
-	if err := l.runSubStep(iterCtx, "expire_elapsed_flows", func(c context.Context) error { _, err := l.svc.ExpireElapsedFlows(c, now); return err }); err != nil {
-		return err
-	}
-	if err := l.runSubStep(iterCtx, "promote_soaked_flows", func(c context.Context) error { _, err := l.svc.PromoteSoakedFlows(c, now); return err }); err != nil {
-		return err
-	}
-	if now.Sub(l.lastDriftAt) >= l.driftInterval {
-		if err := l.runSubStep(iterCtx, "scan_all_drift", func(c context.Context) error { _, err := l.svc.ScanAllEnvironmentsDrift(c); return err }); err == nil {
-			l.lastDriftAt = now
+	var firstErr error
+	for _, run := range steps {
+		if err := run(); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
-	return l.runSubStep(iterCtx, "relay_outbox_events", func(c context.Context) error { _, err := l.svc.RelayOutboxEvents(c, 50); return err })
+	return firstErr
+}
+
+func (l *PreviewReaperLifecycle) scanDriftIfDue(ctx context.Context, now time.Time) {
+	if now.Sub(l.lastDriftAt) < l.driftInterval {
+		return
+	}
+	if err := l.runSubStep(ctx, "scan_all_drift", func(c context.Context) error { _, err := l.svc.ScanAllEnvironmentsDrift(c); return err }); err == nil {
+		l.lastDriftAt = now
+	}
 }
 
 func (l *PreviewReaperLifecycle) runSubStep(ctx context.Context, op string, fn func(context.Context) error) error {
