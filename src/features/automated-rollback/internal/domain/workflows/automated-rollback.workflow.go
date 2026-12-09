@@ -34,9 +34,10 @@ func BuildExecutionSteps(mode contracts.RollbackMode, quarantinePod bool) []Abor
 		{Name: contracts.StepCaptureForensics, RuleID: contracts.RuleIDRB10, Compensable: false},
 	}
 	if quarantinePod {
-		steps = append(steps, AbortStep{Name: contracts.StepIsolateQuarantinePod, RuleID: contracts.RuleIDRB11, Compensable: true})
+		steps = append(steps, AbortStep{Name: contracts.StepIsolateQuarantinePod, RuleID: contracts.RuleIDRB11, Compensable: false})
 	}
 	steps = append(steps,
+		AbortStep{Name: contracts.StepDisableFeatureFlags, RuleID: contracts.RuleIDFlags, Compensable: false},
 		AbortStep{Name: contracts.StepScaleDownCanary, RuleID: contracts.RuleIDRB01, Compensable: false},
 		AbortStep{Name: contracts.StepOpenSignedRevertPR, RuleID: contracts.RuleIDRB04, Compensable: false},
 		AbortStep{Name: contracts.StepFreezeServiceSHA, RuleID: contracts.RuleIDRB05, Compensable: true},

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/homedir"
@@ -27,6 +28,7 @@ import (
 	restv1 "internal-developer-platform/src/features/automated-rollback/internal/api/rest/v1"
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 	"internal-developer-platform/src/infra/config"
@@ -42,21 +44,35 @@ type ModuleDeps struct {
 }
 
 type AutomatedRollbackModule struct {
-	svc    *service.AutomatedRollbackService
-	router *restv1.AutomatedRollbackRouter
-	routes []kernel.Route
+	svc        *service.AutomatedRollbackService
+	router     *restv1.AutomatedRollbackRouter
+	routes     []kernel.Route
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	repo := resolveRepository(deps.DB)
-	rollout, gitops, gitrev, signals := resolveControlPlanePorts(deps.Config)
+	cp := resolveControlPlanePorts(deps.Config)
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: rollout, GitOps: gitops, GitRevert: gitrev, Signals: signals,
+		Repo: repo, Rollout: cp.rollout, GitOps: cp.gitops, GitRevert: cp.gitrev, Signals: cp.signals,
+		ForensicPods: cp.forensicPods, ForensicTelemetry: cp.telemetry, ForensicStore: cp.store, Peers: cp.peers, Flags: cp.flags,
 		Policy: policyFromConfig(deps.Config),
 	})
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, deps.Config)}
+}
+
+func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig) []kernel.Lifecycle {
+	var out []kernel.Lifecycle
+	if cfg == nil {
+		return out
+	}
+	rb := cfg.Rollback
+	if rb.QuarantineReapSeconds > 0 && rb.KubernetesTimeoutSeconds > 0 {
+		out = append(out, lifecycle.NewQuarantineReaperLifecycle(svc, seconds(rb.QuarantineReapSeconds), seconds(rb.KubernetesTimeoutSeconds)))
+	}
+	return out
 }
 
 func resolveRepository(dbPool *sql.DB) ports.RepositoryPort {
@@ -80,35 +96,97 @@ func policyFromConfig(cfg *config.AppConfig) contracts.RollbackPolicyConfig {
 		DrainDuration: seconds(rb.DrainSeconds), QuarantineTTL: seconds(rb.QuarantineSeconds),
 		GitSyncWindow: seconds(rb.GitSyncSeconds), BreakerWindow: seconds(rb.BreakerWindowSeconds),
 		MaxPerWindow: rb.MaxPerWindow, RollbackWindow: rb.RollbackWindow, InconclusiveMax: seconds(rb.InconclusiveMaxSeconds),
+		PeerErrThreshold: rb.PeerErrThreshold, PeerMinDegraded: rb.PeerMinDegraded,
 	}
 }
 
-func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.GitOpsPort, ports.GitRevertPort, ports.SignalsPort) {
+type controlPlane struct {
+	rollout      ports.RolloutPort
+	gitops       ports.GitOpsPort
+	gitrev       ports.GitRevertPort
+	signals      ports.SignalsPort
+	forensicPods ports.ForensicPodPort
+	telemetry    ports.ForensicTelemetryPort
+	store        ports.ForensicStorePort
+	peers        ports.PeerSignalsPort
+	flags        ports.FeatureFlagPort
+}
+
+func failClosedControlPlane(reason string) controlPlane {
+	fc := adapters.NewFailClosedAdapter(reason)
+	return controlPlane{rollout: fc, gitops: fc, gitrev: fc, signals: fc, forensicPods: fc, telemetry: fc, store: fc, peers: fc, flags: fc}
+}
+
+func fakeControlPlane() controlPlane {
+	fk := adapters.NewFakeControlPlaneAdapter()
+	return controlPlane{rollout: fk, gitops: fk, gitrev: fk, signals: fk, forensicPods: fk, telemetry: fk, store: fk, peers: fk, flags: fk}
+}
+
+func resolveControlPlanePorts(cfg *config.AppConfig) controlPlane {
 	isProd := cfg != nil && strings.EqualFold(cfg.Environment, "production")
 	if cfg != nil && cfg.FeatureFlags.EnableCanaryRollouts {
-		dyn, err := buildDynamicClient(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
+		dyn, kube, err := buildKubeClients(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
 		if err == nil {
-			return resolveLivePorts(cfg, dyn, isProd)
+			return resolveLivePorts(cfg, dyn, kube, isProd)
 		}
 		if isProd {
-			fc := adapters.NewFailClosedAdapter("automated-rollback kubernetes client unavailable in production: fail-closed")
-			return fc, fc, fc, fc
+			return failClosedControlPlane("automated-rollback kubernetes client unavailable in production: fail-closed")
 		}
 	}
 	if isProd {
-		fc := adapters.NewFailClosedAdapter("automated-rollback disabled in production configuration: fail-closed")
-		return fc, fc, fc, fc
+		return failClosedControlPlane("automated-rollback disabled in production configuration: fail-closed")
 	}
-	fk := adapters.NewFakeControlPlaneAdapter()
-	return fk, fk, fk, fk
+	return fakeControlPlane()
 }
 
-func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, isProd bool) (ports.RolloutPort, ports.GitOpsPort, ports.GitRevertPort, ports.SignalsPort) {
+func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, kube kubernetes.Interface, isProd bool) controlPlane {
 	rb := cfg.Rollback
-	return resolveRolloutPort(dyn, rb.Namespace, seconds(rb.DrainSeconds)),
-		resolveGitOpsPort(cfg.ArgoCD, rb.ArgoCDTimeoutSeconds),
-		resolveGitRevertPort(cfg.GitRevert, rb.GitRevertTimeoutSeconds),
-		resolveSignalsPort(cfg.Observability.PrometheusURL, rb.PrometheusTimeoutSeconds, isProd)
+	signals := resolveSignalsPort(cfg.Observability.PrometheusURL, rb, isProd)
+	peers, _ := signals.(ports.PeerSignalsPort)
+	return controlPlane{
+		rollout:      resolveRolloutPort(dyn, rb.Namespace, seconds(rb.DrainSeconds)),
+		gitops:       resolveGitOpsPort(cfg.ArgoCD, rb.ArgoCDTimeoutSeconds),
+		gitrev:       resolveGitRevertPort(cfg.GitRevert, rb.GitRevertTimeoutSeconds),
+		signals:      signals,
+		forensicPods: resolveForensicPodPort(dyn, kube, rb),
+		telemetry:    resolveForensicTelemetryPort(rb.Forensics),
+		store:        resolveForensicStorePort(rb.Forensics, cfg.GCP.OAuthAccessToken),
+		peers:        peers,
+		flags:        unconfiguredPort("feature-flag provider (D-RB-FLAGS: none chosen)"),
+	}
+}
+
+func resolveForensicPodPort(dyn dynamic.Interface, kube kubernetes.Interface, rb config.RollbackConfig) ports.ForensicPodPort {
+	if kube == nil || rb.Forensics.LogTailLines <= 0 || rb.KubernetesTimeoutSeconds <= 0 {
+		return unconfiguredPort("forensic pod access, log_tail_lines or kubernetes_timeout_seconds")
+	}
+	return adapters.NewK8sForensicPodAdapter(dyn, kube, rb.Namespace, rb.Forensics.LogTailLines, seconds(rb.KubernetesTimeoutSeconds))
+}
+
+func resolveForensicTelemetryPort(f config.ForensicsConfig) ports.ForensicTelemetryPort {
+	if strings.TrimSpace(f.TempoURL) == "" || f.PprofPort <= 0 || f.ProfileSeconds <= 0 || f.TraceLookbackSeconds <= 0 || f.TimeoutSeconds <= 0 {
+		return unconfiguredPort("forensic telemetry (tempo_url, pprof_port, profile_seconds, trace_lookback_seconds, timeout_seconds)")
+	}
+	return adapters.NewHTTPForensicTelemetryAdapter(adapters.ForensicTelemetrySettings{
+		TempoURL: f.TempoURL, PprofPort: f.PprofPort, ProfileSeconds: f.ProfileSeconds,
+		Lookback: seconds(f.TraceLookbackSeconds), Timeout: seconds(f.TimeoutSeconds),
+	})
+}
+
+func resolveForensicStorePort(f config.ForensicsConfig, gcsToken string) ports.ForensicStorePort {
+	settings := adapters.ForensicStoreSettings{
+		Endpoint: f.Endpoint, Bucket: f.Bucket, Region: f.Region, AccessKey: f.AccessKey, SecretKey: f.SecretKey,
+		Token: gcsToken, Timeout: seconds(f.TimeoutSeconds),
+	}
+	common := strings.TrimSpace(f.Endpoint) != "" && strings.TrimSpace(f.Bucket) != "" && f.TimeoutSeconds > 0
+	switch {
+	case common && f.Backend == contracts.ForensicBackendS3 && f.Region != "" && f.AccessKey != "" && f.SecretKey != "":
+		return adapters.NewS3ForensicStoreAdapter(settings)
+	case common && f.Backend == contracts.ForensicBackendGCS && gcsToken != "":
+		return adapters.NewGCSForensicStoreAdapter(settings)
+	default:
+		return unconfiguredPort("forensic store (backend s3|gcs, endpoint, bucket, credentials, timeout_seconds)")
+	}
 }
 
 func unconfiguredPort(what string) *adapters.FailClosedAdapter {
@@ -136,9 +214,10 @@ func resolveGitRevertPort(gr config.GitRevertConfig, timeoutSeconds int) ports.G
 	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, seconds(timeoutSeconds))
 }
 
-func resolveSignalsPort(promURL string, timeoutSeconds int, isProd bool) ports.SignalsPort {
+func resolveSignalsPort(promURL string, rb config.RollbackConfig, isProd bool) ports.SignalsPort {
+	timeoutSeconds := rb.PrometheusTimeoutSeconds
 	if strings.TrimSpace(promURL) != "" && timeoutSeconds > 0 {
-		return adapters.NewHTTPPrometheusSignalsAdapter(promURL, seconds(timeoutSeconds))
+		return adapters.NewHTTPPrometheusSignalsAdapter(promURL, seconds(timeoutSeconds)).WithPeerQuery(rb.PeerErrorQuery)
 	}
 	if isProd || strings.TrimSpace(promURL) != "" {
 		return unconfiguredPort("prometheus url or timeout")
@@ -146,22 +225,30 @@ func resolveSignalsPort(promURL string, timeoutSeconds int, isProd bool) ports.S
 	return adapters.NewFakeControlPlaneAdapter()
 }
 
-func buildDynamicClient(kubeconfigPath, endpoint string) (dynamic.Interface, error) {
-	var restCfg *rest.Config
-	var err error
-	if kubeconfigPath != "" {
-		restCfg, err = clientcmd.BuildConfigFromFlags("", kubeconfigPath)
-	} else if endpoint != "" {
-		restCfg = &rest.Config{Host: endpoint}
-	} else if home := homedir.HomeDir(); home != "" {
-		restCfg, err = clientcmd.BuildConfigFromFlags("", filepath.Join(home, ".kube", "config"))
-	} else {
-		restCfg, err = rest.InClusterConfig()
-	}
+func buildKubeClients(kubeconfigPath, endpoint string) (dynamic.Interface, kubernetes.Interface, error) {
+	restCfg, err := buildRestConfig(kubeconfigPath, endpoint)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dynamic.NewForConfig(restCfg)
+	dyn, err := dynamic.NewForConfig(restCfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	kube, err := kubernetes.NewForConfig(restCfg)
+	return dyn, kube, err
+}
+
+func buildRestConfig(kubeconfigPath, endpoint string) (*rest.Config, error) {
+	if kubeconfigPath != "" {
+		return clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	}
+	if endpoint != "" {
+		return &rest.Config{Host: endpoint}, nil
+	}
+	if home := homedir.HomeDir(); home != "" {
+		return clientcmd.BuildConfigFromFlags("", filepath.Join(home, ".kube", "config"))
+	}
+	return rest.InClusterConfig()
 }
 
 func (m *AutomatedRollbackModule) RegisterRoutes(mux *http.ServeMux) {
@@ -177,7 +264,7 @@ func (m *AutomatedRollbackModule) Routes() []kernel.Route {
 }
 
 func (m *AutomatedRollbackModule) Lifecycles() []kernel.Lifecycle {
-	return nil
+	return m.lifecycles
 }
 
 type rollbackBridgeProvider struct {
