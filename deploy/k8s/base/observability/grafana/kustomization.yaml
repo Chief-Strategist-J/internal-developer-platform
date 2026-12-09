@@ -10,5 +10,7 @@ configMapGenerator:
   - name: grafana-dashboards
     files:
       - dashboards/self-service-provisioning.json
+      - dashboards/image-security.json
+      - dashboards/deployment-strategies.json
     options:
       disableNameSuffixHash: true
