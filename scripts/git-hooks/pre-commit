@@ -8,6 +8,8 @@ HOOKS_SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 source "${HOOKS_SCRIPT_DIR}/lib.sh"
 
 INDEX_ROOT=""
+INDEX_SNAPSHOT=""
+
 cleanup_snapshot() {
   if [[ -n "${INDEX_ROOT}" && -d "${INDEX_ROOT}" ]]; then
     rm -rf "${INDEX_ROOT}"
@@ -25,9 +27,8 @@ guard_commit_branch() {
 }
 
 check_staged_env_variants() {
-  local staged_files="$1"
   local path base
-  while IFS= read -r path; do
+  while IFS= read -r -d '' path; do
     base="$(basename "${path}")"
     if [[ "${base}" == .env || "${base}" == .env.* ]]; then
       case "${base}" in
@@ -39,7 +40,7 @@ check_staged_env_variants() {
           ;;
       esac
     fi
-  done <<< "${staged_files}"
+  done < <(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR)
 }
 
 check_staged_private_keys() {
@@ -49,7 +50,7 @@ check_staged_private_keys() {
     return 1
   fi
   pem_prefix="-----BEGIN "
-  key_pattern="^\+.*${pem_prefix}(RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"
+  key_pattern="^\+.*${pem_prefix}(RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----"
   if printf '%s\n' "${staged_diff}" | grep -E "${key_pattern}" >/dev/null; then
     fail_hook "Private key material detected in staged diff."
     return 1
@@ -59,25 +60,24 @@ check_staged_private_keys() {
 materialize_index_snapshot() {
   if [[ -z "${INDEX_ROOT}" ]]; then
     INDEX_ROOT="$(mktemp -d)"
-    local snapshot_dir="${INDEX_ROOT}/internal-developer-platform"
-    mkdir -p "${snapshot_dir}"
-    git checkout-index --all --prefix="${snapshot_dir}/"
+    INDEX_SNAPSHOT="${INDEX_ROOT}/internal-developer-platform"
+    mkdir -p "${INDEX_SNAPSHOT}"
+    git checkout-index --all --prefix="${INDEX_SNAPSHOT}/"
   fi
-  echo "${INDEX_ROOT}/internal-developer-platform"
 }
 
 check_staged_gofmt() {
-  local staged_files="$1"
-  local snapshot_dir="$2"
-  local -a staged_go=() snapshot_go=()
+  local snapshot_dir="$1"
+  local -a snapshot_go=()
   local rel_go unformatted
 
-  mapfile -t staged_go < <(printf '%s\n' "${staged_files}" | grep -E '\.go$' || true)
-  [[ "${#staged_go[@]}" -gt 0 ]] || return 0
+  while IFS= read -r -d '' rel_go; do
+    if [[ "${rel_go}" == *.go ]]; then
+      snapshot_go+=("${snapshot_dir}/${rel_go}")
+    fi
+  done < <(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR)
 
-  for rel_go in "${staged_go[@]}"; do
-    snapshot_go+=("${snapshot_dir}/${rel_go}")
-  done
+  [[ "${#snapshot_go[@]}" -gt 0 ]] || return 0
   if ! unformatted="$(gofmt -l "${snapshot_go[@]}")"; then
     fail_hook "gofmt failed while parsing staged Go files."
     return 1
@@ -89,48 +89,44 @@ check_staged_gofmt() {
 }
 
 check_staged_gates() {
-  local staged_files="$1"
-  local needs_go needs_contracts needs_k8s snapshot_dir
-  needs_go=0
-  needs_contracts=0
-  needs_k8s=0
+  local needs_go=0 needs_contracts=0 needs_k8s=0 path
+  while IFS= read -r -d '' path; do
+    [[ "${path}" == *.go ]] && needs_go=1
+    [[ "${path}" =~ ^(src/|config/|database/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml) ]] && needs_contracts=1
+    [[ "${path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
+  done < <(git -c core.quotePath=false diff --cached --name-only -z)
 
-  matches_any_file "${staged_files}" '\.go$' && needs_go=1
-  matches_any_file "${staged_files}" '^(src/|contracts/|go\.(mod|sum)|scripts/check/|violations\.todo\.yml)' && needs_contracts=1
-  matches_any_file "${staged_files}" '^deploy/k8s/' && needs_k8s=1
   (( needs_go || needs_contracts || needs_k8s )) || return 0
+  materialize_index_snapshot
 
-  snapshot_dir="$(materialize_index_snapshot)"
   if (( needs_go )); then
-    check_staged_gofmt "${staged_files}" "${snapshot_dir}"
+    check_staged_gofmt "${INDEX_SNAPSHOT}"
   fi
   if (( needs_contracts )); then
     echo "[HOOK] Running go mod verify and contract gates against index snapshot..."
-    (cd "${snapshot_dir}" && go mod verify)
-    run_go_contracts_gate "${snapshot_dir}"
+    (cd "${INDEX_SNAPSHOT}" && go mod verify)
+    run_go_contracts_gate "${INDEX_SNAPSHOT}"
   fi
   if (( needs_k8s )); then
     echo "[HOOK] Validating staged Kubernetes Kustomize manifests..."
-    run_kustomize_checks "${snapshot_dir}"
+    run_kustomize_checks "${INDEX_SNAPSHOT}"
   fi
 }
 
 main() {
-  local repo_root staged_files
+  local repo_root
   repo_root="$(git rev-parse --show-toplevel)"
   cd "${repo_root}"
 
   guard_commit_branch
   ensure_local_signing_configured
+  [[ -n "$(git -c core.quotePath=false diff --cached --name-only -z)" ]] || return 0
 
-  staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
-  [[ -n "${staged_files}" ]] || return 0
-
-  check_staged_env_variants "${staged_files}"
+  check_staged_env_variants
   check_staged_private_keys
 
   trap cleanup_snapshot EXIT
-  check_staged_gates "${staged_files}"
+  check_staged_gates
 }
 
 main "$@"
