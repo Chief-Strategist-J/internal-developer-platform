@@ -14,32 +14,32 @@ package workflows
 import "internal-developer-platform/src/features/automated-rollback/internal/contracts"
 
 type AbortStep struct {
-	Name        string
-	RuleID      string
+	Name        contracts.StepName
+	RuleID      contracts.RuleID
 	Compensable bool
 }
 
 func BuildExecutionSteps(mode contracts.RollbackMode, quarantinePod bool) []AbortStep {
 	if mode == contracts.RollbackModePostPromotion {
 		return []AbortStep{
-			{Name: "open_signed_revert_pr", RuleID: "RB-04", Compensable: false},
-			{Name: "freeze_service_sha", RuleID: "RB-05", Compensable: true},
-			{Name: "verify_argocd_convergence", RuleID: "RB-04", Compensable: false},
+			{Name: contracts.StepOpenSignedRevertPR, RuleID: contracts.RuleIDRB04, Compensable: false},
+			{Name: contracts.StepFreezeServiceSHA, RuleID: contracts.RuleIDRB05, Compensable: true},
+			{Name: contracts.StepVerifyArgoCDConverge, RuleID: contracts.RuleIDRB04, Compensable: false},
 		}
 	}
 	steps := []AbortStep{
-		{Name: "set_canary_weight_zero", RuleID: "RB-01", Compensable: false},
-		{Name: "verify_canary_rps_zero", RuleID: "RB-01", Compensable: false},
-		{Name: "verify_stable_capacity", RuleID: "RB-01", Compensable: false},
-		{Name: "capture_forensics", RuleID: "RB-10", Compensable: false},
+		{Name: contracts.StepSetCanaryWeightZero, RuleID: contracts.RuleIDRB01, Compensable: false},
+		{Name: contracts.StepVerifyCanaryRPSZero, RuleID: contracts.RuleIDRB01, Compensable: false},
+		{Name: contracts.StepVerifyStableCapacity, RuleID: contracts.RuleIDRB01, Compensable: false},
+		{Name: contracts.StepCaptureForensics, RuleID: contracts.RuleIDRB10, Compensable: false},
 	}
 	if quarantinePod {
-		steps = append(steps, AbortStep{Name: "isolate_quarantined_pod", RuleID: "RB-11", Compensable: true})
+		steps = append(steps, AbortStep{Name: contracts.StepIsolateQuarantinePod, RuleID: contracts.RuleIDRB11, Compensable: true})
 	}
 	steps = append(steps,
-		AbortStep{Name: "scale_down_canary", RuleID: "RB-01", Compensable: false},
-		AbortStep{Name: "open_signed_revert_pr", RuleID: "RB-04", Compensable: false},
-		AbortStep{Name: "freeze_service_sha", RuleID: "RB-05", Compensable: true},
+		AbortStep{Name: contracts.StepScaleDownCanary, RuleID: contracts.RuleIDRB01, Compensable: false},
+		AbortStep{Name: contracts.StepOpenSignedRevertPR, RuleID: contracts.RuleIDRB04, Compensable: false},
+		AbortStep{Name: contracts.StepFreezeServiceSHA, RuleID: contracts.RuleIDRB05, Compensable: true},
 	)
 	return steps
 }

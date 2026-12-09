@@ -12,6 +12,7 @@ package tests
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,12 +24,16 @@ import (
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 )
 
+func noWait(context.Context, time.Duration) error {
+	return nil
+}
+
 func testPolicy() contracts.RollbackPolicyConfig {
 	return contracts.RollbackPolicyConfig{
 		ErrDelta: 0.01, LatRatio: 1.5, MinSample: 100, ConsecutiveErrMax: 4,
 		DrainDuration: 30 * time.Second, QuarantineTTL: 24 * time.Hour,
 		GitSyncWindow: 15 * time.Minute, BreakerWindow: 24 * time.Hour,
-		MaxPerWindow: 2, RollbackWindow: 5,
+		MaxPerWindow: 2, RollbackWindow: 5, InconclusiveMax: 10 * time.Minute,
 	}
 }
 
@@ -100,7 +105,7 @@ func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
 	repo := adapters.NewMemoryRepositoryAdapter()
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svcBlocked := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: failingDrainSignals{}, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: failingDrainSignals{}, Policy: testPolicy(), Wait: noWait,
 	})
 	_, err := svcBlocked.TriggerRollback(ctx, contracts.TriggerRollbackInput{
 		TenantID: "t-1", ServiceName: "payments-api", RolloutID: "r-1",
@@ -110,7 +115,7 @@ func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
 		t.Fatalf("expected RB-01 drain verification failure to block scale-down")
 	}
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
 	})
 	for idx, sha := range []string{"aaaa1111", "aaaa2222", "aaaa3333"} {
 		ev, tErr := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
@@ -141,5 +146,67 @@ func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
 	})
 	if rsErr != nil || resetFreeze.BreakerState != contracts.BreakerClosed {
 		t.Fatalf("expected breaker reset to CLOSED, got %+v err=%v", resetFreeze, rsErr)
+	}
+}
+
+func TestPolicyValidateNamesEveryMissingParameter(t *testing.T) {
+	err := contracts.RollbackPolicyConfig{}.Validate()
+	if err == nil {
+		t.Fatal("expected an empty policy to be rejected")
+	}
+	for _, name := range []string{"err_delta", "lat_ratio", "min_sample", "consecutive_err_max", "drain", "quarantine", "git_sync", "breaker_window", "max_per_window", "inconclusive_max"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Fatalf("expected %q in %q", name, err.Error())
+		}
+	}
+	if validErr := testPolicy().Validate(); validErr != nil {
+		t.Fatalf("test policy must be valid: %v", validErr)
+	}
+}
+
+func TestServiceFailsClosedWithoutPolicy(t *testing.T) {
+	svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: adapters.NewMemoryRepositoryAdapter(), Wait: noWait})
+	_, err := svc.EvaluateSignals(context.Background(), contracts.SignalInput{ServiceName: "svc", RolloutID: "r1", CanarySHA: "abc1234", StableSHA: "def5678"})
+	if err == nil {
+		t.Fatal("expected EvaluateSignals to refuse to run without a configured policy")
+	}
+	_, err = svc.TriggerRollback(context.Background(), contracts.TriggerRollbackInput{ServiceName: "svc"})
+	if err == nil {
+		t.Fatal("expected TriggerRollback to refuse to run without a configured policy")
+	}
+}
+
+func TestInconclusivePauseAbortsOnlyAfterConfiguredWindow(t *testing.T) {
+	pol := testPolicy()
+	pausedAt := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	early := rules.EvaluateInconclusiveTimeout(pausedAt, pausedAt.Add(pol.InconclusiveMax-time.Second), pol)
+	if early.ShouldAbort || !early.PauseForHuman {
+		t.Fatalf("expected pause before the window elapses, got %+v", early)
+	}
+	late := rules.EvaluateInconclusiveTimeout(pausedAt, pausedAt.Add(pol.InconclusiveMax), pol)
+	if !late.ShouldAbort || late.PauseForHuman || late.RuleID != contracts.RuleIDEC04 {
+		t.Fatalf("expected abort at the window, got %+v", late)
+	}
+}
+
+func TestDrainWaitUsesConfiguredWindowBeforeVerifying(t *testing.T) {
+	var waited time.Duration
+	deps := service.ServiceDeps{
+		Repo: adapters.NewMemoryRepositoryAdapter(), Rollout: adapters.NewFakeControlPlaneAdapter(), GitOps: adapters.NewFakeControlPlaneAdapter(),
+		GitRevert: adapters.NewFakeControlPlaneAdapter(), Signals: adapters.NewFakeControlPlaneAdapter(), Policy: testPolicy(),
+		Wait: func(_ context.Context, d time.Duration) error {
+			waited = d
+			return nil
+		},
+	}
+	svc := service.NewAutomatedRollbackService(deps)
+	_, err := svc.TriggerRollback(context.Background(), contracts.TriggerRollbackInput{
+		TenantID: "t-1", ServiceName: "svc", RolloutID: "r1", AbortedSHA: "abc1234", TargetSHA: "def5678", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if waited != testPolicy().DrainDuration {
+		t.Fatalf("drain wait = %v, want %v", waited, testPolicy().DrainDuration)
 	}
 }

@@ -52,7 +52,7 @@ func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	rollout, gitops, gitrev, signals := resolveControlPlanePorts(deps.Config)
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: rollout, GitOps: gitops, GitRevert: gitrev, Signals: signals,
-		Policy: defaultPolicyFromConfig(deps.Config),
+		Policy: policyFromConfig(deps.Config),
 	})
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
@@ -66,17 +66,21 @@ func resolveRepository(dbPool *sql.DB) ports.RepositoryPort {
 	return adapters.NewMemoryRepositoryAdapter()
 }
 
-func defaultPolicyFromConfig(cfg *config.AppConfig) contracts.RollbackPolicyConfig {
-	p := contracts.RollbackPolicyConfig{
-		ErrDelta: 0.01, LatRatio: 1.5, MinSample: 100, ConsecutiveErrMax: 4,
-		DrainDuration: 30 * time.Second, QuarantineTTL: 24 * time.Hour,
-		GitSyncWindow: 15 * time.Minute, BreakerWindow: 24 * time.Hour,
-		MaxPerWindow: 3, RollbackWindow: 5,
+func seconds(n int) time.Duration {
+	return time.Duration(n) * time.Second
+}
+
+func policyFromConfig(cfg *config.AppConfig) contracts.RollbackPolicyConfig {
+	if cfg == nil {
+		return contracts.RollbackPolicyConfig{}
 	}
-	if cfg != nil && cfg.Server.DrainDeadlineSeconds > 0 {
-		p.DrainDuration = time.Duration(cfg.Server.DrainDeadlineSeconds) * time.Second
+	rb := cfg.Rollback
+	return contracts.RollbackPolicyConfig{
+		ErrDelta: rb.ErrDelta, LatRatio: rb.LatRatio, MinSample: rb.MinSample, ConsecutiveErrMax: rb.ConsecutiveErrMax,
+		DrainDuration: seconds(rb.DrainSeconds), QuarantineTTL: seconds(rb.QuarantineSeconds),
+		GitSyncWindow: seconds(rb.GitSyncSeconds), BreakerWindow: seconds(rb.BreakerWindowSeconds),
+		MaxPerWindow: rb.MaxPerWindow, RollbackWindow: rb.RollbackWindow, InconclusiveMax: seconds(rb.InconclusiveMaxSeconds),
 	}
-	return p
 }
 
 func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.GitOpsPort, ports.GitRevertPort, ports.SignalsPort) {
@@ -84,11 +88,7 @@ func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.G
 	if cfg != nil && cfg.FeatureFlags.EnableCanaryRollouts {
 		dyn, err := buildDynamicClient(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
 		if err == nil {
-			rollout := adapters.NewK8sArgoRolloutsAdapter(dyn, "default")
-			gitops := adapters.NewHTTPArgoCDGitOpsAdapter(cfg.ArgoCD.Endpoint, cfg.ArgoCD.Token, 15*time.Second)
-			gitrev := resolveGitRevertPort(cfg.GitRevert)
-			signals := resolveSignalsPort(cfg.Observability.PrometheusURL, isProd)
-			return rollout, gitops, gitrev, signals
+			return resolveLivePorts(cfg, dyn, isProd)
 		}
 		if isProd {
 			fc := adapters.NewFailClosedAdapter("automated-rollback kubernetes client unavailable in production: fail-closed")
@@ -103,19 +103,45 @@ func resolveControlPlanePorts(cfg *config.AppConfig) (ports.RolloutPort, ports.G
 	return fk, fk, fk, fk
 }
 
-func resolveGitRevertPort(gr config.GitRevertConfig) ports.GitRevertPort {
-	if strings.TrimSpace(gr.Endpoint) == "" || strings.TrimSpace(gr.Token) == "" || strings.TrimSpace(gr.Repository) == "" || strings.TrimSpace(gr.BaseBranch) == "" {
-		return adapters.NewFailClosedAdapter("automated-rollback git revert provider unconfigured: endpoint, token, repository and base branch are required")
-	}
-	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, 15*time.Second)
+func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, isProd bool) (ports.RolloutPort, ports.GitOpsPort, ports.GitRevertPort, ports.SignalsPort) {
+	rb := cfg.Rollback
+	return resolveRolloutPort(dyn, rb.Namespace, seconds(rb.DrainSeconds)),
+		resolveGitOpsPort(cfg.ArgoCD, rb.ArgoCDTimeoutSeconds),
+		resolveGitRevertPort(cfg.GitRevert, rb.GitRevertTimeoutSeconds),
+		resolveSignalsPort(cfg.Observability.PrometheusURL, rb.PrometheusTimeoutSeconds, isProd)
 }
 
-func resolveSignalsPort(promURL string, isProd bool) ports.SignalsPort {
-	if strings.TrimSpace(promURL) != "" {
-		return adapters.NewHTTPPrometheusSignalsAdapter(promURL, 5*time.Second)
+func unconfiguredPort(what string) *adapters.FailClosedAdapter {
+	return adapters.NewFailClosedAdapter("automated-rollback " + what + " unconfigured: fail-closed")
+}
+
+func resolveRolloutPort(dyn dynamic.Interface, namespace string, drain time.Duration) ports.RolloutPort {
+	if drain <= 0 {
+		return unconfiguredPort("rollout drain window")
 	}
-	if isProd {
-		return adapters.NewFailClosedAdapter("automated-rollback prometheus url unconfigured in production: fail-closed")
+	return adapters.NewK8sArgoRolloutsAdapter(dyn, namespace, drain)
+}
+
+func resolveGitOpsPort(argo config.ArgoCDConfig, timeoutSeconds int) ports.GitOpsPort {
+	if strings.TrimSpace(argo.Endpoint) == "" || timeoutSeconds <= 0 {
+		return unconfiguredPort("argocd endpoint or timeout")
+	}
+	return adapters.NewHTTPArgoCDGitOpsAdapter(argo.Endpoint, argo.Token, seconds(timeoutSeconds))
+}
+
+func resolveGitRevertPort(gr config.GitRevertConfig, timeoutSeconds int) ports.GitRevertPort {
+	if strings.TrimSpace(gr.Endpoint) == "" || strings.TrimSpace(gr.Token) == "" || strings.TrimSpace(gr.Repository) == "" || strings.TrimSpace(gr.BaseBranch) == "" || timeoutSeconds <= 0 {
+		return unconfiguredPort("git revert provider (endpoint, token, repository, base branch, timeout)")
+	}
+	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, seconds(timeoutSeconds))
+}
+
+func resolveSignalsPort(promURL string, timeoutSeconds int, isProd bool) ports.SignalsPort {
+	if strings.TrimSpace(promURL) != "" && timeoutSeconds > 0 {
+		return adapters.NewHTTPPrometheusSignalsAdapter(promURL, seconds(timeoutSeconds))
+	}
+	if isProd || strings.TrimSpace(promURL) != "" {
+		return unconfiguredPort("prometheus url or timeout")
 	}
 	return adapters.NewFakeControlPlaneAdapter()
 }

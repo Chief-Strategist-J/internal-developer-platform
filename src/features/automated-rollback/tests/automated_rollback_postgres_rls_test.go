@@ -74,7 +74,7 @@ func TestPostgres_RowLevelSecurityTenantIsolationAndLeastPrivilege(t *testing.T)
 	repo := adapters.NewPostgresRepositoryAdapter(db)
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
 	})
 	tenantA := "rb-rls-a-" + uuid.NewString()[:8]
 	tenantB := "rb-rls-b-" + uuid.NewString()[:8]

@@ -59,6 +59,24 @@ type GitRevertConfig struct {
 	BaseBranch string `yaml:"base_branch"`
 }
 
+type RollbackConfig struct {
+	ErrDelta                 float64 `yaml:"err_delta"`
+	LatRatio                 float64 `yaml:"lat_ratio"`
+	MinSample                int     `yaml:"min_sample"`
+	ConsecutiveErrMax        int     `yaml:"consecutive_err_max"`
+	DrainSeconds             int     `yaml:"drain_seconds"`
+	QuarantineSeconds        int     `yaml:"quarantine_seconds"`
+	GitSyncSeconds           int     `yaml:"git_sync_seconds"`
+	BreakerWindowSeconds     int     `yaml:"breaker_window_seconds"`
+	MaxPerWindow             int     `yaml:"max_per_window"`
+	RollbackWindow           int     `yaml:"rollback_window"`
+	InconclusiveMaxSeconds   int     `yaml:"inconclusive_max_seconds"`
+	Namespace                string  `yaml:"namespace"`
+	ArgoCDTimeoutSeconds     int     `yaml:"argocd_timeout_seconds"`
+	GitRevertTimeoutSeconds  int     `yaml:"git_revert_timeout_seconds"`
+	PrometheusTimeoutSeconds int     `yaml:"prometheus_timeout_seconds"`
+}
+
 type GCPConfig struct {
 	ProjectID          string `yaml:"project_id"`
 	CloudSQLAdminURL   string `yaml:"cloud_sql_admin_url"`
@@ -322,6 +340,7 @@ type AppConfig struct {
 	Kubernetes            KubernetesConfig            `yaml:"kubernetes"`
 	ArgoCD                ArgoCDConfig                `yaml:"argocd"`
 	GitRevert             GitRevertConfig             `yaml:"git_revert"`
+	Rollback              RollbackConfig              `yaml:"rollback"`
 	GCP                   GCPConfig                   `yaml:"gcp"`
 	RBAC                  RBACConfig                  `yaml:"rbac"`
 	Identity              IdentityConfig              `yaml:"identity_integration"`

@@ -25,6 +25,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -38,6 +39,10 @@ import (
 )
 
 var rolloutGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}
+
+var replicaSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+
+const rolloutPodTemplateHashLabel = "rollouts-pod-template-hash"
 
 type FailClosedAdapter struct {
 	reason string
@@ -92,13 +97,14 @@ func (f *FailClosedAdapter) VerifyCanaryRPSZero(ctx context.Context, _, _, _ str
 type K8sArgoRolloutsAdapter struct {
 	dyn       dynamic.Interface
 	namespace string
+	drain     time.Duration
 }
 
-func NewK8sArgoRolloutsAdapter(dyn dynamic.Interface, namespace string) *K8sArgoRolloutsAdapter {
+func NewK8sArgoRolloutsAdapter(dyn dynamic.Interface, namespace string, drain time.Duration) *K8sArgoRolloutsAdapter {
 	if strings.TrimSpace(namespace) == "" {
 		namespace = "default"
 	}
-	return &K8sArgoRolloutsAdapter{dyn: dyn, namespace: namespace}
+	return &K8sArgoRolloutsAdapter{dyn: dyn, namespace: strings.TrimSpace(namespace), drain: drain}
 }
 
 func recordCPMetric(integrationID, op string, start time.Time, err error) error {
@@ -110,43 +116,95 @@ func recordCPMetric(integrationID, op string, start time.Time, err error) error 
 	return err
 }
 
+func (a *K8sArgoRolloutsAdapter) getRollout(ctx context.Context, rolloutID string) (*unstructured.Unstructured, error) {
+	if a.dyn == nil {
+		return nil, instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
+	}
+	rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(ctx, rolloutID, metav1.GetOptions{})
+	if err != nil {
+		return nil, instrument.FromExternal(err)
+	}
+	return rollout, nil
+}
+
 func (a *K8sArgoRolloutsAdapter) SetCanaryWeightZero(ctx context.Context, _, _, rolloutID string) error {
 	start := time.Now()
-	err := instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_weight_zero", func(cctx context.Context) error {
-		if a.dyn == nil {
-			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
-		}
-		patch := []byte(`{"status":{"abort":true},"spec":{"strategy":{"canary":{"steps":[{"setWeight":0}]}}}}`)
-		_, pErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
-		return instrument.FromExternal(pErr)
-	}, attribute.String("k8s.rollout", rolloutID))
-	return recordCPMetric("automated-rollback-k8s-argo-rollouts", "weight_zero", start, err)
-}
-
-func (a *K8sArgoRolloutsAdapter) VerifyStableCapacity(ctx context.Context, _, _, rolloutID string) error {
-	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_stable_capacity", func(cctx context.Context) error {
-		if a.dyn == nil {
-			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
-		}
-		_, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(cctx, rolloutID, metav1.GetOptions{})
-		return instrument.FromExternal(err)
-	}, attribute.String("k8s.rollout", rolloutID))
-}
-
-func (a *K8sArgoRolloutsAdapter) ScaleDownCanary(ctx context.Context, _, _, rolloutID string) error {
-	return instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_scale_down", func(cctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_abort", func(cctx context.Context) error {
 		if a.dyn == nil {
 			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
 		}
 		patch := []byte(`{"status":{"abort":true}}`)
-		_, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
-		return instrument.FromExternal(err)
+		_, pErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
+		return instrument.FromExternal(pErr)
+	}, attribute.String("k8s.rollout", rolloutID))
+	return recordCPMetric("automated-rollback-k8s-argo-rollouts", "abort", start, err)
+}
+
+func (a *K8sArgoRolloutsAdapter) VerifyStableCapacity(ctx context.Context, _, _, rolloutID string) error {
+	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_stable_capacity", func(cctx context.Context) error {
+		rollout, err := a.getRollout(cctx, rolloutID)
+		if err != nil {
+			return err
+		}
+		desired, found, nErr := unstructured.NestedInt64(rollout.Object, "spec", "replicas")
+		if nErr != nil || !found {
+			return instrument.NewError("unavailable", "RB-09: rollout spec.replicas is not readable")
+		}
+		stableRS, found, nErr := unstructured.NestedString(rollout.Object, "status", "stableRS")
+		if nErr != nil || !found || stableRS == "" {
+			return instrument.NewError("conflict", "RB-09: rollout has no stable ReplicaSet to roll back to")
+		}
+		available, err := a.availableReplicas(cctx, stableRS)
+		if err != nil {
+			return err
+		}
+		if available < desired {
+			return instrument.NewError("conflict", fmt.Sprintf("RB-09: stable ReplicaSet has %d of %d available replicas", available, desired))
+		}
+		return nil
 	}, attribute.String("k8s.rollout", rolloutID))
 }
 
-func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, tenantID, serviceName, rolloutID string) (string, error) {
+func (a *K8sArgoRolloutsAdapter) availableReplicas(ctx context.Context, stableHash string) (int64, error) {
+	list, err := a.dyn.Resource(replicaSetGVR).Namespace(a.namespace).List(ctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + stableHash})
+	if err != nil {
+		return 0, instrument.FromExternal(err)
+	}
+	var total int64
+	for i := range list.Items {
+		count, _, nErr := unstructured.NestedInt64(list.Items[i].Object, "status", "availableReplicas")
+		if nErr != nil {
+			return 0, instrument.FromExternal(nErr)
+		}
+		total += count
+	}
+	return total, nil
+}
+
+func (a *K8sArgoRolloutsAdapter) ScaleDownCanary(ctx context.Context, _, _, rolloutID string) error {
+	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_scale_down_guard", func(cctx context.Context) error {
+		rollout, err := a.getRollout(cctx, rolloutID)
+		if err != nil {
+			return err
+		}
+		aborted, found, nErr := unstructured.NestedBool(rollout.Object, "status", "abort")
+		if nErr != nil || !found || !aborted {
+			return instrument.NewError("conflict", "RB-01: rollout is not aborted; canary scale-down is controller-driven after abort")
+		}
+		delay, found, nErr := unstructured.NestedInt64(rollout.Object, "spec", "strategy", "canary", "abortScaleDownDelaySeconds")
+		if nErr != nil || !found {
+			return instrument.NewError("rejected", "RB-01: spec.strategy.canary.abortScaleDownDelaySeconds must be set explicitly")
+		}
+		if time.Duration(delay)*time.Second < a.drain {
+			return instrument.NewError("rejected", fmt.Sprintf("RB-01: abortScaleDownDelaySeconds %d is below the drain window", delay))
+		}
+		return nil
+	}, attribute.String("k8s.rollout", rolloutID))
+}
+
+func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, _, _, _ string) (string, error) {
 	return instrument.ClientSpanResult(ctx, "POST kubernetes quarantine_pod", func(_ context.Context) (string, error) {
-		return fmt.Sprintf("pod-%s-%s-%s-quarantined", tenantID, serviceName, rolloutID), nil
+		return "", instrument.NewError("unavailable", "RB-11: quarantine isolation is not implemented; pending D-RB-QUARANTINE security approval")
 	})
 }
 
