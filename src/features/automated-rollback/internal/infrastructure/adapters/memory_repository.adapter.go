@@ -12,24 +12,45 @@ package adapters
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
+
+	"github.com/google/uuid"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 type MemoryRepositoryAdapter struct {
-	mu      sync.RWMutex
-	events  map[string]contracts.RollbackEvent
-	freezes map[string]contracts.ServiceFreeze
+	mu       sync.RWMutex
+	events   map[string]contracts.RollbackEvent
+	freezes  map[string]contracts.ServiceFreeze
+	outbox   []memOutbox
+	settings map[string]contracts.TenantSettings
 }
 
 func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {
 	return &MemoryRepositoryAdapter{
-		events:  make(map[string]contracts.RollbackEvent),
-		freezes: make(map[string]contracts.ServiceFreeze),
+		events:   make(map[string]contracts.RollbackEvent),
+		freezes:  make(map[string]contracts.ServiceFreeze),
+		settings: make(map[string]contracts.TenantSettings),
 	}
+}
+
+func (m *MemoryRepositoryAdapter) AppendOutboxEvent(_ context.Context, tenantID, aggregateID, eventType string, payload any) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.appendOutboxLocked(tenantID, aggregateID, eventType, payload)
+	return nil
+}
+
+func (m *MemoryRepositoryAdapter) appendOutboxLocked(tenantID, aggregateID, eventType string, payload any) {
+	body, _ := json.Marshal(map[string]any{"eventType": eventType, "payload": payload})
+	m.outbox = append(m.outbox, memOutbox{rec: contracts.OutboxRecord{
+		ID: uuid.NewString(), TenantID: tenantID, AggregateID: aggregateID, EventType: eventType, Payload: body, OccurredAt: time.Now().UTC(),
+	}})
 }
 
 func eventKey(tenantID, publicID string) string {
@@ -52,7 +73,7 @@ func (m *MemoryRepositoryAdapter) GetServiceFreeze(_ context.Context, tenantID, 
 	return &cp, nil
 }
 
-func (m *MemoryRepositoryAdapter) SaveRollbackAndFreeze(_ context.Context, event contracts.RollbackEvent, freeze contracts.ServiceFreeze, _ string) error {
+func (m *MemoryRepositoryAdapter) SaveRollbackAndFreeze(_ context.Context, event contracts.RollbackEvent, freeze contracts.ServiceFreeze, eventType string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	fk := freezeKey(freeze.TenantID, freeze.ServiceName)
@@ -66,6 +87,7 @@ func (m *MemoryRepositoryAdapter) SaveRollbackAndFreeze(_ context.Context, event
 	cp := freeze
 	cp.RolledBackSHAs = append([]string(nil), freeze.RolledBackSHAs...)
 	m.freezes[fk] = cp
+	m.appendOutboxLocked(event.TenantID, event.PublicID, eventType, event)
 	return nil
 }
 
@@ -92,7 +114,7 @@ func (m *MemoryRepositoryAdapter) ListRollbacks(_ context.Context, tenantID stri
 	return out, nil
 }
 
-func (m *MemoryRepositoryAdapter) UpdateRollbackStatus(_ context.Context, event contracts.RollbackEvent, _ string) error {
+func (m *MemoryRepositoryAdapter) UpdateRollbackStatus(_ context.Context, event contracts.RollbackEvent, eventType string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := eventKey(event.TenantID, event.PublicID)
@@ -105,10 +127,11 @@ func (m *MemoryRepositoryAdapter) UpdateRollbackStatus(_ context.Context, event 
 	}
 	event.Version++
 	m.events[k] = event
+	m.appendOutboxLocked(event.TenantID, event.PublicID, eventType, event)
 	return nil
 }
 
-func (m *MemoryRepositoryAdapter) ResetServiceBreaker(_ context.Context, freeze contracts.ServiceFreeze, _ string) error {
+func (m *MemoryRepositoryAdapter) ResetServiceBreaker(_ context.Context, freeze contracts.ServiceFreeze, eventType string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	fk := freezeKey(freeze.TenantID, freeze.ServiceName)
@@ -121,5 +144,6 @@ func (m *MemoryRepositoryAdapter) ResetServiceBreaker(_ context.Context, freeze 
 	}
 	freeze.Version++
 	m.freezes[fk] = freeze
+	m.appendOutboxLocked(freeze.TenantID, freeze.ServiceName, eventType, freeze)
 	return nil
 }

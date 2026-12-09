@@ -34,21 +34,29 @@ import (
 )
 
 type ServiceDeps struct {
-	Repo              ports.RepositoryPort
-	Rollout           ports.RolloutPort
-	GitOps            ports.GitOpsPort
-	GitRevert         ports.GitRevertPort
-	Signals           ports.SignalsPort
-	ForensicPods      ports.ForensicPodPort
-	ForensicTelemetry ports.ForensicTelemetryPort
-	ForensicStore     ports.ForensicStorePort
-	Peers             ports.PeerSignalsPort
-	Flags             ports.FeatureFlagPort
-	Policy            contracts.RollbackPolicyConfig
-	NowFunc           func() time.Time
-	IDFunc            func() string
-	Wait              func(ctx context.Context, d time.Duration) error
-	Spawn             func(ctx context.Context, run func(context.Context))
+	Repo                ports.RepositoryPort
+	Rollout             ports.RolloutPort
+	GitOps              ports.GitOpsPort
+	GitRevert           ports.GitRevertPort
+	Signals             ports.SignalsPort
+	ForensicPods        ports.ForensicPodPort
+	ForensicTelemetry   ports.ForensicTelemetryPort
+	ForensicStore       ports.ForensicStorePort
+	Peers               ports.PeerSignalsPort
+	Flags               ports.FeatureFlagPort
+	Probe               ports.ProbePort
+	Notifier            ports.NotifierPort
+	Policy              contracts.RollbackPolicyConfig
+	Settings            ports.SettingsRepositoryPort
+	SettingsBounds      contracts.SettingsBounds
+	Outbox              ports.OutboxPort
+	Publisher           ports.EventPublisherPort
+	OutboxMaxAttempts   int
+	FalsePositiveWindow time.Duration
+	NowFunc             func() time.Time
+	IDFunc              func() string
+	Wait                func(ctx context.Context, d time.Duration) error
+	Spawn               func(ctx context.Context, run func(context.Context))
 }
 
 type AutomatedRollbackService struct {
@@ -80,7 +88,23 @@ func NewAutomatedRollbackService(deps ServiceDeps) *AutomatedRollbackService {
 	if deps.Spawn == nil {
 		deps.Spawn = instrument.Launch
 	}
-	return &AutomatedRollbackService{deps: deps, policyErr: deps.Policy.Validate()}
+	if deps.Settings == nil {
+		deps.Settings, _ = deps.Repo.(ports.SettingsRepositoryPort)
+	}
+	if deps.Outbox == nil {
+		deps.Outbox, _ = deps.Repo.(ports.OutboxPort)
+	}
+	return &AutomatedRollbackService{deps: deps, policyErr: policyError(deps.Policy)}
+}
+
+func policyError(p contracts.RollbackPolicyConfig) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if p.SLOTarget > 0 {
+		return p.ValidateSLO()
+	}
+	return nil
 }
 
 func generatePublicID() string {
@@ -101,24 +125,45 @@ func wrapRoleStep(ctx context.Context, role, op string, fn func(context.Context)
 	}, fn)
 }
 
+func validateInput[T any](ctx context.Context, in T, validate func(T) (T, error)) (T, error) {
+	var clean T
+	err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
+		var vErr error
+		clean, vErr = validate(in)
+		instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
+		return vErr
+	})
+	return clean, err
+}
+
+func (s *AutomatedRollbackService) triggerGuards(ctx context.Context, clean contracts.TriggerRollbackInput) (bool, error) {
+	fastTrack, err := s.checkPostPromotionRule(ctx, clean)
+	if err != nil {
+		return false, err
+	}
+	return fastTrack, s.rejectActiveRollout(ctx, clean)
+}
+
 func (s *AutomatedRollbackService) EvaluatePreflight(ctx context.Context, in contracts.PreflightInput) (contracts.PreflightDecision, error) {
 	var decision contracts.PreflightDecision
 	err := wrapService(ctx, "evaluate_preflight", func(ctx context.Context) error {
-		var clean contracts.PreflightInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidatePreflightInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidatePreflightInput)
+		if err != nil {
 			return err
+		}
+		ctx, pErr := s.policyFor(ctx, clean.TenantID)
+		if pErr != nil {
+			return pErr
 		}
 		freeze, rErr := s.deps.Repo.GetServiceFreeze(ctx, clean.TenantID, clean.ServiceName)
 		if rErr != nil {
 			return rErr
 		}
 		return wrapRoleStep(ctx, "rules", "evaluate_preflight", func(rctx context.Context) error {
-			decision = rules.EvaluatePreflight(clean, freeze, s.deps.Policy)
+			decision = rules.EvaluatePreflight(clean, freeze, s.pol(ctx))
+			if fErr := s.applyFirstDeployGate(ctx, &decision, clean); fErr != nil {
+				return fErr
+			}
 			instrument.AddEvent(rctx, "rule.decision", attribute.Bool("allowed", decision.Allowed), attribute.String("path", string(decision.Path)))
 			instrument.Snapshot(rctx, "rules", instrument.SnapshotField{Key: "service", Value: clean.ServiceName, Class: instrument.DataClassInternal})
 			return nil
@@ -127,16 +172,27 @@ func (s *AutomatedRollbackService) EvaluatePreflight(ctx context.Context, in con
 	return decision, err
 }
 
+func (s *AutomatedRollbackService) applyFirstDeployGate(ctx context.Context, decision *contracts.PreflightDecision, clean contracts.PreflightInput) error {
+	if !clean.FirstDeploy {
+		return nil
+	}
+	policy := s.pol(ctx)
+	if err := policy.ValidateFirstDeploy(); err != nil {
+		return err
+	}
+	clean.ApprovedByRole = approverRoleFromPrincipal(clean.PrincipalRoles, policy.FirstDeployRole)
+	if reasons := rules.EvaluateFirstDeploy(clean, s.deps.NowFunc(), policy); len(reasons) > 0 {
+		decision.Reasons = append(decision.Reasons, reasons...)
+		decision.Allowed, decision.Path = false, contracts.PathBlocked
+	}
+	return nil
+}
+
 func (s *AutomatedRollbackService) CheckFreezeGate(ctx context.Context, in contracts.PreflightInput) (contracts.PreflightDecision, error) {
 	var decision contracts.PreflightDecision
 	err := wrapService(ctx, "check_freeze_gate", func(ctx context.Context) error {
-		var clean contracts.PreflightInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidatePreflightInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidatePreflightInput)
+		if err != nil {
 			return err
 		}
 		freeze, rErr := s.deps.Repo.GetServiceFreeze(ctx, clean.TenantID, clean.ServiceName)
@@ -176,17 +232,17 @@ func (s *AutomatedRollbackService) EvaluateSignals(ctx context.Context, in contr
 		if s.policyErr != nil {
 			return s.policyErr
 		}
-		var clean contracts.SignalInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidateSignalInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidateSignalInput)
+		if err != nil {
 			return err
 		}
+		ctx, pErr := s.policyFor(ctx, clean.TenantID)
+		if pErr != nil {
+			return pErr
+		}
+		clean = s.applySyntheticProbes(ctx, clean)
 		return wrapRoleStep(ctx, "rules", "evaluate_signals", func(rctx context.Context) error {
-			decision = rules.EvaluateSignals(clean, s.deps.Policy)
+			decision = rules.EvaluateSignals(clean, s.pol(ctx))
 			var peerErr error
 			decision, peerErr = s.applySharedCause(rctx, clean, decision)
 			instrument.AddEvent(rctx, "rule.decision", attribute.String("verdict", string(decision.Verdict)), attribute.String("rule.id", string(decision.RuleID)))
@@ -196,22 +252,35 @@ func (s *AutomatedRollbackService) EvaluateSignals(ctx context.Context, in contr
 	return decision, err
 }
 
+func (s *AutomatedRollbackService) applySyntheticProbes(ctx context.Context, in contracts.SignalInput) contracts.SignalInput {
+	if p := s.pol(ctx); s.deps.Probe == nil || p.ProbeThreshold <= 0 || in.SampleSize >= p.MinSample {
+		return in
+	}
+	res, err := s.deps.Probe.RunProbes(ctx, in.TenantID, in.ServiceName, in.RolloutID)
+	if err != nil {
+		in.SignalErrored = true
+		return in
+	}
+	in.SyntheticProbesConfigured = true
+	in.ProbeFailed = !rules.ProbesHealthy(res, s.pol(ctx))
+	return in
+}
+
 func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contracts.TriggerRollbackInput) (contracts.RollbackEvent, error) {
 	var out contracts.RollbackEvent
 	err := wrapService(ctx, "trigger_rollback", func(ctx context.Context) error {
 		if s.policyErr != nil {
 			return s.policyErr
 		}
-		var clean contracts.TriggerRollbackInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidateTriggerRollbackInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidateTriggerRollbackInput)
+		if err != nil {
 			return err
 		}
-		fastTrack, rErr := s.checkPostPromotionRule(ctx, clean)
+		ctx, pErr := s.policyFor(ctx, clean.TenantID)
+		if pErr != nil {
+			return pErr
+		}
+		fastTrack, rErr := s.triggerGuards(ctx, clean)
 		if rErr != nil {
 			return rErr
 		}
@@ -219,6 +288,7 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 		if execErr != nil {
 			return execErr
 		}
+		s.checkCorrelation(ctx, ev)
 		s.deps.Spawn(context.WithoutCancel(ctx), func(bg context.Context) { s.runAbortPipeline(bg, ev, clean) })
 		out = ev
 		return nil
@@ -226,10 +296,39 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 	return out, err
 }
 
+func (s *AutomatedRollbackService) checkCorrelation(ctx context.Context, ev contracts.RollbackEvent) {
+	if p := s.pol(ctx); p.CorrelationWindow <= 0 || p.ValidateCorrelation() != nil {
+		return
+	}
+	recent, err := s.deps.Repo.ListRollbacks(ctx, ev.TenantID)
+	if err != nil {
+		instrument.Log(ctx, observability.LogLevelWarn, "correlation check unavailable", observability.String("error", err.Error()))
+		return
+	}
+	hit, msg := rules.EvaluateCorrelation(recent, s.deps.NowFunc(), s.pol(ctx))
+	if !hit {
+		return
+	}
+	if aErr := s.deps.Repo.AppendOutboxEvent(ctx, ev.TenantID, ev.PublicID, string(contracts.LedgerEventPlatformIncident), map[string]string{"tenantId": ev.TenantID, "rollbackId": ev.PublicID, "reason": msg}); aErr != nil {
+		instrument.Log(ctx, observability.LogLevelError, "platform incident event not recorded", observability.String("error", aErr.Error()))
+	}
+	s.notify(ctx, ev, contracts.RuleIDRB06, msg)
+}
+
+func (s *AutomatedRollbackService) notify(ctx context.Context, ev contracts.RollbackEvent, rule contracts.RuleID, summary string) {
+	if s.deps.Notifier == nil {
+		return
+	}
+	n := contracts.Notification{TenantID: ev.TenantID, ServiceName: ev.ServiceName, PublicID: ev.PublicID, Summary: summary, RuleID: rule, RevertPRURL: ev.RevertPRURL, ForensicBundle: ev.ForensicBundleRef}
+	if err := s.deps.Notifier.Notify(ctx, n); err != nil {
+		instrument.Log(ctx, observability.LogLevelError, "on-call notification failed", observability.String("error", err.Error()))
+	}
+}
+
 func (s *AutomatedRollbackService) checkPostPromotionRule(ctx context.Context, clean contracts.TriggerRollbackInput) (bool, error) {
 	var fastTrack bool
 	err := wrapRoleStep(ctx, "rules", "post_promotion", func(rctx context.Context) error {
-		ok, ft, msg := rules.CanRollbackPostPromotion(clean, s.deps.Policy)
+		ok, ft, msg := rules.CanRollbackPostPromotion(clean, s.pol(ctx))
 		fastTrack = ft
 		instrument.AddEvent(rctx, "rule.decision", attribute.Bool("allowed", ok), attribute.Bool("fast_track", ft))
 		if !ok {
@@ -241,6 +340,19 @@ func (s *AutomatedRollbackService) checkPostPromotionRule(ctx context.Context, c
 	return fastTrack, err
 }
 
+func (s *AutomatedRollbackService) rejectActiveRollout(ctx context.Context, clean contracts.TriggerRollbackInput) error {
+	items, err := s.deps.Repo.ListRollbacks(ctx, clean.TenantID)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.RolloutID == clean.RolloutID && !it.Status.IsTerminal() {
+			return contracts.ErrRolloutAlreadyRollingBack
+		}
+	}
+	return nil
+}
+
 func (s *AutomatedRollbackService) beginRollback(ctx context.Context, clean contracts.TriggerRollbackInput, fastTrack bool) (contracts.RollbackEvent, error) {
 	now := s.deps.NowFunc()
 	ev := buildRollbackRecord(s.deps.IDFunc(), clean, fastTrack, now)
@@ -250,6 +362,10 @@ func (s *AutomatedRollbackService) beginRollback(ctx context.Context, clean cont
 func (s *AutomatedRollbackService) runAbortPipeline(ctx context.Context, ev contracts.RollbackEvent, clean contracts.TriggerRollbackInput) {
 	err := wrapService(ctx, "abort_pipeline", func(pctx context.Context) error {
 		if cErr := s.completeAbort(pctx, &ev, clean); cErr != nil {
+			if errors.Is(cErr, errRevertPRMissing) {
+				return cErr
+			}
+			observability.RecordRollbackOutcome(string(ev.Mode), "failed")
 			s.markRollbackFailed(pctx, &ev, cErr)
 			return cErr
 		}
@@ -270,11 +386,26 @@ func (s *AutomatedRollbackService) completeAbort(ctx context.Context, ev *contra
 		return err
 	}
 	prURL, err := s.deps.GitRevert.OpenSignedRevertPR(ctx, clean)
-	if err != nil || prURL == "" {
+	if err != nil {
 		return err
+	}
+	if prURL == "" {
+		return s.pageMissingRevertPR(ctx, ev)
 	}
 	ev.RevertPRURL = prURL
 	return s.advanceRollback(ctx, ev, contracts.RollbackStatusRevertPROpened, contracts.LedgerEventRevertPROpened)
+}
+
+var errRevertPRMissing = errors.New("revert pull request url missing after abort")
+
+func (s *AutomatedRollbackService) pageMissingRevertPR(ctx context.Context, ev *contracts.RollbackEvent) error {
+	ev.PageOutcome = contracts.PageOutcomeOnCall
+	observability.RecordRollbackOutcome(string(ev.Mode), "paged")
+	s.notify(ctx, *ev, contracts.RuleIDRB04, errRevertPRMissing.Error())
+	if err := s.advanceRollback(ctx, ev, contracts.RollbackStatusAborted, contracts.LedgerEventGitSyncPage); err != nil {
+		return err
+	}
+	return errRevertPRMissing
 }
 
 func (s *AutomatedRollbackService) advanceRollback(ctx context.Context, ev *contracts.RollbackEvent, to contracts.RollbackStatus, event contracts.LedgerEvent) error {
@@ -287,6 +418,10 @@ func (s *AutomatedRollbackService) advanceRollback(ctx context.Context, ev *cont
 		return err
 	}
 	ev.UpdatedAt = s.deps.NowFunc()
+	if to == contracts.RollbackStatusAborted && ev.StableAt == nil {
+		stable := ev.UpdatedAt
+		ev.StableAt = &stable
+	}
 	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, string(event)); err != nil {
 		return err
 	}
@@ -331,6 +466,9 @@ func (s *AutomatedRollbackService) stepHandlers() map[contracts.StepName]stepFun
 			return s.deps.Rollout.VerifyStableCapacity(c, in.TenantID, in.ServiceName, in.RolloutID)
 		},
 		contracts.StepScaleDownCanary: func(c context.Context, in contracts.TriggerRollbackInput, _ *abortRun) error {
+			if err := s.waitScaleDownDelay(c); err != nil {
+				return err
+			}
 			return s.deps.Rollout.ScaleDownCanary(c, in.TenantID, in.ServiceName, in.RolloutID)
 		},
 		contracts.StepCaptureForensics:     s.bestEffort(s.captureForensics),
@@ -350,7 +488,7 @@ func (s *AutomatedRollbackService) runWorkflowStep(ctx context.Context, st workf
 }
 
 func (s *AutomatedRollbackService) checkCanaryDrained(ctx context.Context, clean contracts.TriggerRollbackInput) error {
-	if err := s.deps.Wait(ctx, s.deps.Policy.DrainDuration); err != nil {
+	if err := s.deps.Wait(ctx, s.pol(ctx).DrainDuration); err != nil {
 		return err
 	}
 	drained, err := s.deps.Signals.VerifyCanaryRPSZero(ctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
@@ -381,7 +519,7 @@ func (s *AutomatedRollbackService) persistRollbackAndFreeze(ctx context.Context,
 	}
 	var freeze contracts.ServiceFreeze
 	if err := wrapRoleStep(ctx, "rules", "apply_freeze_breaker", func(rctx context.Context) error {
-		freeze = rules.ApplyRollbackToFreeze(existing, [2]string{s.deps.IDFunc(), clean.CorrelationID}, clean, now, s.deps.Policy)
+		freeze = rules.ApplyRollbackToFreeze(existing, [2]string{s.deps.IDFunc(), clean.CorrelationID}, clean, now, s.pol(ctx))
 		instrument.AddEvent(rctx, "rule.decision", attribute.String("breaker", string(freeze.BreakerState)), attribute.Int("window_count", freeze.RollbackCountInWindow))
 		return nil
 	}); err != nil {
@@ -428,14 +566,13 @@ func (s *AutomatedRollbackService) ReconcileGit(ctx context.Context, in contract
 		if s.policyErr != nil {
 			return s.policyErr
 		}
-		var clean contracts.ReconcileGitInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidateReconcileGitInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidateReconcileGitInput)
+		if err != nil {
 			return err
+		}
+		ctx, pErr := s.policyFor(ctx, clean.TenantID)
+		if pErr != nil {
+			return pErr
 		}
 		ev, gErr := s.deps.Repo.GetRollbackByPublicID(ctx, clean.TenantID, clean.PublicID)
 		if gErr != nil {
@@ -451,6 +588,9 @@ func (s *AutomatedRollbackService) ReconcileGit(ctx context.Context, in contract
 }
 
 func (s *AutomatedRollbackService) applyReconciliation(ctx context.Context, ev *contracts.RollbackEvent, clean contracts.ReconcileGitInput, synced bool, out *contracts.RollbackEvent) error {
+	if ev.Status.IsTerminal() {
+		return contracts.ErrRollbackTerminal
+	}
 	target := contracts.RollbackStatusRevertPROpened
 	if clean.RolloutHealthy && synced && clean.MergedSHA == clean.ArgoCDSyncedSHA {
 		target = contracts.RollbackStatusRolledBack
@@ -468,7 +608,8 @@ func (s *AutomatedRollbackService) applyReconciliation(ctx context.Context, ev *
 		return err
 	}
 	ev.RevertPRURL, ev.ArgoCDSyncedSHA, ev.UpdatedAt = clean.RevertPRURL, clean.ArgoCDSyncedSHA, s.deps.NowFunc()
-	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, string(contracts.LedgerEventGitReconciled)); err != nil {
+	eventType := s.gitSyncEvent(ctx, ev, target)
+	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, string(eventType)); err != nil {
 		return err
 	}
 	ev.Version++
@@ -476,16 +617,47 @@ func (s *AutomatedRollbackService) applyReconciliation(ctx context.Context, ev *
 	return nil
 }
 
+func (s *AutomatedRollbackService) gitSyncEvent(ctx context.Context, ev *contracts.RollbackEvent, target contracts.RollbackStatus) contracts.LedgerEvent {
+	if target == contracts.RollbackStatusRolledBack {
+		synced := ev.UpdatedAt
+		ev.GitSyncedAt = &synced
+		stable := stableOrCreated(ev)
+		observability.RecordRollbackOutcome(string(ev.Mode), "rolled_back")
+		observability.ObserveRollbackDetectToStable(stable.Sub(ev.CreatedAt))
+		observability.ObserveRollbackGitSync(synced.Sub(stable))
+		return contracts.LedgerEventGitReconciled
+	}
+	page, msg := rules.EvaluateGitSync(stableOrCreated(ev), ev.UpdatedAt, s.pol(ctx))
+	if page == contracts.PageOutcomeNone {
+		return contracts.LedgerEventGitReconciled
+	}
+	ev.PageOutcome = page
+	instrument.Log(ctx, observability.LogLevelWarn, msg, observability.String("service", ev.ServiceName))
+	s.notify(ctx, *ev, contracts.RuleIDRB04, msg)
+	observability.RecordRollbackOutcome(string(ev.Mode), "paged")
+	return contracts.LedgerEventGitSyncPage
+}
+
+func (s *AutomatedRollbackService) GetServiceFreeze(ctx context.Context, tenantID, serviceName string) (*contracts.ServiceFreeze, error) {
+	svc, err := contracts.NormalizeServiceName(serviceName)
+	if err != nil {
+		return nil, err
+	}
+	freeze, err := s.deps.Repo.GetServiceFreeze(ctx, tenantID, svc)
+	if err != nil {
+		return nil, err
+	}
+	if freeze == nil {
+		return nil, sharederrors.NewNotFoundError("service freeze record not found")
+	}
+	return freeze, nil
+}
+
 func (s *AutomatedRollbackService) ResetBreaker(ctx context.Context, in contracts.ResetBreakerInput) (contracts.ServiceFreeze, error) {
 	var out contracts.ServiceFreeze
 	err := wrapService(ctx, "reset_breaker", func(ctx context.Context) error {
-		var clean contracts.ResetBreakerInput
-		if err := wrapRoleStep(ctx, "schema", "from_api", func(sctx context.Context) error {
-			var vErr error
-			clean, vErr = contracts.ValidateResetBreakerInput(in)
-			instrument.AddEvent(sctx, "validation.result", attribute.Bool("valid", vErr == nil))
-			return vErr
-		}); err != nil {
+		clean, err := validateInput(ctx, in, contracts.ValidateResetBreakerInput)
+		if err != nil {
 			return err
 		}
 		freeze, gErr := s.deps.Repo.GetServiceFreeze(ctx, clean.TenantID, clean.ServiceName)
@@ -627,7 +799,7 @@ func (s *AutomatedRollbackService) isolateForensicPod(ctx context.Context, in co
 	if run.pod.Name == "" {
 		return instrument.NewError("unavailable", "RB-11: no canary pod was found to quarantine")
 	}
-	return s.deps.ForensicPods.IsolateCanaryPod(ctx, in.TenantID, in.RolloutID, run.pod.Name, s.deps.Policy.QuarantineTTL)
+	return s.deps.ForensicPods.IsolateCanaryPod(ctx, in.TenantID, in.RolloutID, run.pod.Name, s.pol(ctx).QuarantineTTL)
 }
 
 func (s *AutomatedRollbackService) disableFlags(ctx context.Context, clean contracts.TriggerRollbackInput, _ *abortRun) error {
@@ -644,7 +816,7 @@ func (s *AutomatedRollbackService) applySharedCause(ctx context.Context, in cont
 	if !decision.ShouldAbort || decision.RuleID != contracts.RuleIDRB07 || in.Dependency == "" {
 		return decision, nil
 	}
-	if err := s.deps.Policy.ValidatePeerCheck(); err != nil {
+	if err := s.pol(ctx).ValidatePeerCheck(); err != nil {
 		return decision, err
 	}
 	if s.deps.Peers == nil {
@@ -655,5 +827,12 @@ func (s *AutomatedRollbackService) applySharedCause(ctx context.Context, in cont
 		instrument.Log(ctx, observability.LogLevelWarn, "peer check unavailable; abort decision stands", observability.String("service", in.ServiceName), observability.String("error", err.Error()))
 		return decision, nil
 	}
-	return rules.EvaluateSharedDependency(decision, peers, s.deps.Policy), nil
+	return rules.EvaluateSharedDependency(decision, peers, s.pol(ctx)), nil
+}
+
+func stableOrCreated(ev *contracts.RollbackEvent) time.Time {
+	if ev.StableAt != nil {
+		return *ev.StableAt
+	}
+	return ev.CreatedAt
 }
