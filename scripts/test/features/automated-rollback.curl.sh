@@ -29,6 +29,8 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST RB-3] POST /api/v1/automated-rollback/rollbacks (Canary Abort)"
 echo "--------------------------------------------------------------------------------"
 RB_TRACE_ID="$(printf "%016x%016x" "$(date +%s)" "$RANDOM")"
+RB_DRAIN_SECONDS="$(awk '/^rollback:/{f=1;next} f&&/drain_seconds:/{print $2; exit}' "${PROJECT_ROOT}/config/default.yaml")"
+RB_START_MS="$(date +%s%3N)"
 RB_CREATE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/automated-rollback/rollbacks" \
   -H "Authorization: Bearer ${RB_TOKEN}" \
   -H "X-Tenant-Id: ${RB_TENANT_ID}" \
@@ -36,11 +38,18 @@ RB_CREATE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -H "Idempotency-Key: idem-rb-create-${RB_TRACE_ID}" \
   -H "Content-Type: application/json" \
   -d '{"serviceName":"payments-curl","rolloutId":"rollout-curl-1","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"error ratio spike","quarantinePod":true}')
+RB_ELAPSED_MS=$(( $(date +%s%3N) - RB_START_MS ))
 echo "${RB_CREATE_RESP}"
 if echo "${RB_CREATE_RESP}" | grep -q "202 Accepted" && echo "${RB_CREATE_RESP}" | grep -q "rbevt_" && echo "${RB_CREATE_RESP}" | grep -qi "X-Trace-Id: ${RB_TRACE_ID}"; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/automated-rollback/rollbacks returned 202 Accepted + X-Trace-Id=${RB_TRACE_ID}"
 else
   echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted with rbevt_ publicId and X-Trace-Id=${RB_TRACE_ID}"
+  exit 1
+fi
+if echo "${RB_CREATE_RESP}" | grep -q '"status":"ABORTING"' && [ "${RB_ELAPSED_MS}" -lt $((RB_DRAIN_SECONDS * 1000)) ]; then
+  echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/automated-rollback/rollbacks answered ABORTING in ${RB_ELAPSED_MS}ms, before the ${RB_DRAIN_SECONDS}s drain"
+else
+  echo -e "\033[1;31m[FAIL]\033[0m Expected status ABORTING in under ${RB_DRAIN_SECONDS}s, got ${RB_ELAPSED_MS}ms"
   exit 1
 fi
 RB_PUB_ID=$(echo "${RB_CREATE_RESP}" | grep -o 'rbevt_[0-9a-f]\{24,32\}' | head -n 1)
@@ -66,6 +75,39 @@ fi
 
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks" "422" \
   '{"serviceName":"payments-curl","rolloutId":"rollout-curl-2","abortedSha":"abcdef12","targetSha":"12345678","mode":"POST_PROMOTION","reason":"incompatible write","newWritesReadableByOldVersion":false}'
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST RB-3b] POST /api/v1/automated-rollback/rollbacks rejects invalid forensic and flag input"
+echo "--------------------------------------------------------------------------------"
+RB_BASE_BODY='"serviceName":"payments-curl","rolloutId":"rollout-curl-3","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"error ratio spike"'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks" "400" \
+  "{${RB_BASE_BODY},\"quarantinePod\":false,\"heapDumpApprovedBy\":\"secops-oncall\"}"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks" "400" \
+  "{${RB_BASE_BODY},\"featureFlags\":[\"bad flag!\"]}"
+
+echo ""
+echo "--------------------------------------------------------------------------------"
+echo "[CURL TEST RB-2b] POST /api/v1/automated-rollback/signals:evaluate rejects an invalid dependency"
+echo "--------------------------------------------------------------------------------"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/signals:evaluate" "400" \
+  '{"serviceName":"payments-curl","rolloutId":"rollout-curl-1","canarySha":"abcdef12","stableSha":"12345678","sampleSize":250,"canaryErrorRatio":0.05,"stableErrorRatio":0.005,"dependency":"db; drop"}'
+
+RB_PIPELINE_TIMEOUT="${RB_PIPELINE_TIMEOUT_SECONDS:-$((RB_DRAIN_SECONDS * 3))}"
+RB_DEADLINE=$((SECONDS + RB_PIPELINE_TIMEOUT))
+RB_STATUS=""
+while [ "${SECONDS}" -lt "${RB_DEADLINE}" ]; do
+  RB_STATUS="$(curl --noproxy "*" -s "http://127.0.0.1:${CLI_PORT}/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}" \
+    -H "Authorization: Bearer ${RB_TOKEN}" -H "X-Tenant-Id: ${RB_TENANT_ID}" | grep -o '"status":"[A-Z_]*"' | head -n 1 || true)"
+  case "${RB_STATUS}" in *REVERT_PR_OPENED*|*FAILED*) break ;; esac
+  sleep 1
+done
+if [[ "${RB_STATUS}" == *REVERT_PR_OPENED* ]]; then
+  echo -e "\033[1;32m[PASS]\033[0m Abort pipeline for ${RB_PUB_ID} reached REVERT_PR_OPENED after the configured ${RB_DRAIN_SECONDS}s drain"
+else
+  echo -e "\033[1;31m[FAIL]\033[0m Abort pipeline for ${RB_PUB_ID} did not reach REVERT_PR_OPENED within ${RB_PIPELINE_TIMEOUT}s (last: ${RB_STATUS:-none})"
+  exit 1
+fi
 
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/rollbacks" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}" "200"

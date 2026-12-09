@@ -54,7 +54,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	repo := adapters.NewMemoryRepositoryAdapter()
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
 	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
@@ -149,7 +149,7 @@ func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
 	repo := adapters.NewPostgresRepositoryAdapter(db)
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
 	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()

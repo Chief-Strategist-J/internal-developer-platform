@@ -24,6 +24,10 @@ import (
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 )
 
+func runInline(ctx context.Context, run func(context.Context)) {
+	run(ctx)
+}
+
 func noWait(context.Context, time.Duration) error {
 	return nil
 }
@@ -105,17 +109,21 @@ func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
 	repo := adapters.NewMemoryRepositoryAdapter()
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svcBlocked := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: failingDrainSignals{}, Policy: testPolicy(), Wait: noWait,
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: failingDrainSignals{}, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
-	_, err := svcBlocked.TriggerRollback(ctx, contracts.TriggerRollbackInput{
+	blocked, err := svcBlocked.TriggerRollback(ctx, contracts.TriggerRollbackInput{
 		TenantID: "t-1", ServiceName: "payments-api", RolloutID: "r-1",
 		AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "error spike",
 	})
-	if err == nil {
-		t.Fatalf("expected RB-01 drain verification failure to block scale-down")
+	if err != nil {
+		t.Fatalf("request must be accepted before the abort pipeline runs: %v", err)
+	}
+	failed, gErr := svcBlocked.GetRollback(ctx, "t-1", blocked.PublicID)
+	if gErr != nil || failed.Status != contracts.RollbackStatusFailed {
+		t.Fatalf("expected RB-01 drain failure to block scale-down and record FAILED, got %+v err=%v", failed, gErr)
 	}
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait,
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
 	for idx, sha := range []string{"aaaa1111", "aaaa2222", "aaaa3333"} {
 		ev, tErr := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
@@ -126,8 +134,12 @@ func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
 		if tErr != nil {
 			t.Fatalf("trigger rollback %d failed: %v", idx, tErr)
 		}
+		current, cErr := svc.GetRollback(ctx, "t-1", ev.PublicID)
+		if cErr != nil || current.Status != contracts.RollbackStatusRevertPROpened {
+			t.Fatalf("pipeline %d should have opened the revert PR: %+v err=%v", idx, current, cErr)
+		}
 		rec, rErr := svc.ReconcileGit(ctx, contracts.ReconcileGitInput{
-			TenantID: "t-1", PublicID: ev.PublicID, RevertPRURL: ev.RevertPRURL,
+			TenantID: "t-1", PublicID: ev.PublicID, RevertPRURL: current.RevertPRURL,
 			MergedSHA: "bbbb2222", ArgoCDSyncedSHA: "bbbb2222", RolloutHealthy: true,
 		})
 		if rErr != nil || rec.Status != contracts.RollbackStatusRolledBack {
@@ -154,7 +166,7 @@ func TestPolicyValidateNamesEveryMissingParameter(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an empty policy to be rejected")
 	}
-	for _, name := range []string{"err_delta", "lat_ratio", "min_sample", "consecutive_err_max", "drain", "quarantine", "git_sync", "breaker_window", "max_per_window", "inconclusive_max"} {
+	for _, name := range []string{"err_delta", "lat_ratio", "min_sample", "consecutive_err_max", "drain", "quarantine", "git_sync", "breaker_window", "max_per_window"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("expected %q in %q", name, err.Error())
 		}
@@ -198,6 +210,7 @@ func TestDrainWaitUsesConfiguredWindowBeforeVerifying(t *testing.T) {
 			waited = d
 			return nil
 		},
+		Spawn: runInline,
 	}
 	svc := service.NewAutomatedRollbackService(deps)
 	_, err := svc.TriggerRollback(context.Background(), contracts.TriggerRollbackInput{
@@ -208,5 +221,47 @@ func TestDrainWaitUsesConfiguredWindowBeforeVerifying(t *testing.T) {
 	}
 	if waited != testPolicy().DrainDuration {
 		t.Fatalf("drain wait = %v, want %v", waited, testPolicy().DrainDuration)
+	}
+}
+
+func TestInconclusiveTimeoutFailsClosedUntilItsOwnValueIsConfigured(t *testing.T) {
+	pol := testPolicy()
+	pol.InconclusiveMax = 0
+	if err := pol.Validate(); err != nil {
+		t.Fatalf("policy without inconclusive_max must still be valid for the other rules: %v", err)
+	}
+	deps := service.ServiceDeps{Repo: adapters.NewMemoryRepositoryAdapter(), Policy: pol, Wait: noWait}
+	_, err := service.NewAutomatedRollbackService(deps).EvaluateInconclusivePause(context.Background(), time.Now())
+	if err == nil || !strings.Contains(err.Error(), "inconclusive_max") {
+		t.Fatalf("expected a fail-closed error naming inconclusive_max, got %v", err)
+	}
+}
+
+func TestTriggerRollbackReturnsBeforeAbortPipelineRuns(t *testing.T) {
+	ctx := context.Background()
+	repo := adapters.NewMemoryRepositoryAdapter()
+	fk := adapters.NewFakeControlPlaneAdapter()
+	var pending func()
+	var waited time.Duration
+	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Wait:  func(_ context.Context, d time.Duration) error { waited = d; return nil },
+		Spawn: func(ctx context.Context, run func(context.Context)) { pending = func() { run(ctx) } },
+	})
+	ev, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
+		TenantID: "t-1", ServiceName: "svc", RolloutID: "r-1", AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222",
+		Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
+	})
+	if err != nil || ev.Status != contracts.RollbackStatusAborting || waited != 0 || pending == nil {
+		t.Fatalf("expected an ABORTING event before any drain wait: ev=%+v waited=%v pending=%v err=%v", ev, waited, pending != nil, err)
+	}
+	freeze, fErr := repo.GetServiceFreeze(ctx, "t-1", "svc")
+	if fErr != nil || freeze == nil || !freeze.FrozenUntilNewSHA {
+		t.Fatalf("service must be frozen as soon as the abort is accepted: %+v err=%v", freeze, fErr)
+	}
+	pending()
+	done, gErr := svc.GetRollback(ctx, "t-1", ev.PublicID)
+	if gErr != nil || done.Status != contracts.RollbackStatusRevertPROpened || waited != testPolicy().DrainDuration {
+		t.Fatalf("expected REVERT_PR_OPENED after the pipeline ran with the configured drain: %+v waited=%v err=%v", done, waited, gErr)
 	}
 }

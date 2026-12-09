@@ -15,7 +15,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,15 +34,21 @@ import (
 )
 
 type ServiceDeps struct {
-	Repo      ports.RepositoryPort
-	Rollout   ports.RolloutPort
-	GitOps    ports.GitOpsPort
-	GitRevert ports.GitRevertPort
-	Signals   ports.SignalsPort
-	Policy    contracts.RollbackPolicyConfig
-	NowFunc   func() time.Time
-	IDFunc    func() string
-	Wait      func(ctx context.Context, d time.Duration) error
+	Repo              ports.RepositoryPort
+	Rollout           ports.RolloutPort
+	GitOps            ports.GitOpsPort
+	GitRevert         ports.GitRevertPort
+	Signals           ports.SignalsPort
+	ForensicPods      ports.ForensicPodPort
+	ForensicTelemetry ports.ForensicTelemetryPort
+	ForensicStore     ports.ForensicStorePort
+	Peers             ports.PeerSignalsPort
+	Flags             ports.FeatureFlagPort
+	Policy            contracts.RollbackPolicyConfig
+	NowFunc           func() time.Time
+	IDFunc            func() string
+	Wait              func(ctx context.Context, d time.Duration) error
+	Spawn             func(ctx context.Context, run func(context.Context))
 }
 
 type AutomatedRollbackService struct {
@@ -68,6 +76,9 @@ func NewAutomatedRollbackService(deps ServiceDeps) *AutomatedRollbackService {
 	}
 	if deps.Wait == nil {
 		deps.Wait = waitContext
+	}
+	if deps.Spawn == nil {
+		deps.Spawn = instrument.Launch
 	}
 	return &AutomatedRollbackService{deps: deps, policyErr: deps.Policy.Validate()}
 }
@@ -147,6 +158,9 @@ func (s *AutomatedRollbackService) EvaluateInconclusivePause(ctx context.Context
 		if s.policyErr != nil {
 			return s.policyErr
 		}
+		if err := s.deps.Policy.ValidateInconclusive(); err != nil {
+			return err
+		}
 		return wrapRoleStep(ctx, "rules", "evaluate_inconclusive_timeout", func(rctx context.Context) error {
 			decision = rules.EvaluateInconclusiveTimeout(pausedAt, s.deps.NowFunc(), s.deps.Policy)
 			instrument.AddEvent(rctx, "rule.decision", attribute.Bool("abort", decision.ShouldAbort), attribute.String("rule.id", string(decision.RuleID)))
@@ -173,8 +187,10 @@ func (s *AutomatedRollbackService) EvaluateSignals(ctx context.Context, in contr
 		}
 		return wrapRoleStep(ctx, "rules", "evaluate_signals", func(rctx context.Context) error {
 			decision = rules.EvaluateSignals(clean, s.deps.Policy)
+			var peerErr error
+			decision, peerErr = s.applySharedCause(rctx, clean, decision)
 			instrument.AddEvent(rctx, "rule.decision", attribute.String("verdict", string(decision.Verdict)), attribute.String("rule.id", string(decision.RuleID)))
-			return nil
+			return peerErr
 		})
 	})
 	return decision, err
@@ -199,10 +215,11 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 		if rErr != nil {
 			return rErr
 		}
-		ev, execErr := s.executeRollbackPipeline(ctx, clean, fastTrack)
+		ev, execErr := s.beginRollback(ctx, clean, fastTrack)
 		if execErr != nil {
 			return execErr
 		}
+		s.deps.Spawn(context.WithoutCancel(ctx), func(bg context.Context) { s.runAbortPipeline(bg, ev, clean) })
 		out = ev
 		return nil
 	})
@@ -224,42 +241,111 @@ func (s *AutomatedRollbackService) checkPostPromotionRule(ctx context.Context, c
 	return fastTrack, err
 }
 
-func (s *AutomatedRollbackService) executeRollbackPipeline(ctx context.Context, clean contracts.TriggerRollbackInput, fastTrack bool) (contracts.RollbackEvent, error) {
-	steps := workflows.BuildExecutionSteps(clean.Mode, clean.QuarantinePod)
-	var qPod string
-	for _, st := range steps {
-		if err := s.runWorkflowStep(ctx, st, clean, &qPod); err != nil {
-			return contracts.RollbackEvent{}, err
-		}
-	}
-	prURL, err := s.deps.GitRevert.OpenSignedRevertPR(ctx, clean)
-	if err != nil {
-		return contracts.RollbackEvent{}, err
-	}
+func (s *AutomatedRollbackService) beginRollback(ctx context.Context, clean contracts.TriggerRollbackInput, fastTrack bool) (contracts.RollbackEvent, error) {
 	now := s.deps.NowFunc()
-	ev := buildRollbackRecord(s.deps.IDFunc(), clean, fastTrack, [2]string{qPod, prURL}, now)
+	ev := buildRollbackRecord(s.deps.IDFunc(), clean, fastTrack, now)
 	return s.persistRollbackAndFreeze(ctx, ev, clean, now)
 }
 
-func (s *AutomatedRollbackService) runWorkflowStep(ctx context.Context, st workflows.AbortStep, clean contracts.TriggerRollbackInput, qPod *string) error {
+func (s *AutomatedRollbackService) runAbortPipeline(ctx context.Context, ev contracts.RollbackEvent, clean contracts.TriggerRollbackInput) {
+	err := wrapService(ctx, "abort_pipeline", func(pctx context.Context) error {
+		if cErr := s.completeAbort(pctx, &ev, clean); cErr != nil {
+			s.markRollbackFailed(pctx, &ev, cErr)
+			return cErr
+		}
+		return nil
+	})
+	if err != nil {
+		instrument.Log(ctx, observability.LogLevelError, "abort pipeline failed", observability.String("rollback_id", ev.ID), observability.String("error", err.Error()))
+	}
+}
+
+func (s *AutomatedRollbackService) completeAbort(ctx context.Context, ev *contracts.RollbackEvent, clean contracts.TriggerRollbackInput) error {
+	run, err := s.runAbortSteps(ctx, clean, ev.PublicID)
+	if err != nil {
+		return err
+	}
+	ev.ForensicBundleRef = run.bundleRef
+	if err := s.advanceRollback(ctx, ev, contracts.RollbackStatusAborted, contracts.LedgerEventAborted); err != nil {
+		return err
+	}
+	prURL, err := s.deps.GitRevert.OpenSignedRevertPR(ctx, clean)
+	if err != nil || prURL == "" {
+		return err
+	}
+	ev.RevertPRURL = prURL
+	return s.advanceRollback(ctx, ev, contracts.RollbackStatusRevertPROpened, contracts.LedgerEventRevertPROpened)
+}
+
+func (s *AutomatedRollbackService) advanceRollback(ctx context.Context, ev *contracts.RollbackEvent, to contracts.RollbackStatus, event contracts.LedgerEvent) error {
+	if err := wrapRoleStep(ctx, "machine", "transition", func(mctx context.Context) error {
+		next, mErr := machines.Transition(ev.Status, to)
+		instrument.AddEvent(mctx, "state.transition", attribute.String("from", string(ev.Status)), attribute.String("to", string(to)))
+		ev.Status = next
+		return mErr
+	}); err != nil {
+		return err
+	}
+	ev.UpdatedAt = s.deps.NowFunc()
+	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, string(event)); err != nil {
+		return err
+	}
+	ev.Version++
+	return nil
+}
+
+func (s *AutomatedRollbackService) markRollbackFailed(ctx context.Context, ev *contracts.RollbackEvent, cause error) {
+	if err := s.advanceRollback(ctx, ev, contracts.RollbackStatusFailed, contracts.LedgerEventFailed); err != nil {
+		instrument.Log(ctx, observability.LogLevelError, "rollback failure could not be recorded", observability.String("rollback_id", ev.ID), observability.String("cause", cause.Error()), observability.String("error", err.Error()))
+	}
+}
+
+type abortRun struct {
+	publicID  string
+	pod       contracts.CanaryPod
+	bundleRef string
+	complete  bool
+}
+
+type stepFunc func(ctx context.Context, clean contracts.TriggerRollbackInput, run *abortRun) error
+
+func (s *AutomatedRollbackService) runAbortSteps(ctx context.Context, clean contracts.TriggerRollbackInput, publicID string) (*abortRun, error) {
+	run := &abortRun{publicID: publicID}
+	for _, st := range workflows.BuildExecutionSteps(clean.Mode, clean.QuarantinePod) {
+		if err := s.runWorkflowStep(ctx, st, clean, run); err != nil {
+			return nil, err
+		}
+	}
+	return run, nil
+}
+
+func (s *AutomatedRollbackService) stepHandlers() map[contracts.StepName]stepFunc {
+	return map[contracts.StepName]stepFunc{
+		contracts.StepSetCanaryWeightZero: func(c context.Context, in contracts.TriggerRollbackInput, _ *abortRun) error {
+			return s.deps.Rollout.SetCanaryWeightZero(c, in.TenantID, in.ServiceName, in.RolloutID)
+		},
+		contracts.StepVerifyCanaryRPSZero: func(c context.Context, in contracts.TriggerRollbackInput, _ *abortRun) error {
+			return s.checkCanaryDrained(c, in)
+		},
+		contracts.StepVerifyStableCapacity: func(c context.Context, in contracts.TriggerRollbackInput, _ *abortRun) error {
+			return s.deps.Rollout.VerifyStableCapacity(c, in.TenantID, in.ServiceName, in.RolloutID)
+		},
+		contracts.StepScaleDownCanary: func(c context.Context, in contracts.TriggerRollbackInput, _ *abortRun) error {
+			return s.deps.Rollout.ScaleDownCanary(c, in.TenantID, in.ServiceName, in.RolloutID)
+		},
+		contracts.StepCaptureForensics:     s.bestEffort(s.captureForensics),
+		contracts.StepIsolateQuarantinePod: s.bestEffort(s.isolateForensicPod),
+		contracts.StepDisableFeatureFlags:  s.bestEffort(s.disableFlags),
+	}
+}
+
+func (s *AutomatedRollbackService) runWorkflowStep(ctx context.Context, st workflows.AbortStep, clean contracts.TriggerRollbackInput, run *abortRun) error {
 	return wrapRoleStep(ctx, "workflow", string(st.Name), func(wctx context.Context) error {
 		instrument.AddEvent(wctx, "workflow.step", attribute.String("step", string(st.Name)), attribute.String("rule.id", string(st.RuleID)))
-		switch st.Name {
-		case contracts.StepSetCanaryWeightZero:
-			return s.deps.Rollout.SetCanaryWeightZero(wctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
-		case contracts.StepVerifyCanaryRPSZero:
-			return s.checkCanaryDrained(wctx, clean)
-		case contracts.StepVerifyStableCapacity:
-			return s.deps.Rollout.VerifyStableCapacity(wctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
-		case contracts.StepIsolateQuarantinePod:
-			pod, err := s.deps.Rollout.IsolateQuarantinedPod(wctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
-			*qPod = pod
-			return err
-		case contracts.StepScaleDownCanary:
-			return s.deps.Rollout.ScaleDownCanary(wctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
-		default:
-			return nil
+		if handler, ok := s.stepHandlers()[st.Name]; ok {
+			return handler(wctx, clean, run)
 		}
+		return nil
 	})
 }
 
@@ -278,18 +364,12 @@ func (s *AutomatedRollbackService) checkCanaryDrained(ctx context.Context, clean
 	return nil
 }
 
-func buildRollbackRecord(id string, clean contracts.TriggerRollbackInput, fastTrack bool, artifacts [2]string, now time.Time) contracts.RollbackEvent {
+func buildRollbackRecord(id string, clean contracts.TriggerRollbackInput, fastTrack bool, now time.Time) contracts.RollbackEvent {
 	pubID := generatePublicID()
-	qPod, prURL := artifacts[0], artifacts[1]
-	status := contracts.RollbackStatusRevertPROpened
-	if prURL == "" {
-		status = contracts.RollbackStatusAborted
-	}
 	return contracts.RollbackEvent{
 		ID: id, PublicID: pubID, TenantID: clean.TenantID, ServiceName: clean.ServiceName,
 		RolloutID: clean.RolloutID, AbortedSHA: clean.AbortedSHA, TargetSHA: clean.TargetSHA,
-		Mode: clean.Mode, Status: status, Reason: clean.Reason, RevertPRURL: prURL,
-		QuarantinedPod: qPod, ForensicBundleRef: fmt.Sprintf("forensics://%s/%s", clean.TenantID, pubID),
+		Mode: clean.Mode, Status: contracts.RollbackStatusAborting, Reason: clean.Reason,
 		FastTracked: fastTrack, CorrelationID: clean.CorrelationID, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 }
@@ -300,12 +380,14 @@ func (s *AutomatedRollbackService) persistRollbackAndFreeze(ctx context.Context,
 		return contracts.RollbackEvent{}, err
 	}
 	var freeze contracts.ServiceFreeze
-	_ = wrapRoleStep(ctx, "rules", "apply_freeze_breaker", func(rctx context.Context) error {
+	if err := wrapRoleStep(ctx, "rules", "apply_freeze_breaker", func(rctx context.Context) error {
 		freeze = rules.ApplyRollbackToFreeze(existing, [2]string{s.deps.IDFunc(), clean.CorrelationID}, clean, now, s.deps.Policy)
 		instrument.AddEvent(rctx, "rule.decision", attribute.String("breaker", string(freeze.BreakerState)), attribute.Int("window_count", freeze.RollbackCountInWindow))
 		return nil
-	})
-	if err := s.deps.Repo.SaveRollbackAndFreeze(ctx, ev, freeze, "automated_rollback.initiated"); err != nil {
+	}); err != nil {
+		return contracts.RollbackEvent{}, err
+	}
+	if err := s.deps.Repo.SaveRollbackAndFreeze(ctx, ev, freeze, string(contracts.LedgerEventInitiated)); err != nil {
 		return contracts.RollbackEvent{}, err
 	}
 	return ev, nil
@@ -386,7 +468,7 @@ func (s *AutomatedRollbackService) applyReconciliation(ctx context.Context, ev *
 		return err
 	}
 	ev.RevertPRURL, ev.ArgoCDSyncedSHA, ev.UpdatedAt = clean.RevertPRURL, clean.ArgoCDSyncedSHA, s.deps.NowFunc()
-	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, "automated_rollback.git_reconciled"); err != nil {
+	if err := s.deps.Repo.UpdateRollbackStatus(ctx, *ev, string(contracts.LedgerEventGitReconciled)); err != nil {
 		return err
 	}
 	ev.Version++
@@ -430,10 +512,148 @@ func (s *AutomatedRollbackService) commitBreakerReset(ctx context.Context, freez
 	freeze.LastResetBy = clean.ApprovedBy
 	freeze.LastResetReason = clean.RootCause
 	freeze.UpdatedAt = s.deps.NowFunc()
-	if err := s.deps.Repo.ResetServiceBreaker(ctx, *freeze, "automated_rollback.breaker_reset"); err != nil {
+	if err := s.deps.Repo.ResetServiceBreaker(ctx, *freeze, string(contracts.LedgerEventBreakerReset)); err != nil {
 		return err
 	}
 	freeze.Version++
 	*out = *freeze
 	return nil
+}
+
+func (s *AutomatedRollbackService) bestEffort(run stepFunc) stepFunc {
+	return func(ctx context.Context, clean contracts.TriggerRollbackInput, abort *abortRun) error {
+		err := run(ctx, clean, abort)
+		if err != nil {
+			instrument.AddEvent(ctx, "workflow.step.degraded", attribute.String("error", err.Error()))
+			instrument.Log(ctx, observability.LogLevelWarn, "best-effort abort step failed; abort continues", observability.String("service", clean.ServiceName), observability.String("error", err.Error()))
+		}
+		return nil
+	}
+}
+
+func (s *AutomatedRollbackService) captureForensics(ctx context.Context, clean contracts.TriggerRollbackInput, run *abortRun) error {
+	if s.deps.ForensicPods == nil || s.deps.ForensicTelemetry == nil || s.deps.ForensicStore == nil {
+		return instrument.NewError("unavailable", "RB-10: forensic capture ports are not wired")
+	}
+	pods, err := s.deps.ForensicPods.ListCanaryPods(ctx, clean.TenantID, clean.ServiceName, clean.RolloutID)
+	if err != nil || len(pods) == 0 {
+		return firstNonNil(err, instrument.NewError("unavailable", "RB-10: no canary pod available to capture"))
+	}
+	run.pod = pods[0]
+	plan := rules.PlanForensicArtifacts(clean.HeapDumpApprovedBy)
+	captured, firstErr := s.captureArtifacts(ctx, clean, run, plan)
+	run.complete = rules.ForensicCaptureComplete(plan, captured)
+	return firstErr
+}
+
+func firstNonNil(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *AutomatedRollbackService) captureArtifacts(ctx context.Context, clean contracts.TriggerRollbackInput, run *abortRun, plan []contracts.ForensicArtifact) ([]contracts.ForensicArtifact, error) {
+	var captured []contracts.ForensicArtifact
+	var firstErr error
+	for _, artifact := range plan {
+		ref, err := s.captureArtifact(ctx, clean, run, artifact)
+		if err != nil {
+			firstErr = firstNonNil(firstErr, err)
+			continue
+		}
+		captured = append(captured, artifact)
+		run.bundleRef = ref[:strings.LastIndex(ref, "/")]
+	}
+	return captured, firstErr
+}
+
+func (s *AutomatedRollbackService) captureArtifact(ctx context.Context, clean contracts.TriggerRollbackInput, run *abortRun, artifact contracts.ForensicArtifact) (string, error) {
+	key, err := contracts.ForensicObjectKey(clean.TenantID, run.publicID, artifact)
+	if err != nil {
+		return "", err
+	}
+	data, err := s.collectArtifact(ctx, clean, run, artifact)
+	if err != nil {
+		return "", err
+	}
+	return s.deps.ForensicStore.PutObject(ctx, clean.TenantID, key, data)
+}
+
+func (s *AutomatedRollbackService) collectArtifact(ctx context.Context, clean contracts.TriggerRollbackInput, run *abortRun, artifact contracts.ForensicArtifact) ([]byte, error) {
+	switch artifact {
+	case contracts.ForensicArtifactLogs:
+		return s.deps.ForensicPods.CollectPodLogs(ctx, run.pod.Name)
+	case contracts.ForensicArtifactTraces:
+		return s.deps.ForensicTelemetry.CollectTraces(ctx, clean.ServiceName)
+	default:
+		instrument.AddEvent(ctx, "forensic.profile", attribute.String("artifact", string(artifact)), attribute.String("heap_approved_by", clean.HeapDumpApprovedBy))
+		return s.deps.ForensicTelemetry.CollectProfile(ctx, run.pod.IP, artifact)
+	}
+}
+
+func (s *AutomatedRollbackService) WatchQuarantinedPods(ctx context.Context) error {
+	return s.deps.ForensicPods.WatchQuarantinedPods(ctx)
+}
+
+func (s *AutomatedRollbackService) ReapExpiredQuarantines(ctx context.Context) (int, error) {
+	pods, err := s.deps.ForensicPods.ListQuarantinedPods(ctx)
+	if err != nil {
+		return 0, err
+	}
+	now := s.deps.NowFunc()
+	reaped := 0
+	var failures []error
+	for _, pod := range pods {
+		if pod.ExpiresAt.IsZero() {
+			failures = append(failures, fmt.Errorf("EC-R15: quarantined pod %s has no readable expiry; it is never reaped until fixed", pod.Name))
+			continue
+		}
+		if !rules.QuarantineExpired(pod, now) {
+			continue
+		}
+		if dErr := s.deps.ForensicPods.DeleteQuarantinedPod(ctx, pod.Name); dErr != nil {
+			failures = append(failures, fmt.Errorf("EC-R15: delete quarantined pod %s: %w", pod.Name, dErr))
+			continue
+		}
+		reaped++
+	}
+	return reaped, errors.Join(failures...)
+}
+
+func (s *AutomatedRollbackService) isolateForensicPod(ctx context.Context, in contracts.TriggerRollbackInput, run *abortRun) error {
+	if run.pod.Name == "" {
+		return instrument.NewError("unavailable", "RB-11: no canary pod was found to quarantine")
+	}
+	return s.deps.ForensicPods.IsolateCanaryPod(ctx, in.TenantID, in.RolloutID, run.pod.Name, s.deps.Policy.QuarantineTTL)
+}
+
+func (s *AutomatedRollbackService) disableFlags(ctx context.Context, clean contracts.TriggerRollbackInput, _ *abortRun) error {
+	if len(clean.FeatureFlags) == 0 {
+		return nil
+	}
+	if s.deps.Flags == nil {
+		return instrument.NewError("unavailable", "D-RB-FLAGS: no feature-flag provider is wired")
+	}
+	return s.deps.Flags.DisableFlags(ctx, clean.TenantID, clean.ServiceName, clean.FeatureFlags)
+}
+
+func (s *AutomatedRollbackService) applySharedCause(ctx context.Context, in contracts.SignalInput, decision contracts.SignalDecision) (contracts.SignalDecision, error) {
+	if !decision.ShouldAbort || decision.RuleID != contracts.RuleIDRB07 || in.Dependency == "" {
+		return decision, nil
+	}
+	if err := s.deps.Policy.ValidatePeerCheck(); err != nil {
+		return decision, err
+	}
+	if s.deps.Peers == nil {
+		return decision, instrument.NewError("unavailable", "EC-R02: peer signals port is not wired")
+	}
+	peers, err := s.deps.Peers.PeerErrorSamples(ctx, in.TenantID, in.Dependency, in.ServiceName)
+	if err != nil {
+		instrument.Log(ctx, observability.LogLevelWarn, "peer check unavailable; abort decision stands", observability.String("service", in.ServiceName), observability.String("error", err.Error()))
+		return decision, nil
+	}
+	return rules.EvaluateSharedDependency(decision, peers, s.deps.Policy), nil
 }

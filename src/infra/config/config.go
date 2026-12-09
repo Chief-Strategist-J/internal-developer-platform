@@ -59,22 +59,43 @@ type GitRevertConfig struct {
 	BaseBranch string `yaml:"base_branch"`
 }
 
+type ForensicsConfig struct {
+	Backend              string `yaml:"backend"`
+	Endpoint             string `yaml:"endpoint"`
+	Bucket               string `yaml:"bucket"`
+	Region               string `yaml:"region"`
+	AccessKey            string `yaml:"access_key"`
+	SecretKey            string `yaml:"secret_key"`
+	TimeoutSeconds       int    `yaml:"timeout_seconds"`
+	TempoURL             string `yaml:"tempo_url"`
+	PprofPort            int    `yaml:"pprof_port"`
+	ProfileSeconds       int    `yaml:"profile_seconds"`
+	LogTailLines         int    `yaml:"log_tail_lines"`
+	TraceLookbackSeconds int    `yaml:"trace_lookback_seconds"`
+}
+
 type RollbackConfig struct {
-	ErrDelta                 float64 `yaml:"err_delta"`
-	LatRatio                 float64 `yaml:"lat_ratio"`
-	MinSample                int     `yaml:"min_sample"`
-	ConsecutiveErrMax        int     `yaml:"consecutive_err_max"`
-	DrainSeconds             int     `yaml:"drain_seconds"`
-	QuarantineSeconds        int     `yaml:"quarantine_seconds"`
-	GitSyncSeconds           int     `yaml:"git_sync_seconds"`
-	BreakerWindowSeconds     int     `yaml:"breaker_window_seconds"`
-	MaxPerWindow             int     `yaml:"max_per_window"`
-	RollbackWindow           int     `yaml:"rollback_window"`
-	InconclusiveMaxSeconds   int     `yaml:"inconclusive_max_seconds"`
-	Namespace                string  `yaml:"namespace"`
-	ArgoCDTimeoutSeconds     int     `yaml:"argocd_timeout_seconds"`
-	GitRevertTimeoutSeconds  int     `yaml:"git_revert_timeout_seconds"`
-	PrometheusTimeoutSeconds int     `yaml:"prometheus_timeout_seconds"`
+	ErrDelta                 float64         `yaml:"err_delta"`
+	LatRatio                 float64         `yaml:"lat_ratio"`
+	MinSample                int             `yaml:"min_sample"`
+	ConsecutiveErrMax        int             `yaml:"consecutive_err_max"`
+	DrainSeconds             int             `yaml:"drain_seconds"`
+	QuarantineSeconds        int             `yaml:"quarantine_seconds"`
+	GitSyncSeconds           int             `yaml:"git_sync_seconds"`
+	BreakerWindowSeconds     int             `yaml:"breaker_window_seconds"`
+	MaxPerWindow             int             `yaml:"max_per_window"`
+	RollbackWindow           int             `yaml:"rollback_window"`
+	InconclusiveMaxSeconds   int             `yaml:"inconclusive_max_seconds"`
+	QuarantineReapSeconds    int             `yaml:"quarantine_reap_interval_seconds"`
+	KubernetesTimeoutSeconds int             `yaml:"kubernetes_timeout_seconds"`
+	Namespace                string          `yaml:"namespace"`
+	ArgoCDTimeoutSeconds     int             `yaml:"argocd_timeout_seconds"`
+	GitRevertTimeoutSeconds  int             `yaml:"git_revert_timeout_seconds"`
+	PrometheusTimeoutSeconds int             `yaml:"prometheus_timeout_seconds"`
+	PeerErrThreshold         float64         `yaml:"peer_err_threshold"`
+	PeerMinDegraded          int             `yaml:"peer_min_degraded"`
+	PeerErrorQuery           string          `yaml:"peer_error_query"`
+	Forensics                ForensicsConfig `yaml:"forensics"`
 }
 
 type GCPConfig struct {
@@ -482,6 +503,8 @@ func applyGitRevertEnvOverrides(cfg *AppConfig) {
 		{"GIT_REVERT_TOKEN", &cfg.GitRevert.Token},
 		{"GIT_REVERT_REPOSITORY", &cfg.GitRevert.Repository},
 		{"GIT_REVERT_BASE_BRANCH", &cfg.GitRevert.BaseBranch},
+		{"ROLLBACK_FORENSICS_ACCESS_KEY", &cfg.Rollback.Forensics.AccessKey},
+		{"ROLLBACK_FORENSICS_SECRET_KEY", &cfg.Rollback.Forensics.SecretKey},
 	})
 }
 

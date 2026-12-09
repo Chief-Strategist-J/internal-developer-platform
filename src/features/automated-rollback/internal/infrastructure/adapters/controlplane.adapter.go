@@ -209,8 +209,9 @@ func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, _, _
 }
 
 type HTTPPrometheusSignalsAdapter struct {
-	baseURL string
-	client  *http.Client
+	baseURL   string
+	client    *http.Client
+	peerQuery string
 }
 
 func NewHTTPPrometheusSignalsAdapter(baseURL string, timeout time.Duration) *HTTPPrometheusSignalsAdapter {

@@ -18,6 +18,7 @@ package rules
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
@@ -42,6 +43,7 @@ const (
 	reasonUnreadableWrites
 	reasonInconclusiveTimeout
 	reasonInconclusivePaused
+	reasonSharedDependency
 )
 
 type reasonEntry struct {
@@ -67,6 +69,7 @@ var reasonTable = map[reasonCode]reasonEntry{
 	reasonUnreadableWrites:       {contracts.RuleIDRB02, string(contracts.RuleIDRB02), "post-promotion rollback blocked because new writes are unreadable by old version; fix-forward required"},
 	reasonInconclusiveTimeout:    {contracts.RuleIDEC04, string(contracts.RuleIDEC04), "no decision within inconclusive_max; partial traffic never left indefinitely"},
 	reasonInconclusivePaused:     {contracts.RuleIDEC04, string(contracts.RuleIDEC04), "paused awaiting on-call decision"},
+	reasonSharedDependency:       {contracts.RuleIDEC02, string(contracts.RuleIDEC02), "%d peer services sharing the dependency are also degraded; shared-cause outage, pausing instead of aborting"},
 }
 
 func reasonText(code reasonCode, args ...any) string {
@@ -174,6 +177,49 @@ func EvaluateInconclusiveTimeout(pausedAt, now time.Time, policy contracts.Rollb
 		return signalDecision(contracts.VerdictInconclusive, reasonInconclusiveTimeout, [2]float64{}, [2]bool{true, false})
 	}
 	return signalDecision(contracts.VerdictInconclusive, reasonInconclusivePaused, [2]float64{}, [2]bool{false, true})
+}
+
+func EvaluateSharedDependency(decision contracts.SignalDecision, peers []contracts.PeerSample, policy contracts.RollbackPolicyConfig) contracts.SignalDecision {
+	if !decision.ShouldAbort || decision.RuleID != contracts.RuleIDRB07 {
+		return decision
+	}
+	degraded := countDegradedPeers(peers, policy.PeerErrThreshold)
+	if degraded < policy.PeerMinDegraded {
+		return decision
+	}
+	paused := signalDecision(contracts.VerdictInconclusive, reasonSharedDependency, [2]float64{decision.ErrorRatioDiff, decision.LatencyRatio}, [2]bool{false, true}, degraded)
+	return paused
+}
+
+func countDegradedPeers(peers []contracts.PeerSample, threshold float64) int {
+	degraded := 0
+	for _, peer := range peers {
+		if peer.ErrorRatio >= threshold {
+			degraded++
+		}
+	}
+	return degraded
+}
+
+func PlanForensicArtifacts(heapDumpApprovedBy string) []contracts.ForensicArtifact {
+	plan := []contracts.ForensicArtifact{contracts.ForensicArtifactLogs, contracts.ForensicArtifactTraces, contracts.ForensicArtifactProfiles}
+	if strings.TrimSpace(heapDumpApprovedBy) != "" {
+		plan = append(plan, contracts.ForensicArtifactHeapDump)
+	}
+	return plan
+}
+
+func QuarantineExpired(pod contracts.QuarantinedPod, now time.Time) bool {
+	return !pod.ExpiresAt.IsZero() && !now.Before(pod.ExpiresAt)
+}
+
+func ForensicCaptureComplete(plan, captured []contracts.ForensicArtifact) bool {
+	for _, want := range plan {
+		if !slices.Contains(captured, want) {
+			return false
+		}
+	}
+	return len(plan) > 0
 }
 
 func computeLatencyRatio(canaryP99Ms, stableP99Ms float64) float64 {
