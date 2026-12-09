@@ -120,7 +120,9 @@ main() {
 
   guard_commit_branch
   ensure_local_signing_configured
-  [[ -n "$(git -c core.quotePath=false diff --cached --name-only -z)" ]] || return 0
+  if git diff --cached --quiet; then
+    return 0
+  fi
 
   check_staged_env_variants
   check_staged_private_keys

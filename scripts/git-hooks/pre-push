@@ -72,14 +72,6 @@ verify_commit_signatures() {
   done
 }
 
-materialize_commit_snapshot() {
-  local local_sha="$1"
-  PUSH_ROOT="$(mktemp -d)"
-  PUSH_SNAPSHOT="${PUSH_ROOT}/internal-developer-platform"
-  mkdir -p "${PUSH_SNAPSHOT}"
-  git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_SNAPSHOT}"
-}
-
 run_typescript_checks() {
   local snapshot_dir="$1"
   [[ -f "${snapshot_dir}/typescript-modules/package.json" ]] || return 0
@@ -96,30 +88,40 @@ run_typescript_checks() {
 validate_pushed_snapshot() {
   local local_sha="$1"
   local remote_sha="$2"
-  local diff_base diff_files
+  local diff_base changed_path diff_list_file
+  local needs_go=0 needs_k8s=0 needs_ts=0
 
   if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
     fail_hook "Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths."
     return 1
   fi
-  if ! diff_files="$(git diff --name-only "${diff_base}..${local_sha}")"; then
+  PUSH_ROOT="$(mktemp -d)"
+  diff_list_file="${PUSH_ROOT}/.diff_paths"
+  if ! git -c core.quotePath=false diff --name-only -z "${diff_base}..${local_sha}" > "${diff_list_file}"; then
     fail_hook "Failed to compute diff between '${diff_base}' and '${local_sha}'."
     return 1
   fi
+  while IFS= read -r -d '' changed_path; do
+    [[ "${changed_path}" =~ ^(src/|config/|database/|deploy/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml|\.github/workflows/) ]] && needs_go=1
+    [[ "${changed_path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
+    [[ "${changed_path}" =~ ^typescript-modules/ ]] && needs_ts=1
+  done < "${diff_list_file}"
 
-  materialize_commit_snapshot "${local_sha}"
+  PUSH_SNAPSHOT="${PUSH_ROOT}/internal-developer-platform"
+  mkdir -p "${PUSH_SNAPSHOT}"
+  git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_SNAPSHOT}"
   echo "[HOOK] Running contract gate on pushed commit ${local_sha:0:12}..."
   run_go_contracts_gate "${PUSH_SNAPSHOT}"
 
-  if matches_any_file "${diff_files}" '^(src/|config/|database/|deploy/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml|\.github/workflows/)'; then
+  if (( needs_go )); then
     echo "[HOOK] Runtime/Go/config/deploy paths changed; running go mod verify and go test -vet=all -race..."
     run_go_full_suite "${PUSH_SNAPSHOT}"
   fi
-  if matches_any_file "${diff_files}" '^deploy/k8s/'; then
+  if (( needs_k8s )); then
     echo "[HOOK] Verifying Kustomize manifests on pushed snapshot..."
     run_kustomize_checks "${PUSH_SNAPSHOT}"
   fi
-  if matches_any_file "${diff_files}" '^typescript-modules/'; then
+  if (( needs_ts )); then
     run_typescript_checks "${PUSH_SNAPSHOT}"
   fi
 
