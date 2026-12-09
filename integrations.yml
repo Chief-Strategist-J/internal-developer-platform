@@ -1607,15 +1607,16 @@ integrations:
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
-    identity: "serviceaccount:idp-automated-rollback (argoproj.io/rollouts get,patch; networking.k8s.io/networkpolicies create,delete; core/pods get,list,patch)"
+    identity: "serviceaccount:default in dev bound to Role idp-automated-rollback (argoproj.io/rollouts get,patch; networking.k8s.io/networkpolicies get,create,patch,delete; core/pods/log get) plus the shared ClusterRole platform-api-orchestrator for core/pods get,list,watch,patch,delete"
     secrets: ["kubernetes/serviceaccount-token"]
     egress_hosts: ["kubernetes.default.svc", "k8s-api.internal:6443"]
     has_external_state: true
     targets: ["idp-cluster"]
-    managed_kinds: ["argoproj.io/v1alpha1/Rollout", "networking.k8s.io/v1/NetworkPolicy"]
+    managed_kinds: ["argoproj.io/v1alpha1/Rollout", "networking.k8s.io/v1/NetworkPolicy", "v1/Pod"]
     field_owner: "idp-automated-rollback"
     field_manager: "idp-automated-rollback"
-    gitops_excluded: ["/status", "/spec/strategy/canary/steps"]
+    gitops_excluded: ["/status", "/spec/strategy/canary/steps", "/metadata/labels", "/metadata/annotations"]
+    field_takeover: "While a pod is quarantined (label idp.io/quarantine set) this writer force-applies its metadata.labels for the Rollout selector keys and rollouts-pod-template-hash, and idp.io/quarantine-expires-at; the previous owner (ReplicaSet controller) releases the pod. Takeover is audited by the abort workflow step and the reaper tick span. Requires architecture and security approval (I-61, two-person rule)."
     deletion_protection: true
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (DefaultResilienceConfig.ConnectTimeout)" }
@@ -1806,6 +1807,83 @@ integrations:
     degradation: fail-closed
     kill_switch: "enable_automated_rollback_authz"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-forensic-store
+    class: runtime-infra
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "automated-rollback.forensic-store.port"
+    adapters: [s3, gcs, fake]
+    trust_zone: Z1
+    data_classes_sent: [personal]
+    data_region: "declared by rollback.forensics.endpoint (unset: fail-closed)"
+    identity: "s3: access key from ROLLBACK_FORENSICS_ACCESS_KEY / ROLLBACK_FORENSICS_SECRET_KEY (PutObject on tenants/*); gcs: gcp.oauth_access_token (objects.create)"
+    secrets: ["env/ROLLBACK_FORENSICS_ACCESS_KEY", "env/ROLLBACK_FORENSICS_SECRET_KEY", "env/GOOGLE_OAUTH_ACCESS_TOKEN"]
+    egress_hosts: []
+    has_external_state: true
+    parameters: {}
+    idempotency: "forensic:{tenant}:{rollback_public_id}:{artifact}"
+    degradation: fail-closed
+    user_effect: "The abort still completes; no bundle reference is recorded and the canary pod is kept so evidence is not destroyed (RB-10, RB-11)."
+    runbook: "docs/features/automated-rollback/adr.md#adr-001-forensic-capture-into-tenant-scoped-object-storage-then-delete-the-pod"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-forensic-telemetry
+    class: runtime-infra
+    status: active
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Forensic capture needs recent traces from Tempo and a CPU or heap profile read from one canary pod at abort time; neither can be projected ahead of the abort (RB-10)."
+    port: "automated-rollback.forensic-telemetry.port"
+    adapters: [tempo-pprof, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-automated-rollback (read-only trace search; pprof on the canary pod IP)"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters: {}
+    idempotency: "forensic-read:{tenant}:{service}:{rollback_public_id}"
+    degradation: fail-closed
+    user_effect: "The abort still completes; the bundle is incomplete, so the canary pod is kept (RB-10, RB-11)."
+    runbook: "docs/features/automated-rollback/adr.md#adr-001-forensic-capture-into-tenant-scoped-object-storage-then-delete-the-pod"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
+  - id: automated-rollback-feature-flags
+    class: runtime-infra
+    status: proposed
+    owner_feature: automated-rollback
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Disabling a feature flag during an abort is an immediate action whose outcome is needed before the abort continues to scale-down (D-RB-FLAGS)."
+    port: "automated-rollback.feature-flags.port"
+    adapters: [fail-closed, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "none: no flag provider has been chosen"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters: {}
+    idempotency: "flag-disable:{tenant}:{service}:{rollback_public_id}:{flag}"
+    degradation: fail-closed
+    user_effect: "No flag is changed; the abort continues and the signed revert PR is still required. A flag flip never marks a rollback REVERTED."
+    runbook: "docs/features/automated-rollback/adr.md#adr-003-feature-flag-provider-port-fail-closed-until-a-provider-is-chosen"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 

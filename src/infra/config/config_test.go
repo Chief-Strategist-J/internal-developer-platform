@@ -149,3 +149,23 @@ func TestValidateConfigShortSecret(t *testing.T) {
 		t.Errorf("expected error on short JWT secret")
 	}
 }
+
+func TestLoadConfigGitRevertEnvOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get current working directory: %v", err)
+	}
+	t.Setenv("GIT_REVERT_API_URL", "https://git.example.test")
+	t.Setenv("GIT_REVERT_TOKEN", "revert-token")
+	t.Setenv("GIT_REVERT_REPOSITORY", "org/repo")
+	t.Setenv("GIT_REVERT_BASE_BRANCH", "release")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("unexpected error loading config: %v", err)
+	}
+	got := cfg.GitRevert
+	if got.Endpoint != "https://git.example.test" || got.Token != "revert-token" || got.Repository != "org/repo" || got.BaseBranch != "release" {
+		t.Fatalf("git revert env overrides not applied: %+v", got)
+	}
+}

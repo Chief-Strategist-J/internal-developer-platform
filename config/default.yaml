@@ -28,6 +28,26 @@ argocd:
   endpoint: "https://argocd.internal:443"
   token: ""
 
+# Automated rollback policy (cfg.rb.*). Every value below is a recorded decision with its source in
+# integrations.yml (entries automated-rollback-*) and docs/features/automated-rollback/business-logic.md.
+# inconclusive_max_seconds is intentionally absent: no source value exists yet (EC-R04); the rule fails closed.
+rollback:
+  err_delta: 0.01
+  lat_ratio: 1.5
+  min_sample: 100
+  consecutive_err_max: 4
+  drain_seconds: 30
+  quarantine_seconds: 86400
+  git_sync_seconds: 900
+  breaker_window_seconds: 86400
+  max_per_window: 3
+  rollback_window: 5
+  namespace: "default"
+  argocd_timeout_seconds: 15
+  kubernetes_timeout_seconds: 10
+  git_revert_timeout_seconds: 15
+  prometheus_timeout_seconds: 5
+
 gcp:
   project_id: ""
   cloud_sql_admin_url: "https://sqladmin.googleapis.com/sql/v1beta4"

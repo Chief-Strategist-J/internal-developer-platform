@@ -16,13 +16,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -36,6 +39,10 @@ import (
 )
 
 var rolloutGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}
+
+var replicaSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+
+const rolloutPodTemplateHashLabel = "rollouts-pod-template-hash"
 
 type FailClosedAdapter struct {
 	reason string
@@ -90,13 +97,14 @@ func (f *FailClosedAdapter) VerifyCanaryRPSZero(ctx context.Context, _, _, _ str
 type K8sArgoRolloutsAdapter struct {
 	dyn       dynamic.Interface
 	namespace string
+	drain     time.Duration
 }
 
-func NewK8sArgoRolloutsAdapter(dyn dynamic.Interface, namespace string) *K8sArgoRolloutsAdapter {
+func NewK8sArgoRolloutsAdapter(dyn dynamic.Interface, namespace string, drain time.Duration) *K8sArgoRolloutsAdapter {
 	if strings.TrimSpace(namespace) == "" {
 		namespace = "default"
 	}
-	return &K8sArgoRolloutsAdapter{dyn: dyn, namespace: namespace}
+	return &K8sArgoRolloutsAdapter{dyn: dyn, namespace: strings.TrimSpace(namespace), drain: drain}
 }
 
 func recordCPMetric(integrationID, op string, start time.Time, err error) error {
@@ -108,49 +116,102 @@ func recordCPMetric(integrationID, op string, start time.Time, err error) error 
 	return err
 }
 
+func (a *K8sArgoRolloutsAdapter) getRollout(ctx context.Context, rolloutID string) (*unstructured.Unstructured, error) {
+	if a.dyn == nil {
+		return nil, instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
+	}
+	rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(ctx, rolloutID, metav1.GetOptions{})
+	if err != nil {
+		return nil, instrument.FromExternal(err)
+	}
+	return rollout, nil
+}
+
 func (a *K8sArgoRolloutsAdapter) SetCanaryWeightZero(ctx context.Context, _, _, rolloutID string) error {
 	start := time.Now()
-	err := instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_weight_zero", func(cctx context.Context) error {
-		if a.dyn == nil {
-			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
-		}
-		patch := []byte(`{"status":{"abort":true},"spec":{"strategy":{"canary":{"steps":[{"setWeight":0}]}}}}`)
-		_, pErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
-		return instrument.FromExternal(pErr)
-	}, attribute.String("k8s.rollout", rolloutID))
-	return recordCPMetric("automated-rollback-k8s-argo-rollouts", "weight_zero", start, err)
-}
-
-func (a *K8sArgoRolloutsAdapter) VerifyStableCapacity(ctx context.Context, _, _, rolloutID string) error {
-	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_stable_capacity", func(cctx context.Context) error {
-		if a.dyn == nil {
-			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
-		}
-		_, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(cctx, rolloutID, metav1.GetOptions{})
-		return instrument.FromExternal(err)
-	}, attribute.String("k8s.rollout", rolloutID))
-}
-
-func (a *K8sArgoRolloutsAdapter) ScaleDownCanary(ctx context.Context, _, _, rolloutID string) error {
-	return instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_scale_down", func(cctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "PATCH kubernetes argo_rollout_abort", func(cctx context.Context) error {
 		if a.dyn == nil {
 			return instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
 		}
 		patch := []byte(`{"status":{"abort":true}}`)
-		_, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
-		return instrument.FromExternal(err)
+		_, pErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Patch(cctx, rolloutID, types.MergePatchType, patch, metav1.PatchOptions{})
+		return instrument.FromExternal(pErr)
+	}, attribute.String("k8s.rollout", rolloutID))
+	return recordCPMetric("automated-rollback-k8s-argo-rollouts", "abort", start, err)
+}
+
+func (a *K8sArgoRolloutsAdapter) VerifyStableCapacity(ctx context.Context, _, _, rolloutID string) error {
+	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_stable_capacity", func(cctx context.Context) error {
+		rollout, err := a.getRollout(cctx, rolloutID)
+		if err != nil {
+			return err
+		}
+		desired, found, nErr := unstructured.NestedInt64(rollout.Object, "spec", "replicas")
+		if nErr != nil || !found {
+			return instrument.NewError("unavailable", "RB-09: rollout spec.replicas is not readable")
+		}
+		stableRS, found, nErr := unstructured.NestedString(rollout.Object, "status", "stableRS")
+		if nErr != nil || !found || stableRS == "" {
+			return instrument.NewError("conflict", "RB-09: rollout has no stable ReplicaSet to roll back to")
+		}
+		available, err := a.availableReplicas(cctx, stableRS)
+		if err != nil {
+			return err
+		}
+		if available < desired {
+			return instrument.NewError("conflict", fmt.Sprintf("RB-09: stable ReplicaSet has %d of %d available replicas", available, desired))
+		}
+		return nil
 	}, attribute.String("k8s.rollout", rolloutID))
 }
 
-func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, tenantID, serviceName, rolloutID string) (string, error) {
+func (a *K8sArgoRolloutsAdapter) availableReplicas(ctx context.Context, stableHash string) (int64, error) {
+	list, err := a.dyn.Resource(replicaSetGVR).Namespace(a.namespace).List(ctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + stableHash})
+	if err != nil {
+		return 0, instrument.FromExternal(err)
+	}
+	var total int64
+	for i := range list.Items {
+		count, _, nErr := unstructured.NestedInt64(list.Items[i].Object, "status", "availableReplicas")
+		if nErr != nil {
+			return 0, instrument.FromExternal(nErr)
+		}
+		total += count
+	}
+	return total, nil
+}
+
+func (a *K8sArgoRolloutsAdapter) ScaleDownCanary(ctx context.Context, _, _, rolloutID string) error {
+	return instrument.ClientSpan(ctx, "GET kubernetes argo_rollout_scale_down_guard", func(cctx context.Context) error {
+		rollout, err := a.getRollout(cctx, rolloutID)
+		if err != nil {
+			return err
+		}
+		aborted, found, nErr := unstructured.NestedBool(rollout.Object, "status", "abort")
+		if nErr != nil || !found || !aborted {
+			return instrument.NewError("conflict", "RB-01: rollout is not aborted; canary scale-down is controller-driven after abort")
+		}
+		delay, found, nErr := unstructured.NestedInt64(rollout.Object, "spec", "strategy", "canary", "abortScaleDownDelaySeconds")
+		if nErr != nil || !found {
+			return instrument.NewError("rejected", "RB-01: spec.strategy.canary.abortScaleDownDelaySeconds must be set explicitly")
+		}
+		if time.Duration(delay)*time.Second < a.drain {
+			return instrument.NewError("rejected", fmt.Sprintf("RB-01: abortScaleDownDelaySeconds %d is below the drain window", delay))
+		}
+		return nil
+	}, attribute.String("k8s.rollout", rolloutID))
+}
+
+func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, _, _, _ string) (string, error) {
 	return instrument.ClientSpanResult(ctx, "POST kubernetes quarantine_pod", func(_ context.Context) (string, error) {
-		return fmt.Sprintf("pod-%s-%s-%s-quarantined", tenantID, serviceName, rolloutID), nil
+		return "", instrument.NewError("unavailable", "RB-11: quarantine isolation is not implemented; pending D-RB-QUARANTINE security approval")
 	})
 }
 
 type HTTPPrometheusSignalsAdapter struct {
-	baseURL string
-	client  *http.Client
+	baseURL   string
+	client    *http.Client
+	peerQuery string
 }
 
 func NewHTTPPrometheusSignalsAdapter(baseURL string, timeout time.Duration) *HTTPPrometheusSignalsAdapter {
@@ -174,9 +235,50 @@ func (p *HTTPPrometheusSignalsAdapter) VerifyCanaryRPSZero(ctx context.Context, 
 			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("prometheus drain query failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return resp.StatusCode == http.StatusOK, nil
+		if resp.StatusCode != http.StatusOK {
+			return false, instrument.NewError("unavailable", "prometheus drain query returned a non-200 status")
+		}
+		return canaryRPSIsZero(io.LimitReader(resp.Body, maxControlPlaneBody))
 	})
 	return ok, recordCPMetric("automated-rollback-prometheus-signals", "verify_rps_zero", start, err)
+}
+
+const maxControlPlaneBody = 1 << 20
+
+type promInstantResponse struct {
+	Status string `json:"status"`
+	Data   struct {
+		Result []struct {
+			Value [2]any `json:"value"`
+		} `json:"result"`
+	} `json:"data"`
+}
+
+func canaryRPSIsZero(body io.Reader) (bool, error) {
+	var parsed promInstantResponse
+	if err := json.NewDecoder(body).Decode(&parsed); err != nil {
+		return false, instrument.FromExternal(err)
+	}
+	if parsed.Status != "success" {
+		return false, instrument.NewError("unavailable", "prometheus drain query did not succeed")
+	}
+	if len(parsed.Data.Result) == 0 {
+		return false, nil
+	}
+	for _, sample := range parsed.Data.Result {
+		raw, isString := sample.Value[1].(string)
+		if !isString {
+			return false, instrument.NewError("unavailable", "prometheus sample value is not a string")
+		}
+		rps, parseErr := strconv.ParseFloat(raw, 64)
+		if parseErr != nil {
+			return false, instrument.FromExternal(parseErr)
+		}
+		if rps != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 type HTTPArgoCDGitOpsAdapter struct {
@@ -209,46 +311,107 @@ func (a *HTTPArgoCDGitOpsAdapter) VerifyRevisionSynced(ctx context.Context, _, s
 			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("argocd verification failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return resp.StatusCode == http.StatusOK && targetSHA != "", nil
+		if resp.StatusCode != http.StatusOK {
+			return false, instrument.NewError("unavailable", "argocd application query returned a non-200 status")
+		}
+		if targetSHA == "" {
+			return false, nil
+		}
+		return applicationConverged(io.LimitReader(resp.Body, maxControlPlaneBody), targetSHA)
 	})
 	return ok, recordCPMetric("automated-rollback-argocd-gitops", "verify_sync", start, err)
 }
 
-type HTTPGitRevertAdapter struct {
-	baseURL string
-	token   string
-	client  *http.Client
+type argoApplicationStatus struct {
+	Status struct {
+		Sync struct {
+			Status   string `json:"status"`
+			Revision string `json:"revision"`
+		} `json:"sync"`
+		Health struct {
+			Status string `json:"status"`
+		} `json:"health"`
+	} `json:"status"`
 }
 
-func NewHTTPGitRevertAdapter(baseURL, token string, timeout time.Duration) *HTTPGitRevertAdapter {
-	return &HTTPGitRevertAdapter{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		client:  resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+func applicationConverged(body io.Reader, targetSHA string) (bool, error) {
+	var app argoApplicationStatus
+	if err := json.NewDecoder(body).Decode(&app); err != nil {
+		return false, instrument.FromExternal(err)
 	}
+	return app.Status.Sync.Status == "Synced" && app.Status.Sync.Revision == targetSHA && app.Status.Health.Status == "Healthy", nil
+}
+
+type HTTPGitRevertAdapter struct {
+	baseURL    string
+	token      string
+	repository string
+	baseBranch string
+	client     *http.Client
+}
+
+func NewHTTPGitRevertAdapter(baseURL, token, repository, baseBranch string, timeout time.Duration) *HTTPGitRevertAdapter {
+	return &HTTPGitRevertAdapter{
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		token:      token,
+		repository: strings.Trim(repository, "/"),
+		baseBranch: baseBranch,
+		client:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+	}
+}
+
+type gitPullRequestResponse struct {
+	HTMLURL string `json:"html_url"`
 }
 
 func (g *HTTPGitRevertAdapter) OpenSignedRevertPR(ctx context.Context, in contracts.TriggerRollbackInput) (string, error) {
 	start := time.Now()
 	prURL, err := instrument.ClientSpanResult(ctx, "POST git_provider open_revert_pr", func(cctx context.Context) (string, error) {
-		payload, _ := json.Marshal(map[string]string{"title": "revert(" + in.ServiceName + "): " + in.AbortedSHA, "head": "revert-" + in.AbortedSHA, "base": "main"})
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, g.baseURL+"/pulls", bytes.NewReader(payload))
+		payload, marshalErr := json.Marshal(map[string]string{"title": "revert(" + in.ServiceName + "): " + in.AbortedSHA, "head": "revert-" + in.AbortedSHA, "base": g.baseBranch})
+		if marshalErr != nil {
+			return "", instrument.FromExternal(marshalErr)
+		}
+		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, g.baseURL+"/repos/"+g.repository+"/pulls", bytes.NewReader(payload))
 		if reqErr != nil {
 			return "", instrument.FromExternal(reqErr)
 		}
 		instrument.InjectHTTPHeaders(cctx, req.Header)
-		if g.token != "" {
-			req.Header.Set("Authorization", "Bearer "+g.token)
-		}
+		req.Header.Set("Authorization", "Bearer "+g.token)
 		resp, doErr := g.client.Do(req)
 		if doErr != nil {
 			return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("git revert PR API failed"))
 		}
 		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", instrument.NewError("unavailable", "git revert PR rejected")
+		if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
+			return "", instrument.NewError(kind, fmt.Sprintf("git revert PR API returned status %d", resp.StatusCode))
 		}
-		return fmt.Sprintf("%s/pulls/%s", g.baseURL, in.AbortedSHA), nil
+		return decodePullRequestURL(io.LimitReader(resp.Body, maxControlPlaneBody))
 	})
 	return prURL, recordCPMetric("automated-rollback-git-revert-bot", "open_revert_pr", start, err)
+}
+
+func gitProviderErrorKind(status int) string {
+	switch {
+	case status >= 200 && status < 300:
+		return ""
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return "credential_failure"
+	case status == http.StatusTooManyRequests:
+		return "throttled"
+	case status >= 500:
+		return "unavailable"
+	default:
+		return "rejected"
+	}
+}
+
+func decodePullRequestURL(body io.Reader) (string, error) {
+	var parsed gitPullRequestResponse
+	if err := json.NewDecoder(body).Decode(&parsed); err != nil {
+		return "", instrument.FromExternal(err)
+	}
+	if !strings.HasPrefix(parsed.HTMLURL, "https://") && !strings.HasPrefix(parsed.HTMLURL, "http://") {
+		return "", instrument.NewError("unavailable", "git revert PR API response carried no pull request URL")
+	}
+	return parsed.HTMLURL, nil
 }

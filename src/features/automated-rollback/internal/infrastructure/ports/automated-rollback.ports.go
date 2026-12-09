@@ -13,6 +13,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 )
@@ -34,6 +35,33 @@ type GitRevertPort interface {
 
 type SignalsPort interface {
 	VerifyCanaryRPSZero(ctx context.Context, tenantID, serviceName, rolloutID string) (bool, error)
+}
+
+type ForensicPodPort interface {
+	ListCanaryPods(ctx context.Context, tenantID, serviceName, rolloutID string) ([]contracts.CanaryPod, error)
+	CollectPodLogs(ctx context.Context, podName string) ([]byte, error)
+	IsolateCanaryPod(ctx context.Context, tenantID, rolloutID, podName string, ttl time.Duration) error
+	WatchQuarantinedPods(ctx context.Context) error
+	ListQuarantinedPods(ctx context.Context) ([]contracts.QuarantinedPod, error)
+	DeleteQuarantinedPod(ctx context.Context, podName string) error
+	DeleteCanaryPod(ctx context.Context, podName string) error
+}
+
+type ForensicTelemetryPort interface {
+	CollectTraces(ctx context.Context, serviceName string) ([]byte, error)
+	CollectProfile(ctx context.Context, podIP string, artifact contracts.ForensicArtifact) ([]byte, error)
+}
+
+type ForensicStorePort interface {
+	PutObject(ctx context.Context, tenantID, key string, body []byte) (string, error)
+}
+
+type PeerSignalsPort interface {
+	PeerErrorSamples(ctx context.Context, tenantID, dependency, excludeService string) ([]contracts.PeerSample, error)
+}
+
+type FeatureFlagPort interface {
+	DisableFlags(ctx context.Context, tenantID, serviceName string, flags []string) error
 }
 
 type RepositoryPort interface {

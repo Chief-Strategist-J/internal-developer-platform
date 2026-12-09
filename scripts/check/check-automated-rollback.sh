@@ -17,7 +17,7 @@ for ent in ctx["entities"]:
 
 reg = yaml.safe_load(open("integrations.yml"))
 entries = [e for e in reg["integrations"] if e.get("owner_feature") == "automated-rollback" or e.get("provider_feature") == "automated-rollback"]
-assert len(entries) == 7, f"expected 7 automated-rollback integrations, got {len(entries)}"
+assert len(entries) == 10, f"expected 10 automated-rollback integrations, got {len(entries)}"
 for e in entries:
     for k, v in e.get("parameters", {}).items():
         assert v.get("formula", "").startswith("M-"), f"M-R1: {e['id']}.{k} missing M-xx formula"

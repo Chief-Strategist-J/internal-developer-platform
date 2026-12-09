@@ -12,6 +12,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,6 +28,19 @@ import (
 const (
 	platformAPIImage     = "ghcr.io/scaibu/platform-api:latest"
 	developerPortalImage = "ghcr.io/scaibu/developer-portal:latest"
+)
+
+const (
+	platformNamespace           = "dev"
+	argoCDNamespace             = "argocd"
+	argoCDApplicationName       = "internal-developer-platform-dev"
+	grafanaDashboardsConfigMap  = "grafana-dashboards"
+	grafanaDatasourcesConfigMap = "grafana-datasources"
+	grafanaDashboardsDir        = "deploy/k8s/base/observability/grafana/dashboards"
+	grafanaKustomizationPath    = "deploy/k8s/base/observability/grafana/kustomization.yaml"
+	dashboardFileSuffix         = ".json"
+	argoCDProjectManifest       = "platform.project.yaml"
+	argoCDApplicationManifest   = "app.dev.yaml"
 )
 
 const kindClusterManifest = `kind: Cluster
@@ -72,6 +86,7 @@ func buildInstallSteps(tmpRoot string) []namedInstallStep {
 		{name: "migrations", run: applyDatabaseMigrations},
 		{name: "restart_workloads", run: restartPlatformWorkloads},
 		{name: "wait_services", run: waitForPlatformServices},
+		{name: "verify_integrations", run: verifyPlatformIntegrations},
 		{name: "port_forwards", run: startPortForwards},
 	}
 }
@@ -199,8 +214,12 @@ func pullAndLoadPlatformImages() error {
 
 func applyPlatformManifests(root string) error {
 	fmt.Println("[INFO] Applying Kustomize dev overlay...")
-	_ = exec.Command("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", "platform.project.yaml")).Run()
-	_ = exec.Command("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "applications", "app.dev.yaml")).Run()
+	if err := runStreamed("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", argoCDProjectManifest)); err != nil {
+		return fmt.Errorf("apply Argo CD project: %w", err)
+	}
+	if err := runStreamed("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "applications", argoCDApplicationManifest)); err != nil {
+		return fmt.Errorf("apply Argo CD application: %w", err)
+	}
 	if exec.Command("kubectl", "get", "ns", "dev").Run() != nil {
 		_ = exec.Command("kubectl", "create", "namespace", "dev").Run()
 	}
@@ -261,6 +280,66 @@ func waitForPlatformServices() error {
 			return err
 		}
 	}
+	return nil
+}
+
+func embeddedDashboardFiles() ([]string, error) {
+	entries, err := fs.ReadDir(idpassets.Assets, grafanaDashboardsDir)
+	if err != nil {
+		return nil, fmt.Errorf("read embedded dashboards: %w", err)
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), dashboardFileSuffix) {
+			files = append(files, e.Name())
+		}
+	}
+	return files, nil
+}
+
+func liveConfigMapKeys(namespace, name string) (map[string]bool, error) {
+	out, err := exec.Command("kubectl", "get", "configmap", name, "-n", namespace, "-o", "json").Output()
+	if err != nil {
+		return nil, fmt.Errorf("configmap %s/%s not found: %w", namespace, name, err)
+	}
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(out, &cm); err != nil {
+		return nil, fmt.Errorf("parse configmap %s/%s: %w", namespace, name, err)
+	}
+	keys := make(map[string]bool, len(cm.Data))
+	for k := range cm.Data {
+		keys[k] = true
+	}
+	return keys, nil
+}
+
+func verifyPlatformIntegrations() error {
+	expected, err := embeddedDashboardFiles()
+	if err != nil {
+		return err
+	}
+	live, err := liveConfigMapKeys(platformNamespace, grafanaDashboardsConfigMap)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, f := range expected {
+		if !live[f] {
+			missing = append(missing, f)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("grafana dashboards not provisioned: %s (list them in %s)", strings.Join(missing, ", "), grafanaKustomizationPath)
+	}
+	if _, err := liveConfigMapKeys(platformNamespace, grafanaDatasourcesConfigMap); err != nil {
+		return err
+	}
+	if exec.Command("kubectl", "get", "application", argoCDApplicationName, "-n", argoCDNamespace).Run() != nil {
+		return fmt.Errorf("argo cd application %s/%s is missing", argoCDNamespace, argoCDApplicationName)
+	}
+	fmt.Printf("[INFO] Verified %d Grafana dashboards, datasources and the Argo CD application.\n", len(expected))
 	return nil
 }
 

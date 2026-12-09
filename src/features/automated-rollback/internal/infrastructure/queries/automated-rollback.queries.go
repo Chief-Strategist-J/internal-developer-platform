@@ -13,7 +13,13 @@ package queries
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 )
 
 const (
@@ -100,6 +106,49 @@ VALUES ($1, $2, $3, $4, $5, NOW());`
 	TestQueryUpdateEventTenantID = `UPDATE automated_rollback.rollback_events SET tenant_id = $1 WHERE id = $2;`
 	TestQueryInsertInvalidEvent  = `INSERT INTO automated_rollback.rollback_events (tenant_id, id, public_id, service_name, rollout_id, aborted_sha, target_sha, mode, status, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`
 )
+
+const (
+	TempoSearchPath           = "/api/search"
+	TempoServiceTagKey        = "service.name"
+	PprofProfilePath          = "/debug/pprof/profile"
+	PprofHeapPath             = "/debug/pprof/heap"
+	PeerServicePlaceholder    = "{service}"
+	PeerDependencyPlaceholder = "{dependency}"
+	PeerTenantPlaceholder     = "{tenant}"
+)
+
+func BuildTempoSearchQuery(serviceName string, now time.Time, lookback time.Duration) string {
+	q := url.Values{}
+	q.Set("tags", TempoServiceTagKey+"="+serviceName)
+	q.Set("start", strconv.FormatInt(now.Add(-lookback).Unix(), 10))
+	q.Set("end", strconv.FormatInt(now.Unix(), 10))
+	return q.Encode()
+}
+
+const (
+	QuarantinePolicyNamePrefix = "idp-quarantine-"
+	LabelValueMaxLength        = 63
+)
+
+func BuildQuarantinePolicyName(podName string) string {
+	return QuarantinePolicyNamePrefix + podName
+}
+
+func BuildPprofURL(podIP string, port int, artifact contracts.ForensicArtifact, seconds int) (string, error) {
+	host := net.JoinHostPort(podIP, strconv.Itoa(port))
+	if net.ParseIP(podIP) == nil {
+		return "", fmt.Errorf("pod ip %q is not an IP address", podIP)
+	}
+	if artifact == contracts.ForensicArtifactHeapDump {
+		return "http://" + host + PprofHeapPath, nil
+	}
+	return "http://" + host + PprofProfilePath + "?seconds=" + strconv.Itoa(seconds), nil
+}
+
+func BuildPeerErrorQuery(template, tenantID, dependency, excludeService string) string {
+	replacer := strings.NewReplacer(PeerTenantPlaceholder, tenantID, PeerDependencyPlaceholder, dependency, PeerServicePlaceholder, excludeService)
+	return url.QueryEscape(replacer.Replace(template))
+}
 
 func BuildCanaryRPSQuery(tenantID, serviceName, rolloutID string) string {
 	return url.QueryEscape(fmt.Sprintf(PromQLCanaryRPSTemplate, tenantID, serviceName, rolloutID))

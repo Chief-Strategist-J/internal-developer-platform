@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT OB v4.0 TRACE TREE E2
 
  1. Role:
     - Tier 2 E2E test verifying W3C traceparent propagation, connected parent-child span
-      trees across ingress -> router -> handler -> service -> ArtifactAttestationPort,
-      OB-20 code location attributes, and single-origin error recording.
+    trees across ingress -> router -> handler -> service -> ArtifactAttestationPort,
+    OB-20 code location attributes, and single-origin error recording.
 */
 package tests
 
@@ -38,6 +38,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/constants"
 )
 
 func setupTestSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
@@ -165,4 +166,73 @@ func TestPreviewReaper_GoldenSpanTreeAndOriginError(t *testing.T) {
 		}
 		require.Equal(t, originID, gotOrigin)
 	}
+}
+
+func expiredPreviewPair(t *testing.T) (*service.EnvironmentRegistryService, *memoryRegistryAdapter, contracts.EphemeralPreview, contracts.EphemeralPreview) {
+	t.Helper()
+	ctx := context.Background()
+	repo := newMemoryRegistryAdapter()
+	cp := &failingPreviewCleanup{memoryControlPlaneAdapter: newMemoryControlPlaneAdapter()}
+	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	seedClassAndTypes(t, svc, "ephemeral", []string{"us-central1"})
+	var made []contracts.EphemeralPreview
+	for _, pr := range []string{"pr-fails", "pr-ok"} {
+		prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{TenantRef: "t-1", AppRef: "web", TypeRef: "typ-dev", PRRef: pr, TTLSeconds: 600})
+		require.NoError(t, err)
+		prv.ReapAt = time.Now().UTC().Add(-time.Minute)
+		require.NoError(t, repo.SavePreview(ctx, prv))
+		made = append(made, prv)
+	}
+	cp.failID = made[0].ID
+	return svc, repo, made[0], made[1]
+}
+
+func TestReapExpiredPreviewsContinuesPastAFailingPreview(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, failing, healthy := expiredPreviewPair(t)
+
+	reaped, err := svc.ReapExpiredPreviews(ctx, time.Now().UTC())
+	require.Error(t, err, "the first failure must still be reported")
+	require.Equal(t, 1, reaped)
+	got, gErr := repo.GetPreview(ctx, healthy.ID)
+	require.NoError(t, gErr)
+	require.Equal(t, contracts.EnvironmentStateRetired, got.State, "a healthy preview must be reaped even when another one fails")
+	stuck, sErr := repo.GetPreview(ctx, failing.ID)
+	require.NoError(t, sErr)
+	require.NotEqual(t, contracts.EnvironmentStateRetired, stuck.State)
+}
+
+func TestReaperTickStillRelaysOutboxWhenReapStepFails(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _, _ := expiredPreviewPair(t)
+
+	lifecycle.NewPreviewReaperLifecycle(svc, time.Minute).RunOnce(ctx)
+
+	pending, err := repo.ListPendingOutbox(ctx, 100)
+	require.NoError(t, err)
+	require.Empty(t, pending, "outbox relay must run in the same tick even though the reap step failed")
+}
+
+func TestDeletePreviewDependencyFailureIsContract503WithoutInternalDetail(t *testing.T) {
+	svc, _, failing, _ := expiredPreviewPair(t)
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	mux := http.NewServeMux()
+	router.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodDelete, constants.EndpointPreviewsPrefix+failing.ID, nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	req.Header.Set("Idempotency-Key", "idem-del-dep-1")
+	rec := doMuxReq(mux, req)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get("Retry-After"))
+	require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+	var problem struct {
+		Code      string `json:"code"`
+		Status    int    `json:"status"`
+		Detail    string `json:"detail"`
+		Retryable bool   `json:"retryable"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &problem))
+	require.Equal(t, "DEPENDENCY_UNAVAILABLE", problem.Code)
+	require.True(t, problem.Retryable)
+	require.NotContains(t, rec.Body.String(), "dns/iap cleanup disabled")
 }
