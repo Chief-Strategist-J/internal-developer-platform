@@ -166,7 +166,7 @@ Before pushing any branch or running `--phase finish`:
    go test -race -timeout 300s ./...
    ```
 4. If `deploy/k8s/` changed, validate manifests with `kubectl kustomize` (`deploy/k8s/base/observability`, `deploy/k8s/base/apps`, `deploy/k8s/overlays/dev`).
-5. If `typescript-modules/` changed, run `cd typescript-modules && npm ci && npm run typecheck && npm test`.
+5. If `typescript-modules/` changed, run `(cd typescript-modules && npm ci && npm run typecheck && npm test)`.
 
 ### 5.3 Start & Finish Task Flow
 1. **Start Phase**: Run the single setup command:

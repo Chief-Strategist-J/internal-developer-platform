@@ -6,8 +6,114 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
 
 ZERO_OID="0000000000000000000000000000000000000000"
-PUSH_RANGE_BASE=""
-CHANGED_BASE="origin/main"
+PUSH_TMP=""
+cleanup_push_snapshot() {
+  if [[ -n "${PUSH_TMP}" && -d "${PUSH_TMP}" ]]; then
+    rm -rf "${PUSH_TMP}"
+  fi
+}
+trap cleanup_push_snapshot EXIT
+
+resolve_diff_base() {
+  local remote_sha="$1"
+  if [[ "${remote_sha}" != "${ZERO_OID}" ]]; then
+    echo "${remote_sha}"
+    return 0
+  fi
+  if git rev-parse --verify --quiet origin/main >/dev/null; then
+    echo "origin/main"
+    return 0
+  fi
+  if git rev-parse --verify --quiet main >/dev/null; then
+    echo "main"
+    return 0
+  fi
+  return 1
+}
+
+verify_commit_signatures() {
+  local rev_range="$1"
+  local gpg_fmt
+  gpg_fmt="$(git config gpg.format 2>/dev/null || echo "openpgp")"
+  if [[ "${gpg_fmt}" == "ssh" ]]; then
+    local signers_file
+    signers_file="$(git config gpg.ssh.allowedSignersFile 2>/dev/null || true)"
+    signers_file="${signers_file/#\~/$HOME}"
+    if [[ -z "${signers_file}" || ! -f "${signers_file}" ]]; then
+      echo "[HOOK FAIL] gpg.ssh.allowedSignersFile must be configured and exist to cryptographically verify SSH signatures." >&2
+      exit 1
+    fi
+  fi
+
+  local commits
+  commits="$(git rev-list "${rev_range}")"
+  local sha
+  for sha in ${commits}; do
+    if ! git verify-commit "${sha}" >/dev/null 2>&1; then
+      echo "[HOOK FAIL] Commit ${sha} failed cryptographic signature verification (protect-main: required_signatures)." >&2
+      exit 1
+    fi
+  done
+}
+
+validate_pushed_snapshot() {
+  local local_sha="$1"
+  local remote_sha="$2"
+  local diff_base
+  if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
+    echo "[HOOK FAIL] Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths." >&2
+    exit 1
+  fi
+
+  local diff_files
+  if ! diff_files="$(git diff --name-only "${diff_base}..${local_sha}")"; then
+    echo "[HOOK FAIL] Failed to compute diff between '${diff_base}' and '${local_sha}'." >&2
+    exit 1
+  fi
+
+  PUSH_TMP="$(mktemp -d)"
+  git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_TMP}"
+
+  echo "[HOOK] Running CI/CodeQL pre-push parity gates on pushed commit ${local_sha:0:12}..."
+  (
+    cd "${PUSH_TMP}"
+    go mod verify
+    bash scripts/check/check-all-contracts.sh
+    go vet ./...
+    go test -race -timeout 300s ./...
+  )
+
+  if printf '%s\n' "${diff_files}" | grep -E '^deploy/k8s/' >/dev/null; then
+    if ! command -v kubectl >/dev/null 2>&1; then
+      echo "[HOOK FAIL] Pushed deploy/k8s/ changes require 'kubectl'. Install kubectl and retry." >&2
+      exit 1
+    fi
+    echo "[HOOK] Verifying Kustomize manifests on pushed snapshot..."
+    (
+      cd "${PUSH_TMP}"
+      kubectl kustomize deploy/k8s/base/observability >/dev/null
+      kubectl kustomize deploy/k8s/base/apps >/dev/null
+      kubectl kustomize deploy/k8s/overlays/dev >/dev/null
+    )
+  fi
+
+  if printf '%s\n' "${diff_files}" | grep -E '^typescript-modules/' >/dev/null && [[ -f "${PUSH_TMP}/typescript-modules/package.json" ]]; then
+    if ! command -v npm >/dev/null 2>&1; then
+      echo "[HOOK FAIL] Pushed typescript-modules/ changes require 'npm'. Install Node.js/npm and retry." >&2
+      exit 1
+    fi
+    echo "[HOOK] Verifying TypeScript developer portal on pushed snapshot..."
+    (
+      cd "${PUSH_TMP}/typescript-modules"
+      npm ci
+      npm run typecheck
+      npm test
+    )
+  fi
+
+  rm -rf "${PUSH_TMP}"
+  PUSH_TMP=""
+}
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -n "${local_ref:-}" ]] || continue
@@ -24,46 +130,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       echo "[HOOK FAIL] Non-fast-forward (force) push rejected on '${remote_ref}'." >&2
       exit 1
     fi
-    PUSH_RANGE_BASE="${remote_sha}..${local_sha}"
-  elif git rev-parse --verify origin/main >/dev/null 2>&1; then
-    PUSH_RANGE_BASE="origin/main..${local_sha}"
+    rev_range="${remote_sha}..${local_sha}"
+  elif git rev-parse --verify --quiet origin/main >/dev/null; then
+    rev_range="origin/main..${local_sha}"
   else
-    PUSH_RANGE_BASE="${local_sha}"
+    rev_range="${local_sha}"
   fi
 
-  UNSIGNED=""
-  for sha in $(git rev-list "${PUSH_RANGE_BASE}"); do
-    if ! git cat-file commit "${sha}" | grep -q '^gpgsig '; then
-      UNSIGNED="${UNSIGNED} ${sha}"
-    fi
-  done
-  if [[ -n "${UNSIGNED}" ]]; then
-    echo "[HOOK FAIL] Unsigned commit(s) detected in push range (${PUSH_RANGE_BASE}):${UNSIGNED}" >&2
-    echo "            protect-main requires cryptographically signed commits on all PR branches." >&2
-    exit 1
-  fi
+  verify_commit_signatures "${rev_range}"
+  validate_pushed_snapshot "${local_sha}" "${remote_sha}"
 done
-
-if git rev-parse --verify origin/main >/dev/null 2>&1; then
-  DIFF_FILES="$(git diff --name-only "${CHANGED_BASE}...HEAD" || true)"
-else
-  DIFF_FILES=""
-fi
-
-echo "[HOOK] Running CI/CodeQL pre-push parity gates..."
-go mod verify
-bash scripts/check/check-all-contracts.sh
-go vet ./...
-go test -race -timeout 300s ./...
-
-if echo "${DIFF_FILES}" | grep -qE '^deploy/k8s/' && command -v kubectl >/dev/null 2>&1; then
-  echo "[HOOK] Verifying Kustomize manifests..."
-  kubectl kustomize deploy/k8s/base/observability >/dev/null
-  kubectl kustomize deploy/k8s/base/apps >/dev/null
-  kubectl kustomize deploy/k8s/overlays/dev >/dev/null
-fi
-
-if echo "${DIFF_FILES}" | grep -qE '^typescript-modules/' && [[ -f "typescript-modules/package.json" ]] && command -v npm >/dev/null 2>&1; then
-  echo "[HOOK] Verifying TypeScript developer portal..."
-  (cd typescript-modules && npm run typecheck && npm test)
-fi
