@@ -29,6 +29,7 @@ import (
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	slomanagement "internal-developer-platform/src/features/slo-management"
 	"internal-developer-platform/src/infra/observability"
 )
 
@@ -45,6 +46,7 @@ type OrchestratorEcosystemBridge struct {
 	Autoscaling  autoscaling.AutoscalingBridgeProvider
 	Cost         costallocation.CostBridgeProvider
 	Rollback     automatedrollback.RollbackBridgeProvider
+	SLO          slomanagement.SLOBudgetGateProvider
 }
 
 func (b *OrchestratorEcosystemBridge) EvaluatePreDeployGovernance(ctx context.Context, req deploymentorchestrator.EcosystemRequest) ([]deploymentorchestrator.EcosystemStageReport, string, error) {
@@ -64,6 +66,9 @@ func (b *OrchestratorEcosystemBridge) runPreDeployChecks(ctx context.Context, re
 		return err
 	}
 	if err := b.checkPreDeployRollback(ctx, req, reports, blockReason); err != nil {
+		return err
+	}
+	if err := b.checkPreDeploySLO(ctx, req, reports, blockReason); err != nil {
 		return err
 	}
 	b.checkPreDeployHealth(ctx, reports, blockReason)
@@ -89,6 +94,24 @@ func (b *OrchestratorEcosystemBridge) checkPreDeployRollback(ctx context.Context
 		return nil
 	}
 	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "automated-rollback", Allowed: true, Status: "PASSED", Message: res.Reason})
+	return nil
+}
+
+func (b *OrchestratorEcosystemBridge) checkPreDeploySLO(ctx context.Context, req deploymentorchestrator.EcosystemRequest, reports *[]deploymentorchestrator.EcosystemStageReport, blockReason *string) error {
+	if b.SLO == nil {
+		return nil
+	}
+	res, err := NewOrchestratorSLOBridge(b.SLO).CheckBudgetGate(ctx, req.TenantID, req.ServiceName, req.RunID)
+	if err != nil {
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "slo-management", Allowed: false, Status: "FAILED", Message: err.Error()})
+		return err
+	}
+	if !res.Allowed {
+		*blockReason = res.Reason
+		*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "slo-management", Allowed: false, Status: "BLOCKED", Message: res.Reason})
+		return nil
+	}
+	*reports = append(*reports, deploymentorchestrator.EcosystemStageReport{Module: "slo-management", Allowed: true, Status: "PASSED", Message: "error budget available"})
 	return nil
 }
 

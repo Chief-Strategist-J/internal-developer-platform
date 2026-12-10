@@ -125,3 +125,10 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}
   "${RB_RECONCILE_BODY}" "$(rb_etag "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "${RB_RECONCILE_BODY}")"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "200" \
   "${RB_RESET_BODY}" "$(rb_etag "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "${RB_RESET_BODY}")"
+
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/settings" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/rollbacks/unknown" "400|404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/preflight:evaluate" "400" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/signals:evaluate" "400" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks" "400" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" PUT "/api/v1/automated-rollback/settings" "400|428" '{}'

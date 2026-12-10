@@ -1,0 +1,21 @@
+migration: "20261210120000"
+feature: slo-management
+schema: slo_management
+contract_rev: "2.0"
+reversible: true
+lock_risk: low
+lock_timeout: "3s"
+statement_timeout: "5min"
+tables:
+  - tenant_ref
+  - slo_definitions
+  - slo_evaluations
+  - slo_alert_dispatches
+  - error_budget_freezes
+  - budget_overrides
+  - slo_monthly_scorecards
+  - slo_outbox_events
+  - processed_events
+role: svc_slo_management
+rls_enforced: true
+cascade_deletes: false

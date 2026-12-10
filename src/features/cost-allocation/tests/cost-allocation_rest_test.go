@@ -27,7 +27,7 @@ import (
 func newCostMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	handler := restv1.NewCostAllocationHandler(service.NewCostAllocationService(adapters.NewMemoryRepositoryAdapter()))
-	restv1.NewCostAllocationRouter(handler, nil, nil).RegisterRoutes(mux)
+	restv1.NewCostAllocationRouter(handler, nil, nil, "").RegisterRoutes(mux)
 	return mux
 }
 
