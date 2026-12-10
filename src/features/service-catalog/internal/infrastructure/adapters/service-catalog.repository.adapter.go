@@ -41,6 +41,20 @@ func (a *MemoryServiceCatalogAdapter) GetServiceByID(ctx context.Context, tenant
 	}, attribute.String("db.system", "in-memory"), attribute.String("tenant_id", tenantID), attribute.String("service_id", id))
 }
 
+func (a *MemoryServiceCatalogAdapter) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
+	return observability.RunTraced(ctx, "memory.catalog.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+		a.mu.RLock()
+		defer a.mu.RUnlock()
+		out := []catalogContracts.ServiceDescriptor{}
+		for _, svc := range a.store {
+			if svc.TenantID == tenantID {
+				out = append(out, *svc)
+			}
+		}
+		return out, nil
+	}, attribute.String("db.system", "in-memory"), attribute.String("tenant_id", tenantID))
+}
+
 func (a *MemoryServiceCatalogAdapter) RegisterService(ctx context.Context, service *catalogContracts.ServiceDescriptor) error {
 	return observability.WithSpan(ctx, "memory.catalog.register", func(ctx context.Context) error {
 		a.mu.Lock()

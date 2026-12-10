@@ -186,6 +186,7 @@ type CostAllocationServicePort interface {
 	ReplayRun(ctx context.Context, runID string) (ReplayReport, error)
 	PublishStatement(ctx context.Context, runID string) (Allocation, error)
 	GetRun(ctx context.Context, runID string) (Run, error)
+	ListPublishedLines(ctx context.Context, tenantID string) ([]StatementLine, error)
 }
 
 type Environment string

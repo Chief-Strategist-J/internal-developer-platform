@@ -26,6 +26,22 @@ func NewServiceCatalogHandler(s *catalogService.ServiceCatalogService) *ServiceC
 	return &ServiceCatalogHandler{service: s}
 }
 
+func (h *ServiceCatalogHandler) ListServices(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "service_catalog.handler.list", func(ctx context.Context) error {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
+			return err
+		}
+		result, err := h.service.ListServices(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, result)
+		return nil
+	}, attribute.String("http.method", r.Method))
+}
+
 func (h *ServiceCatalogHandler) RegisterService(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "service_catalog.handler.register", func(ctx context.Context) error {
 		var input catalogContracts.RegisterServiceInput

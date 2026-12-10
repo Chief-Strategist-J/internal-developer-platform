@@ -1,256 +1,199 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import {
-  ServiceCatalogState,
-  ServiceCatalogController,
-  ServiceCatalogHttpAdapter,
-  ServiceCatalogViewComponent
-} from "../features/service-catalog/index";
-import {
-  RoleBasedAccessControlState,
-  RoleBasedAccessControlController,
-  RoleBasedAccessControlHttpAdapter,
-  RoleBasedAccessControlViewComponent
-} from "../features/role-based-access-control/index";
-import {
-  DeploymentOrchestratorState,
-  DeploymentOrchestratorController,
-  DeploymentOrchestratorHttpAdapter,
-  DeploymentOrchestratorViewComponent
-} from "../features/deployment-orchestrator/index";
+import React, { useEffect, useMemo, useState } from "react";
+import { ActionIcon, Anchor, AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Text, TextInput, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { useDisclosure, useLocalStorage } from "@mantine/hooks";
+import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
+import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogViewComponent } from "../features/service-catalog/index";
+import { RoleBasedAccessControlState, RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
+import { DeploymentOrchestratorState, DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
+import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
+import { FeaturePage } from "../shared/ui/feature-page";
+import { SettingsPanel } from "../shared/ui/settings-panel";
+import { LiveData } from "../shared/ui/live-data";
+import { settingSpecs, FeatureDef, FEATURES } from "./flows";
+import { FEATURE_SOURCES } from "./sources";
+import { MasterDataPage } from "./master-data";
+import { FeatureStatus } from "./feature-status";
+import type { DataSource } from "../shared/ui/live-data";
 
-const PLATFORM_FEATURES: Array<{ name: string; status: "active" | "pending"; category: string }> = [
-  { name: "autoscaling", status: "active", category: "Compute & Scaling" },
-  { name: "cost-allocation", status: "active", category: "FinOps" },
-  { name: "deployment-strategies", status: "active", category: "Delivery" },
-  { name: "disaster-recovery", status: "active", category: "Resilience" },
-  { name: "environment-management", status: "active", category: "Environments" },
-  { name: "gitops-reconciliation", status: "active", category: "Delivery" },
-  { name: "health-checks", status: "active", category: "Observability" },
-  { name: "image-security", status: "active", category: "Security" },
-  { name: "kubernetes-workload-provisioning", status: "active", category: "Compute & Scaling" },
-  { name: "platform-regime", status: "active", category: "Governance" },
-  { name: "policy-as-code", status: "active", category: "Security" },
-  { name: "role-based-access-control", status: "active", category: "Security" },
-  { name: "self-service-provisioning", status: "active", category: "Developer Experience" },
-  { name: "service-catalog", status: "active", category: "Developer Experience" },
-  { name: "automated-rollback", status: "pending", category: "Delivery" },
-  { name: "centralized-logs", status: "pending", category: "Observability" },
-  { name: "centralized-metrics", status: "pending", category: "Observability" },
-  { name: "developer-portal", status: "pending", category: "Developer Experience" },
-  { name: "distributed-tracing", status: "pending", category: "Observability" },
-  { name: "identity-integration", status: "pending", category: "Security" },
-  { name: "incident-management", status: "pending", category: "SRE" },
-  { name: "infrastructure-as-code", status: "pending", category: "Infrastructure" },
-  { name: "platform-audit-trail", status: "pending", category: "Governance" },
-  { name: "secrets-management", status: "pending", category: "Security" },
-  { name: "service-templates", status: "pending", category: "Developer Experience" },
-  { name: "slo-management", status: "pending", category: "SRE" }
+const ROLLBACK = "automated-rollback";
+const MASTER = "master-data";
+const NO_SOURCES: readonly DataSource[] = [];
+// shortcut: the sign-in is kept in localStorage; move it to an HttpOnly cookie when real company login replaces dev-login.
+const SESSION = "idp-session";
+const RENEW_EARLY_MS = 60_000;
+const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
+// Release order: deploy, choose how to release, keep it in sync, and roll back if it goes wrong.
+const NAV = [
+  ...LISTED.filter((f) => f.category === "Delivery"),
+  { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
+  ...LISTED.filter((f) => f.category !== "Delivery"),
+  { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
+const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
+const LINKS: ReadonlyArray<[string, string]> = [["Grafana", "http://localhost:3000"], ["Argo CD", "https://127.0.0.1:8085"], ["API health", "http://localhost:8080/healthz"]];
+
+const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
+  "Delivery": IconRocket, "Environments": IconStack2, "Infrastructure": IconCloud, "Compute & Scaling": IconCpu, "Resilience": IconServer,
+  "Security": IconShieldLock, "Developer Experience": IconUsers, "FinOps": IconCoin, "Governance": IconGavel, "Observability": IconActivity, "SRE": IconUrgent, "Administration": IconDatabase
+};
+
+function CategoryIcon({ category }: { category: string }) {
+  const Icon = CATEGORY_ICONS[category] ?? IconRocket;
+  return <Icon size={13} />;
+}
+
+// Re-render after a controller call, since the existing state objects are plain classes.
+function observe<T extends object>(controller: T, methods: Array<keyof T>, done: () => void): T {
+  for (const name of methods) {
+    const original = (controller[name] as (...a: unknown[]) => Promise<unknown>).bind(controller);
+    controller[name] = (async (...args: unknown[]) => { const res = await original(...args); done(); return res; }) as T[keyof T];
+  }
+  return controller;
+}
+
+function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
+  const [tab, setTab] = useState("flow");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const specs = useMemo(() => settingSpecs(def), [def]);
+  // shortcut: kept in this browser only, switch to the feature's settings API once it has one.
+  const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
+  const stored = { version: 0, settings: Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, { value, source: "tenant" as const }])) };
+  return (
+    <FeaturePage
+      featureId={def.id}
+      token={token}
+      history={<LiveData sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} onSignIn={onSignIn} />}
+      status={<FeatureStatus name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={Boolean(consoleView)} goTo={setTab} onSignIn={onSignIn} />}
+      crumb={`${def.category} / ${def.name}`}
+      title={def.name}
+      subtitle={def.summary}
+      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "Coming soon" : "Available"}</Badge>}
+      specs={specs}
+      settings={<SettingsPanel specs={specs} live={stored} note="Saved in this browser only: this feature has no settings API yet, so the platform does not use these values." onSave={async (changes) => { setSaved({ ...saved, ...(changes as typeof saved) }); setNotice({ ok: true, text: "Saved in this browser." }); return true; }} />}
+      notice={notice}
+      {...(consoleView ? { extraTabs: [{ id: "console", label: "Console", content: consoleView }] } : {})}
+      tab={tab}
+      onTab={setTab}
+    />
+  );
+}
 
 export default function DeveloperPortalPage() {
   const [, setTick] = useState(0);
-  const [activeTab, setActiveTab] = useState<"all" | "rbac" | "deployments" | "catalog" | "features">("all");
-  const rerender = () => setTick(t => t + 1);
-
+  const [selected, setSelected] = useState(NAV[0]!.id);
+  const [query, setQuery] = useState("");
+  const [menuOpen, menu] = useDisclosure(false);
+  const [expires, setExpires] = useState(0);
+  const { setColorScheme } = useMantineColorScheme();
+  const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
   const backendUrl = process.env["NEXT_PUBLIC_BACKEND_URL"] || "";
 
-  const { rbacState, rbacController } = useMemo(() => {
-    const state = new RoleBasedAccessControlState();
-    const adapter = new RoleBasedAccessControlHttpAdapter(backendUrl);
-    const controller = new RoleBasedAccessControlController(state, adapter);
-    const origLogin = controller.login.bind(controller);
-    controller.login = async (...args) => {
-      const res = await origLogin(...args);
-      rerender();
-      return res;
+  useEffect(() => {
+    const fromHash = () => { const id = window.location.hash.slice(1); if (NAV.some((f) => f.id === id)) setSelected(id); };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+
+  const apps = useMemo(() => {
+    const done = () => setTick((t) => t + 1);
+    const rbacState = new RoleBasedAccessControlState();
+    const catalogState = new ServiceCatalogState();
+    const deployState = new DeploymentOrchestratorState();
+    return {
+      rbacState, catalogState, deployState,
+      rbac: observe(new RoleBasedAccessControlController(rbacState, new RoleBasedAccessControlHttpAdapter(backendUrl)), ["login", "evaluateAccess"], done),
+      catalog: observe(new ServiceCatalogController(catalogState, new ServiceCatalogHttpAdapter(backendUrl)), ["fetchCatalog", "registerNewService"], done),
+      deploy: observe(new DeploymentOrchestratorController(deployState, new DeploymentOrchestratorHttpAdapter(backendUrl)), ["triggerDeployment", "fetchRuns"], done)
     };
-    const origEval = controller.evaluateAccess.bind(controller);
-    controller.evaluateAccess = async (...args) => {
-      const res = await origEval(...args);
-      rerender();
-      return res;
-    };
-    return { rbacState: state, rbacController: controller };
   }, [backendUrl]);
 
-  const { catalogState, catalogController } = useMemo(() => {
-    const state = new ServiceCatalogState();
-    const adapter = new ServiceCatalogHttpAdapter(backendUrl);
-    const controller = new ServiceCatalogController(state, adapter);
-    const origFetch = controller.fetchCatalog.bind(controller);
-    controller.fetchCatalog = async (...args) => {
-      const res = await origFetch(...args);
-      rerender();
-      return res;
-    };
-    const origReg = controller.registerNewService.bind(controller);
-    controller.registerNewService = async (...args) => {
-      const res = await origReg(...args);
-      rerender();
-      return res;
-    };
-    return { catalogState: state, catalogController: controller };
-  }, [backendUrl]);
-
-  const { orchestratorState, orchestratorController } = useMemo(() => {
-    const state = new DeploymentOrchestratorState();
-    const adapter = new DeploymentOrchestratorHttpAdapter(backendUrl);
-    const controller = new DeploymentOrchestratorController(state, adapter);
-    const origTrigger = controller.triggerDeployment.bind(controller);
-    controller.triggerDeployment = async (...args) => {
-      const res = await origTrigger(...args);
-      rerender();
-      return res;
-    };
-    const origFetch = controller.fetchRuns.bind(controller);
-    controller.fetchRuns = async (...args) => {
-      const res = await origFetch(...args);
-      rerender();
-      return res;
-    };
-    return { orchestratorState: state, orchestratorController: controller };
-  }, [backendUrl]);
+  const token = apps.rbacState.token || "";
+  const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
+  // One click in local development; without the dev secret, fall back to the Access page form.
+  const signIn = async () => {
+    const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
+    const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
+    const issued = body?.data?.accessToken ?? body?.data?.token;
+    if (!issued) { signOut(); go("role-based-access-control"); return; }
+    const until = Date.now() + (body?.data?.expiresIn ?? 3600) * 1000;
+    window.localStorage.setItem(SESSION, JSON.stringify({ token: issued, until }));
+    keep(issued, until);
+  };
+  const keep = (issued: string, until: number) => {
+    apps.rbacState.token = issued;
+    setExpires(until);
+    setTick((t) => t + 1);
+  };
+  const signOut = () => {
+    window.localStorage.removeItem(SESSION);
+    apps.rbacState.token = null;
+    setExpires(0);
+    setTick((t) => t + 1);
+  };
+  // Stay signed in across reloads, and renew shortly before the sign-in runs out.
+  useEffect(() => {
+    const saved = window.localStorage.getItem(SESSION);
+    if (!saved) return;
+    const { token: issued, until } = JSON.parse(saved) as { token: string; until: number };
+    if (until - RENEW_EARLY_MS > Date.now()) keep(issued, until);
+    else void signIn();
+  }, [apps]);
+  useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
+    return () => clearTimeout(timer);
+  }, [expires]);
+  const consoles: Record<string, React.ReactNode> = {
+    "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
+    "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />
+  };
+  const def = FEATURES.find((f) => f.id === selected);
+  const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <div>
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div className="stat-label">Session Status</div>
-          <div className="stat-value" style={{ color: rbacState.token ? "var(--color-success)" : "var(--text-secondary)" }}>
-            {rbacState.token ? "Authenticated" : "Unauthenticated"}
-          </div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Registered Services</div>
-          <div className="stat-value">{catalogState.services.length}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Deployment Runs</div>
-          <div className="stat-value">{orchestratorState.runs.length}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Platform Features</div>
-          <div className="stat-value">14 / 26 Active</div>
-        </div>
-      </div>
-
-      <div className="card" style={{ padding: "14px 20px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap", fontSize: "13px" }}>
-          <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>QUICK LINKS:</span>
-          <a href="http://localhost:3000" target="_blank" rel="noreferrer" style={{ color: "var(--color-primary)", textDecoration: "none" }}>Grafana (:3000)</a>
-          <a href="https://127.0.0.1:8085" target="_blank" rel="noreferrer" style={{ color: "var(--color-primary)", textDecoration: "none" }}>ArgoCD (:8085)</a>
-          <a href="http://localhost:8080/healthz" target="_blank" rel="noreferrer" style={{ color: "var(--color-primary)", textDecoration: "none" }}>API Health (:8080)</a>
-        </div>
-        {rbacState.token && (
-          <button
-            type="button"
-            className="nav-tab"
-            style={{ borderColor: "var(--border-subtle)", padding: "4px 12px", fontSize: "12px" }}
-            onClick={() => {
-              rbacState.token = null;
-              rerender();
-            }}
-          >
-            Clear Session
-          </button>
-        )}
-      </div>
-
-      <nav className="nav-tabs" aria-label="Portal sections">
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "all" ? "nav-tab-active" : ""}`}
-          onClick={() => setActiveTab("all")}
-        >
-          All Views
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "rbac" ? "nav-tab-active" : ""}`}
-          onClick={() => setActiveTab("rbac")}
-        >
-          RBAC &amp; Access
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "deployments" ? "nav-tab-active" : ""}`}
-          onClick={() => setActiveTab("deployments")}
-        >
-          Deployments
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "catalog" ? "nav-tab-active" : ""}`}
-          onClick={() => setActiveTab("catalog")}
-        >
-          Service Catalog
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "features" ? "nav-tab-active" : ""}`}
-          onClick={() => setActiveTab("features")}
-        >
-          Platform Capabilities
-        </button>
-      </nav>
-
-      {(activeTab === "all" || activeTab === "rbac") && (
-        <RoleBasedAccessControlViewComponent
-          state={rbacState}
-          controller={rbacController}
-        />
-      )}
-
-      {(activeTab === "all" || activeTab === "deployments") && (
-        <DeploymentOrchestratorViewComponent
-          state={orchestratorState}
-          controller={orchestratorController}
-          token={rbacState.token || ""}
-        />
-      )}
-
-      {(activeTab === "all" || activeTab === "catalog") && (
-        <ServiceCatalogViewComponent
-          state={catalogState}
-          controller={catalogController}
-          token={rbacState.token || ""}
-        />
-      )}
-
-      {activeTab === "features" && (
-        <section className="card">
-          <h2 style={{ fontSize: "18px", fontWeight: 600, marginBottom: "6px" }}>Platform Capabilities</h2>
-          <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "16px" }}>
-            14 Go-implemented features active; 12 scaffolded features pending implementation.
-          </p>
-          <div className="table-responsive">
-            <table>
-              <thead>
-                <tr>
-                  <th>Feature</th>
-                  <th>Category</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {PLATFORM_FEATURES.map((f) => (
-                  <tr key={f.name}>
-                    <td className="font-mono">{f.name}</td>
-                    <td>{f.category}</td>
-                    <td>
-                      <span className={`badge ${f.status === "active" ? "badge-production" : "badge-staging"}`}>
-                        {f.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-    </div>
+    <AppShell header={{ height: 44 }} navbar={{ width: 210, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding="md">
+      <AppShell.Header>
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group wrap="nowrap">
+            <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
+            <IconSitemap size={18} />
+            <Text fw={700} size="sm">Platform Portal</Text>
+          </Group>
+          <Group wrap="nowrap">
+            <Group visibleFrom="md">{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+            {token
+              ? <Button variant="default" onClick={signOut}>Sign out</Button>
+              : <Button onClick={() => void signIn()}>Sign in</Button>}
+            <ActionIcon variant="default" size="md" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
+              {scheme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}
+            </ActionIcon>
+          </Group>
+        </Group>
+      </AppShell.Header>
+      <AppShell.Navbar p="xs">
+        <TextInput mb="xs" aria-label="Search features" placeholder={`Search ${NAV.length} features…`} leftSection={<IconSearch size={16} />} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+        <ScrollArea type="hover" scrollbarSize={6}>
+          {CATEGORIES.map((category) => {
+            const items = matches.filter((f) => f.category === category);
+            if (!items.length) return null;
+            return (
+              <React.Fragment key={category}>
+                <Text size="xs" fw={600} c="dimmed" mt="sm" mb={2} px="xs">{category}</Text>
+                {items.map((f) => <NavLink key={f.id} component="button" label={f.name} active={f.id === selected} variant="light" py={4} px="xs" leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>} style={{ borderRadius: "var(--mantine-radius-sm)" }} onClick={() => go(f.id)} rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray">Soon</Badge> : null} />)}
+              </React.Fragment>
+            );
+          })}
+        </ScrollArea>
+      </AppShell.Navbar>
+      <AppShell.Main>
+        {selected === MASTER ? <MasterDataPage /> : def
+          ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
+          : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />}
+      </AppShell.Main>
+    </AppShell>
   );
 }

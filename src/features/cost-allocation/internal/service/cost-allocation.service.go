@@ -147,6 +147,10 @@ func (s *CostAllocationService) PublishStatement(ctx context.Context, runID stri
 		})
 }
 
+func (s *CostAllocationService) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
+	return s.repo.ListPublishedLines(ctx, tenantID)
+}
+
 func (s *CostAllocationService) GetRun(ctx context.Context, runID string) (contracts.Run, error) {
 	return observability.RunTraced(ctx, "cost_allocation.service.get_run",
 		func(ctx context.Context) (contracts.Run, error) {

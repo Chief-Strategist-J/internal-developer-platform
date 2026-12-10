@@ -31,6 +31,15 @@ SET state = $3::text, result = jsonb_set(result, '{state}', to_jsonb($3::text))
 WHERE id = $1 AND state = $2
 RETURNING input_snapshot, result`
 
+const FlowSelectPublishedStatementLinesByTenant = `
+SELECT l.kind, l.tenant_id, l.service_id, l.cost_center, l.invoice_month, l.usage_month, l.cost_type, l.net_minor,
+       l.currency, l.source_line_ids
+FROM cost_allocation.statement_lines l
+JOIN cost_allocation.allocation_runs r ON r.id = l.run_id
+WHERE l.tenant_id = $1 AND r.state = 'PUBLISHED'
+ORDER BY l.invoice_month DESC, l.run_id, l.line_no
+LIMIT 100`
+
 const FlowSelectAllocationRunExistsByID = `
 SELECT 1 FROM cost_allocation.allocation_runs WHERE id = $1`
 
