@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ADMIN_TOKEN}" "system-admin" GET "/api/v1/cost-allocation/runs" "200"
 echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[CURL TEST 53] POST /api/v1/cost-allocation/runs -> Create Allocation Run"
@@ -420,3 +421,5 @@ else
     exit 1
 fi
 
+OTHER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "tenant-other-curl" "other-admin")"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "tenant-other-curl" GET "/api/v1/cost-allocation/runs/${CA_RUN_ID}" "403|404"

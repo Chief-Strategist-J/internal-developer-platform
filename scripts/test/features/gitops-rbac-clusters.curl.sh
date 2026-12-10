@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 GITOPS_TENANT_ID="${GITOPS_TENANT_ID:-tenant-gitops-curl-$(date +%s)}"
 GITOPS_ADMIN_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "${GITOPS_TENANT_ID}" "gitops-admin")"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/modules" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/runs" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/resources" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/cost" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/savings" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/drift" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/settings" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/modules/unknown/versions/unknown/price" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/runs/unknown" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/runs/unknown/events" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/requests:plan" "400" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/requests" "400" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/runs/unknown:approve" "400|404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/runs/unknown:cancel" "400|404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" PATCH "/api/v1/iac/resources/unknown" "400|404|428" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" DELETE "/api/v1/iac/resources/unknown" "400|404|428"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/savings/unknown:accept" "400|404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/drift/unknown:resolve" "400|404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" PUT "/api/v1/iac/settings" "400|428" '{}'
 GITOPS_REC_ID="rec-curl-$(date +%s)"
 GITOPS_IDEM_KEY="idem-curl-$(date +%s)"
 
@@ -338,3 +357,7 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fint
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/rbac/leases/evaluate" "200|400|422" '{"tenantId":"fintech-team","subjectId":"jit-curl","leaseId":"lease-1"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/rbac/jobs/evaluate-drift" "200|400|422" '{"tenantId":"fintech-team","jobId":"job-1"}'
 probe_sse_stream_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" "/api/v1/rbac/sessions/stream" "200|400|403|404"
+
+OTHER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "tenant-other-curl" "other-admin")"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "tenant-other-curl" GET "/api/v1/reconciliations/${GITOPS_REC_ID}" "403|404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "tenant-other-curl" GET "/api/v1/reconciliations/${GITOPS_REC_ID}/diff" "403|404"

@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRESQL DISASTER RECOVERY REPOSITORY ADAP
 2. Invariants:
   - Zero inline comments inside method bodies.
   - Zero raw SQL queries; all statements reference queries.FLOW_* constants.
+  - Every statement runs as svc_disaster_recovery with a transaction-local tenant, so row level security applies.
 */
 package adapters
 
@@ -24,7 +25,13 @@ import (
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/queries"
+	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	drSchema = "disaster_recovery"
+	drRole   = "svc_disaster_recovery"
 )
 
 type PostgresDRRepositoryAdapter struct {
@@ -53,67 +60,81 @@ func NewPostgresDRRepositoryAdapter(db *sql.DB) *PostgresDRRepositoryAdapter {
 	}
 }
 
-func (a *PostgresDRRepositoryAdapter) SavePlan(ctx context.Context, plan contracts.DRPlanRecord) error {
+func (a *PostgresDRRepositoryAdapter) inTx(ctx context.Context, scope infradb.FeatureTxScope, fn func(*sql.Tx) error) error {
 	if a.db == nil {
 		return errors.NewInternalError("database connection uninitialized")
 	}
-	_, err := a.db.ExecContext(ctx, queries.FlowInsertDRPlan,
-		plan.ID, plan.PublicID, plan.TenantID, plan.Source, plan.ExternalID, plan.CorrelationID,
-		plan.PlanName, plan.IncidentTier, plan.PrimaryRegion, plan.DRRegion, string(plan.Topology),
-		plan.TargetRTOSeconds, plan.TargetRPOSeconds, string(plan.Status), string(plan.DataStoreType),
-		string(plan.SecretSyncSource), plan.PrimaryClusterID, plan.DRClusterID,
-		plan.IdempotencyKey, plan.Version, plan.CreatedAt, plan.UpdatedAt,
-	)
+	scope.Schema, scope.Role = drSchema, drRole
+	tx, err := infradb.BeginFeatureTx(ctx, a.db, scope)
 	if err != nil {
-		return errors.NewConflictError(err.Error())
+		return mapPostgresError(err)
 	}
-	return nil
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return mapPostgresError(tx.Commit())
+}
+
+func (a *PostgresDRRepositoryAdapter) SavePlan(ctx context.Context, plan contracts.DRPlanRecord) error {
+	return a.inTx(ctx, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.FlowInsertDRPlan,
+			plan.ID, plan.PublicID, plan.TenantID, plan.Source, plan.ExternalID, plan.CorrelationID,
+			plan.PlanName, plan.IncidentTier, plan.PrimaryRegion, plan.DRRegion, string(plan.Topology),
+			plan.TargetRTOSeconds, plan.TargetRPOSeconds, string(plan.Status), string(plan.DataStoreType),
+			string(plan.SecretSyncSource), plan.PrimaryClusterID, plan.DRClusterID,
+			plan.IdempotencyKey, plan.Version, plan.CreatedAt, plan.UpdatedAt,
+		)
+		if err != nil {
+			return mapPostgresError(err)
+		}
+		return nil
+	})
 }
 
 func (a *PostgresDRRepositoryAdapter) GetPlanByID(ctx context.Context, tenantID string, id string) (*contracts.DRPlanRecord, error) {
-	if a.db == nil {
-		return nil, errors.NewInternalError("database connection uninitialized")
-	}
-
-	row := a.db.QueryRowContext(ctx, queries.FlowSelectDRPlanByID, tenantID, id)
-	return scanDRPlan(row)
+	return a.getPlan(ctx, queries.FlowSelectDRPlanByID, tenantID, id)
 }
 
 func (a *PostgresDRRepositoryAdapter) GetPlanByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.DRPlanRecord, error) {
-	if a.db == nil {
-		return nil, errors.NewInternalError("database connection uninitialized")
-	}
+	return a.getPlan(ctx, queries.FlowSelectDRPlanByIdempotencyKey, tenantID, key)
+}
 
-	row := a.db.QueryRowContext(ctx, queries.FlowSelectDRPlanByIdempotencyKey, tenantID, key)
-	return scanDRPlan(row)
+func (a *PostgresDRRepositoryAdapter) getPlan(ctx context.Context, query, tenantID, key string) (*contracts.DRPlanRecord, error) {
+	var plan *contracts.DRPlanRecord
+	err := a.inTx(ctx, infradb.FeatureTxScope{TenantID: tenantID}, func(tx *sql.Tx) (err error) {
+		plan, err = scanDRPlan(tx.QueryRowContext(ctx, query, tenantID, key))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 func (a *PostgresDRRepositoryAdapter) ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error) {
-	if a.db == nil {
-		return nil, errors.NewInternalError("database connection uninitialized")
-	}
-
-	var (
-		rows *sql.Rows
-		err  error
-	)
+	scope, query, args := infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowListDRPlansByTenant, []any{tenantID}
 	if tenantID == "" {
-		rows, err = a.db.QueryContext(ctx, queries.FlowListAllDRPlans)
-	} else {
-		rows, err = a.db.QueryContext(ctx, queries.FlowListDRPlansByTenant, tenantID)
+		scope, query, args = infradb.FeatureTxScope{Platform: true}, queries.FlowListAllDRPlans, nil
 	}
-	if err != nil {
-		return nil, mapPostgresError(err)
-	}
-	defer rows.Close()
-
 	result := make([]contracts.DRPlanRecord, 0)
-	for rows.Next() {
-		plan, err := scanDRPlan(rows)
+	err := a.inTx(ctx, scope, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
-			return nil, mapPostgresError(err)
+			return mapPostgresError(err)
 		}
-		result = append(result, *plan)
+		defer rows.Close()
+		for rows.Next() {
+			plan, err := scanDRPlan(rows)
+			if err != nil {
+				return mapPostgresError(err)
+			}
+			result = append(result, *plan)
+		}
+		return mapPostgresError(rows.Err())
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -133,29 +154,17 @@ func mapPostgresError(err error) error {
 }
 
 func (a *PostgresDRRepositoryAdapter) UpdatePlan(ctx context.Context, plan contracts.DRPlanRecord) error {
-	if a.db == nil {
-		return errors.NewInternalError("database connection uninitialized")
-	}
-
-	res, err := a.db.ExecContext(
-		ctx,
-		queries.FlowUpdateDRPlanStatus,
-		string(plan.Status),
-		plan.LastDrillAt,
-		plan.LastDrillResult,
-		plan.TenantID,
-		plan.ID,
-		plan.Version,
-	)
-	if err != nil {
-		return errors.NewInternalError(err.Error())
-	}
-
-	affected, _ := res.RowsAffected()
-	if affected == 0 {
-		return errors.NewConflictError("concurrent update conflict on dr plan")
-	}
-	return nil
+	return a.inTx(ctx, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, queries.FlowUpdateDRPlanStatus,
+			string(plan.Status), plan.LastDrillAt, plan.LastDrillResult, plan.TenantID, plan.ID, plan.Version)
+		if err != nil {
+			return mapPostgresError(err)
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			return errors.NewConflictError("concurrent update conflict on dr plan")
+		}
+		return nil
+	})
 }
 
 func (a *PostgresDRRepositoryAdapter) SaveIncident(ctx context.Context, inc contracts.DRIncidentRecord) error {
@@ -237,24 +246,17 @@ func (a *PostgresDRRepositoryAdapter) UpdateFailbackOp(ctx context.Context, op c
 }
 
 func (a *PostgresDRRepositoryAdapter) SaveFencingEpoch(ctx context.Context, epoch contracts.FencingEpochRecord) error {
-	if a.db == nil {
-		return errors.NewInternalError("database connection uninitialized")
-	}
-	_, err := a.db.ExecContext(ctx, queries.FlowInsertFencingEpoch, epoch.DatasetID, epoch.Authority, epoch.Epoch, epoch.FencedAt)
-	return err
+	return a.inTx(ctx, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.FlowInsertFencingEpoch, epoch.DatasetID, epoch.Authority, epoch.Epoch, epoch.FencedAt)
+		return mapPostgresError(err)
+	})
 }
 
 func (a *PostgresDRRepositoryAdapter) GetFencingEpoch(ctx context.Context, datasetID string) (*contracts.FencingEpochRecord, error) {
-	if a.db == nil {
-		return nil, errors.NewInternalError("database connection uninitialized")
-	}
 	var rec contracts.FencingEpochRecord
-	err := a.db.QueryRowContext(ctx, queries.FlowSelectFencingEpoch, datasetID).Scan(
-		&rec.DatasetID,
-		&rec.Authority,
-		&rec.Epoch,
-		&rec.FencedAt,
-	)
+	err := a.inTx(ctx, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, queries.FlowSelectFencingEpoch, datasetID).Scan(&rec.DatasetID, &rec.Authority, &rec.Epoch, &rec.FencedAt)
+	})
 	if err == sql.ErrNoRows {
 		return &contracts.FencingEpochRecord{
 			DatasetID: datasetID,
@@ -264,7 +266,7 @@ func (a *PostgresDRRepositoryAdapter) GetFencingEpoch(ctx context.Context, datas
 		}, nil
 	}
 	if err != nil {
-		return nil, errors.NewInternalError(err.Error())
+		return nil, mapPostgresError(err)
 	}
 	return &rec, nil
 }
@@ -380,7 +382,7 @@ func scanDRPlan(s scanner) (*contracts.DRPlanRecord, error) {
 		return nil, errors.NewNotFoundError("dr plan not found")
 	}
 	if err != nil {
-		return nil, errors.NewInternalError(err.Error())
+		return nil, mapPostgresError(err)
 	}
 	p.Topology, p.Status = contracts.DRTopology(top), contracts.DRPlanStatus(st)
 	p.DataStoreType, p.SecretSyncSource = contracts.DRDataStoreType(ds), contracts.DRSecretSyncSource(sec)
