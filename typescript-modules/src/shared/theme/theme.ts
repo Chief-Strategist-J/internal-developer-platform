@@ -26,6 +26,7 @@ export const theme = createTheme({
     TextInput: { defaultProps: { size: "xs" } },
     NativeSelect: { defaultProps: { size: "xs" } },
     Checkbox: { defaultProps: { size: "xs" } },
-    Table: { defaultProps: { verticalSpacing: "xs" } }
+    Table: { defaultProps: { verticalSpacing: "xs" } },
+    Badge: { styles: { root: { textTransform: "none" } } }
   }
 });

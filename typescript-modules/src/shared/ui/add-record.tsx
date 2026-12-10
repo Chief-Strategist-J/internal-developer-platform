@@ -7,8 +7,8 @@ import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
 import { Alert, Autocomplete, Button, Box, Checkbox, JsonInput, NumberInput, ScrollArea, Select, SimpleGrid, Stack, Table, TagsInput } from "@mantine/core";
 import FORMS from "../create-forms.json";
 import TITLES from "../plain-titles.json";
-import { label, problem } from "../utils.plain";
-import { authHeaders, cell, rowsOf } from "../utils.live";
+import { label, problem, word } from "../utils.plain";
+import { authHeaders, cell, rowsOf, readUrl } from "../utils.live";
 import { Action, buildRequest } from "../utils.actions";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
@@ -49,7 +49,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
     if (!shown || !token || !action) return;
     let alive = true;
     for (const list of listPaths(path, action.fields)) {
-      void fetch(list, { headers: authHeaders(token) })
+      void fetch(readUrl(list, authHeaders(token)), { headers: authHeaders(token) })
         .then(async (r) => (r.ok ? rowsOf((await r.json() as { data?: unknown }).data) : []))
         .then((rows) => { if (alive) setLists((all) => ({ ...all, [list]: rows })); })
         .catch(() => undefined);
@@ -123,7 +123,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
               <SimpleGrid cols={{ base: 1, sm: visible.length > 2 ? 2 : 1 }} spacing="sm" verticalSpacing="xs">
               {visible.map((f) => {
                 const common = { label: label(f.name), required: f.required };
-                if (f.type === "enum") return <Select key={f.name} {...common} data={f.options ?? []} value={(values[f.name] as string) ?? null} onChange={(v) => set(f.name, v ?? "")} comboboxProps={{ zIndex: 500 }} />;
+                if (f.type === "enum") return <Select key={f.name} {...common} data={(f.options ?? []).map((value) => ({ value, label: word(value) }))} value={(values[f.name] as string) ?? null} onChange={(v) => set(f.name, v ?? "")} comboboxProps={{ zIndex: 500 }} />;
                 if (f.type === "boolean") return <Checkbox key={f.name} label={common.label} checked={Boolean(values[f.name])} onChange={(e) => set(f.name, e.currentTarget.checked)} />;
                 if (f.type === "integer" || f.type === "number") return <NumberInput key={f.name} {...common} allowDecimal={f.type === "number"} value={(values[f.name] as number) ?? ""} onChange={(v) => set(f.name, v === "" ? "" : Number(v))} />;
                 if (f.type === "strings") return <TagsInput key={f.name} {...common} data={optionsFor(f)} placeholder="Search and pick" value={(values[f.name] as string[]) ?? []} onChange={(v) => set(f.name, v)} comboboxProps={{ zIndex: 500 }} />;
@@ -138,7 +138,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
                   <ScrollArea.Autosize mah={260}>
                     <Table fz="xs">
                       <Table.Thead><Table.Tr>{Object.keys(result[0] ?? {}).map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
-                      <Table.Tbody>{result.map((row, i) => <Table.Tr key={i}>{Object.keys(result[0] ?? {}).map((c) => <Table.Td key={c} style={{ overflowWrap: "anywhere" }}>{c === "field" ? label(String(row[c])) : cell(row[c])}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
+                      <Table.Tbody>{result.map((row, i) => <Table.Tr key={i}>{Object.keys(result[0] ?? {}).map((c) => <Table.Td key={c} style={{ overflowWrap: "anywhere" }}>{c === "field" ? label(String(row[c])) : cell(row[c], c === "value" ? String(row["field"] ?? c) : c)}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
                     </Table>
                   </ScrollArea.Autosize>
                 </Alert>

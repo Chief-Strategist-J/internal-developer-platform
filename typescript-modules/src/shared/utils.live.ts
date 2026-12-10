@@ -1,3 +1,5 @@
+import { show } from "./utils.plain";
+
 // API reads come back as a list, a paged object, or a single record; the table wants rows.
 export function rowsOf(data: unknown): Array<Record<string, unknown>> {
   if (Array.isArray(data)) return data.map((r) => (r && typeof r === "object" ? r as Record<string, unknown> : { value: r }));
@@ -11,9 +13,15 @@ export function rowsOf(data: unknown): Array<Record<string, unknown>> {
   return Object.entries(record).map(([field, value]) => ({ field, value }));
 }
 
-export function cell(value: unknown): string {
+export function cell(value: unknown, column = ""): string {
   if (value === null || value === undefined || value === "") return "—";
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return typeof value === "object" ? JSON.stringify(value) : show(String(value), column);
+}
+
+// The image inventory API reads the tenant from the query only.
+export function readUrl(path: string, headers: Record<string, string>): string {
+  return path.endsWith("/image-security/inventory") ? `${path}?tenantId=${encodeURIComponent(headers["X-Tenant-ID"] ?? "")}` : path;
 }
 
 // Several read APIs require the tenant as a header; the server still checks it against the token.

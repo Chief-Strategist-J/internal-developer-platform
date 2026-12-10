@@ -1,5 +1,6 @@
 "use client";
 
+import { word } from "../../../shared/utils.plain";
 import React, { useState } from "react";
 import { Alert, Anchor, Autocomplete, Badge, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import { useMasterData } from "../../../shared/master-data";
@@ -45,7 +46,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token }
         <form onSubmit={handleDeploy}>
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             <Autocomplete label="Service" data={values.services} value={serviceName} onChange={setServiceName} required />
-            <Select label="Environment" data={values.environments} value={environment} onChange={(v) => setEnvironment(v ?? "")} allowDeselect={false} required />
+            <Select label="Environment" data={values.environments.map((value) => ({ value, label: word(value) }))} value={environment} onChange={(v) => setEnvironment(v ?? "")} allowDeselect={false} required />
             <TextInput label="Image repository" value={imageRepo} onChange={(e) => setImageRepo(e.currentTarget.value)} required />
             <TextInput label="Image digest" placeholder="sha256:..." value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} required />
             <NumberInput label="Port" min={1} max={65535} allowDecimal={false} value={port} onChange={(v) => setPort(Number(v))} required />
@@ -64,7 +65,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token }
         <Paper withBorder p="md">
           <Group justify="space-between" mb="xs">
             <Title order={5}>Active run {state.activeRun.id}</Title>
-            <Badge variant="light">{state.activeRun.status}</Badge>
+            <Badge variant="light">{word(state.activeRun.status)}</Badge>
           </Group>
           {state.activeRun.endpoint_url && <Anchor size="sm" href={state.activeRun.endpoint_url} target="_blank" rel="noreferrer">{state.activeRun.endpoint_url}</Anchor>}
           <Table>

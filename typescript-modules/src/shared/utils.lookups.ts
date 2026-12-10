@@ -1,4 +1,5 @@
 // Where the choices for a form field come from, so people search and pick instead of typing.
+import { FEATURE_SOURCES } from "../app/sources";
 import { Field } from "./utils.actions";
 import type { MasterKey } from "./master-data";
 
@@ -23,6 +24,9 @@ const FROM_MASTER: Readonly<Record<string, MasterKey>> = {
   strategy: "strategies", approverrole: "approverRoles", approverroles: "approverRoles", requesterroles: "approverRoles", reason: "reasons"
 };
 
+// Asking for a list that has no read API only produces errors in the browser.
+const READABLE = new Set<string>([...Object.values(FEATURE_SOURCES).flat().map((s) => s.path), ...Object.values(FROM_LIST).map(([list]) => list)]);
+
 export const masterKeyFor = (field: string): MasterKey | undefined => FROM_MASTER[plain(field)];
 
 /** The collection an {id} in the path belongs to, e.g. /v1/flows for /v1/flows/{id}:approve. */
@@ -30,7 +34,7 @@ const collection = (path: string) => path.split("/{")[0]!;
 
 export function listPaths(path: string, fields: readonly Field[]): string[] {
   const wanted = fields.flatMap((f) => [FROM_LIST[plain(f.name)]?.[0], f.inPath ? collection(path) : undefined]);
-  return [...new Set([path, ...wanted])].filter((p): p is string => Boolean(p) && !/[{:]/.test(p as string));
+  return [...new Set([path, ...wanted])].filter((p): p is string => typeof p === "string" && READABLE.has(p));
 }
 
 function column(rows: Rows, names: readonly string[]): unknown[] {

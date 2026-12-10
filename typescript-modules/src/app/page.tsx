@@ -69,7 +69,7 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
-      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "coming soon" : "available"}</Badge>}
+      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "Coming soon" : "Available"}</Badge>}
       specs={specs}
       settings={<SettingsPanel specs={specs} live={stored} note="Saved in this browser only: this feature has no settings API yet, so the platform does not use these values." onSave={async (changes) => { setSaved({ ...saved, ...(changes as typeof saved) }); setNotice({ ok: true, text: "Saved in this browser." }); return true; }} />}
       notice={notice}
@@ -183,7 +183,7 @@ export default function DeveloperPortalPage() {
             return (
               <React.Fragment key={category}>
                 <Text size="xs" fw={600} c="dimmed" mt="sm" mb={2} px="xs">{category}</Text>
-                {items.map((f) => <NavLink key={f.id} component="button" label={f.name} active={f.id === selected} variant="light" py={4} px="xs" leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>} style={{ borderRadius: "var(--mantine-radius-sm)" }} onClick={() => go(f.id)} rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray">soon</Badge> : null} />)}
+                {items.map((f) => <NavLink key={f.id} component="button" label={f.name} active={f.id === selected} variant="light" py={4} px="xs" leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>} style={{ borderRadius: "var(--mantine-radius-sm)" }} onClick={() => go(f.id)} rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray">Soon</Badge> : null} />)}
               </React.Fragment>
             );
           })}

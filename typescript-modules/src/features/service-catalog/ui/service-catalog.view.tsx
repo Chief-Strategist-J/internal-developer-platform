@@ -1,5 +1,6 @@
 "use client";
 
+import { word } from "../../../shared/utils.plain";
 import React, { useState } from "react";
 import { Alert, Badge, Button, Group, Loader, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import { authHeaders } from "../../../shared/utils.live";
@@ -68,7 +69,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
                 {filtered.map((s: ServiceDescriptorModel) => (
                   <Table.Tr key={s.id}>
                     <Table.Td>{s.id}</Table.Td><Table.Td>{s.name}</Table.Td><Table.Td>{s.tenantId}</Table.Td><Table.Td>{s.owner}</Table.Td>
-                    <Table.Td><Badge variant="light">{s.lifecycle}</Badge></Table.Td><Table.Td>{s.status}</Table.Td>
+                    <Table.Td><Badge variant="light">{word(s.lifecycle)}</Badge></Table.Td><Table.Td>{word(s.status)}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
@@ -84,7 +85,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
             <TextInput label="Service ID" placeholder="my-service" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
             <TextInput label="Display name" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
             <TextInput label="Owner email" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
-            <Select label="Lifecycle" data={LIFECYCLES} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
+            <Select label="Stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
           </SimpleGrid>
           <Group mt="md">
             <Button type="submit" disabled={!token}>Register</Button>

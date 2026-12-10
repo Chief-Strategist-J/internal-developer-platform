@@ -1,5 +1,6 @@
 "use client";
 
+import { word } from "../../../shared/utils.plain";
 import React, { useEffect, useState } from "react";
 import { Button, Group, Modal, Select, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
 import { StatusAction, StatusItem, StatusTimeline } from "../../../shared/ui/status-timeline";
@@ -95,7 +96,7 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
         items={items}
         header={
           <Group justify="space-between" align="flex-end">
-            <Select size="xs" w={420} label="Showing rollback" allowDeselect={false} value={r.publicId} onChange={setPicked} data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${e.status} · ${new Date(e.createdAt).toLocaleString()}` }))} />
+            <Select size="xs" w={420} label="Showing rollback" allowDeselect={false} value={r.publicId} onChange={setPicked} data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))} />
             <Button color="red" variant="light" onClick={() => goTo("trigger")}>New rollback</Button>
           </Group>
         }

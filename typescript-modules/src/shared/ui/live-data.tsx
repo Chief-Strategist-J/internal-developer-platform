@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Group, Loader, Stack, Table, Text, TextInput } from "@mantine/core";
-import { authHeaders, rowsOf, cell } from "../utils.live";
+import { authHeaders, rowsOf, cell, readUrl } from "../utils.live";
 import { label } from "../utils.plain";
 import { AddRecord, createFields } from "./add-record";
 
@@ -19,9 +19,7 @@ function Source({ source, token }: { source: DataSource; token: string }) {
     setState({ loading: true });
     try {
       const headers: Record<string, string> = token ? authHeaders(token) : {};
-      // The image inventory API reads the tenant from the query only.
-      const url = source.path.endsWith("/image-security/inventory") ? `${source.path}?tenantId=${encodeURIComponent(headers["X-Tenant-ID"] ?? "")}` : source.path;
-      const res = await fetch(url, { headers });
+      const res = await fetch(readUrl(source.path, headers), { headers });
       const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
       if (!res.ok) setState({ loading: false, error: `HTTP ${res.status}${body?.detail ? `: ${body.detail}` : ""}` });
       else setState({ loading: false, data: body?.data ?? body });
@@ -53,7 +51,7 @@ function Source({ source, token }: { source: DataSource; token: string }) {
           <Table highlightOnHover withTableBorder fz="xs">
             <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
             <Table.Tbody>
-              {rows.slice(0, 50).map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{cell(row[c])}</Table.Td>)}</Table.Tr>)}
+              {rows.slice(0, 50).map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{cell(row[c], c)}</Table.Td>)}</Table.Tr>)}
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>

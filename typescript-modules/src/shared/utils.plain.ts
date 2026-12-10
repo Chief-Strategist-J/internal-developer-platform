@@ -15,6 +15,21 @@ export function label(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Server codes as normal text: ROLLED_BACK -> Rolled back, experimental -> Experimental. */
+export function word(code: string): string {
+  const text = code.replace(/[_-]+/g, " ").toLowerCase().replace(ACRONYMS, (w) => w.toUpperCase());
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Only these columns hold codes; names and IDs must stay exactly as saved.
+const CODE_COLUMNS = /(status|state|stage|lifecycle|tier|type|mode|phase|severity|strategy|environment|result|outcome|health|source|setting)$/i;
+
+export function show(value: string, column: string): string {
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return new Date(value).toLocaleString();
+  const isCode = /^[A-Z]+(_[A-Z]+)+$/.test(value) || (CODE_COLUMNS.test(column) && /^([A-Z]+|[a-z]+)([_-]([A-Z]+|[a-z]+))*$/.test(value));
+  return isCode ? word(value) : value;
+}
+
 export function problem(status: number): string {
   if (status === 400 || status === 422) return "Something in the form is not right. Check your answers and try again.";
   if (status === 401) return "You have been signed out. Sign in again.";
