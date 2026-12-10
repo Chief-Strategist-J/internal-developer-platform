@@ -16,25 +16,25 @@ All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules befo
 
 | Area | Description | Explore |
 |------|-------------|---------|
-| Infrastructure Adapters 44 Dirs | 1455 symbols | `analyze(operation:"communities", id:"community-346")` |
-| Infrastructure Adapters 12 Dirs Github Com Stretchr Testify Req | 1140 symbols | `analyze(operation:"communities", id:"community-276")` |
-| Infra Middleware 41 Dirs | 1089 symbols | `analyze(operation:"communities", id:"community-531")` |
-| Infrastructure Adapters 37 Dirs | 999 symbols | `analyze(operation:"communities", id:"community-450")` |
-| Domain Rules 24 Dirs | 817 symbols | `analyze(operation:"communities", id:"community-159")` |
-| Infra Observability 19 Dirs | 690 symbols | `analyze(operation:"communities", id:"community-537")` |
-| Infrastructure Adapters 28 Dirs Make | 649 symbols | `analyze(operation:"communities", id:"community-231")` |
-| Infrastructure Adapters 19 Dirs | 644 symbols | `analyze(operation:"communities", id:"community-432")` |
-| Clients Cloudresource 14 Dirs | 636 symbols | `analyze(operation:"communities", id:"community-573")` |
-| Internal Contracts 44 Dirs | 621 symbols | `analyze(operation:"communities", id:"community-582")` |
-| Clients Gateway 16 Dirs | 607 symbols | `analyze(operation:"communities", id:"community-581")` |
-| Infrastructure Adapters 27 Dirs | 581 symbols | `analyze(operation:"communities", id:"community-565")` |
-| Gitops Reconciliation Tests 35 Dirs | 563 symbols | `analyze(operation:"communities", id:"community-301")` |
-| Infrastructure Adapters 12 Dirs Recorderror | 477 symbols | `analyze(operation:"communities", id:"community-540")` |
-| Infrastructure Adapters 5 Dirs | 467 symbols | `analyze(operation:"communities", id:"community-330")` |
-| Role Based Access Control Tests 10 Dirs | 434 symbols | `analyze(operation:"communities", id:"community-454")` |
-| Infra Middleware 6 Dirs | 424 symbols | `analyze(operation:"communities", id:"community-257")` |
-| Infrastructure Adapters 21 Dirs | 424 symbols | `analyze(operation:"communities", id:"community-571")` |
-| Clients Rollouts 6 Dirs | 411 symbols | `analyze(operation:"communities", id:"community-502")` |
-| Cmd Idp 16 Dirs | 411 symbols | `analyze(operation:"communities", id:"community-579")` |
+| Environment Management Tests 28 Dirs | 2162 symbols | `analyze(operation:"communities", id:"community-370")` |
+| Infrastructure Adapters 68 Dirs | 1636 symbols | `analyze(operation:"communities", id:"community-369")` |
+| Automated Rollback Tests 38 Dirs | 1286 symbols | `analyze(operation:"communities", id:"community-243")` |
+| Infra Middleware 32 Dirs | 1099 symbols | `analyze(operation:"communities", id:"community-705")` |
+| Infrastructure Adapters 26 Dirs | 981 symbols | `analyze(operation:"communities", id:"community-706")` |
+| Infrastructure Adapters 41 Dirs | 971 symbols | `analyze(operation:"communities", id:"community-432")` |
+| Infrastructure Adapters 59 Dirs | 967 symbols | `analyze(operation:"communities", id:"community-730")` |
+| Internal Service 11 Dirs | 912 symbols | `analyze(operation:"communities", id:"community-478")` |
+| App Bridges 46 Dirs | 809 symbols | `analyze(operation:"communities", id:"community-497")` |
+| Infra Observability 27 Dirs | 791 symbols | `analyze(operation:"communities", id:"community-711")` |
+| Kubernetes Workload Provisioning Tests 18 Dirs | 774 symbols | `analyze(operation:"communities", id:"community-756")` |
+| Infrastructure Adapters 39 Dirs | 772 symbols | `analyze(operation:"communities", id:"community-317")` |
+| Gitops Reconciliation Tests 44 Dirs | 749 symbols | `analyze(operation:"communities", id:"community-391")` |
+| Features Environment Management Callcontrolplanetypedjson | 734 symbols | `analyze(operation:"communities", id:"community-352")` |
+| Role Based Access Control Tests 12 Dirs | 713 symbols | `analyze(operation:"communities", id:"community-570")` |
+| Service Templates Tests 8 Dirs | 666 symbols | `analyze(operation:"communities", id:"community-623")` |
+| Infrastructure Adapters 23 Dirs | 647 symbols | `analyze(operation:"communities", id:"community-746")` |
+| Rest V1 14 Dirs | 612 symbols | `analyze(operation:"communities", id:"community-314")` |
+| Internal Contracts 23 Dirs | 491 symbols | `analyze(operation:"communities", id:"community-745")` |
+| Cmd Idp 14 Dirs | 482 symbols | `analyze(operation:"communities", id:"community-752")` |
 
 <!-- gortex:communities:end -->
