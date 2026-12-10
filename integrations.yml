@@ -1982,7 +1982,7 @@ integrations:
     has_external_state: false
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "10s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: approved by owner 2026-12-10" }
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 4, formula: M-76, source: "vendor_doc: https://docs.cloud.google.com/billing/quotas (300/min) and https://docs.amazonaws.cn/en_us/awsaccountbilling/latest/aboutv2/billing-limits.html (GetProducts refill 5/s); set to 80%" }
@@ -2017,7 +2017,7 @@ integrations:
     has_external_state: false
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "10s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: approved by owner 2026-12-10" }
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 4, formula: M-76, source: "vendor_doc: https://docs.aws.amazon.com/accounts/latest/reference/quotas.html (ListRegions 5/s); set to 80%" }
@@ -2050,7 +2050,7 @@ integrations:
     has_external_state: true
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
-      timeout.request: { value: "30s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      timeout.request: { value: "30s", formula: M-42, source: "decision: approved by owner 2026-12-10" }
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 1, formula: M-76, source: "vendor_doc: https://docs.cloud.google.com/storage/quotas (1 write/s per object); S3 allows far more, https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html" }
@@ -2119,12 +2119,13 @@ integrations:
       timeout.request: { value: "600s", formula: M-42, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (plan, verify and drift only; apply is never retried blindly)" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
-      limits.rps: { value: 4, formula: M-76, source: "decision: config/default.yaml (iac.runtime.per_cloud_concurrency)" }
+      limits.rps: { value: 4, formula: M-76, source: "decision: proposed 2026-12-10, pending owner approval" }
+      limits.concurrency: { value: 4, formula: M-76, source: "decision: config/default.yaml (iac.runtime.per_cloud_concurrency)" }
       slo.success: { value: 0.99, formula: M-10, source: "decision: proposed 2026-12-10, pending owner approval" }
       slo.latency: { value: "600s", formula: M-29, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
     idempotency: "{run_id}:{step}"
     degradation: fail-closed
-    user_effect: "Runs wait in their current step; nothing is applied."
+    user_effect: "A failure before apply leaves the run in its current step with nothing applied. A failure during apply can leave changes behind: the run is marked PARTIAL, needs a fresh plan, and apply is never retried blindly."
     kill_switch: "iac.kill_switch.engine"
     runbook: "docs/features/infrastructure-as-code/adr.md"
     exit_plan: "docs/exit/platform-integrations.md"
