@@ -169,3 +169,28 @@ func TestLoadConfigGitRevertEnvOverrides(t *testing.T) {
 		t.Fatalf("git revert env overrides not applied: %+v", got)
 	}
 }
+
+func TestLoadConfigSLOManagementDefaultsAndOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get working dir: %v", err)
+	}
+	t.Setenv("SLO_PROMETHEUS_URL", "http://prom-slo.internal:9090")
+	t.Setenv("SLO_PAGERDUTY_ROUTING_KEY", "pd-test-key")
+	t.Setenv("SLO_JIRA_PROJECT_KEY", "PLAT")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("load default config failed: %v", err)
+	}
+	slo := cfg.SLOManagement
+	if slo.EvalIntervalSeconds != 60 || slo.Critical.BurnRateMilli != 14400 || slo.Severe.BurnRateMilli != 6000 || slo.Slow.BurnRateMilli != 1000 {
+		t.Fatalf("unexpected SLO burn defaults: %+v", slo)
+	}
+	if slo.MinTrafficFloor != 1000 || slo.MinAbsoluteErrorCount != 5 || slo.DefaultFreezeMode != "ENFORCE" || slo.AutoRecoveryHysteresisPpm != 50000 {
+		t.Fatalf("unexpected SLO freeze defaults: %+v", slo)
+	}
+	if cfg.Observability.PrometheusURL != "http://prom-slo.internal:9090" || slo.Notifier.PagerDutyRoutingKey != "pd-test-key" || slo.Notifier.JiraProjectKey != "PLAT" {
+		t.Fatalf("SLO env overrides not applied: prom=%q notifier=%+v", cfg.Observability.PrometheusURL, slo.Notifier)
+	}
+}

@@ -89,13 +89,19 @@ func stackParts(key string) (cloud, tenant, env, kind string, ok bool) {
 }
 
 func (s *InfrastructureAsCodeService) readonlyIdentity(st contracts.Stack) (contracts.RunnerIdentity, bool) {
-	cloud, tenant, env, _, ok := stackParts(st.Key)
+	cloud, tenant, env, kind, ok := stackParts(st.Key)
 	class, known := s.deps.Policy.EnvClasses[env]
 	if !ok || !known {
 		return contracts.RunnerIdentity{}, false
 	}
+	engine, err := rules.EngineFor(s.deps.Policy, kind)
+	if err != nil {
+		return contracts.RunnerIdentity{}, false
+	}
 	run := contracts.Run{PublicID: "drift-" + s.deps.NewID(""), TenantID: tenant, Cloud: cloud, Env: env, EnvClass: class, StackKind: kindReadonly}
-	return rules.ResolveIdentity(s.deps.Policy, run), true
+	id := rules.ResolveIdentity(s.deps.Policy, run)
+	id.Engine = engine
+	return id, true
 }
 
 func driftID(tenant, stack, address string) string {

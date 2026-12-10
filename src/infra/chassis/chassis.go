@@ -12,7 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/XSAM/otelsql"
 	_ "github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
@@ -149,7 +151,9 @@ func openOptionalPostgres(ctx context.Context, cfg *config.AppConfig, needed boo
 	if !needed || cfg.Database.URL == "" || strings.Contains(cfg.Database.URL, "memory") {
 		return nil, ExitSuccess
 	}
-	dbConn, openErr := sql.Open("postgres", cfg.Database.URL)
+	dbConn, openErr := otelsql.Open("postgres", cfg.Database.URL,
+		otelsql.WithAttributes(attribute.String("db.system", "postgresql")),
+		otelsql.WithSpanOptions(otelsql.SpanOptions{OmitConnResetSession: true, OmitRows: true}))
 	if openErr != nil {
 		logger.Error(ctx, "failed to open database connection pool", observability.String("error", openErr.Error()))
 		return nil, ExitDependency

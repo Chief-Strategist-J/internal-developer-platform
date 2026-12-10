@@ -1,5 +1,9 @@
 package config
 
+type CostAllocationConfig struct {
+	OperatorTenantID string `yaml:"operator_tenant_id"`
+}
+
 type IaCKillSwitchConfig struct {
 	Engine    bool `yaml:"engine"`
 	Pricing   bool `yaml:"pricing"`
@@ -75,6 +79,7 @@ type IaCModuleConfig struct {
 	AllowedTypes []string             `yaml:"allowed_types"`
 	Inputs       []IaCInputConfig     `yaml:"inputs"`
 	SizeClasses  []IaCSizeClassConfig `yaml:"size_classes"`
+	Engine       string               `yaml:"engine"`
 }
 
 type IaCRuntimeConfig struct {

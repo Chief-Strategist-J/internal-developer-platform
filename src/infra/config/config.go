@@ -434,7 +434,9 @@ type AppConfig struct {
 	ArgoCD                ArgoCDConfig                `yaml:"argocd"`
 	GitRevert             GitRevertConfig             `yaml:"git_revert"`
 	Rollback              RollbackConfig              `yaml:"rollback"`
+	SLOManagement         SLOManagementConfig         `yaml:"slo_management"`
 	IaC                   IaCConfig                   `yaml:"iac"`
+	CostAllocation        CostAllocationConfig        `yaml:"cost_allocation"`
 	GCP                   GCPConfig                   `yaml:"gcp"`
 	RBAC                  RBACConfig                  `yaml:"rbac"`
 	Identity              IdentityConfig              `yaml:"identity_integration"`
@@ -517,6 +519,7 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyCoreStringEnvOverrides(cfg)
 	applyGitRevertEnvOverrides(cfg)
 	applyRBACAndIntegrationEnvOverrides(cfg)
+	applySLOManagementEnvOverrides(cfg)
 	applyBoolEnvOverrides(cfg)
 	applyRedisSentinelEnvOverrides(cfg)
 	applyFallbackEnvOverrides(cfg)
@@ -584,6 +587,7 @@ func applyGitRevertEnvOverrides(cfg *AppConfig) {
 		{"ROLLBACK_FEATURE_FLAGS_TOKEN", &cfg.Rollback.FeatureFlags.Token},
 		{"ROLLBACK_FORENSICS_ACCESS_KEY", &cfg.Rollback.Forensics.AccessKey},
 		{"ROLLBACK_FORENSICS_SECRET_KEY", &cfg.Rollback.Forensics.SecretKey},
+		{"COST_ALLOCATION_OPERATOR_TENANT_ID", &cfg.CostAllocation.OperatorTenantID},
 		{"IAC_RUNNER_URL", &cfg.IaC.Runner.URL},
 		{"IAC_RUNNER_TOKEN", &cfg.IaC.Runner.Token},
 		{"IAC_EVENTS_PUBLISHER_URL", &cfg.IaC.Outbox.PublisherURL},
@@ -617,6 +621,18 @@ func applyRBACAndIntegrationEnvOverrides(cfg *AppConfig) {
 			*b.dst = v
 		}
 	}
+}
+
+func applySLOManagementEnvOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"SLO_PROMETHEUS_URL", &cfg.Observability.PrometheusURL},
+		{"SLO_PROMETHEUS_BEARER_TOKEN", &cfg.SLOManagement.PromQL.BearerToken},
+		{"SLO_PAGERDUTY_ENDPOINT", &cfg.SLOManagement.Notifier.PagerDutyEndpoint},
+		{"SLO_PAGERDUTY_ROUTING_KEY", &cfg.SLOManagement.Notifier.PagerDutyRoutingKey},
+		{"SLO_JIRA_ENDPOINT", &cfg.SLOManagement.Notifier.JiraEndpoint},
+		{"SLO_JIRA_API_TOKEN", &cfg.SLOManagement.Notifier.JiraAPIToken},
+		{"SLO_JIRA_PROJECT_KEY", &cfg.SLOManagement.Notifier.JiraProjectKey},
+	})
 }
 
 func applyBoolEnvOverrides(cfg *AppConfig) {

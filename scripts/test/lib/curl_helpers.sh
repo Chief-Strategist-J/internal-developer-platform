@@ -99,3 +99,29 @@ curl() {
   fi
   command curl "${args[@]}"
 }
+
+# Calls every operation in the API definition. METHODS=ALL also sends writes with an empty body: throwaway server only.
+sweep_all_apis() {
+  local base_url="$1" token="$2" tenant="$3" methods="${METHODS:-GET}" method path status broken=0 total=0
+  while read -r method path; do
+    local args=(--noproxy "*" -s -o /dev/null -w '%{http_code}' --max-time 20 -X "${method}" "${base_url}${path}"
+      -H "Authorization: Bearer ${token}" -H "X-Tenant-ID: ${tenant}")
+    [ "${method}" != "GET" ] && args+=(-H "Content-Type: application/json" -H "Idempotency-Key: sweep-${RANDOM}${RANDOM}" -d '{}')
+    status="$(command curl "${args[@]}" || true)"
+    if [ "${status}" = "429" ]; then
+      sleep 2
+      status="$(command curl "${args[@]}" || true)"
+    fi
+    echo "${status} ${method} ${path}"
+    total=$((total + 1))
+    case "${status}" in 5* | 000) broken=$((broken + 1)) ;; esac
+  done < <(python3 -I -c '
+import re, sys, yaml
+for path, item in yaml.safe_load(open("src/api/contracts/openapi/v1.yaml"))["paths"].items():
+    for method in item:
+        if method in ("get", "post", "put", "patch", "delete") and (sys.argv[1] == "ALL" or method == "get"):
+            print(method.upper(), re.sub(r"\{[^}]+\}", "probe", path))
+' "${methods}")
+  echo "swept ${total} APIs, ${broken} server errors"
+  [ "${broken}" -eq 0 ]
+}

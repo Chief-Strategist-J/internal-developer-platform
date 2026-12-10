@@ -4,6 +4,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE CONFIG GENERATION AND
 1. Purpose:
    - Step 2 GENERATE: renders the stack JSON (module call, per-cloud state backend, required tags) from registry values only,
      then statically scans it (IAC-05 one cloud per stack, IAC-06 module-only, IAC-02 locked CMEK backend).
+   - D-IAC-ENGINE: each stack kind runs opentofu or terraform; a module may pin it, otherwise the configured default applies.
+     One stack shares one state file, so modules of a kind that pin different engines are rejected.
 2. Invariants:
    - Tenant input is only ever a module input value; providers and raw resources can never be emitted.
    - Zero clock reads, zero IO, zero inline comments below this header.
@@ -23,6 +25,9 @@ const (
 	keyTerraform = "terraform"
 	keyBackend   = "backend"
 	keyModule    = "module"
+	keyBucket    = "bucket"
+	backendS3    = "s3"
+	stateObject  = "terraform.tfstate"
 )
 
 var errScan = errors.New("static scan rejected generated config")
@@ -39,17 +44,51 @@ func backendFor(p contracts.Policy, run contracts.Run) (contracts.Backend, error
 	return b, nil
 }
 
+// EngineFor returns the engine that owns the state of every stack of this kind.
+func EngineFor(p contracts.Policy, stackKind string) (string, error) {
+	engine := ""
+	for _, m := range p.Catalog {
+		if m.StackKind != stackKind || m.Engine == "" {
+			continue
+		}
+		if engine != "" && engine != m.Engine {
+			return "", fmt.Errorf("%w: %s stacks pin both %s and %s", errScan, stackKind, engine, m.Engine)
+		}
+		engine = m.Engine
+	}
+	if engine == "" {
+		engine = p.Engine
+	}
+	return engine, ValidateEngine(engine)
+}
+
+func ValidateEngine(engine string) error {
+	if engine != contracts.EngineOpenTofu && engine != contracts.EngineTerraform {
+		return fmt.Errorf("%w: engine %q is not %s or %s", errScan, engine, contracts.EngineOpenTofu, contracts.EngineTerraform)
+	}
+	return nil
+}
+
+func backendBlock(b contracts.Backend, stackKey string) map[string]any {
+	path := b.KeyRoot + "/" + stackKey
+	if b.Type == backendS3 {
+		return map[string]any{keyBucket: b.Bucket, "key": path + "/" + stateObject, "encrypt": true, "kms_key_id": b.KMSKey, "use_lockfile": b.Lock}
+	}
+	return map[string]any{keyBucket: b.Bucket, "prefix": path, "kms_encryption_key": b.KMSKey}
+}
+
 func RenderStackConfig(p contracts.Policy, run contracts.Run, m contracts.Module) (string, error) {
 	b, err := backendFor(p, run)
 	if err != nil {
 		return "", err
 	}
+	if _, err := EngineFor(p, run.StackKind); err != nil {
+		return "", err
+	}
 	tags := map[string]string{"env": run.Env, "tenant": run.TenantID, "request-id": run.PublicID, "owner": run.RequesterID, "cost-center": run.TenantID}
 	doc := map[string]any{
-		keyTerraform: map[string]any{keyBackend: map[string]any{b.Type: map[string]any{
-			"bucket": b.Bucket, "prefix": b.KeyRoot + "/" + run.StackKey, "kms_key": b.KMSKey, "use_lockfile": b.Lock,
-		}}},
-		keyModule: map[string]any{run.Module: map[string]any{"source": run.Cloud + "/" + m.Name, "version": m.Version, "inputs": run.Inputs, "tags": tags}},
+		keyTerraform: map[string]any{keyBackend: map[string]any{b.Type: backendBlock(b, run.StackKey)}},
+		keyModule:    map[string]any{run.Module: map[string]any{"source": run.Cloud + "/" + m.Name, "version": m.Version, "inputs": run.Inputs, "tags": tags}},
 	}
 	raw, mErr := json.Marshal(doc)
 	return string(raw), mErr

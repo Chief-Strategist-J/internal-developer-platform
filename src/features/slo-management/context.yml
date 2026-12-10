@@ -1,2 +1,1156 @@
+# context.yml — slo-management feature (v3.0 schema, XI.1)
 feature: slo-management
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes:
+  - CheckDeploymentBudgetGate
+
+asks:
+  - capability: authz
+    reason: "Route authorization for SLO definitions, evaluations, freeze gates, VP/Director overrides, and monthly scorecards"
+    fallback: fail-closed
+
+events:
+  produces:
+    - type: slo-management.slo.lifecycle.v1
+      schema: contracts/asyncapi/slo-management/v1/slo.lifecycle.json
+      retention: 90d
+    - type: slo-management.budget.evaluated.v1
+      schema: contracts/asyncapi/slo-management/v1/budget.evaluated.json
+      retention: 90d
+    - type: slo-management.burn.alert.dispatched.v1
+      schema: contracts/asyncapi/slo-management/v1/burn.alert.dispatched.json
+      retention: 90d
+    - type: slo-management.freeze.updated.v1
+      schema: contracts/asyncapi/slo-management/v1/freeze.updated.json
+      retention: 90d
+    - type: slo-management.override.created.v1
+      schema: contracts/asyncapi/slo-management/v1/override.created.json
+      retention: 90d
+    - type: slo-management.override.consumed.v1
+      schema: contracts/asyncapi/slo-management/v1/override.consumed.json
+      retention: 90d
+    - type: slo-management.scorecard.generated.v1
+      schema: contracts/asyncapi/slo-management/v1/scorecard.generated.json
+      retention: 90d
+  consumes: []
+
+projections: []
+
+persistence:
+  schema: slo_management
+  role: svc_slo_management
+  tenant_scoped: true
+  data_classes:
+    tenant_id: internal
+    owner_group: internal
+    approved_by: personal
+    override_token_hash: secret
+  erasure: none
+
+ports:
+  - name: repository
+    adapters: [postgres]
+  - name: prometheus-query
+    adapters: [http, fail-closed]
+  - name: incident-notifier
+    adapters: [http, fail-closed]
+  - name: crd-exporter
+    adapters: [sloth-pyrra-yaml]
+
+lifecycles: []
+
+ingress:
+  rest: contracts/openapi/slo-management/v1/openapi.yaml
+
+tiers: [rules, machine, workflow]
+
+deviations:
+  - rule: "F-05 / Appendix A"
+    reason: "Uses dotted Go feature filenames (e.g. slo-management.types.go, slo-management.service.go) matching active v3.0 Go features (service-templates, cost-allocation, policy-as-code)"
+    approved_by: "@platform-core"
+
+waivers: []
+
+entities:
+  - entity: tenant_ref
+    owner_feature: slo-management
+    criticality: critical
+    nature: projection
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: tenant_ref
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_tenant_ref_pk, slo_tenant_ref_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [slo_tenant_ref_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_tenant_ref_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_tenant_ref_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_tenant_ref_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every tenant-scoped slo_management write requires an ACTIVE tenant_ref projection under strict RLS (DC-71, DC-72)"
+        enforced_by: slo_tenant_ref_tenant_isolation
+
+  - entity: slo_definitions
+    owner_feature: slo-management
+    criticality: critical
+    nature: entity
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: slo_definitions
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_pk, slo_defs_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_pk, slo_defs_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_public_uk, slo_defs_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_service_name_uk, slo_defs_dns_ck]
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_ns_ck]
+        mutability: immutable
+        data_class: internal
+      - name: owner_group
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_owner_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_service_name_uk, slo_defs_name_ck]
+        mutability: immutable
+        data_class: internal
+      - name: sli_kind
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_kind_ck]
+        mutability: immutable
+        data_class: internal
+      - name: target_ppm
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_target_ppm_ck]
+        mutability: immutable
+        data_class: internal
+      - name: window_days
+        type: int
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_window_days_ck]
+        mutability: immutable
+        data_class: internal
+      - name: good_events_query
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_queries_ck]
+        mutability: immutable
+        data_class: internal
+      - name: total_events_query
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_defs_queries_ck]
+        mutability: immutable
+        data_class: internal
+      - name: latency_threshold_ms
+        type: int
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_defs_latency_ms_ck]
+        mutability: immutable
+        data_class: internal
+      - name: min_traffic_floor
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_min_traffic_ck]
+        mutability: immutable
+        data_class: internal
+      - name: min_absolute_error_count
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_min_errors_ck]
+        mutability: immutable
+        data_class: internal
+      - name: freeze_mode
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_freeze_mode_ck]
+        mutability: mutable
+        data_class: internal
+      - name: crd_family
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_defs_crd_family_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'DRAFT'"
+        normalize: none
+        constraints: [slo_defs_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: spec_json
+        type: jsonb
+        null: no
+        default: "'{}'::jsonb"
+        normalize: none
+        constraints: [slo_defs_spec_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_defs_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_defs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_defs_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "SLO targets are strictly bounded fixed-point ppm values under tenant RLS and active tenant guard"
+        enforced_by: slo_defs_tenant_isolation
+
+  - entity: slo_evaluations
+    owner_feature: slo-management
+    criticality: critical
+    nature: ledger
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: slo_evaluations
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_evals_pk, slo_evals_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_evals_pk, slo_evals_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_evals_public_uk, slo_evals_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: slo_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_evals_slo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_evals_svc_ck]
+        mutability: immutable
+        data_class: internal
+      - name: total_requests
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: consumed_errors
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: allowable_errors
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: sli_ppm
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_sli_ppm_ck]
+        mutability: immutable
+        data_class: internal
+      - name: remaining_budget_ppm
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: long_1h_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: short_5m_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: long_6h_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: short_30m_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: slow_long_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: slow_short_burn_milli
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: low_volume_deferred
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: budget_state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_budget_state_ck]
+        mutability: immutable
+        data_class: internal
+      - name: burn_classification
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_burn_class_ck]
+        mutability: immutable
+        data_class: internal
+      - name: evaluated_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_evals_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Evaluations are strictly append-only (INSERT-only) and reject UPDATE/DELETE via trigger"
+        enforced_by: slo_evals_immutable_tg
+
+  - entity: slo_alert_dispatches
+    owner_feature: slo-management
+    criticality: critical
+    nature: entity
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: slo_alert_dispatches
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_pk, slo_dispatches_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_pk, slo_dispatches_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_public_uk, slo_dispatches_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: slo_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_slo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: evaluation_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_eval_fk]
+        mutability: immutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_dispatches_idemp_uk, slo_dispatches_idemp_ck]
+        mutability: immutable
+        data_class: internal
+      - name: channel
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_dispatches_channel_ck]
+        mutability: immutable
+        data_class: internal
+      - name: severity
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_dispatches_severity_ck]
+        mutability: immutable
+        data_class: internal
+      - name: burn_rate_milli
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_dispatches_burn_ck]
+        mutability: immutable
+        data_class: internal
+      - name: sla_minutes
+        type: int
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [slo_dispatches_sla_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING'"
+        normalize: none
+        constraints: [slo_dispatches_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: external_ref
+        type: varchar(255)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [slo_dispatches_pk]
+        mutability: mutable
+        data_class: internal
+      - name: last_error
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [slo_dispatches_pk]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_dispatches_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_dispatches_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_dispatches_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Alert dispatches persist PENDING intent before outbound HTTP call and enter PENDING_CONFIRMATION on ambiguity (I-43)"
+        enforced_by: slo_dispatches_tenant_isolation
+
+  - entity: error_budget_freezes
+    owner_feature: slo-management
+    criticality: critical
+    nature: entity
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: error_budget_freezes
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_freezes_pk, slo_freezes_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_freezes_pk, slo_freezes_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_freezes_public_uk, slo_freezes_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: slo_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_freezes_slo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_freezes_svc_ck]
+        mutability: immutable
+        data_class: internal
+      - name: freeze_mode
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_freezes_mode_ck]
+        mutability: mutable
+        data_class: internal
+      - name: remaining_budget_ppm
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_freezes_pk]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [slo_freezes_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: reason
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [slo_freezes_pk]
+        mutability: mutable
+        data_class: internal
+      - name: activated_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_freezes_pk]
+        mutability: immutable
+        data_class: internal
+      - name: recovered_at
+        type: timestamptz
+        null: yes
+        default: "NULL"
+        normalize: none
+        constraints: [slo_freezes_pk]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_freezes_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_freezes_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_freezes_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "At most one ACTIVE error_budget_freeze exists per tenant and SLO under strict RLS"
+        enforced_by: idx_slo_freezes_active_uk
+
+  - entity: budget_overrides
+    owner_feature: slo-management
+    criticality: critical
+    nature: entity
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: budget_overrides
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_pk, slo_overrides_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_pk, slo_overrides_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_public_uk, slo_overrides_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: slo_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_slo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: service_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_svc_ck]
+        mutability: immutable
+        data_class: internal
+      - name: override_token_hash
+        type: char(64)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [slo_overrides_hash_uk, slo_overrides_hash_ck]
+        mutability: immutable
+        data_class: secret
+      - name: approved_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_approver_ck]
+        mutability: immutable
+        data_class: personal
+      - name: approver_role
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_overrides_role_ck]
+        mutability: immutable
+        data_class: internal
+      - name: justification
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_overrides_just_ck]
+        mutability: immutable
+        data_class: internal
+      - name: deployment_id
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [slo_overrides_pk]
+        mutability: mutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_overrides_pk]
+        mutability: immutable
+        data_class: internal
+      - name: consumed_at
+        type: timestamptz
+        null: yes
+        default: "NULL"
+        normalize: none
+        constraints: [slo_overrides_pk]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [slo_overrides_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_overrides_ver_tg]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_overrides_pk]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_overrides_ver_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Override tokens store only lowercase SHA-256 hex digests and are single-use consumed with optimistic version check"
+        enforced_by: slo_overrides_hash_ck
+
+  - entity: slo_monthly_scorecards
+    owner_feature: slo-management
+    criticality: critical
+    nature: ledger
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: slo_monthly_scorecards
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_scorecards_pk, slo_scorecards_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_scorecards_pk, slo_scorecards_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_scorecards_public_uk, slo_scorecards_pub_ck]
+        mutability: immutable
+        data_class: internal
+      - name: period_month
+        type: varchar(7)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_scorecards_period_uk, slo_scorecards_period_ck]
+        mutability: immutable
+        data_class: internal
+      - name: service_count
+        type: int
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_scorecards_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: met_count
+        type: int
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_scorecards_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: breached_count
+        type: int
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_scorecards_counts_ck]
+        mutability: immutable
+        data_class: internal
+      - name: entries_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: [slo_scorecards_entries_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: generated_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_scorecards_pk]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_scorecards_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Monthly scorecards are strictly append-only (INSERT-only) and immutable via trigger"
+        enforced_by: slo_scorecards_immutable_tg
+
+  - entity: slo_outbox_events
+    owner_feature: slo-management
+    criticality: critical
+    nature: ledger
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: slo_outbox_events
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_outbox_pk, slo_outbox_tenant_fk, slo_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_outbox_pk, slo_outbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_outbox_agg_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [slo_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_outbox_evt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: schema_version
+        type: varchar(32)
+        null: no
+        default: "'v1'"
+        normalize: trim
+        constraints: [slo_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: payload_json
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [slo_outbox_payload_json_ck]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: "NULL"
+        normalize: none
+        constraints: [slo_outbox_immutable_tg]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox events append atomically with mutations, forbid DELETE/content mutation via trigger, and enforce tenant RLS"
+        enforced_by: slo_outbox_immutable_tg
+
+  - entity: processed_events
+    owner_feature: slo-management
+    criticality: critical
+    nature: ledger
+    schema: slo_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: processed_events
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_processed_pk, slo_processed_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_processed_pk, slo_processed_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_processed_event_uk, slo_processed_evtid_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [slo_processed_evttype_ck]
+        mutability: immutable
+        data_class: internal
+      - name: processed_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: [slo_processed_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Processed events ledger is strictly append-only (INSERT-only) and enforces tenant-scoped deduplication"
+        enforced_by: slo_processed_immutable_tg
