@@ -59,7 +59,8 @@ check_staged_private_keys() {
 
 materialize_index_snapshot() {
   if [[ -z "${INDEX_ROOT}" ]]; then
-    INDEX_ROOT="$(mktemp -d)"
+    use_hook_dir pre-commit
+    INDEX_ROOT="${HOOK_DIR}"
     INDEX_SNAPSHOT="${INDEX_ROOT}/internal-developer-platform"
     mkdir -p "${INDEX_SNAPSHOT}"
     git checkout-index --all --prefix="${INDEX_SNAPSHOT}/"

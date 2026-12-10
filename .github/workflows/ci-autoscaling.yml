@@ -17,6 +17,7 @@ on:
       - 'scripts/lib/autoscaling.curl.sh'
       - '.github/workflows/ci-autoscaling.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/autoscaling/**'
@@ -38,6 +39,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Unit, Architecture & Manifest Checks
     runs-on: ubuntu-latest
     steps:
@@ -86,6 +88,7 @@ jobs:
           PY
 
   e2e-real:
+    if: github.event.pull_request.draft != true
     name: End-to-End Against Real Postgres, Redis & Tempo (no mocks)
     runs-on: ubuntu-latest
     needs: test

@@ -10,6 +10,7 @@ on:
       - 'scripts/migrate/**'
       - '.github/workflows/ci-image-security.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/image-security/**'
@@ -24,6 +25,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Image Security Unit, Architecture & Live Postgres Tests
     runs-on: ubuntu-latest
     services:
