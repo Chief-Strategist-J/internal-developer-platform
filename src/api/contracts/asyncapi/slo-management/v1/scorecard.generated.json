@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.scorecard.generated.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "periodMonth", "serviceCount", "metCount", "breachedCount"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "periodMonth": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+    "serviceCount": { "type": "integer", "minimum": 0 },
+    "metCount": { "type": "integer", "minimum": 0 },
+    "breachedCount": { "type": "integer", "minimum": 0 }
+  }
+}

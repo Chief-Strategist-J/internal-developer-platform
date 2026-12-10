@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.freeze.updated.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "sloId", "serviceName", "freezeMode", "status"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "sloId": { "type": "string" },
+    "serviceName": { "type": "string" },
+    "freezeMode": { "type": "string", "enum": ["ENFORCE", "AUDIT_ONLY"] },
+    "status": { "type": "string", "enum": ["ACTIVE", "RECOVERED"] }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.override.consumed.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "sloId", "serviceName", "deploymentId", "status"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "sloId": { "type": "string" },
+    "serviceName": { "type": "string" },
+    "deploymentId": { "type": "string" },
+    "status": { "type": "string", "enum": ["CONSUMED", "REVOKED"] }
+  }
+}
