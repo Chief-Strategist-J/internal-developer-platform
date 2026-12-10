@@ -27,7 +27,9 @@ test("people read everyday words: every action has a title, fields and errors ar
 });
 
 test("server codes show as normal text, names stay as saved", () => {
-  assert.equal(cell("ROLLED_BACK"), "Rolled back");
+  assert.equal(cell("ROLLED_BACK"), "Old version is back for all users");
+  assert.equal(cell("CANARY_ABORT", "mode"), "New version stopped while only a few users had it");
+  assert.equal(cell(5000, "budgetUsd"), "$5,000");
   assert.equal(cell("ACTIVE", "status"), "Active");
   assert.equal(cell("experimental", "lifecycle"), "Experimental");
   assert.equal(cell("payments-api", "name"), "payments-api");
