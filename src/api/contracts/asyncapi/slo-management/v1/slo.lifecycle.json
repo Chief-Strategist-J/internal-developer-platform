@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.slo.lifecycle.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "serviceName", "status", "version"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "serviceName": { "type": "string" },
+    "status": { "type": "string", "enum": ["DRAFT", "ACTIVE", "FROZEN", "RETIRED"] },
+    "version": { "type": "integer", "minimum": 1 }
+  }
+}
