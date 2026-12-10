@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT PORT CONFORMANCE TEST
 
  1. Purpose:
     - Runs identical conformance assertions against MemoryRegistryAdapter (and PostgresRegistryAdapter
-      when DATABASE_URL is configured) plus failure-injection tests for ControlPlaneHTTPAdapter and
-      GCPHTTPProvisionerAdapter (I-146 redirect block, I-147 4 MiB body cap, I-15 kill switch).
+    when DATABASE_URL is configured) plus failure-injection tests for ControlPlaneHTTPAdapter and
+    GCPHTTPProvisionerAdapter (I-146 redirect block, I-147 4 MiB body cap, I-15 kill switch).
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -13,6 +13,7 @@ package tests
 import (
 	"context"
 	"database/sql"
+	infradb "internal-developer-platform/src/infra/db"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,7 +37,7 @@ import (
 
 func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRepositoryPort, suffix string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := infradb.WithTenantScope(context.Background(), "tenant-conf-"+suffix)
 	now := time.Now().UTC().Truncate(time.Second)
 	ttlMax := int64(3600)
 

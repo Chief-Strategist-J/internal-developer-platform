@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES REGISTRY ADAPTER (V.3 role 11)
 
  1. Role:
     - Concrete PostgreSQL implementation of EnvironmentRegistryRepositoryPort using database/sql
-      with transaction-scoped RLS tenant context (app.current_tenant), operation ledger, and outbox.
+    with transaction-scoped RLS tenant context (app.current_tenant), operation ledger, and outbox.
  2. Invariants:
     - Sets app.current_tenant in transaction before tenant-scoped operations; zero inline comments below header.
 */
@@ -393,18 +393,10 @@ func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenant
 	return instrument.ClientSpanResult(ctx, "db.upsert environment_management.cidr_allocations", func(dbCtx context.Context) (string, error) {
 		var allocated string
 		err := p.withTenantTx(dbCtx, tenantRef, func(tx *sql.Tx) error {
-			rows, qErr := tx.QueryContext(dbCtx, queries.QueryListAllocatedCIDRs, classRef, region)
-			if qErr != nil {
-				return instrument.FromExternal(qErr)
+			used, uErr := usedRegionCIDRs(dbCtx, tx, classRef, region)
+			if uErr != nil {
+				return instrument.FromExternal(uErr)
 			}
-			used := make(map[string]bool)
-			for rows.Next() {
-				var c string
-				if err := rows.Scan(&c); err == nil {
-					used[c] = true
-				}
-			}
-			_ = rows.Close()
 			allocated = NextFreeRegionCIDR(used, classRef, region)
 			_, insErr := tx.ExecContext(dbCtx, queries.QueryInsertAllocatedCIDR,
 				UUIDGenerator{}.NewID(), tenantRef, classRef, region, envUID, allocated, time.Now().UTC(),
@@ -413,6 +405,30 @@ func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenant
 		})
 		return allocated, err
 	})
+}
+
+func usedRegionCIDRs(ctx context.Context, tx *sql.Tx, classRef, region string) (map[string]bool, error) {
+	if _, err := tx.ExecContext(ctx, queries.QuerySetPlatformScope); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, queries.QueryListAllocatedCIDRs, classRef, region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	used := make(map[string]bool)
+	for rows.Next() {
+		var cidr string
+		if err := rows.Scan(&cidr); err != nil {
+			return nil, err
+		}
+		used[cidr] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, queries.QueryClearPlatformScope)
+	return used, err
 }
 
 func NextFreeRegionCIDR(used map[string]bool, classRef, region string) string {

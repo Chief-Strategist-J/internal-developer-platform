@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -91,7 +92,7 @@ func TestGitOpsReconciliationE2ETraceHierarchyAndPropagation(t *testing.T) {
 	req.Header.Set(constants.HeaderTraceparent, traceparent)
 
 	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	middlewaretest.As(server).ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("expected HTTP 202 Accepted, got %d: %s", rr.Code, rr.Body.String())
@@ -151,7 +152,7 @@ func TestGitOpsReconciliationE2EFailureRecordsErrorOnSpan(t *testing.T) {
 	req.Header.Set(constants.HeaderXTenantID, "tenant-e2e-err")
 
 	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	middlewaretest.As(server).ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected HTTP 400 Bad Request, got %d", rr.Code)

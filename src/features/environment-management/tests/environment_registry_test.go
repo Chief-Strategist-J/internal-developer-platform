@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY TESTS (V.3 role 16)
 
  1. Role:
     - Verifies EnvironmentClass, EnvironmentType, Environment, EphemeralPreview,
-      CrossEnvFlow, Promotion, and AccessRequest lifecycles and invariants EM-01..EM-18.
+    CrossEnvFlow, Promotion, and AccessRequest lifecycles and invariants EM-01..EM-18.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -197,12 +198,12 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewReader(body))
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	middlewaretest.As(mux).ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvClasses, nil)
 	getRec := httptest.NewRecorder()
-	mux.ServeHTTP(getRec, getReq)
+	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	require.Equal(t, http.StatusOK, getRec.Code)
 
 	typeBody, _ := json.Marshal(contracts.EnvironmentType{
@@ -213,7 +214,7 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	})
 	typeReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewReader(typeBody))
 	typeRec := httptest.NewRecorder()
-	mux.ServeHTTP(typeRec, typeReq)
+	middlewaretest.As(mux).ServeHTTP(typeRec, typeReq)
 	require.Equal(t, http.StatusOK, typeRec.Code)
 
 	planBody, _ := json.Marshal(contracts.CreateEnvironmentRequest{
@@ -225,12 +226,12 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	})
 	planReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPlan, bytes.NewReader(planBody))
 	planRec := httptest.NewRecorder()
-	mux.ServeHTTP(planRec, planReq)
+	middlewaretest.As(mux).ServeHTTP(planRec, planReq)
 	require.Equal(t, http.StatusOK, planRec.Code)
 
 	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewReader(planBody))
 	envRec := httptest.NewRecorder()
-	mux.ServeHTTP(envRec, envReq)
+	middlewaretest.As(mux).ServeHTTP(envRec, envReq)
 	require.Equal(t, http.StatusAccepted, envRec.Code, envRec.Body.String())
 
 	var envWrap struct {
@@ -244,7 +245,7 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 
 	auditReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/audit", nil)
 	auditRec := httptest.NewRecorder()
-	mux.ServeHTTP(auditRec, auditReq)
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(auditRec, auditReq)
 	require.Equal(t, http.StatusOK, auditRec.Code)
 
 	accessBody, _ := json.Marshal(contracts.CreateAccessRequest{
@@ -255,14 +256,15 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	})
 	accReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/access-requests", bytes.NewReader(accessBody))
 	accRec := httptest.NewRecorder()
-	mux.ServeHTTP(accRec, accReq)
+	accReq.Header.Set(middlewaretest.HeaderPrincipal, "dev@example.com")
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(accRec, accReq)
 	require.Equal(t, http.StatusCreated, accRec.Code)
 
 	retireBody, _ := json.Marshal(contracts.RetireEnvironmentRequest{RetentionDecision: "retain_30d"})
 	retireReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+":retire", bytes.NewReader(retireBody))
 	retireReq.Header.Set("Content-Type", "application/json")
 	retireRec := httptest.NewRecorder()
-	mux.ServeHTTP(retireRec, retireReq)
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(retireRec, retireReq)
 	require.Equal(t, http.StatusAccepted, retireRec.Code)
 
 	tfCfg, err := rules.RenderTerraformConfig(createdEnv, contracts.EnvironmentClass{
@@ -419,21 +421,21 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironments+"?tenantRef=tenant-a", nil)
 	getReq.Header.Set("Authorization", "Bearer tok")
 	getRec := httptest.NewRecorder()
-	mux.ServeHTTP(getRec, getReq)
+	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	require.Equal(t, http.StatusOK, getRec.Code)
 	require.Equal(t, []authz.Action{authz.ActionRead}, stub.actions)
 	postReq1 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c1","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
 	postReq1.Header.Set("Authorization", "Bearer tok")
 	postReq1.Header.Set("Idempotency-Key", "k-env-1")
 	postRec1 := httptest.NewRecorder()
-	mux.ServeHTTP(postRec1, postReq1)
+	middlewaretest.As(mux).ServeHTTP(postRec1, postReq1)
 	require.Equal(t, http.StatusOK, postRec1.Code)
 	require.Equal(t, authz.ActionWrite, stub.actions[1])
 	postReq2 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c2","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
 	postReq2.Header.Set("Authorization", "Bearer tok")
 	postReq2.Header.Set("Idempotency-Key", "k-env-1")
 	postRec2 := httptest.NewRecorder()
-	mux.ServeHTTP(postRec2, postReq2)
+	middlewaretest.As(mux).ServeHTTP(postRec2, postReq2)
 	require.Equal(t, http.StatusUnprocessableEntity, postRec2.Code)
 }
 
@@ -508,7 +510,7 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 	missingKeyReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{}`))
 	missingKeyReq.Header.Set("Authorization", "Bearer tok")
 	missingKeyRec := httptest.NewRecorder()
-	mux.ServeHTTP(missingKeyRec, missingKeyReq)
+	middlewaretest.As(mux).ServeHTTP(missingKeyRec, missingKeyReq)
 	require.Equal(t, http.StatusBadRequest, missingKeyRec.Code)
 	require.Contains(t, missingKeyRec.Header().Get("Content-Type"), "application/problem+json")
 	require.Contains(t, missingKeyRec.Body.String(), `"IDEMPOTENCY_KEY_MISSING"`)
@@ -517,7 +519,7 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 	unkReq.Header.Set("Authorization", "Bearer tok")
 	unkReq.Header.Set("Idempotency-Key", "k-unk-1")
 	unkRec := httptest.NewRecorder()
-	mux.ServeHTTP(unkRec, unkReq)
+	middlewaretest.As(mux).ServeHTTP(unkRec, unkReq)
 	require.Equal(t, http.StatusBadRequest, unkRec.Code)
 	require.Contains(t, unkRec.Body.String(), `"VALIDATION_FAILED"`)
 	verifyTenantMismatchAndIfMatch(t, mux)
@@ -570,7 +572,7 @@ func verifyTenantMismatchAndIfMatch(t *testing.T, mux *http.ServeMux) {
 
 func doMuxReq(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	middlewaretest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 

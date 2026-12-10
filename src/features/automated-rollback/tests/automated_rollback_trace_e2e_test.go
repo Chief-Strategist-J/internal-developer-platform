@@ -14,10 +14,13 @@ package tests
 import (
 	"bytes"
 	"context"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -69,7 +72,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	req.Header.Set("Idempotency-Key", "rb-trace-e2e-1")
 	req.Header.Set("Traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
 	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
+	middlewaretest.As(wrapped).ServeHTTP(rr, req)
 	require.Equal(t, http.StatusAccepted, rr.Code)
 	require.Equal(t, traceID, rr.Header().Get("X-Trace-Id"))
 
@@ -110,7 +113,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	req2.Header.Set("Idempotency-Key", "rb-trace-e2e-2")
 	req2.Header.Set("Traceparent", "00-"+errTraceID+"-00f067aa0ba902b7-01")
 	rr2 := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr2, req2)
+	middlewaretest.As(wrapped).ServeHTTP(rr2, req2)
 	require.Equal(t, http.StatusUnprocessableEntity, rr2.Code)
 	require.Equal(t, errTraceID, rr2.Header().Get("X-Trace-Id"))
 
@@ -157,14 +160,14 @@ func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
 	wrapped := observability.IngressTelemetryMiddleware(mux)
 
 	traceID := "7bf92f3577b34da6a3ce929d0e0e4739"
-	body := `{"serviceName":"payments-pg-trace","rolloutId":"roll-pg-1","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"db trace verify"}`
+	body := `{"serviceName":"payments-pg-trace","rolloutId":"roll-pg-` + strconv.FormatInt(time.Now().UnixNano(), 10) + `","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"db trace verify"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/automated-rollback/rollbacks", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-Id", "t-pg-trace")
 	req.Header.Set("Idempotency-Key", "rb-pg-trace-1")
 	req.Header.Set("Traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
 	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
+	middlewaretest.As(wrapped).ServeHTTP(rr, req)
 	require.Equal(t, http.StatusAccepted, rr.Code)
 
 	required := map[string]bool{
