@@ -40,19 +40,17 @@ Enable any developer to go from **application code + `Dockerfile`** (see `exampl
 > **Correction (`2026-12-09`)**: `automated-rollback` and `environment-management` are both constructed in `src/main.go` (`buildRollbackCostAndEnvModules`). `automated-rollback` was previously shown as `[PENDING]` and `environment-management` as `[DONE]`; both are now `[PARTIAL]` (see the Feature Module Status section).
 
 ```mermaid
-flowchart TB
-    Dev["Developer<br/>(examples/demo-service + Dockerfile)"] -->|"UI / REST"| Portal["developer-portal & service-catalog [DONE]"]
+flowchart TD
+    Dev["Developer (examples/demo-service + Dockerfile)"] -->|"UI / REST"| Portal["developer-portal & service-catalog [DONE]"]
     Portal -->|"POST /api/v1/deployments"| Orch["deployment-orchestrator [DONE]"]
 
     subgraph L0["Layer 0: Auth & Context (Sync)"]
-        direction LR
         rbac["role-based-access-control [DONE]"]
         regime["platform-regime [DONE]"]
         id_int["identity-integration [DONE]"]
     end
 
     subgraph L1["Layer 1: Pre-Deploy Gates (Sync Parallel)"]
-        direction LR
         imgsec["image-security [DONE]"]
         pac["policy-as-code [DONE]"]
         dr["disaster-recovery [DONE]"]
@@ -62,7 +60,6 @@ flowchart TB
     end
 
     subgraph L2["Layer 2: Provision & Rollout (Sync)"]
-        direction LR
         k8s["LiveKubernetesRolloutAdapter (client-go) [DONE]"]
         envm["environment-management [PARTIAL]"]
         ssp["self-service-provisioning [DONE]"]
@@ -72,13 +69,11 @@ flowchart TB
         iac["infrastructure-as-code [PENDING]"]
     end
 
-    subgraph L3["Layer 3: Recovery (Partial: API-triggered abort, freeze gate bridged)"]
-        direction LR
+    subgraph L3["Layer 3: Recovery (API-Triggered Abort & Freeze Gate)"]
         arb["automated-rollback [PARTIAL]"]
     end
 
     subgraph L4["Layer 4: Day-2, Observability & Governance"]
-        direction LR
         auto["autoscaling [DONE]"]
         cost["cost-allocation [DONE]"]
         logs["centralized-logs [PENDING]"]
@@ -89,10 +84,11 @@ flowchart TB
         audit["platform-audit-trail [PENDING]"]
     end
 
-    Orch --> L0 --> L1
+    Orch --> L0
+    L0 --> L1
     L1 -->|"Fail"| Reject["Block + Actionable Error (403/503)"]
-    L1 -->|"Pass"| k8s --> L2
-    L2 -->|"Unhealthy"| arb
+    L1 -->|"Pass"| L2
+    L2 -->|"Unhealthy"| L3
     L2 -->|"Healthy (Live Service URL)"| Ready["READY + run_id"]
     Ready --> L4
     L4 -.->|"Status & Stage Telemetry"| Portal
@@ -100,9 +96,9 @@ flowchart TB
     classDef done fill:#14532d,stroke:#22c55e,color:#f0fdf4
     classDef pending fill:#78350f,stroke:#f59e0b,color:#fffbeb
     classDef partial fill:#1e3a8a,stroke:#60a5fa,color:#eff6ff
-    class Portal,Orch,rbac,regime,imgsec,pac,dr,hc,k8s,ssp,kwp,gitops,depstrat,auto,cost done
+    class Portal,Orch,rbac,regime,id_int,imgsec,pac,dr,hc,k8s,ssp,kwp,gitops,depstrat,auto,cost done
     class envm,arb partial
-    class id_int,tmpl,sec,iac,logs,metrics,trace,slo,inc,audit pending
+    class tmpl,sec,iac,logs,metrics,trace,slo,inc,audit pending
 ```
 
 ---
