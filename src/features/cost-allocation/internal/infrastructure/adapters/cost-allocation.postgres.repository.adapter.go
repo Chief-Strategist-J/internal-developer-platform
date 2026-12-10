@@ -169,6 +169,43 @@ func (a *PostgresRepositoryAdapter) classifyMissingUpdate(ctx context.Context, r
 	return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "state changed concurrently"}
 }
 
+func (a *PostgresRepositoryAdapter) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
+	return observability.RunTracedClient(ctx, "cost_allocation.postgres.list_published_lines", func(ctx context.Context) ([]contracts.StatementLine, error) {
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantCost, tenantID); err != nil {
+			return nil, mapToPortError(err)
+		}
+		rows, err := tx.QueryContext(ctx, queries.FlowSelectPublishedStatementLinesByTenant, tenantID)
+		if err != nil {
+			return nil, mapToPortError(err)
+		}
+		defer func() { _ = rows.Close() }()
+		lines, err := mapRowsToLines(rows)
+		return lines, mapToPortError(err)
+	})
+}
+
+func mapRowsToLines(rows *sql.Rows) ([]contracts.StatementLine, error) {
+	lines := []contracts.StatementLine{}
+	for rows.Next() {
+		var line contracts.StatementLine
+		var sources []byte
+		if err := rows.Scan(&line.Kind, &line.TenantID, &line.ServiceID, &line.CostCenter, &line.InvoiceMonth,
+			&line.UsageMonth, &line.CostType, &line.NetMinor, &line.Currency, &sources); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(sources, &line.SourceLineIDs); err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	return lines, rows.Err()
+}
+
 func (a *PostgresRepositoryAdapter) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
 	return observability.RunTracedClient(ctx, "cost_allocation.postgres.resolve_billing_account", func(ctx context.Context) (string, error) {
 		tx, err := a.db.BeginTx(ctx, nil)

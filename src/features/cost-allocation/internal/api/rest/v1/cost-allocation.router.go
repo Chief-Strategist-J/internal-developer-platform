@@ -49,9 +49,14 @@ func (r *CostAllocationRouter) RegisterRoutes(mux *http.ServeMux) {
 	create := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCostAllocationRuns, r.handler.HandleCreateRun))
 	read := r.guard(authz.ActionRead, r.handler.HandleRunSubresource)
 	write := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCostAllocationRunsPrefix, r.handler.HandleRunSubresource))
+	list := r.guard(authz.ActionRead, r.handler.HandleListLines)
 	mux.HandleFunc(constants.EndpointCostAllocationRuns, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			list(w, req)
+			return
+		}
 		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 			return
 		}
 		create(w, req)
@@ -68,6 +73,7 @@ func (r *CostAllocationRouter) RegisterRoutes(mux *http.ServeMux) {
 func (r *CostAllocationRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleCreateRun)},
+		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleListLines)},
 		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRunsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleRunSubresource)},
 	}
 }

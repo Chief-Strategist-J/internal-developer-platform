@@ -80,6 +80,18 @@ func (m *MemoryRepositoryAdapter) GetExecution(_ context.Context, tenantID, exec
 	return &copied, nil
 }
 
+func (m *MemoryRepositoryAdapter) ListExecutions(_ context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []contracts.RolloutExecution{}
+	for _, exec := range m.executions {
+		if exec.TenantID == tenantID {
+			out = append(out, exec)
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryRepositoryAdapter) GetActiveExecutionForWorkload(_ context.Context, tenantID, workloadID string) (*contracts.RolloutExecution, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

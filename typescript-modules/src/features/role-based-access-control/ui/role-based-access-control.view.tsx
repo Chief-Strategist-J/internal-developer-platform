@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Alert, Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
 
@@ -31,172 +32,95 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
     await controller.evaluateAccess(evalResource, evalAction);
   };
 
-  return (
-    <section className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-        <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Access Control & Identity Context</h2>
-        <span className={`badge ${state.token ? "badge-production" : "badge-experimental"}`}>
-          {state.token ? "Authenticated" : "Unauthenticated"}
-        </span>
-      </div>
-
-      {!state.token ? (
-        <form onSubmit={handleLogin} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 160px auto", gap: "12px", alignItems: "center" }}>
-          <input
-            type="text"
-            placeholder="Subject ID"
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          />
-          <input
-            type="text"
-            placeholder="Tenant ID"
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          />
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          >
-            <option value="Developer">Developer</option>
-            <option value="PlatformAdmin">PlatformAdmin</option>
-            <option value="Viewer">Viewer</option>
-          </select>
-          <button type="submit" className="btn-primary" style={{ padding: "8px 20px" }}>
-            Issue Token
-          </button>
+  if (!state.token) {
+    return (
+      <Paper withBorder p="md">
+        <Group justify="space-between" mb="sm">
+          <Title order={4}>Sign in</Title>
+          <Badge variant="dot" color="gray">Not signed in</Badge>
+        </Group>
+        <form onSubmit={handleLogin}>
+          <SimpleGrid cols={{ base: 1, md: 3 }}>
+            <TextInput label="Subject ID" value={subjectId} onChange={(e) => setSubjectId(e.currentTarget.value)} required />
+            <TextInput label="Tenant ID" value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} required />
+            <Select label="Role" data={["Developer", "PlatformAdmin", "Viewer"]} value={role} onChange={(v) => setRole(v ?? "Developer")} allowDeselect={false} />
+          </SimpleGrid>
+          <Button type="submit" mt="md">Issue token</Button>
         </form>
-      ) : (
-        <div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "20px" }}>
-            <div>
-              <div style={{ fontSize: "12px", color: "var(--text-secondary)", textTransform: "uppercase" }}>Subject ID</div>
-              <div className="font-mono" style={{ fontSize: "14px", marginTop: "4px" }}>{state.identity?.subjectId}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: "12px", color: "var(--text-secondary)", textTransform: "uppercase" }}>Tenant ID</div>
-              <div style={{ fontSize: "14px", marginTop: "4px" }}>{state.identity?.tenantId}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: "12px", color: "var(--text-secondary)", textTransform: "uppercase" }}>Assigned Roles</div>
-              <div style={{ marginTop: "4px" }}>
-                {state.identity?.roles.map(r => (
-                  <span key={r} className="badge badge-staging" style={{ marginRight: "4px" }}>{r}</span>
-                ))}
-              </div>
-            </div>
-          </div>
+      </Paper>
+    );
+  }
 
-          <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "16px", marginTop: "16px" }}>
-            <h3 style={{ fontSize: "14px", marginBottom: "12px", fontWeight: 600 }}>Policy Decision Point (PDP) Evaluator</h3>
-            <form onSubmit={handleEvaluate} style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-              <select
-                value={evalResource}
-                onChange={(e) => setEvalResource(e.target.value)}
-                style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-              >
-                <option value="service-catalog">service-catalog</option>
-                <option value="infrastructure">infrastructure</option>
-                <option value="*">all (*)</option>
-              </select>
-              <select
-                value={evalAction}
-                onChange={(e) => setEvalAction(e.target.value)}
-                style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-              >
-                <option value="read">read</option>
-                <option value="write">write</option>
-                <option value="admin">admin</option>
-              </select>
-              <button type="submit" className="btn-primary">
-                Evaluate Permission
-              </button>
-            </form>
+  return (
+    <Stack>
+      <Paper withBorder p="md">
+        <Group justify="space-between" mb="sm">
+          <Title order={4}>Your identity</Title>
+          <Badge variant="dot" color="green">Signed in</Badge>
+        </Group>
+        <SimpleGrid cols={{ base: 1, md: 3 }}>
+          <div><Text size="xs" c="dimmed">Subject ID</Text><Text size="sm">{state.identity?.subjectId}</Text></div>
+          <div><Text size="xs" c="dimmed">Tenant ID</Text><Text size="sm">{state.identity?.tenantId}</Text></div>
+          <div><Text size="xs" c="dimmed">Roles</Text><Group gap={4}>{state.identity?.roles.map((r) => <Badge key={r} variant="light">{r}</Badge>)}</Group></div>
+        </SimpleGrid>
+      </Paper>
 
-            {state.lastEvaluation && (
-              <div style={{
-                marginTop: "12px",
-                padding: "10px 16px",
-                borderRadius: "4px",
-                background: state.lastEvaluation.granted ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
-                border: `1px solid ${state.lastEvaluation.granted ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
-                color: state.lastEvaluation.granted ? "var(--color-success)" : "var(--color-danger)"
-              }}>
-                <strong>Decision: {state.lastEvaluation.granted ? "GRANTED" : "DENIED"}</strong> — {state.lastEvaluation.reason}
-              </div>
-            )}
-          </div>
+      <Paper withBorder p="md">
+        <Title order={4} mb="sm">Check a permission</Title>
+        <form onSubmit={handleEvaluate}>
+          <Group align="flex-end">
+            <Select label="Resource" data={[{ value: "service-catalog", label: "service-catalog" }, { value: "infrastructure", label: "infrastructure" }, { value: "*", label: "all (*)" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
+            <Select label="Action" data={["read", "write", "admin"]} value={evalAction} onChange={(v) => setEvalAction(v ?? "read")} allowDeselect={false} />
+            <Button type="submit">Check</Button>
+          </Group>
+        </form>
+        {state.lastEvaluation && (
+          <Alert mt="sm" color={state.lastEvaluation.granted ? "green" : "red"} title={state.lastEvaluation.granted ? "Granted" : "Denied"}>
+            {state.lastEvaluation.reason}
+          </Alert>
+        )}
+      </Paper>
 
-          <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "16px", marginTop: "16px" }}>
-            <h3 style={{ fontSize: "14px", marginBottom: "12px", fontWeight: 600 }}>JIT Elevation & Governance</h3>
-            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => controller.requestJITAccess({
-                  tenantId: state.identity?.tenantId ?? tenantId,
-                  subjectId: state.identity?.subjectId ?? subjectId,
-                  targetNamespace: "prod-core",
-                  role: "PlatformAdmin",
-                  reason: "incident break-glass elevation",
-                  durationSeconds: 1800,
-                  approverRole: "PlatformAdmin",
-                  idempotencyKey: `jit-${Date.now()}`
-                })}
-              >
-                Request JIT Grant
-              </button>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => controller.validateRoleHierarchy({ PlatformAdmin: ["Developer"], Developer: ["Viewer"] })}
-              >
-                Validate Role DAG
-              </button>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => controller.analyzeLeastPrivilege({
-                  roles: { Developer: [{ resource: "service-catalog", action: "read" }] },
-                  usage: [],
-                  staleWindowHours: 24
-                })}
-              >
-                Analyze Least Privilege
-              </button>
-            </div>
-            {state.activeGrants.length > 0 && (
-              <ul style={{ marginTop: "12px", paddingLeft: "16px" }}>
-                {state.activeGrants.map((grant) => (
-                  <li key={grant.id} style={{ marginBottom: "6px" }}>
-                    <span>{grant.role} ({grant.targetNamespace}) — {grant.status}</span>
-                    <button
-                      type="button"
-                      style={{ marginLeft: "10px" }}
-                      onClick={() => controller.revokeJITAccess(grant.id)}
-                    >
-                      Revoke
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {state.hierarchyValid !== null && (
-              <div style={{ marginTop: "8px", fontSize: "13px" }}>
-                Role Hierarchy DAG: {state.hierarchyValid ? "Valid" : "Invalid"}
-              </div>
-            )}
-            {state.leastPrivilegeReport && (
-              <div style={{ marginTop: "8px", fontSize: "13px" }}>
-                Least Privilege Findings: {state.leastPrivilegeReport.findings.length}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </section>
+      <Paper withBorder p="md">
+        <Title order={4} mb="sm">Temporary access and governance</Title>
+        <Group>
+          <Button
+            onClick={() => void controller.requestJITAccess({
+              tenantId: state.identity?.tenantId ?? tenantId,
+              subjectId: state.identity?.subjectId ?? subjectId,
+              targetNamespace: "prod-core",
+              role: "PlatformAdmin",
+              reason: "incident break-glass elevation",
+              durationSeconds: 1800,
+              approverRole: "PlatformAdmin",
+              idempotencyKey: `jit-${Date.now()}`
+            })}
+          >
+            Request temporary grant
+          </Button>
+          <Button variant="default" onClick={() => void controller.validateRoleHierarchy({ PlatformAdmin: ["Developer"], Developer: ["Viewer"] })}>
+            Validate role hierarchy
+          </Button>
+          <Button
+            variant="default"
+            onClick={() => void controller.analyzeLeastPrivilege({
+              roles: { Developer: [{ resource: "service-catalog", action: "read" }] },
+              usage: [],
+              staleWindowHours: 24
+            })}
+          >
+            Analyze least privilege
+          </Button>
+        </Group>
+        {state.activeGrants.map((grant) => (
+          <Group key={grant.id} mt="sm" justify="space-between">
+            <Text size="sm">{grant.role} ({grant.targetNamespace}) — {grant.status}</Text>
+            <Button variant="subtle" color="red" onClick={() => void controller.revokeJITAccess(grant.id)}>Revoke</Button>
+          </Group>
+        ))}
+        {state.hierarchyValid !== null && <Text size="sm" mt="sm">Role hierarchy: {state.hierarchyValid ? "valid" : "invalid"}</Text>}
+        {state.leastPrivilegeReport && <Text size="sm" mt="sm">Least privilege findings: {state.leastPrivilegeReport.findings.length}</Text>}
+      </Paper>
+    </Stack>
   );
 }

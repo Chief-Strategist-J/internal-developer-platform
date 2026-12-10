@@ -11,7 +11,7 @@ import { AutomatedRollbackViewComponent } from "../features/automated-rollback/i
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
-import { buildFlow, FeatureDef, FEATURES } from "./flows";
+import { settingSpecs, FeatureDef, FEATURES } from "./flows";
 import { FEATURE_SOURCES } from "./sources";
 import { MasterDataPage } from "./master-data";
 import { FeatureStatus } from "./feature-status";
@@ -20,7 +20,17 @@ import type { DataSource } from "../shared/ui/live-data";
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
 const NO_SOURCES: readonly DataSource[] = [];
-const NAV = [{ id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false }, ...FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) })), { id: MASTER, name: "Master data", category: "Administration", planned: false }];
+// shortcut: the sign-in is kept in localStorage; move it to an HttpOnly cookie when real company login replaces dev-login.
+const SESSION = "idp-session";
+const RENEW_EARLY_MS = 60_000;
+const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
+// Release order: deploy, choose how to release, keep it in sync, and roll back if it goes wrong.
+const NAV = [
+  ...LISTED.filter((f) => f.category === "Delivery"),
+  { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
+  ...LISTED.filter((f) => f.category !== "Delivery"),
+  { id: MASTER, name: "Master data", category: "Administration", planned: false }
+];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
 const LINKS: ReadonlyArray<[string, string]> = [["Grafana", "http://localhost:3000"], ["Argo CD", "https://127.0.0.1:8085"], ["API health", "http://localhost:8080/healthz"]];
 
@@ -44,25 +54,23 @@ function observe<T extends object>(controller: T, methods: Array<keyof T>, done:
 }
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
-  const [tab, setTab] = useState("status");
+  const [tab, setTab] = useState("flow");
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const { nodes, steps, specs } = useMemo(() => buildFlow(def), [def]);
+  const specs = useMemo(() => settingSpecs(def), [def]);
   // shortcut: kept in this browser only, switch to the feature's settings API once it has one.
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
   const stored = { version: 0, settings: Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, { value, source: "tenant" as const }])) };
   return (
     <FeaturePage
       featureId={def.id}
+      token={token}
+      history={<LiveData sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} onSignIn={onSignIn} />}
       status={<FeatureStatus name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={Boolean(consoleView)} goTo={setTab} onSignIn={onSignIn} />}
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
-      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "backend planned" : "backend ready"}</Badge>}
-      nodes={nodes}
-      steps={steps}
-      nodeData={() => <LiveData sources={FEATURE_SOURCES[def.id] ?? []} token={token} onSignIn={onSignIn} />}
+      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "coming soon" : "available"}</Badge>}
       specs={specs}
-      settingValue={(key) => String(saved[key] ?? specs.find((s) => s.key === key)?.fallback ?? "")}
       settings={<SettingsPanel specs={specs} live={stored} note="Saved in this browser only: this feature has no settings API yet, so the platform does not use these values." onSave={async (changes) => { setSaved({ ...saved, ...(changes as typeof saved) }); setNotice({ ok: true, text: "Saved in this browser." }); return true; }} />}
       notice={notice}
       {...(consoleView ? { extraTabs: [{ id: "console", label: "Console", content: consoleView }] } : {})}
@@ -74,9 +82,10 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
 
 export default function DeveloperPortalPage() {
   const [, setTick] = useState(0);
-  const [selected, setSelected] = useState(ROLLBACK);
+  const [selected, setSelected] = useState(NAV[0]!.id);
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
+  const [expires, setExpires] = useState(0);
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
   const backendUrl = process.env["NEXT_PUBLIC_BACKEND_URL"] || "";
@@ -106,12 +115,37 @@ export default function DeveloperPortalPage() {
   // One click in local development; without the dev secret, fall back to the Access page form.
   const signIn = async () => {
     const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
-    const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string } } : null;
+    const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
     const issued = body?.data?.accessToken ?? body?.data?.token;
-    if (!issued) { go("role-based-access-control"); return; }
+    if (!issued) { signOut(); go("role-based-access-control"); return; }
+    const until = Date.now() + (body?.data?.expiresIn ?? 3600) * 1000;
+    window.localStorage.setItem(SESSION, JSON.stringify({ token: issued, until }));
+    keep(issued, until);
+  };
+  const keep = (issued: string, until: number) => {
     apps.rbacState.token = issued;
+    setExpires(until);
     setTick((t) => t + 1);
   };
+  const signOut = () => {
+    window.localStorage.removeItem(SESSION);
+    apps.rbacState.token = null;
+    setExpires(0);
+    setTick((t) => t + 1);
+  };
+  // Stay signed in across reloads, and renew shortly before the sign-in runs out.
+  useEffect(() => {
+    const saved = window.localStorage.getItem(SESSION);
+    if (!saved) return;
+    const { token: issued, until } = JSON.parse(saved) as { token: string; until: number };
+    if (until - RENEW_EARLY_MS > Date.now()) keep(issued, until);
+    else void signIn();
+  }, [apps]);
+  useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
+    return () => clearTimeout(timer);
+  }, [expires]);
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
@@ -132,7 +166,7 @@ export default function DeveloperPortalPage() {
           <Group wrap="nowrap">
             <Group visibleFrom="md">{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
             {token
-              ? <Button variant="default" onClick={() => { apps.rbacState.token = null; setTick((t) => t + 1); }}>Sign out</Button>
+              ? <Button variant="default" onClick={signOut}>Sign out</Button>
               : <Button onClick={() => void signIn()}>Sign in</Button>}
             <ActionIcon variant="default" size="md" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
               {scheme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}

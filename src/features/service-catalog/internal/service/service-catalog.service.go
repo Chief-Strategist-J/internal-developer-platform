@@ -56,6 +56,15 @@ func (s *ServiceCatalogService) RegisterService(ctx context.Context, input catal
 	}, attribute.String("tenant_id", input.TenantID), attribute.String("service_id", input.ID))
 }
 
+func (s *ServiceCatalogService) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
+	return observability.RunTraced(ctx, "service_catalog.service.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+		if tenantID == "" {
+			return nil, errors.NewValidationError("tenantId is required")
+		}
+		return s.repo.ListServices(ctx, tenantID)
+	}, attribute.String("tenant_id", tenantID))
+}
+
 func (s *ServiceCatalogService) GetService(ctx context.Context, tenantID string, id string) (*catalogContracts.ServiceDescriptor, error) {
 	return observability.RunTraced(ctx, "service_catalog.service.get", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
 		if tenantID == "" || id == "" {

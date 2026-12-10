@@ -1,0 +1,123 @@
+{
+  "deployment-orchestrator": [
+    { "goal": "Release your application", "steps": [
+      ["Fill in what you want to release, then press Submit. Safety checks run on their own.", "/api/v1/deployments"],
+      ["SUCCEEDED means your new version is live.", "status"]
+    ] }
+  ],
+  "automated-rollback": [
+    { "goal": "Undo a bad release (roll back)", "steps": [
+      ["Say what is broken and which version to go back to, then press Roll back.", "trigger"],
+      ["ROLLED_BACK means your users have the old version again.", "activity"]
+    ] }
+  ],
+  "deployment-strategies": [
+    { "goal": "Release to a few users first", "steps": [
+      ["Choose the application and the new version, then press Submit.", "/api/v1/deployment-strategies/rollouts"],
+      ["Follow the progress until everyone has the new version.", "status"]
+    ] }
+  ],
+  "gitops-reconciliation": [
+    { "goal": "Update an application to the approved version", "steps": [
+      ["Choose the application and version, then press Submit. Tick \"Practice only\" to try it safely first.", "/api/v1/reconciliations"],
+      ["Check that it finished.", "status"]
+    ] }
+  ],
+  "environment-management": [
+    { "goal": "Create a new environment", "steps": [
+      ["Preview it first. Nothing is changed.", "/v1/environments:plan"],
+      ["Happy with the preview? Create it.", "/v1/environments"],
+      ["Check that it is ready.", "status"]
+    ] },
+    { "goal": "Move a version from testing to live", "steps": [
+      ["Ask to move the version.", "/v1/environments/{env_uid}/promotions"],
+      ["Another person approves it.", "/v1/promotions/{id}:approve"],
+      ["Release it.", "/v1/promotions/{id}:rollout"]
+    ] },
+    { "goal": "Connect two environments", "steps": [
+      ["Ask for the connection.", "/v1/flows"],
+      ["Another person approves it.", "/v1/flows/{id}:approve"]
+    ] },
+    { "goal": "Shut down an environment", "steps": [
+      ["Shut it down. This cannot be undone.", "/v1/environments/{env_uid}:retire"]
+    ] }
+  ],
+  "disaster-recovery": [
+    { "goal": "Get ready before anything goes wrong", "steps": [
+      ["Create a recovery plan.", "/api/v1/dr/plans"],
+      ["Check that the plan would work today.", "/api/v1/dr/plans/{plan}:checkReadiness"],
+      ["Practise it.", "/api/v1/dr/drills"]
+    ] },
+    { "goal": "The main site is down", "steps": [
+      ["Report the emergency.", "/api/v1/dr/incidents:declare"],
+      ["A second person confirms it.", "/api/v1/dr/incidents/{incident}:approve"],
+      ["Switch to the backup site.", "/api/v1/dr/failovers"],
+      ["Approve the switch.", "/api/v1/dr/failovers/{op}:approve"],
+      ["When the main site works again, move back.", "/api/v1/dr/failbacks"]
+    ] },
+    { "goal": "Get lost data back", "steps": [
+      ["Choose the saved copy to restore.", "/api/v1/dr/restores"]
+    ] }
+  ],
+  "role-based-access-control": [
+    { "goal": "Give a person access", "steps": [
+      ["Choose the person and their role.", "/api/v1/auth/bindings"]
+    ] },
+    { "goal": "Get extra access for a short time", "steps": [
+      ["Say what you need and why.", "/api/v1/auth/jit/grants"],
+      ["When you are finished, end the access.", "/api/v1/auth/jit/grants/{id}/revoke"]
+    ] },
+    { "goal": "Block an account that may be unsafe", "steps": [
+      ["Sign the person out everywhere.", "/api/v1/auth/revoke"]
+    ] }
+  ],
+  "cost-allocation": [
+    { "goal": "See what each team spent this month", "steps": [
+      ["Work out the costs.", "/api/v1/cost-allocation/runs"],
+      ["Double-check the numbers.", "/api/v1/cost-allocation/runs/{id}:replay"],
+      ["Publish the report. It cannot be changed afterwards.", "/api/v1/cost-allocation/runs/{id}:publish"],
+      ["Read the report.", "status"]
+    ] }
+  ],
+  "service-catalog": [
+    { "goal": "Add your application to the directory", "steps": [
+      ["Tell us its name and who looks after it.", "/api/v1/services"],
+      ["Find it in the list.", "status"]
+    ] }
+  ],
+  "kubernetes-workload-provisioning": [
+    { "goal": "Start running your application", "steps": [
+      ["Say which version to run and how big it should be.", "/api/v1/workloads"],
+      ["Check that it is running.", "status"]
+    ] }
+  ],
+  "self-service-provisioning": [
+    { "goal": "Get a new server group", "steps": [
+      ["Choose a name and location.", "/api/v1/clusters"],
+      ["Check that it is ready.", "status"]
+    ] }
+  ],
+  "policy-as-code": [
+    { "goal": "Skip a rule that is blocking you", "steps": [
+      ["Ask for an exception.", "/api/v1/policies/{id}/exceptions"]
+    ] },
+    { "goal": "Close a broken-rule report", "steps": [
+      ["After fixing the problem, mark it as fixed.", "/api/v1/policies/{id}/violations/{violationId}/resolve"]
+    ] }
+  ],
+  "identity-integration": [
+    { "goal": "Let people sign in with your company login", "steps": [
+      ["Connect your sign-in provider.", "/api/v1/identity/issuers"]
+    ] }
+  ],
+  "platform-regime": [
+    { "goal": "Set your company's compliance rules", "steps": [
+      ["Choose where data lives and how long records are kept.", "/api/v1/regimes"]
+    ] }
+  ],
+  "autoscaling": [
+    { "goal": "Check a scaling plan is safe", "steps": [
+      ["Paste the plan and submit it.", "/api/v1/autoscaling/plans:evaluate"]
+    ] }
+  ]
+}

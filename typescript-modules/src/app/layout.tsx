@@ -1,5 +1,4 @@
 import "@mantine/core/styles.css";
-import "@xyflow/react/dist/style.css";
 import "../shared/theme/globals.css";
 import type { Metadata } from "next";
 import React from "react";
