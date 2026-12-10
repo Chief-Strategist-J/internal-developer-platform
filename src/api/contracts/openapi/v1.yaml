@@ -5971,16 +5971,27 @@ paths:
     post:
       summary: Check whether a rollback is safe before deploying
       operationId: evaluateRollbackPreflight
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -5999,20 +6010,75 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                targetSha:
+                  type: string
+                firstDeploy:
+                  type: boolean
+                approvedByRole:
+                  type: string
+                approvalRequestedAt:
+                  type: string
+                  format: date-time
+                hasContractMigration:
+                  type: boolean
+                removesStableConfigKeys:
+                  type: boolean
+                allCanaryStepsHaveAnalysis:
+                  type: boolean
+                stableHealthy:
+                  type: boolean
+              required:
+              - serviceName
+              - targetSha
   /api/v1/automated-rollback/signals:evaluate:
     post:
       summary: Evaluate health signals for a deployment
       operationId: evaluateRollbackSignals
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6031,6 +6097,77 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                rolloutId:
+                  type: string
+                canarySha:
+                  type: string
+                stableSha:
+                  type: string
+                sampleSize:
+                  type: integer
+                canaryErrorRatio:
+                  type: number
+                  minimum: 0
+                stableErrorRatio:
+                  type: number
+                  minimum: 0
+                canaryP99Ms:
+                  type: number
+                  minimum: 0
+                stableP99Ms:
+                  type: number
+                  minimum: 0
+                podUnhealthy:
+                  type: boolean
+                signalErrored:
+                  type: boolean
+                consecutiveErrors:
+                  type: integer
+                syntheticProbesConfigured:
+                  type: boolean
+                dependency:
+                  type: string
+                canarySaturation:
+                  type: number
+                  minimum: 0
+                saturationObserved:
+                  type: boolean
+                saturationErrored:
+                  type: boolean
+                sloSegments:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                soakElapsedSeconds:
+                  type: integer
+              required:
+              - serviceName
+              - rolloutId
   /api/v1/automated-rollback/rollbacks:
     get:
       summary: List rollbacks
@@ -6066,16 +6203,27 @@ paths:
     post:
       summary: Start a rollback
       operationId: triggerRollback
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Success
+        '202':
+          description: Accepted; the work continues asynchronously
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6094,11 +6242,64 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                rolloutId:
+                  type: string
+                abortedSha:
+                  type: string
+                targetSha:
+                  type: string
+                mode:
+                  type: string
+                reason:
+                  type: string
+                revisionsBehind:
+                  type: integer
+                newWritesReadableByOldVersion:
+                  type: boolean
+                quarantinePod:
+                  type: boolean
+                heapDumpApprovedBy:
+                  type: string
+                featureFlags:
+                  type: array
+                  items:
+                    type: string
+              required:
+              - serviceName
+              - rolloutId
+              - abortedSha
+              - targetSha
+              - mode
+              - reason
   /api/v1/automated-rollback/rollbacks/{publicId}:
     get:
       summary: Get one rollback
       operationId: getRollback
-      description: Request and response fields are not described yet.
+      description: Response fields are not described yet.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6113,6 +6314,16 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6135,7 +6346,7 @@ paths:
     post:
       summary: Bring Git back in line after a rollback
       operationId: reconcileRollbackGit
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6147,9 +6358,26 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6168,11 +6396,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revertPrUrl:
+                  type: string
+                mergedSha:
+                  type: string
+                argocdSyncedSha:
+                  type: string
+                rolloutHealthy:
+                  type: boolean
+              required:
+              - revertPrUrl
+              - mergedSha
+              - argocdSyncedSha
   /api/v1/automated-rollback/freezes/{serviceName}/breaker:reset:
     post:
       summary: Lift the rollback freeze on a service
       operationId: resetRollbackBreaker
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6184,9 +6456,26 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6205,11 +6494,50 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                approvedBy:
+                  type: string
+                rootCause:
+                  type: string
+              required:
+              - approvedBy
+              - rootCause
   /api/v1/automated-rollback/settings:
     get:
       summary: Get rollback settings
       operationId: getRollbackSettings
-      description: Request and response fields are not described yet.
+      description: Response fields are not described yet.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6219,6 +6547,16 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6240,16 +6578,33 @@ paths:
     put:
       summary: Replace rollback settings
       operationId: replaceRollbackSettings
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6268,19 +6623,73 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+              required:
+              - settings
     patch:
       summary: Change rollback settings
       operationId: updateRollbackSettings
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6299,6 +6708,43 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+              required:
+              - settings
   /api/v1/iac/modules:
     get:
       summary: List infrastructure modules
@@ -6377,16 +6823,27 @@ paths:
     post:
       summary: Preview what a request would change
       operationId: previewIacPlan
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6405,20 +6862,72 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                cloud:
+                  type: string
+                env:
+                  type: string
+                module:
+                  type: string
+                version:
+                  type: string
+                inputs:
+                  type: object
+                  additionalProperties: true
+              required:
+              - cloud
+              - env
+              - module
+              - version
   /api/v1/iac/requests:
     post:
       summary: Request infrastructure
       operationId: createIacRun
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Success
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6437,6 +6946,42 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                cloud:
+                  type: string
+                env:
+                  type: string
+                module:
+                  type: string
+                version:
+                  type: string
+                inputs:
+                  type: object
+                  additionalProperties: true
+              required:
+              - cloud
+              - env
+              - module
+              - version
   /api/v1/iac/runs:
     get:
       summary: List infrastructure runs
@@ -6473,7 +7018,7 @@ paths:
     get:
       summary: Get one run
       operationId: getIacRun
-      description: Request and response fields are not described yet.
+      description: Response fields are not described yet.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6488,6 +7033,16 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6510,7 +7065,7 @@ paths:
     post:
       summary: Approve a run
       operationId: approveIacRun
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6522,9 +7077,20 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6543,11 +7109,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                planHash:
+                  type: string
+              required:
+              - planHash
   /api/v1/iac/runs/{runId}:cancel:
     post:
       summary: Cancel a run
       operationId: cancelIacRun
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6559,9 +7149,20 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6580,11 +7181,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
   /api/v1/iac/runs/{runId}/events:
     get:
       summary: Follow a run as it happens
       operationId: streamIacRunEvents
-      description: Request and response fields are not described yet.
+      description: 'Server-sent events; each message is `event: run` with the run as JSON data.'
       parameters:
       - name: x-tenant-id
         in: header
@@ -6598,7 +7221,11 @@ paths:
           type: string
       responses:
         '200':
-          description: Success
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
         '400':
           description: Validation error
           content:
@@ -6653,7 +7280,7 @@ paths:
     patch:
       summary: Change a resource
       operationId: updateIacResource
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6665,9 +7292,31 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Success
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6686,10 +7335,48 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                inputs:
+                  type: object
+                  additionalProperties: true
+                  minProperties: 1
+              required:
+              - inputs
     delete:
       summary: Delete a resource
       operationId: deleteIacResource
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6701,9 +7388,31 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Success
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6722,6 +7431,40 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                retentionDecision:
+                  type: string
   /api/v1/iac/cost:
     get:
       summary: Get infrastructure cost
@@ -6790,7 +7533,7 @@ paths:
     post:
       summary: Accept a savings suggestion
       operationId: acceptIacSaving
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6802,9 +7545,25 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Success
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6819,6 +7578,18 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
           description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
           content:
             application/problem+json:
               schema:
@@ -6859,7 +7630,7 @@ paths:
     post:
       summary: Resolve a difference
       operationId: resolveIacDrift
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6871,9 +7642,20 @@ paths:
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6892,11 +7674,39 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - codify
+                  - revert
+                  - import
+              required:
+              - action
   /api/v1/iac/settings:
     get:
       summary: Get infrastructure settings
       operationId: getIacSettings
-      description: Request and response fields are not described yet.
+      description: Response fields are not described yet.
       parameters:
       - name: x-tenant-id
         in: header
@@ -6906,6 +7716,16 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6927,16 +7747,33 @@ paths:
     put:
       summary: Replace infrastructure settings
       operationId: replaceIacSettings
-      description: Request and response fields are not described yet.
+      description: Request fields and headers follow the handler's validation.
       parameters:
       - name: x-tenant-id
         in: header
         required: true
         schema:
           type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Validation error
           content:
@@ -6951,6 +7788,1510 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
           description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                budgetUsd:
+                  type: number
+                  minimum: 0
+                changeThresholdUsd:
+                  type: number
+                  minimum: 0
+              required:
+              - budgetUsd
+              - changeThresholdUsd
+  /api/v1/slo-management/slos:
+    get:
+      summary: List SLO definitions
+      description: Returns cursor-paginated SLO definitions scoped to the verified caller tenant.
+      operationId: listSLODefinitions
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SLO definitions returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Create an SLO definition
+      description: Creates a tenant-scoped SLO definition and validates PromQL queries, window bounds, and CRD target
+        format.
+      operationId: createSLODefinition
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - serviceName
+              - namespace
+              - ownerGroup
+              - name
+              - sliKind
+              - targetPpm
+              - windowDays
+              - goodEventsQuery
+              - totalEventsQuery
+              - minTrafficFloor
+              - minAbsoluteErrorCount
+              - freezeMode
+              - crdFamily
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                namespace:
+                  type: string
+                ownerGroup:
+                  type: string
+                name:
+                  type: string
+                sliKind:
+                  type: string
+                  enum:
+                  - AVAILABILITY
+                  - LATENCY
+                targetPpm:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 999999
+                windowDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                goodEventsQuery:
+                  type: string
+                totalEventsQuery:
+                  type: string
+                latencyThresholdMs:
+                  type: integer
+                minTrafficFloor:
+                  type: integer
+                  format: int64
+                minAbsoluteErrorCount:
+                  type: integer
+                  format: int64
+                freezeMode:
+                  type: string
+                  enum:
+                  - ENFORCE
+                  - AUDIT_ONLY
+                crdFamily:
+                  type: string
+                  enum:
+                  - SLOTH
+                  - PYRRA
+      responses:
+        '201':
+          description: SLO definition created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate SLO name
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:
+    get:
+      summary: Get an SLO definition by ID
+      description: Fetches a single SLO definition by internal or public ID for the verified caller tenant.
+      operationId: getSLODefinition
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SLO definition returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:lifecycle:
+    post:
+      summary: Transition SLO definition lifecycle state
+      description: Applies an optimistic-version-checked lifecycle transition (ACTIVE, FROZEN, RETIRED) to an SLO definition.
+      operationId: transitionSLOLifecycle
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - targetStatus
+              properties:
+                targetStatus:
+                  type: string
+                  enum:
+                  - ACTIVE
+                  - RETIRED
+                version:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: SLO lifecycle transitioned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal lifecycle state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:evaluate:
+    post:
+      summary: Evaluate SLI, error budget, multi-window burn rates, and freeze gate
+      description: Queries PromQL metrics, applies Case 01 low-volume suppression and P0-01 multi-window burn rules, updates
+        freeze state, and dispatches alerts.
+      operationId: evaluateSLO
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                windowBucket:
+                  type: string
+      responses:
+        '201':
+          description: SLO evaluation recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Prometheus or alert notifier unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:crd:
+    get:
+      summary: Export Sloth or Pyrra SLO CRD YAML manifest
+      description: Renders a declarative Sloth PrometheusServiceLevel or Pyrra ServiceLevelObjective manifest from the
+        SLO definition.
+      operationId: exportSLOCRD
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Rendered Sloth/Pyrra CRD manifest
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:
+    get:
+      summary: Check deployment error-budget gate (read-only)
+      description: Evaluates current service freeze and deployment exemptions without consuming any single-use override
+        token.
+      operationId: checkBudgetGate
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: serviceName
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: deploymentType
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - FEATURE
+          - RELIABILITY
+          - HOTFIX
+          - BUGFIX
+          - ROLLBACK
+      responses:
+        '200':
+          description: Budget gate decision returned without side effects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or freeze record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:enforce:
+    post:
+      summary: Enforce deployment error-budget gate and consume single-use override token if supplied
+      description: Enforces P1-02 error-budget feature freeze, atomically consuming a valid single-use override token
+        or returning 403 when blocked.
+      operationId: enforceBudgetGate
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - serviceName
+              - deploymentType
+              - deploymentId
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                deploymentType:
+                  type: string
+                  enum:
+                  - FEATURE
+                  - RELIABILITY
+                  - HOTFIX
+                  - BUGFIX
+                  - ROLLBACK
+                deploymentId:
+                  type: string
+                overrideToken:
+                  type: string
+      responses:
+        '200':
+          description: Deployment permitted by error budget gate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Deployment blocked by error budget exhaustion
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Override consumption conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides:
+    post:
+      summary: Issue a single-use VP/Director emergency freeze override token
+      description: Verifies SubjectContext VP/Director authority, stores a SHA-256 token digest, and returns the plaintext
+        override token once.
+      operationId: createFreezeOverride
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - sloId
+              - justification
+              - ttlSeconds
+              properties:
+                tenantId:
+                  type: string
+                sloId:
+                  type: string
+                justification:
+                  type: string
+                ttlSeconds:
+                  type: integer
+      responses:
+        '201':
+          description: Override token created and returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Principal lacks VP/Director override authority
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Active freeze or SLO not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Override TTL or policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides/{overrideId}:revoke:
+    post:
+      summary: Revoke an active freeze override
+      description: Revokes an active override token under optimistic version concurrency control.
+      operationId: revokeFreezeOverride
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: overrideId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                version:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: Override revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal override state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/scorecards:
+    get:
+      summary: List monthly executive reliability scorecards
+      description: Lists cursor-paginated monthly GREEN/RED reliability scorecards for the verified caller tenant.
+      operationId: listMonthlyScorecards
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Monthly scorecards returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Generate a monthly executive reliability scorecard
+      description: Computes Tier 4 monthly SLO compliance (GREEN vs RED requiring reliability sprint) and persists immutable
+        scorecard records.
+      operationId: generateMonthlyScorecard
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - periodMonth
+              properties:
+                tenantId:
+                  type: string
+                periodMonth:
+                  type: string
+                  pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        '201':
+          description: Monthly scorecard generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Scorecard period conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
           content:
             application/problem+json:
               schema:
