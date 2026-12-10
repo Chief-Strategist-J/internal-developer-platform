@@ -1,0 +1,13 @@
+feature: automated-rollback
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/automated-rollback/rollbacks
+  - /api/v1/automated-rollback/settings
+tiers: []
+deviations: []
+waivers: []
