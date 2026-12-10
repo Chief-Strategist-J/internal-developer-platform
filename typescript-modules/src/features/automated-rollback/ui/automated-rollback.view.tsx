@@ -1,5 +1,6 @@
 "use client";
 
+import { word } from "../../../shared/utils.plain";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Anchor, Badge, Button, Fieldset, Group, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
 import { useMasterData } from "../../../shared/master-data";
@@ -66,7 +67,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
               {events.map((r) => (
                 <Table.Tr key={r.publicId}>
                   <Table.Td>{r.serviceName}</Table.Td>
-                  <Table.Td><Badge variant="light" color={r.status === "ROLLED_BACK" ? "green" : r.status === "FAILED" ? "red" : "orange"}>{r.status}</Badge></Table.Td>
+                  <Table.Td><Badge variant="light" color={r.status === "ROLLED_BACK" ? "green" : r.status === "FAILED" ? "red" : "orange"}>{word(r.status)}</Badge></Table.Td>
                   <Table.Td>{r.mode}</Table.Td>
                   <Table.Td>{r.abortedSha.slice(0, 7)} → {r.targetSha.slice(0, 7)}</Table.Td>
                   <Table.Td>{r.reason}{r.revertPrUrl?.startsWith("https://") && <> · <Anchor href={r.revertPrUrl} target="_blank" rel="noreferrer">revert PR</Anchor></>}</Table.Td>
@@ -121,7 +122,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
       crumb="Delivery / Automated rollback"
       title="Automated rollback"
       subtitle="Undo a bad release and see where each rollback stands."
-      badges={<Badge variant="dot" color={token ? "green" : "gray"}>{token ? "live data" : "not signed in"}</Badge>}
+      badges={<Badge variant="dot" color={token ? "green" : "gray"}>{token ? "Live data" : "Not signed in"}</Badge>}
       specs={ROLLBACK_SETTINGS}
       settings={<SettingsPanel specs={ROLLBACK_SETTINGS} live={effective} onSave={save} {...(effective ? {} : { note: "Showing platform defaults. Sign in under Access to load and save your tenant's settings." })} />}
       extraTabs={[{ id: "activity", label: "History", content: activity }, { id: "trigger", label: "Roll back now", content: trigger }]}

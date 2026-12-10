@@ -1,3 +1,4 @@
+import { cell } from "../../../shared/utils.live";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { label, problem } from "../../../shared/utils.plain";
@@ -23,6 +24,14 @@ test("people read everyday words: every action has a title, fields and errors ar
   assert.match(problem(403), /permission/);
   const targets = Object.values(guides).flat().flatMap((task) => task.steps.map((s) => s[1] ?? ""));
   assert.deepEqual(targets.filter((t) => t.startsWith("/") && !(t in forms)), []);
+});
+
+test("server codes show as normal text, names stay as saved", () => {
+  assert.equal(cell("ROLLED_BACK"), "Rolled back");
+  assert.equal(cell("ACTIVE", "status"), "Active");
+  assert.equal(cell("experimental", "lifecycle"), "Experimental");
+  assert.equal(cell("payments-api", "name"), "payments-api");
+  assert.equal(cell(false, "active"), "No");
 });
 
 test("form fields offer saved records to pick from", () => {

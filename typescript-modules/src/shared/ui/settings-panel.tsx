@@ -54,7 +54,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
                 <Stack gap={2} flex="1 1 260px">
                   <Group gap="xs">
                     <Text fw={600} size="sm">{spec.label}</Text>
-                    {edited ? <Badge size="xs" color="orange">edited</Badge> : stored?.source === "tenant" && <Badge size="xs" variant="light" color="grape">your override</Badge>}
+                    {edited ? <Badge size="xs" color="orange">Edited</Badge> : stored?.source === "tenant" && <Badge size="xs" variant="light" color="grape">Your override</Badge>}
                   </Group>
                   {spec.help && <Text size="xs" c="dimmed">{spec.help}</Text>}
                   {spec.limit && <Text size="xs" c="dimmed">Allowed: {spec.limit}</Text>}

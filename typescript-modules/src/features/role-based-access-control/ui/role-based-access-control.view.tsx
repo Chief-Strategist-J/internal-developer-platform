@@ -69,8 +69,8 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
         <Title order={4} mb="sm">Check a permission</Title>
         <form onSubmit={handleEvaluate}>
           <Group align="flex-end">
-            <Select label="Resource" data={[{ value: "service-catalog", label: "service-catalog" }, { value: "infrastructure", label: "infrastructure" }, { value: "*", label: "all (*)" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
-            <Select label="Action" data={["read", "write", "admin"]} value={evalAction} onChange={(v) => setEvalAction(v ?? "read")} allowDeselect={false} />
+            <Select label="Resource" data={[{ value: "service-catalog", label: "Service catalog" }, { value: "infrastructure", label: "Infrastructure" }, { value: "*", label: "Everything" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
+            <Select label="Action" data={[{ value: "read", label: "Read" }, { value: "write", label: "Write" }, { value: "admin", label: "Admin" }]} value={evalAction} onChange={(v) => setEvalAction(v ?? "read")} allowDeselect={false} />
             <Button type="submit">Check</Button>
           </Group>
         </form>

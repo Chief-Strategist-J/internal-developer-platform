@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { DataSource } from "../shared/ui/live-data";
 import { StatusItem, StatusTimeline } from "../shared/ui/status-timeline";
-import { authHeaders, rowsOf } from "../shared/utils.live";
+import { authHeaders, readUrl, rowsOf } from "../shared/utils.live";
 
 type Check = { label: string; count: number; error?: string };
 
@@ -23,7 +23,8 @@ export function FeatureStatus({ name, planned, sources, token, unset, hasConsole
     if (!token) { setChecks(null); return; }
     setChecks(await Promise.all(sources.map(async (s): Promise<Check> => {
       try {
-        const res = await fetch(s.path, { headers: authHeaders(token) });
+        const headers = authHeaders(token);
+        const res = await fetch(readUrl(s.path, headers), { headers });
         const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
         return res.ok ? { label: s.label, count: rowsOf(body?.data ?? body).length } : { label: s.label, count: 0, error: `HTTP ${res.status}${body?.detail ? ` ${body.detail}` : ""}` };
       } catch (e) {
