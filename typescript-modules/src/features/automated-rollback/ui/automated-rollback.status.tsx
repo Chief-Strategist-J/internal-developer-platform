@@ -54,7 +54,7 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
     ]} />;
   }
 
-  const open = (next: Dialog) => { setText(next === "reconcile" ? r.targetSha : ""); setHealthy(false); setDialog(next); };
+  const open = (next: Dialog) => { setText(""); setHealthy(false); setDialog(next); };
   const submit = async () => {
     const res = dialog === "reconcile" ? await api.reconcileGit(token, r, text.trim(), healthy)
       : dialog === "reset" ? await api.resetBreaker(token, r.serviceName, subjectOf(token), text.trim())

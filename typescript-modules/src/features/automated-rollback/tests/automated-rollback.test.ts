@@ -1,20 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diagramsIn } from "../../../shared/utils.diagrams";
+import { label, problem } from "../../../shared/utils.plain";
+import forms from "../../../shared/create-forms.json";
+import titles from "../../../shared/plain-titles.json";
+import guides from "../../../shared/guides.json";
+import { buildRequest } from "../../../shared/utils.actions";
+import { choices, listPaths } from "../../../shared/utils.lookups";
 import { rollbackProgress } from "../models/automated-rollback.progress";
 import { rowsOf } from "../../../shared/utils.live";
 import { AutomatedRollbackHttpAdapter } from "../adapter/automated-rollback.adapter";
 import { ROLLBACK_SETTINGS } from "../models/automated-rollback.settings";
-import { ROLLBACK_NODES, ROLLBACK_STEPS } from "../ui/automated-rollback.flow";
 import { changedSettings } from "../../../shared/utils.settings";
 
-test("every flow step references real nodes and settings", () => {
-  const nodes = new Set(ROLLBACK_NODES.map((n) => n.id));
-  const keys = new Set(ROLLBACK_SETTINGS.map((s) => s.key));
-  for (const step of ROLLBACK_STEPS) {
-    for (const key of step.settings) assert.ok(keys.has(key), `${step.name}: unknown setting ${key}`);
-    for (const id of [...step.edges.flatMap((e) => [e.from, e.to]), ...Object.keys(step.tones), ...Object.keys(step.tags)]) assert.ok(nodes.has(id), `${step.name}: unknown node ${id}`);
-  }
+test("a filled form becomes a request", () => {
+  const fields = [{ name: "id", type: "string", required: true, inPath: true }, { name: "note", type: "string", required: false }, { name: "dry", type: "boolean", required: false }];
+  assert.deepEqual(buildRequest("/v1/flows/{id}:approve", fields, { id: "a/b", note: "" }), { url: "/v1/flows/a%2Fb:approve", body: { dry: false } });
+});
+
+test("people read everyday words: every action has a title, fields and errors are plain", () => {
+  assert.deepEqual(Object.keys(forms).filter((path) => !(path in titles)), []);
+  assert.deepEqual([label("tenantId"), label("image_digest"), label("createdAt")], ["Tenant ID", "Version fingerprint", "Created at"]);
+  assert.match(problem(403), /permission/);
+  const targets = Object.values(guides).flat().flatMap((task) => task.steps.map((s) => s[1] ?? ""));
+  assert.deepEqual(targets.filter((t) => t.startsWith("/") && !(t in forms)), []);
+});
+
+test("form fields offer saved records to pick from", () => {
+  const lists = { "/api/v1/services": [{ id: "svc-1", name: "Online shop" }], "/v1/flows": [{ id: "flow-9" }], "/api/v1/reconciliations": [{ targetRevision: "v2" }] };
+  assert.deepEqual(choices({ name: "appName", type: "string", required: true }, "/api/v1/reconciliations", lists, ["Online shop"]), ["Online shop"]);
+  assert.deepEqual(choices({ name: "targetRevision", type: "string", required: true }, "/api/v1/reconciliations", lists, ["main"]), ["v2", "main"]);
+  assert.deepEqual(choices({ name: "id", type: "string", required: true, inPath: true }, "/v1/flows/{id}:approve", lists, []), ["flow-9"]);
+  assert.deepEqual(listPaths("/v1/flows/{id}:approve", [{ name: "id", type: "string", required: true, inPath: true }]), ["/v1/flows"]);
 });
 
 test("only edited settings are sent, with API types", () => {
@@ -54,14 +70,4 @@ test("rollback status maps to done, current and remaining steps", () => {
   assert.equal(rollbackProgress({ status: "ROLLED_BACK" }).synced, "done");
   assert.equal(rollbackProgress({ status: "FAILED" }).traffic, "failed");
   assert.equal(rollbackProgress({ status: "FAILED", revertPrUrl: "https://x" }).synced, "failed");
-});
-
-test("doc diagrams become clickable flow steps", () => {
-  const [seq] = diagramsIn("## 1. Abort\n```mermaid\nsequenceDiagram\n participant A as API\n participant D as Postgres\n A->>D: save\n alt stale\n D-->>A: 412\n end\n```");
-  assert.equal(seq?.title, "Abort");
-  assert.deepEqual(seq?.nodes.map((n) => n.label), ["API", "Postgres"]);
-  assert.deepEqual(seq?.steps.map((s) => [s.title, s.keyIdea]), [["save", undefined], ["412", "Only if stale"]]);
-  const [chart] = diagramsIn('```mermaid\nflowchart TD\n A["Start"] -->|ok| B{Check} --> C[(Store)]\n```');
-  assert.deepEqual(chart?.nodes.map((n) => n.label), ["Start", "Check", "Store"]);
-  assert.equal(chart?.steps.length, 2);
 });

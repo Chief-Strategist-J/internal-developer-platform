@@ -7,7 +7,7 @@ import { MASTER_CATEGORIES, useMasterData } from "../shared/master-data";
 export function MasterDataPage() {
   const { values, set, reset } = useMasterData();
   return (
-    <Stack maw={900}>
+    <Stack>
       <Group justify="space-between" align="flex-end">
         <div>
           <Title order={2}>Master data</Title>

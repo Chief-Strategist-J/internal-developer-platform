@@ -31,6 +31,13 @@ SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, cur
 FROM deployment_strategies.rollout_executions
 WHERE tenant_id = $1 AND id = $2;`
 
+	QueryListExecutionsByTenant = `
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at
+FROM deployment_strategies.rollout_executions
+WHERE tenant_id = $1
+ORDER BY created_at DESC
+LIMIT 100;`
+
 	QueryGetActiveExecutionForWorkload = `
 SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at
 FROM deployment_strategies.rollout_executions

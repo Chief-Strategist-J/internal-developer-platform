@@ -32,20 +32,23 @@ func (r *ServiceCatalogRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodPost:
 			r.handler.RegisterService(w, req)
 		default:
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 	if r.idempMiddle != nil {
 		servicesHandler = r.idempMiddle.WrapRequired(constants.EndpointServices, servicesHandler)
 	}
 
+	list := http.HandlerFunc(r.handler.ListServices)
 	if r.rbacMiddle != nil {
-		mux.HandleFunc(constants.EndpointServices, r.rbacMiddle.RequirePermission(
-			authz.ResourceServiceCatalog,
-			authz.ActionWrite,
-			servicesHandler,
-		))
-	} else {
-		mux.HandleFunc(constants.EndpointServices, servicesHandler)
+		servicesHandler = r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionWrite, servicesHandler)
+		list = r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionRead, list)
 	}
+	mux.HandleFunc(constants.EndpointServices, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			list(w, req)
+			return
+		}
+		servicesHandler(w, req)
+	})
 }

@@ -19,7 +19,7 @@ export function StatusTimeline({ headline, items, header }: { headline: string; 
   const done = items.filter((i) => i.state === "done").length;
   const next = items.find((i) => i.state === "failed") ?? items.find((i) => i.state === "now") ?? items.find((i) => i.state === "todo");
   return (
-    <Stack maw={820}>
+    <Stack>
       {header}
       <Paper>
         <Stack gap="xs">

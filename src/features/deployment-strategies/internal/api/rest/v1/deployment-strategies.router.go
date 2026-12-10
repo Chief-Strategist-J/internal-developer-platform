@@ -46,7 +46,15 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 	}
 	if r.rbacMiddle != nil {
 		mux.HandleFunc(constants.EndpointDeploymentStrategiesPlans, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, plansHandler))
-		mux.HandleFunc(constants.EndpointDeploymentStrategiesRollouts, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, rolloutsHandler))
+		start := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, rolloutsHandler)
+		list := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, r.handler.HandleListRollouts)
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesRollouts, func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == http.MethodGet {
+				list(w, req)
+				return
+			}
+			start(w, req)
+		})
 		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler))
 		return
 	}
@@ -82,6 +90,7 @@ func (r *DeploymentStrategiesRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleCreatePlan)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleStartRollout)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleListRollouts)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollout, Handler: http.HandlerFunc(r.handler.HandleGetRollout)},
 	}
 }

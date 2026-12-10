@@ -4,18 +4,16 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Anchor, Badge, Button, Fieldset, Group, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
 import { useMasterData } from "../../../shared/master-data";
 import { FeaturePage } from "../../../shared/ui/feature-page";
-import { LiveData } from "../../../shared/ui/live-data";
 import { SettingsPanel } from "../../../shared/ui/settings-panel";
 import { AutomatedRollbackHttpAdapter } from "../adapter/automated-rollback.adapter";
 import { EffectiveSettingsModel, RollbackEventModel, TriggerRollbackModel } from "../models/automated-rollback.model";
 import { ROLLBACK_SETTINGS } from "../models/automated-rollback.settings";
 import { RollbackStatus } from "./automated-rollback.status";
-import { ROLLBACK_NODE_DATA, ROLLBACK_NODES, ROLLBACK_STEPS } from "./automated-rollback.flow";
 
 const EMPTY: TriggerRollbackModel = { serviceName: "", rolloutId: "", abortedSha: "", targetSha: "", mode: "CANARY_ABORT", reason: "", newWritesReadableByOldVersion: false };
 export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new AutomatedRollbackHttpAdapter(baseUrl), [baseUrl]);
-  const [tab, setTab] = useState("status");
+  const [tab, setTab] = useState("flow");
   const [events, setEvents] = useState<readonly RollbackEventModel[]>([]);
   const [effective, setEffective] = useState<EffectiveSettingsModel | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -52,7 +50,8 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
     setCategory("");
     setNote("");
     await load();
-    setTab("activity");
+    // Inside "How it works" the person moves on with Next, so stay there.
+    setTab((current) => (current === "trigger" ? "activity" : current));
     setNotice({ ok: true, text: `Rollback ${res.data.publicId} started.` });
   };
 
@@ -86,7 +85,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
 
   const trigger = (
     <form onSubmit={(ev) => void submit(ev)}>
-      <Stack maw={640}>
+      <Stack>
         <Fieldset legend="1. What is broken?">
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Select required searchable size="xs" label="Service" description="Manage this list under Master data" placeholder="Choose a service" data={master.values.services} value={form.serviceName || null} onChange={(v) => set({ serviceName: v ?? "" })} />
@@ -95,8 +94,8 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
         </Fieldset>
         <Fieldset legend="2. Which versions?">
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <TextInput required label="Bad commit" description="The version to remove" placeholder="e.g. 9f3c1ab" ff="monospace" value={form.abortedSha} onChange={(e) => set({ abortedSha: e.currentTarget.value.trim() })} />
-            <TextInput required label="Good commit" description="The version to restore" placeholder="e.g. 41bd7e2" ff="monospace" value={form.targetSha} onChange={(e) => set({ targetSha: e.currentTarget.value.trim() })} />
+            <TextInput required label="Bad commit" description="The version to remove" placeholder="e.g. 9f3c1ab" styles={{ input: { fontFamily: "monospace" } }} value={form.abortedSha} onChange={(e) => set({ abortedSha: e.currentTarget.value.trim() })} />
+            <TextInput required label="Good commit" description="The version to restore" placeholder="e.g. 41bd7e2" styles={{ input: { fontFamily: "monospace" } }} value={form.targetSha} onChange={(e) => set({ targetSha: e.currentTarget.value.trim() })} />
           </SimpleGrid>
         </Fieldset>
         <Fieldset legend="3. Why, and when?">
@@ -121,15 +120,11 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
       status={<RollbackStatus api={api} token={token} events={events} reload={load} notify={(ok, text) => setNotice({ ok, text })} goTo={setTab} onSignIn={onSignIn} />}
       crumb="Delivery / Automated rollback"
       title="Automated rollback"
-      subtitle="Where each rollback stands, what is left to do, and how it works."
+      subtitle="Undo a bad release and see where each rollback stands."
       badges={<Badge variant="dot" color={token ? "green" : "gray"}>{token ? "live data" : "not signed in"}</Badge>}
-      nodes={ROLLBACK_NODES}
-      steps={ROLLBACK_STEPS}
-      nodeData={(node) => <LiveData sources={ROLLBACK_NODE_DATA[node.id] ?? []} token={token} onSignIn={onSignIn} />}
       specs={ROLLBACK_SETTINGS}
-      settingValue={(key) => String(effective?.settings[key]?.value ?? ROLLBACK_SETTINGS.find((s) => s.key === key)?.fallback ?? "")}
       settings={<SettingsPanel specs={ROLLBACK_SETTINGS} live={effective} onSave={save} {...(effective ? {} : { note: "Showing platform defaults. Sign in under Access to load and save your tenant's settings." })} />}
-      extraTabs={[{ id: "activity", label: "Activity", content: activity }, { id: "trigger", label: "Roll back now", content: trigger }]}
+      extraTabs={[{ id: "activity", label: "History", content: activity }, { id: "trigger", label: "Roll back now", content: trigger }]}
       tab={tab}
       onTab={setTab}
       notice={notice}

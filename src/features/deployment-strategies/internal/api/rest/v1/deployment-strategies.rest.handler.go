@@ -107,6 +107,22 @@ func (h *DeploymentStrategiesHandler) HandleGetRollout(w http.ResponseWriter, r 
 	})
 }
 
+func (h *DeploymentStrategiesHandler) HandleListRollouts(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "deployment_strategies.api.list_rollouts", func(ctx context.Context) error {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
+			return err
+		}
+		execs, err := h.svc.ListExecutions(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		if err != nil {
+			writeRolloutError(w, r, err, http.StatusInternalServerError)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, execs)
+		return nil
+	})
+}
+
 func writeRolloutError(w http.ResponseWriter, r *http.Request, err error, fallbackStatus int) {
 	status := fallbackStatus
 	if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
