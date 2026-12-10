@@ -2125,7 +2125,7 @@ integrations:
       slo.latency: { value: "600s", formula: M-29, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
     idempotency: "{run_id}:{step}"
     degradation: fail-closed
-    user_effect: "A failure before apply leaves the run in its current step with nothing applied. A failure during apply can leave changes behind: the run is marked PARTIAL, needs a fresh plan, and apply is never retried blindly."
+    user_effect: "Before apply nothing is changed: if the runner cannot be reached the run stays in its current step, and if the runner reports a plan error the run is marked FAILED. A failure during apply can leave changes behind: the run is marked PARTIAL, needs a fresh plan, and apply is never retried blindly."
     kill_switch: "iac.kill_switch.engine"
     runbook: "docs/features/infrastructure-as-code/adr.md"
     exit_plan: "docs/exit/platform-integrations.md"
