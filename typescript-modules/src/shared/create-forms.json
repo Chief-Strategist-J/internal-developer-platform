@@ -1,0 +1,2023 @@
+{
+ "/api/v1/auth/bindings": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subjectId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "roleName",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Bind role to subject in tenant"
+ },
+ "/api/v1/auth/bindings/claim": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subjectId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "roleName",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Atomically claim an exclusive unassigned role binding"
+ },
+ "/api/v1/auth/evaluate": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "targetTenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "resource",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "action",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetEnvironment",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "changeFreezeActive",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "requireStepUpMfa",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "resourceClassification",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Evaluate RBAC authorization policy for subject"
+ },
+ "/api/v1/auth/jit/grants": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "subjectId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetNamespace",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "role",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "reason",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "durationSeconds",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "approverRole",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "idempotencyKey",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Request Just-In-Time (JIT) access grant"
+ },
+ "/api/v1/auth/jit/grants/{id}/revoke": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Revoke active JIT access grant"
+ },
+ "/api/v1/auth/revoke": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subjectId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "jti",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "reason",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Revoke session or subject identity"
+ },
+ "/api/v1/auth/token": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subjectId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "roles",
+    "required": true,
+    "type": "strings"
+   },
+   {
+    "name": "permissions",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "ttlSeconds",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Issue RBAC authentication token"
+ },
+ "/api/v1/autoscaling/plans:evaluate": {
+  "feature": "autoscaling",
+  "fields": [
+   {
+    "name": "plan",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "policy",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "ceilings",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "signal",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "cluster",
+    "required": true,
+    "type": "json"
+   }
+  ],
+  "title": "Evaluate a scaling plan against the autoscaling invariants AS-INV-01..15"
+ },
+ "/api/v1/clusters": {
+  "feature": "self-service-provisioning",
+  "fields": [
+   {
+    "name": "clusterId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "projectId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "location",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "releaseChannel",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "workloadPool",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "privateCluster",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "shieldedNodes",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "databaseEncryption",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "binaryAuthorization",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "backupAgentEnabled",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "cloudServiceMeshMode",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "dataAccessLogsActive",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Provision a new cluster"
+ },
+ "/api/v1/cost-allocation/runs": {
+  "feature": "cost-allocation",
+  "fields": [
+   {
+    "name": "runId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "invoiceMonth",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "source",
+    "options": [
+     "EXPORT",
+     "ESTIMATE"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "lines",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "requests",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "projects",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "ruleSets",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "invoice",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "catalog",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "platformCostCenter",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "exportGapDays",
+    "required": false,
+    "type": "strings"
+   }
+  ],
+  "title": "Run a cost allocation from a stored-input snapshot (idempotent by run id)"
+ },
+ "/api/v1/cost-allocation/runs/{id}:publish": {
+  "feature": "cost-allocation",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Publish a reconciled statement; published statements never change (CA-01, CA-08, CA-11)"
+ },
+ "/api/v1/cost-allocation/runs/{id}:replay": {
+  "feature": "cost-allocation",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Recompute a run from its stored inputs and compare result hashes (CA-02)"
+ },
+ "/api/v1/deployment-strategies/rollouts": {
+  "feature": "deployment-strategies",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "workloadId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "targetImage",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "migrationMetadata",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Start progressive rollout"
+ },
+ "/api/v1/deployments": {
+  "feature": "deployment-orchestrator",
+  "fields": [
+   {
+    "name": "tenant_id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "service_name",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "namespace",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "environment",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "image_repository",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "image_digest",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "port",
+    "required": false,
+    "type": "integer"
+   },
+   {
+    "name": "replicas",
+    "required": false,
+    "type": "integer"
+   },
+   {
+    "name": "strategy",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "wait",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Trigger unified single-command deployment orchestration run"
+ },
+ "/api/v1/dr/breakglass:activate": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "requester",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "approver",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "durationMins",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "justification",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Activate Emergency Break-Glass Role (Two-Person Quorum)"
+ },
+ "/api/v1/dr/datasets/{dataset}:fence": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "dataset",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "datasetId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "authority",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "actor",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Fence Dataset Write Path"
+ },
+ "/api/v1/dr/drills": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "scope",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "initiator",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "syntheticOnly",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Execute Disaster Recovery Drill"
+ },
+ "/api/v1/dr/failbacks": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "initiator",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "approver",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "divergence",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "reverseLag",
+    "required": true,
+    "type": "integer"
+   }
+  ],
+  "title": "Execute Disaster Recovery Failback"
+ },
+ "/api/v1/dr/failovers": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "incidentId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "mode",
+    "options": [
+     "SWITCHOVER",
+     "REPLICA_FAILOVER"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "initiator",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Initiate Stateful Disaster Recovery Failover"
+ },
+ "/api/v1/dr/failovers/{op}:abort": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "op",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Abort DR failover operation"
+ },
+ "/api/v1/dr/failovers/{op}:approve": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "op",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "operationId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "approver",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Approve and Execute Failover Operation"
+ },
+ "/api/v1/dr/incidents/{incident}:approve": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "incident",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "incidentId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "approver",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Approve Disaster Recovery Incident (Two-Person Quorum)"
+ },
+ "/api/v1/dr/incidents:declare": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "scope",
+    "options": [
+     "ZONE",
+     "REGION",
+     "PROVIDER_GLOBAL",
+     "DATA_CORRUPTION",
+     "SECURITY_COMPROMISE"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "declarer",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "evidenceLinks",
+    "required": false,
+    "type": "strings"
+   }
+  ],
+  "title": "Declare Disaster Recovery Incident"
+ },
+ "/api/v1/dr/plans": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planName",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "incidentTier",
+    "options": [
+     "TIER_0",
+     "TIER_1",
+     "TIER_2",
+     "TIER_3"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "primaryRegion",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "drRegion",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "topology",
+    "options": [
+     "ACTIVE_ACTIVE",
+     "WARM_STANDBY",
+     "PILOT_LIGHT",
+     "RESTORE_TO_NEW"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "targetRtoSeconds",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "targetRpoSeconds",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "dataStoreType",
+    "options": [
+     "CLOUD_SQL",
+     "ALLOYDB",
+     "SPANNER",
+     "SELF_MANAGED"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "secretSyncSource",
+    "options": [
+     "GOOGLE_SECRET_MANAGER",
+     "VAULT_REPLICATED"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "primaryClusterId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "drClusterId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "idempotencyKey",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Create Disaster Recovery Plan"
+ },
+ "/api/v1/dr/plans/{plan}:checkReadiness": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "plan",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Check DR Plan Readiness Probes"
+ },
+ "/api/v1/dr/restores": {
+  "feature": "disaster-recovery",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "planId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "backupId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetCluster",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "namespace",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "conflictPolicy",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "initiator",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Initiate Backup Restore"
+ },
+ "/api/v1/gitops/fleet/rollout": {
+  "feature": "gitops-reconciliation",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "appName",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetRevision",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targets",
+    "required": true,
+    "type": "json"
+   }
+  ],
+  "title": "Execute Phase 3 multi-cluster fleet ring rollout"
+ },
+ "/api/v1/gitops/secrets/validate": {
+  "feature": "gitops-reconciliation",
+  "fields": [
+   {
+    "name": "mechanism",
+    "options": [
+     "SEALED_SECRETS",
+     "EXTERNAL_SECRETS_OPERATOR",
+     "SECRETS_STORE_CSI_DRIVER"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "hasPlaintextData",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "pluginInjectsValues",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Validate secret manifest against D-SEC GitOps path policy (P0-03)"
+ },
+ "/api/v1/identity/issuers": {
+  "feature": "identity-integration",
+  "fields": [
+   {
+    "name": "id",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "issuerUrl",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "clientId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "jwksUri",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "allowedAlgs",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "mfaRequiredProd",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "externalParty",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Register OIDC issuer"
+ },
+ "/api/v1/policies/{id}/exceptions": {
+  "feature": "policy-as-code",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Request policy exception"
+ },
+ "/api/v1/policies/{id}/lifecycle": {
+  "feature": "policy-as-code",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Transition policy lifecycle"
+ },
+ "/api/v1/policies/{id}/violations/{violationId}/resolve": {
+  "feature": "policy-as-code",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "inPath": true,
+    "name": "violationId",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Resolve policy violation"
+ },
+ "/api/v1/rbac/authorize": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "targetTenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "resource",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "action",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetEnvironment",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "changeFreezeActive",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "requireStepUpMfa",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "resourceClassification",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Authorize RBAC and ABAC evaluation request with decision caching and audit outbox"
+ },
+ "/api/v1/rbac/ebpf/enforce": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "event",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "policy",
+    "required": true,
+    "type": "json"
+   }
+  ],
+  "title": "Enforce eBPF syscall and path policy against workload hook event"
+ },
+ "/api/v1/rbac/jobs/evaluate-drift": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subjectId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "jti",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "rawToken",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "queueLatencySeconds",
+    "required": true,
+    "type": "integer"
+   }
+  ],
+  "title": "Evaluate async job queue drift and OIDC revocation status"
+ },
+ "/api/v1/rbac/leases/evaluate": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "tokenExpired",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "isIdempotentBatchStep",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "hasSignedTaskLease",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "leaseExpired",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "refreshSucceeded",
+    "required": false,
+    "type": "boolean"
+   }
+  ],
+  "title": "Evaluate long-running task execution lease validity"
+ },
+ "/api/v1/rbac/least-privilege/analyze": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "roles",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "usage",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "staleHours",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Analyze role permissions for unused or stale grants"
+ },
+ "/api/v1/rbac/least-privilege/prune": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "roles",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "usage",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "staleHours",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Prune unused or stale permissions from role definitions"
+ },
+ "/api/v1/rbac/roles/validate-hierarchy": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "edges",
+    "required": true,
+    "type": "json"
+   }
+  ],
+  "title": "Validate role inheritance hierarchy DAG and max nesting depth"
+ },
+ "/api/v1/rbac/sidecar/evaluate": {
+  "feature": "role-based-access-control",
+  "fields": [
+   {
+    "name": "subject",
+    "required": true,
+    "type": "json"
+   },
+   {
+    "name": "targetTenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "resource",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "action",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetEnvironment",
+    "required": false,
+    "type": "string"
+   }
+  ],
+  "title": "Evaluate authorization via local sidecar PDP (OPA/Cedar) with core fallback"
+ },
+ "/api/v1/reconciliations": {
+  "feature": "gitops-reconciliation",
+  "fields": [
+   {
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "serviceId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "appName",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "targetRevision",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "prune",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "dryRun",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "idempotencyKey",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Trigger GitOps reconciliation"
+ },
+ "/api/v1/regimes": {
+  "feature": "platform-regime",
+  "fields": [
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "source",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "externalId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "correlationId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "jurisdiction",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "auditRetentionDays",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "dataResidencyRegions",
+    "required": true,
+    "type": "strings"
+   },
+   {
+    "name": "kmsKeyCustodyMode",
+    "options": [
+     "CMEK",
+     "EKM",
+     "DOD_KMS"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "rtoMinutesTier0",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "rpoMinutesTier0",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "rtoMinutesTier1",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "rpoMinutesTier1",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "clusterMode",
+    "options": [
+     "GKE_STANDARD",
+     "GKE_AUTOPILOT"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "primaryRegionCount",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "standbyRegionCount",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "tenantIsolationMode",
+    "options": [
+     "INTERNAL_ONLY",
+     "SHARED_EXTERNAL"
+    ],
+    "required": true,
+    "type": "enum"
+   }
+  ],
+  "title": "Register and activate platform regime policy (B-1 to B-4)"
+ },
+ "/api/v1/services": {
+  "feature": "service-catalog",
+  "fields": [
+   {
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "name",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "owner",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "lifecycle",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Register a service in the catalog"
+ },
+ "/api/v1/workloads": {
+  "feature": "kubernetes-workload-provisioning",
+  "fields": [
+   {
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "publicId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "tenantId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "source",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "externalId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "correlationId",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "serviceId",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "namespace",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "workloadName",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "image",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "imagePullPolicy",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "breakglassJustification",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "cpuRequest",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "cpuLimit",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "memoryRequest",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "memoryLimit",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "replicas",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "name": "strategy",
+    "options": [
+     "CANARY",
+     "ROLLING_UPDATE",
+     "BLUE_GREEN"
+    ],
+    "required": false,
+    "type": "enum"
+   },
+   {
+    "name": "idempotencyKey",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "approvedSpecHash",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "approverRole",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "secretMounts",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "kmsKeyUri",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "encryptedSecrets",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "tlsHosts",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "meshSecurity",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "unsupportedMeshResources",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "egressRules",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "auditLogging",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "onCallPager",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "runbookUrl",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "incidentTier",
+    "options": [
+     "TIER_0",
+     "TIER_1",
+     "TIER_2",
+     "TIER_3"
+    ],
+    "required": false,
+    "type": "enum"
+   },
+   {
+    "name": "costCenter",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "requestedResources",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "disasterRecovery",
+    "required": false,
+    "type": "json"
+   }
+  ],
+  "title": "Provision Kubernetes Workload"
+ },
+ "/v1/env-classes": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "name": "id",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "name",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "folder_id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "allowed_regions",
+    "required": true,
+    "type": "strings"
+   },
+   {
+    "name": "perimeter_id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "shared_vpc_host_by_region",
+    "required": false,
+    "type": "json"
+   },
+   {
+    "name": "approver_roles",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "freeze_calendar_ref",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "ttl_max_seconds",
+    "required": false,
+    "type": "integer"
+   },
+   {
+    "name": "data_policy",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "guardrail_bundle_version",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "max_quota_per_tenant",
+    "required": false,
+    "type": "integer"
+   },
+   {
+    "name": "version",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Create or update an environment class in registry"
+ },
+ "/v1/env-types": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "name": "id",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "name",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "class_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "promotion_from",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "gates",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "required_apis",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "allow_emergency",
+    "required": false,
+    "type": "boolean"
+   },
+   {
+    "name": "version",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Create or update an environment type in registry"
+ },
+ "/v1/environments": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "name": "tenant_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "app_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "type_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "mode",
+    "options": [
+     "create",
+     "adopt"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "regions",
+    "required": true,
+    "type": "strings"
+   },
+   {
+    "name": "requester",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "requester_roles",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "data_classes",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "existing_project_ids",
+    "required": false,
+    "type": "json"
+   }
+  ],
+  "title": "Create or adopt an environment"
+ },
+ "/v1/environments/{env_uid}/access-requests": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Request time-bound PAM access grant for an environment"
+ },
+ "/v1/environments/{env_uid}/promotions": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Request digest-only artifact promotion into target environment"
+ },
+ "/v1/environments/{env_uid}:drift": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Trigger read-only Terraform drift scan for environment"
+ },
+ "/v1/environments/{env_uid}:plan-check": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Validate Terraform plan JSON resources against EM-16, EM-19, EC-E25 policies"
+ },
+ "/v1/environments/{env_uid}:render-config": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Resolve 5-layer runtime configuration with cross-env literal guard"
+ },
+ "/v1/environments/{env_uid}:retire": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Ordered environment teardown and project ID retirement"
+ },
+ "/v1/environments/{env_uid}:terraform": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Render declarative Terraform configuration and import blocks"
+ },
+ "/v1/environments/{env_uid}:verify": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "env_uid",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Verify cloud posture against baseline requirements"
+ },
+ "/v1/environments:plan": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "name": "tenant_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "app_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "type_ref",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "name": "mode",
+    "options": [
+     "create",
+     "adopt"
+    ],
+    "required": true,
+    "type": "enum"
+   },
+   {
+    "name": "regions",
+    "required": true,
+    "type": "strings"
+   },
+   {
+    "name": "requester",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "requester_roles",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "data_classes",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "existing_project_ids",
+    "required": false,
+    "type": "json"
+   }
+  ],
+  "title": "Dry-run environment creation or adoption plan"
+ },
+ "/v1/flows": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "name": "source_env",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "target_env",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "kind",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "services",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "methods",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "identities",
+    "required": false,
+    "type": "strings"
+   },
+   {
+    "name": "direction",
+    "required": false,
+    "type": "string"
+   },
+   {
+    "name": "ttl_seconds",
+    "required": false,
+    "type": "integer"
+   }
+  ],
+  "title": "Request a cross-environment flow"
+ },
+ "/v1/flows/{id}:approve": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Approve cross-environment flow and render perimeter/IAM/mesh controls"
+ },
+ "/v1/flows/{id}:revoke": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Revoke cross-environment flow and remove rendered controls"
+ },
+ "/v1/previews/{id}:extend": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Extend ephemeral preview TTL up to class ttl_max"
+ },
+ "/v1/promotions/{id}:approve": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Approve promotion bound to plan hash"
+ },
+ "/v1/promotions/{id}:rollout": {
+  "feature": "environment-management",
+  "fields": [
+   {
+    "inPath": true,
+    "name": "id",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "title": "Execute or rollback promotion rollout"
+ }
+}

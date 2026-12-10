@@ -86,6 +86,26 @@ run_go_full_suite() {
   )
 }
 
+# Tests the packages holding the changed .go files, plus every package that depends on them.
+run_go_targeted_tests() {
+  local snapshot_dir="$1"
+  shift
+  (
+    cd "${snapshot_dir}"
+    local dir changed="" packages
+    for dir in "$@"; do
+      compgen -G "${dir}/*.go" >/dev/null || continue
+      changed+=" $(go list "./${dir}")"
+    done
+    [[ -n "${changed}" ]] || return 0
+    packages="$(go list -f '{{.ImportPath}} {{join .Deps " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./... |
+      awk -v changed="${changed}" 'BEGIN { split(changed, c, " "); for (i in c) want[c[i]] = 1 } { for (i = 1; i <= NF; i++) if ($i in want) { print $1; next } }')"
+    echo "[HOOK] Testing $(wc -l <<< "${packages}") affected Go package(s)..."
+    # shellcheck disable=SC2086
+    go test -vet=all -race -timeout 300s ${packages}
+  )
+}
+
 run_kustomize_checks() {
   local snapshot_dir="$1"
   require_tool kubectl "Install kubectl and ensure kustomize validation is available."

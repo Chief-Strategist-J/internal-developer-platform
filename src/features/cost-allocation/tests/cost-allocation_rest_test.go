@@ -92,8 +92,8 @@ func TestRest_ErrorMapping(t *testing.T) {
 	if rec, _ := call(mux, http.MethodGet, "/api/v1/cost-allocation/runs/ghost", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing run must be 404, got %d", rec.Code)
 	}
-	if rec, _ := call(mux, http.MethodGet, "/api/v1/cost-allocation/runs", nil); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET collection must be 405, got %d", rec.Code)
+	if rec, _ := call(mux, http.MethodDelete, "/api/v1/cost-allocation/runs", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE collection must be 405, got %d", rec.Code)
 	}
 	bad := compliantInput()
 	bad.Lines[0].Currency = "EUR"

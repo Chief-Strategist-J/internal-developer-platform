@@ -1,0 +1,56 @@
+:root {
+  --mantine-color-body: var(--mantine-color-sand-1);
+  --bg-canvas: var(--mantine-color-body);
+  --bg-surface: var(--mantine-color-sand-0);
+  --bg-surface-elevated: var(--mantine-color-sand-2);
+  --border-subtle: var(--mantine-color-sand-3);
+  --text-primary: var(--mantine-color-text);
+  --text-secondary: var(--mantine-color-dimmed);
+  --text-muted: var(--mantine-color-dimmed);
+  --color-primary: var(--mantine-primary-color-filled);
+  --color-success: var(--mantine-color-green-8);
+  --color-warning: var(--mantine-color-orange-8);
+  --color-danger: var(--mantine-color-red-8);
+}
+:root[data-mantine-color-scheme="light"] { --mantine-color-body: var(--mantine-color-sand-1); --mantine-color-default: var(--mantine-color-sand-0); }
+:root[data-mantine-color-scheme="dark"] { --bg-surface: var(--mantine-color-dark-6); --bg-surface-elevated: var(--mantine-color-dark-5); --border-subtle: var(--mantine-color-dark-4); }
+.mantine-Paper-root, .mantine-AppShell-navbar, .mantine-AppShell-header { background-color: var(--bg-surface); }
+.react-flow__edge-textbg { fill: var(--bg-surface); }
+.react-flow__edge-text { fill: var(--text-primary); }
+
+/* Classes used by the existing console views, mapped onto the same tokens. */
+.card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--mantine-radius-md); padding: 20px; margin-bottom: 16px; }
+.card input, .card select, .card textarea { max-width: 100%; background: var(--bg-canvas); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--mantine-radius-sm); padding: 8px 12px; font: inherit; }
+.card label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+.btn-primary { background: var(--color-primary); color: var(--mantine-color-white); border: 0; padding: 8px 16px; border-radius: var(--mantine-radius-sm); cursor: pointer; font: inherit; }
+.nav-tab { background: transparent; color: var(--text-secondary); border: 1px solid var(--border-subtle); padding: 6px 14px; border-radius: var(--mantine-radius-sm); cursor: pointer; font: inherit; }
+.nav-tab-active { color: var(--color-primary); background: var(--bg-surface-elevated); }
+.nav-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.badge { padding: 3px 8px; border-radius: 4px; font-size: 12px; border: 1px solid var(--border-subtle); }
+.badge-production { color: var(--color-success); }
+.badge-staging { color: var(--color-warning); }
+.badge-experimental { color: var(--color-primary); }
+.table-responsive { overflow-x: auto; margin-top: 16px; }
+.card table { width: 100%; border-collapse: collapse; text-align: left; }
+.card th, .card td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+.font-mono { font-family: var(--mantine-font-family-monospace); }
+.font-medium { font-weight: 500; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-card { border: 1px solid var(--border-subtle); border-radius: var(--mantine-radius-md); padding: 14px; }
+.stat-label { font-size: 12px; color: var(--text-secondary); }
+.stat-value { font-size: 20px; font-weight: 700; }
+
+/* Rendered feature documents */
+.doc { font-size: var(--mantine-font-size-sm); line-height: 1.65; }
+.doc h1 { font-size: 1.1rem; margin: 0 0 8px; }
+.doc h2 { font-size: 0.95rem; margin: 20px 0 8px; }
+.doc h3 { font-size: 0.85rem; margin: 16px 0 6px; }
+.doc p, .doc ul, .doc ol { margin: 6px 0; }
+.doc table { border-collapse: collapse; display: block; overflow-x: auto; }
+.doc th, .doc td { border: 1px solid var(--border-subtle); padding: 6px 8px; text-align: left; vertical-align: top; }
+.doc pre { overflow-x: auto; background: var(--bg-surface-elevated); padding: 10px; border-radius: var(--mantine-radius-sm); }
+.doc code { font-family: var(--mantine-font-family-monospace); font-size: 0.95em; }
+.doc blockquote { margin: 8px 0; padding: 4px 12px; background: var(--bg-surface-elevated); border-radius: var(--mantine-radius-sm); }
+.card input:focus, .card select:focus { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.card input, .card select { width: 100%; min-height: 32px; }
+.card input[type="checkbox"], .card input[type="radio"] { width: auto; min-height: 0; }

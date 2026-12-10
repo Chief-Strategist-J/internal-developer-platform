@@ -165,6 +165,48 @@ func (a *PostgresRepositoryAdapter) GetExecution(ctx context.Context, tenantID, 
 	return &exec, nil
 }
 
+func (a *PostgresRepositoryAdapter) ListExecutions(ctx context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
+	out := []contracts.RolloutExecution{}
+	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.list_executions", func(ctx context.Context) error {
+		if a.db == nil {
+			return errors.NewInternalError("postgres database connection is nil")
+		}
+		rows, err := a.db.QueryContext(ctx, queries.QueryListExecutionsByTenant, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to list rollout executions: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		out, err = scanExecutions(rows)
+		return err
+	},
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "SELECT"),
+		attribute.String("db.sql.table", "deployment_strategies.rollout_executions"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanExecutions(rows *sql.Rows) ([]contracts.RolloutExecution, error) {
+	out := []contracts.RolloutExecution{}
+	for rows.Next() {
+		var e contracts.RolloutExecution
+		var status string
+		if err := rows.Scan(
+			&e.ID, &e.PublicID, &e.TenantID, &e.PlanID, &e.WorkloadID, &e.TargetImage,
+			&status, &e.CurrentStepIndex, &e.CurrentWeightPct, &e.ErrorMessage,
+			&e.CorrelationID, &e.Version, &e.CreatedAt, &e.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan rollout execution: %w", err)
+		}
+		e.Status = contracts.RolloutStatus(status)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (a *PostgresRepositoryAdapter) GetActiveExecutionForWorkload(ctx context.Context, tenantID, workloadID string) (*contracts.RolloutExecution, error) {
 	var exec contracts.RolloutExecution
 	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.get_active_execution", func(ctx context.Context) error {

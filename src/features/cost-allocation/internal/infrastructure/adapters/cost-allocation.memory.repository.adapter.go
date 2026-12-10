@@ -63,6 +63,23 @@ func (a *MemoryRepositoryAdapter) UpdateState(_ context.Context, runID string, f
 	return run, nil
 }
 
+func (a *MemoryRepositoryAdapter) ListPublishedLines(_ context.Context, tenantID string) ([]contracts.StatementLine, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	lines := []contracts.StatementLine{}
+	for _, run := range a.runs {
+		if run.Result.State != contracts.StatementStatePublished {
+			continue
+		}
+		for _, line := range run.Result.Lines {
+			if line.TenantID == tenantID {
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines, nil
+}
+
 func (a *MemoryRepositoryAdapter) ResolveTenantBillingAccount(_ context.Context, tenantID string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

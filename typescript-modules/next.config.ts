@@ -7,10 +7,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   async rewrites() {
     return [
-      {
-        source: "/api/:path*",
-        destination: `${backendTarget}/api/:path*`,
-      },
+      ...["/api/:path*", "/v1/:path*", "/healthz", "/readyz"].map((source) => ({ source, destination: `${backendTarget}${source}` })),
     ];
   },
 };

@@ -152,6 +152,10 @@ func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input co
 	})
 }
 
+func (s *DeploymentStrategiesService) ListExecutions(ctx context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
+	return s.repo.ListExecutions(ctx, tenantID)
+}
+
 func (s *DeploymentStrategiesService) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {
 	return s.repo.GetExecution(ctx, tenantID, executionID)
 }
