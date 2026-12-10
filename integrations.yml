@@ -1962,3 +1962,171 @@ integrations:
     runbook: "docs/exit/platform-integrations.md#infra"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
+
+  - id: infrastructure-as-code-cloud-pricing
+    class: third-party
+    status: proposed
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "A plan cannot pass the cost gate without the current price of what it is about to create (D-COST-GATE)."
+    port: "infrastructure-as-code.pricing.port"
+    adapters: [gcp-billing-catalog, aws-price-list, catalog, fake]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "gcp: workload identity; aws: STS web identity"
+    secrets: []
+    egress_hosts: ["cloudbilling.googleapis.com:443", "api.pricing.us-east-1.amazonaws.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 4, formula: M-76, source: "vendor_doc: https://docs.cloud.google.com/billing/quotas (300/min) and https://docs.amazonaws.cn/en_us/awsaccountbilling/latest/aboutv2/billing-limits.html (GetProducts refill 5/s); set to 80%" }
+      limits.burst: { value: 8, formula: M-76, source: "vendor_doc: https://docs.amazonaws.cn/en_us/awsaccountbilling/latest/aboutv2/billing-limits.html (GetProducts bucket 10); set to 80%" }
+      cache.last_known_good_max_age: { value: "24h", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
+    idempotency: "read-only: price:{cloud}:{region}:{sku}"
+    degradation: fail-closed
+    user_effect: "A plan that cannot be priced is refused with 503; it is never priced as zero."
+    kill_switch: "iac.kill_switch.pricing"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-10"
+
+  - id: infrastructure-as-code-cloud-regions
+    class: control-plane
+    status: proposed
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The user picks a region from what the cloud account offers right now."
+    port: "infrastructure-as-code.regions.port"
+    adapters: [gcp-compute, aws-account, fake]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "gcp: workload identity; aws: STS web identity"
+    secrets: []
+    egress_hosts: ["compute.googleapis.com:443", "account.us-east-1.amazonaws.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 4, formula: M-76, source: "vendor_doc: https://docs.aws.amazon.com/accounts/latest/reference/quotas.html (ListRegions 5/s); set to 80%" }
+      cache.last_known_good_max_age: { value: "24h", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "read-only: regions:{cloud}"
+    degradation: serve-stale
+    user_effect: "The last region list is shown for up to 24h; after that the list is unavailable (503)."
+    kill_switch: "iac.kill_switch.regions"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-10"
+
+  - id: infrastructure-as-code-state-store
+    class: runtime-infra
+    status: proposed
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "infrastructure-as-code.state.port"
+    adapters: [gcs, s3, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "gcp: workload identity; aws: STS web identity (session capped by iac.aws_session_max_seconds)"
+    secrets: []
+    egress_hosts: ["storage.googleapis.com:443", "s3.amazonaws.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "30s", formula: M-42, source: "decision: proposed 2026-12-10, pending owner approval" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 1, formula: M-76, source: "vendor_doc: https://docs.cloud.google.com/storage/quotas (1 write/s per object); S3 allows far more, https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
+    idempotency: "state-restore:{stack_key}:{version_id}"
+    degradation: fail-closed
+    user_effect: "Plans and restores stop; existing infrastructure is not touched."
+    kill_switch: "iac.kill_switch.state"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-10"
+
+  - id: infrastructure-as-code-git-host
+    class: third-party
+    status: proposed
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: reconcile
+    port: "infrastructure-as-code.scm.port"
+    adapters: [github, gitlab, fake]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "bot token for the configured repository only"
+    secrets: ["git-host/iac-bot-token"]
+    egress_hosts: ["api.github.com:443", "gitlab.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 1, formula: M-76, source: "vendor_doc: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api (5000/h); GitLab.com allows more, https://docs.gitlab.com/user/gitlab_com/rate_limits/" }
+      limits.writes_per_hour: { value: 400, formula: M-76, source: "vendor_doc: https://docs.github.com/en/enterprise-cloud@latest/rest/using-the-rest-api/rate-limits-for-the-rest-api (500 content requests/h); set to 80%" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
+    idempotency: "iac-config:{stack_key}:{plan_hash}"
+    degradation: fail-closed
+    user_effect: "The run stops before apply; nothing is changed without a committed config."
+    kill_switch: "iac.kill_switch.scm"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-10"
+
+  - id: infrastructure-as-code-runner
+    class: control-plane
+    status: proposed
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The run cannot advance without the plan, apply or verification result."
+    port: "infrastructure-as-code.engine.port"
+    adapters: [runner-http, fake]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "workload:idp-iac-runner-client"
+    secrets: ["iac-runner/token"]
+    egress_hosts: ["iac-runner.idp-system.svc:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "600s", formula: M-42, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (plan, verify and drift only; apply is never retried blindly)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 4, formula: M-76, source: "decision: config/default.yaml (iac.runtime.per_cloud_concurrency)" }
+      slo.success: { value: 0.99, formula: M-10, source: "decision: proposed 2026-12-10, pending owner approval" }
+      slo.latency: { value: "600s", formula: M-29, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
+    idempotency: "{run_id}:{step}"
+    degradation: fail-closed
+    user_effect: "Runs wait in their current step; nothing is applied."
+    kill_switch: "iac.kill_switch.engine"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-10"
+
