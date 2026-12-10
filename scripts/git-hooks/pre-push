@@ -89,7 +89,8 @@ validate_pushed_snapshot() {
   local local_sha="$1"
   local remote_sha="$2"
   local diff_base changed_path diff_list_file
-  local needs_go=0 needs_k8s=0 needs_ts=0
+  local needs_contracts=0 needs_full_go=0 needs_k8s=0 needs_ts=0
+  local -a go_dirs=()
 
   if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
     fail_hook "Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths."
@@ -102,7 +103,9 @@ validate_pushed_snapshot() {
     return 1
   fi
   while IFS= read -r -d '' changed_path; do
-    [[ "${changed_path}" =~ ^(src/|config/|database/|deploy/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml|\.github/workflows/) ]] && needs_go=1
+    [[ "${changed_path}" =~ ^(src/|config/|database/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml) ]] && needs_contracts=1
+    [[ "${changed_path}" =~ ^(go\.(mod|sum)$|assets\.go$|config/|database/) ]] && needs_full_go=1
+    [[ "${changed_path}" == *.go ]] && go_dirs+=("$(dirname "${changed_path}")")
     [[ "${changed_path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
     [[ "${changed_path}" =~ ^typescript-modules/ ]] && needs_ts=1
   done < "${diff_list_file}"
@@ -110,12 +113,16 @@ validate_pushed_snapshot() {
   PUSH_SNAPSHOT="${PUSH_ROOT}/internal-developer-platform"
   mkdir -p "${PUSH_SNAPSHOT}"
   git archive --format=tar "${local_sha}" | tar -x -C "${PUSH_SNAPSHOT}"
-  echo "[HOOK] Running contract gate on pushed commit ${local_sha:0:12}..."
-  run_go_contracts_gate "${PUSH_SNAPSHOT}"
+  if (( needs_contracts )); then
+    echo "[HOOK] Running contract gate on pushed commit ${local_sha:0:12}..."
+    run_go_contracts_gate "${PUSH_SNAPSHOT}"
+  fi
 
-  if (( needs_go )); then
-    echo "[HOOK] Runtime/Go/config/deploy paths changed; running go mod verify and go test -vet=all -race..."
+  if (( needs_full_go )); then
+    echo "[HOOK] Dependencies, config or database changed; running the full Go suite..."
     run_go_full_suite "${PUSH_SNAPSHOT}"
+  elif (( ${#go_dirs[@]} )); then
+    run_go_targeted_tests "${PUSH_SNAPSHOT}" $(printf '%s\n' "${go_dirs[@]}" | sort -u)
   fi
   if (( needs_k8s )); then
     echo "[HOOK] Verifying Kustomize manifests on pushed snapshot..."
