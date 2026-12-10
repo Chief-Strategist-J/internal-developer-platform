@@ -417,7 +417,7 @@ func (h *DisasterRecoveryHandler) getFailbackOperation(w http.ResponseWriter, r 
 }
 
 func (h *DisasterRecoveryHandler) getDrillRun(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, runID string) {
-	drill, err := h.service.GetDrillRun(ctx, runID)
+	drill, err := h.service.GetDrillRun(ctx, meta.TenantID, runID)
 	if err != nil {
 		h.writeError(ctx, w, r, meta, err)
 		return
@@ -426,7 +426,7 @@ func (h *DisasterRecoveryHandler) getDrillRun(w http.ResponseWriter, r *http.Req
 }
 
 func (h *DisasterRecoveryHandler) getEvidenceBundle(w http.ResponseWriter, r *http.Request, ctx context.Context, meta utils.IngressMetadata, runID string) {
-	evidence, err := h.service.GetEvidenceBundle(ctx, runID)
+	evidence, err := h.service.GetEvidenceBundle(ctx, meta.TenantID, runID)
 	if err != nil {
 		h.writeError(ctx, w, r, meta, err)
 		return

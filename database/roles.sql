@@ -20,7 +20,8 @@ DECLARE
         'svc_image_security',
         'svc_environment_management',
         'svc_identity_integration',
-        'svc_automated_rollback'
+        'svc_automated_rollback',
+        'svc_slo_management'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP

@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261209170000",
+  "last_migration": "20261210130000",
   "checksums": {
     "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
     "automated-rollback/20261208120000_create_automated_rollback_schema.up.sql": "86d4880ae63d98530731cd843d6e7d097f4cf24fae11efc2fe7bf66783efbbc3",
@@ -28,6 +28,8 @@
     "disaster-recovery/20261127120001_create-disaster-recovery-schema.up.sql": "9872f7c83ca87d111e1c12b6e4d21ae148f9536f367305be5b812545fafea2a8",
     "disaster-recovery/20261127120002_move-disaster-recovery-tables-to-schema.down.sql": "0fe4f32448c162bf5b2f47bc3a7761f021d4c97c64ad60404d6cb0cc1b7adb6c",
     "disaster-recovery/20261127120002_move-disaster-recovery-tables-to-schema.up.sql": "9411e189f6a2803e1c1647024d4dd8fdd0754ca03cc9cecedcc4adc0dc2adfbe",
+    "disaster-recovery/20261210130000_enforce_disaster_recovery_rls.down.sql": "cbc7abe1829a0358b35a95bb4cd46b06b6ecea82c8403f23cc4e5b3855d48bc8",
+    "disaster-recovery/20261210130000_enforce_disaster_recovery_rls.up.sql": "469cea100f89917fc5670bcad525d7695e1a8b0d53f57332f2d5166685c85d7e",
     "environment-management/20261130120000_create_environment_management_schema.down.sql": "acf743acf198a3aa8d4e5c6d37812caec5d9cf64f9a8c3ce29e9a4b2efcd66fa",
     "environment-management/20261130120000_create_environment_management_schema.up.sql": "13a4259a92c90bdba8a0728f2666d491635f64bd813f2b15fe814405d3f0059b",
     "environment-management/20261203170000_create_environment_registry_schema.down.sql": "47c53e75551858b449260c00a02327901e3278530d809de832f24c0c60be17c8",
@@ -145,6 +147,8 @@
     "service-catalog/20261127120002_move-service-catalog-tables-to-schema.down.sql": "d62e3c90525968b764ce93ae3b38de88fe0cf52b6c97e08a16b9561ca0957d0d",
     "service-catalog/20261127120002_move-service-catalog-tables-to-schema.up.sql": "382e423ed2fa95871cd72acd46df0d090e38783a712c27d1056cbeca3b3e1017",
     "service-templates/20261209140000_create_service_templates_schema.down.sql": "1a6422f668700e04431f4bb502f097419935955c18d4e1f3ef4ddb33dc00167b",
-    "service-templates/20261209140000_create_service_templates_schema.up.sql": "2de762b588131e7e786bff865c9f3b95b82fbb71e86399b1c8d4a47988001560"
+    "service-templates/20261209140000_create_service_templates_schema.up.sql": "2de762b588131e7e786bff865c9f3b95b82fbb71e86399b1c8d4a47988001560",
+    "slo-management/20261210120000_create_slo_management_schema.down.sql": "39d987563941e6841c002c288caf80e9001bcfdb7cf4c93d76ec3ce2332beda8",
+    "slo-management/20261210120000_create_slo_management_schema.up.sql": "cfcd159e680a62354aa0f3b7c181837ad090ef34ab9ad98d4f482ee43cba4228"
   }
 }

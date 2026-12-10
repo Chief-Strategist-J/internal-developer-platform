@@ -1,0 +1,16 @@
+topics:
+  - name: slo-management.lifecycle.v1
+    events: [slo-management.slo.lifecycle.v1]
+    key: aggregateId
+    partitions: 3
+    retention: 90d
+  - name: slo-management.evaluation.v1
+    events: [slo-management.budget.evaluated.v1, slo-management.burn.alert.dispatched.v1]
+    key: tenantId
+    partitions: 6
+    retention: 90d
+  - name: slo-management.governance.v1
+    events: [slo-management.freeze.updated.v1, slo-management.override.created.v1, slo-management.override.consumed.v1, slo-management.scorecard.generated.v1]
+    key: tenantId
+    partitions: 3
+    retention: 90d

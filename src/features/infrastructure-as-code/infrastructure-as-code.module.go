@@ -196,7 +196,7 @@ func (m *InfrastructureAsCodeModule) Provides() []string {
 func catalogFromConfig(items []config.IaCModuleConfig) []contracts.Module {
 	out := make([]contracts.Module, 0, len(items))
 	for _, it := range items {
-		m := contracts.Module{Name: it.Name, Version: it.Version, Status: it.Status, StackKind: it.StackKind, DataBearing: it.DataBearing, SpotTolerant: it.Tolerant, Clouds: it.Clouds, AllowedTypes: it.AllowedTypes}
+		m := contracts.Module{Name: it.Name, Version: it.Version, Status: it.Status, StackKind: it.StackKind, DataBearing: it.DataBearing, SpotTolerant: it.Tolerant, Clouds: it.Clouds, AllowedTypes: it.AllowedTypes, Engine: it.Engine}
 		for _, in := range it.Inputs {
 			m.Inputs = append(m.Inputs, contracts.InputSpec{Name: in.Name, Type: in.Type, Required: in.Required, Enum: in.Enum})
 		}

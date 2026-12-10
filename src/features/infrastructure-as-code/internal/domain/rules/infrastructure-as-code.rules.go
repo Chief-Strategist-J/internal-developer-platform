@@ -163,8 +163,13 @@ func CheckCrossCloud(p contracts.Policy, cloud string, inputs map[string]any) (b
 
 func ResolveIdentity(p contracts.Policy, run contracts.Run) contracts.RunnerIdentity {
 	repl := strings.NewReplacer("{kind}", run.StackKind, "{envclass}", run.EnvClass, "{cloud}", run.Cloud)
+	engine, err := EngineFor(p, run.StackKind)
+	if err != nil {
+		engine = ""
+	}
 	return contracts.RunnerIdentity{
-		Role: repl.Replace(p.RoleTemplate), ServiceAccount: repl.Replace(p.AccountTemplate), SessionName: run.PublicID,
+		Engine: engine,
+		Role:   repl.Replace(p.RoleTemplate), ServiceAccount: repl.Replace(p.AccountTemplate), SessionName: run.PublicID,
 		Audience: p.AWSAudience, SessionSeconds: int(p.SessionMax / time.Second),
 		Tags: map[string]string{"tenant": run.TenantID, "env": run.Env, "run-id": run.PublicID},
 	}

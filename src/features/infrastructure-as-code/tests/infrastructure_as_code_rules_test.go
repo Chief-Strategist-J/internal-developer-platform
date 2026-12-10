@@ -296,3 +296,52 @@ func TestRules_PlanFresh_ApprovalExpired_HasRole(t *testing.T) {
 		t.Fatal("role check")
 	}
 }
+
+func TestStackEngineIsPinnedPerKindOrDefaulted(t *testing.T) {
+	p := testPolicy()
+	if got, err := rules.EngineFor(p, "data"); err != nil || got != contracts.EngineOpenTofu {
+		t.Fatalf("default engine = %q, %v", got, err)
+	}
+	p.Catalog[0].Engine = contracts.EngineTerraform
+	if got, err := rules.EngineFor(p, "data"); err != nil || got != contracts.EngineTerraform {
+		t.Fatalf("pinned engine = %q, %v", got, err)
+	}
+	if id := rules.ResolveIdentity(p, contracts.Run{StackKind: "data"}); id.Engine != contracts.EngineTerraform {
+		t.Fatalf("runner identity engine = %q", id.Engine)
+	}
+	p.Catalog = append(p.Catalog, contracts.Module{Name: "second-db", StackKind: "data", Engine: contracts.EngineOpenTofu})
+	if _, err := rules.EngineFor(p, "data"); !rules.ScanFailure(err) {
+		t.Fatalf("two engines on one state file must be rejected, got %v", err)
+	}
+	p.Engine = "pulumi"
+	if _, err := rules.EngineFor(p, "network"); !rules.ScanFailure(err) {
+		t.Fatalf("unknown engine must be rejected, got %v", err)
+	}
+}
+
+func TestStateBackendUsesEachCloudsOwnArguments(t *testing.T) {
+	cases := map[string]struct{ want, absent []string }{
+		"gcp": {want: []string{`"gcs"`, `"prefix"`, `"kms_encryption_key":"cmek"`}, absent: []string{"use_lockfile", "dynamodb_table"}},
+		"aws": {want: []string{`"s3"`, `"key":"tenants/stack/terraform.tfstate"`, `"encrypt":true`, `"kms_key_id":"kms"`, `"use_lockfile":true`}, absent: []string{"prefix", "dynamodb_table"}},
+	}
+	for cloud, c := range cases {
+		run := contracts.Run{PublicID: "run_1", TenantID: "t1", Env: "dev", Cloud: cloud, Module: modDB, StackKind: "data", StackKey: "stack", RequesterID: "u1"}
+		raw, err := rules.RenderStackConfig(testPolicy(), run, mustModule(t, modDB))
+		if err != nil {
+			t.Fatalf("%s: %v", cloud, err)
+		}
+		for _, s := range c.want {
+			if !strings.Contains(raw, s) {
+				t.Errorf("%s backend missing %s in %s", cloud, s, raw)
+			}
+		}
+		for _, s := range c.absent {
+			if strings.Contains(raw, s) {
+				t.Errorf("%s backend must not contain %s: %s", cloud, s, raw)
+			}
+		}
+		if err := rules.ScanConfig(testPolicy(), run, raw); err != nil {
+			t.Errorf("%s generated config fails its own scan: %v", cloud, err)
+		}
+	}
+}

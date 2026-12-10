@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"internal-developer-platform/src/app"
 	"internal-developer-platform/src/app/bridges"
@@ -37,8 +38,10 @@ import (
 	rbac "internal-developer-platform/src/features/role-based-access-control"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	slomanagement "internal-developer-platform/src/features/slo-management"
 	"internal-developer-platform/src/infra/chassis"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -63,6 +66,7 @@ type AppServices struct {
 	CostAllocationModule       *costallocation.CostAllocationModule
 	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
 	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
+	SLOManagementModule        *slomanagement.SLOManagementModule
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 }
 
@@ -115,6 +119,9 @@ func buildAppServices(deps chassis.Dependencies) (*AppServices, error) {
 	out := &AppServices{Bindings: bindings, RBACModule: rbacMod}
 	buildCoreDomainModules(deps, resConfig, rbacMW, idempMW, out)
 	buildDeliveryModules(deps, resConfig, rbacMW, idempMW, out)
+	if err := buildSLOManagementModule(deps, rbacMW, idempMW, out); err != nil {
+		return nil, err
+	}
 	buildOrchestratorModule(deps, resConfig, rbacMW, idempMW, out)
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, ResilienceCfg: resConfig, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
@@ -166,6 +173,7 @@ func buildRollbackCostAndEnvModules(deps chassis.Dependencies, rbacMW *middlewar
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
 		DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		OperatorTenantID: deps.Config.CostAllocation.OperatorTenantID,
 	})
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
@@ -181,7 +189,7 @@ func buildOrchestratorModule(deps chassis.Dependencies, resCfg resilience.Resili
 		Provisioning: out.SelfServiceModule.BridgeProvider(), Workload: out.WorkloadModule.BridgeProvider(),
 		GitOps: out.GitOpsModule.BridgeProvider(), Strategies: out.DeploymentStrategiesModule.BridgeProvider(),
 		Autoscaling: out.AutoscalingModule.BridgeProvider(), Cost: out.CostAllocationModule.BridgeProvider(),
-		Rollback: out.AutomatedRollbackModule.BridgeProvider(),
+		Rollback: out.AutomatedRollbackModule.BridgeProvider(), SLO: out.SLOManagementModule.BridgeProvider(),
 	}
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, ResilienceCfg: resCfg,
@@ -196,7 +204,7 @@ func buildModuleRegistry(s *AppServices) *app.Registry {
 	return app.NewRegistry(
 		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
-		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.OrchestratorModule,
+		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule,
 	)
 }
@@ -217,6 +225,7 @@ func registerAppAPIRoutes(mux *http.ServeMux, s *AppServices) {
 	s.CostAllocationModule.RegisterRoutes(mux)
 	s.DeploymentStrategiesModule.RegisterRoutes(mux)
 	s.EnvironmentMgmtModule.RegisterRoutes(mux)
+	s.SLOManagementModule.RegisterRoutes(mux)
 	s.OrchestratorModule.RegisterRoutes(mux)
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.HealthModule.RegisterPublicRoutes(mux)
@@ -247,4 +256,61 @@ func startLifecycle(ctx context.Context, lc kernel.Lifecycle) {
 		return
 	}
 	_ = lc.Start(ctx)
+}
+
+func buildSLOManagementModule(deps chassis.Dependencies, rbacMW *middleware.RBACMiddleware, idempMW *middleware.IdempotencyMiddleware, out *AppServices) error {
+	cfg := deps.Config.SLOManagement
+	mod, err := slomanagement.BuildModule(slomanagement.ModuleDeps{
+		DB:                    deps.DB,
+		PromQLConfig:          slomanagement.PromQLConfig{BaseURL: deps.Config.Observability.PrometheusURL, BearerToken: cfg.PromQL.BearerToken, RequestTimeout: time.Duration(cfg.PromQL.TimeoutSeconds) * time.Second, Resilience: sloResilience(cfg.PromQL.MaxConcurrentRequests, cfg.PromQL.FailureThreshold, cfg.PromQL.RecoveryTimeoutSeconds, cfg.PromQL.HalfOpenMaxRequests)},
+		NotifierConfig:        sloNotifierFromConfig(deps.Config),
+		PolicyConfig:          sloPolicyFromConfig(cfg),
+		RBACMiddleware:        rbacMW,
+		IdempotencyMiddleware: idempMW,
+	})
+	if err != nil {
+		return err
+	}
+	out.SLOManagementModule = mod
+	return nil
+}
+
+func sloPolicyFromConfig(cfg config.SLOManagementConfig) slomanagement.PolicyConfig {
+	freeze, hyst := cfg.FreezeThresholdPpm, cfg.AutoRecoveryHysteresisPpm
+	return slomanagement.PolicyConfig{
+		EvalIntervalSeconds: cfg.EvalIntervalSeconds, MinTrafficFloor: cfg.MinTrafficFloor, MinAbsoluteErrorCount: cfg.MinAbsoluteErrorCount,
+		FreezeThresholdPpm: &freeze, AutoRecoveryHysteresisPpm: &hyst, OverrideMaxTTLSeconds: cfg.OverrideMaxTTLSeconds,
+		Critical:             slomanagement.BurnWindowRule{BurnRateMilli: cfg.Critical.BurnRateMilli, LongWindowSeconds: cfg.Critical.LongWindowSeconds, ShortWindowSeconds: cfg.Critical.ShortWindowSeconds},
+		Severe:               slomanagement.BurnWindowRule{BurnRateMilli: cfg.Severe.BurnRateMilli, LongWindowSeconds: cfg.Severe.LongWindowSeconds, ShortWindowSeconds: cfg.Severe.ShortWindowSeconds},
+		Slow:                 slomanagement.BurnWindowRule{BurnRateMilli: cfg.Slow.BurnRateMilli, LongWindowSeconds: cfg.Slow.LongWindowSeconds, ShortWindowSeconds: cfg.Slow.ShortWindowSeconds},
+		DefaultPageLimit:     cfg.DefaultPageLimit, MaxPageLimit: cfg.MaxPageLimit, DefaultFreezeMode: slomanagement.FreezeMode(cfg.DefaultFreezeMode), AllowedApproverRoles: cfg.AllowedApproverRoles,
+	}
+}
+
+func sloNotifierFromConfig(appCfg *config.AppConfig) slomanagement.NotifierConfig {
+	n := appCfg.SLOManagement.Notifier
+	pdKey, jiraURL, jiraToken := n.PagerDutyRoutingKey, n.JiraEndpoint, n.JiraAPIToken
+	if pdKey == "" {
+		pdKey = appCfg.Rollback.Notify.RoutingKey
+	}
+	if jiraURL == "" {
+		jiraURL = appCfg.RBAC.JiraEndpoint
+	}
+	if jiraToken == "" {
+		jiraToken = appCfg.RBAC.JiraAPIToken
+	}
+	return slomanagement.NotifierConfig{
+		PagerDutyEndpoint: n.PagerDutyEndpoint, PagerDutyRoutingKey: pdKey, JiraEndpoint: jiraURL, JiraAPIToken: jiraToken,
+		JiraProjectKey: n.JiraProjectKey, RequestTimeout: time.Duration(n.TimeoutSeconds) * time.Second,
+		Resilience: sloResilience(n.MaxConcurrentRequests, n.FailureThreshold, n.RecoveryTimeoutSeconds, n.HalfOpenMaxRequests),
+	}
+}
+
+func sloResilience(maxConc, failThresh, recSec, halfOpen int) resilience.ResilienceConfig {
+	base := resilience.DefaultResilienceConfig()
+	base.MaxConcurrentRequests = maxConc
+	base.FailureThreshold = failThresh
+	base.RecoveryTimeout = time.Duration(recSec) * time.Second
+	base.HalfOpenMaxRequests = halfOpen
+	return base
 }

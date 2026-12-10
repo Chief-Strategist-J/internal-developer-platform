@@ -18,8 +18,12 @@ import (
 
 const (
 	ModuleActive = "ACTIVE"
-	InputBool    = "bool"
-	InputInt     = "int"
+
+	EngineOpenTofu  = "opentofu"
+	EngineTerraform = "terraform"
+
+	InputBool = "bool"
+	InputInt  = "int"
 
 	CloudAWS = "aws"
 	CloudGCP = "gcp"
@@ -135,6 +139,7 @@ type Module struct {
 	AllowedTypes []string    `json:"allowedTypes"`
 	Inputs       []InputSpec `json:"inputs"`
 	SizeClasses  []SizeClass `json:"sizeClasses"`
+	Engine       string      `json:"-"`
 }
 
 type Policy struct {
@@ -404,6 +409,7 @@ type OutboxEvent struct {
 }
 
 type RunnerIdentity struct {
+	Engine         string
 	Role           string
 	ServiceAccount string
 	SessionName    string

@@ -1963,6 +1963,129 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: slo-management-prometheus-sli
+    class: telemetry
+    status: active
+    owner_feature: slo-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    port: "slo-management.prometheus-query.port"
+    adapters: [http, fail-closed]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: config/default.yaml (slo_management.promql.timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 32, formula: M-76, source: "decision: config/default.yaml (slo_management.promql.max_concurrent_requests)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (1m eval loop)" }
+      slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.promql.timeout_seconds)" }
+    idempotency: "read-only:{tenant}:{slo_public_id}:{window}"
+    degradation: fail-closed
+    user_effect: "Fails closed on Prometheus errors, NaN/Inf, or empty vectors rather than defaulting error rate to 0%."
+    runbook: "docs/features/slo-management/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-01"
+
+  - id: slo-management-pagerduty-alerts
+    class: notification
+    status: active
+    owner_feature: slo-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: tell
+    port: "slo-management.incident-notifier.port"
+    adapters: [http, fail-closed]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "us-eu-global"
+    identity: "secret:SLO_PAGERDUTY_ROUTING_KEY"
+    secrets: ["SLO_PAGERDUTY_ROUTING_KEY"]
+    egress_hosts: ["events.pagerduty.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 16, formula: M-76, source: "decision: config/default.yaml (slo_management.notifier.max_concurrent_requests)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (14.4x 5m SLA / 6x 15m SLA)" }
+      slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
+    idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
+    degradation: fail-closed
+    user_effect: "Persists slo_alert_dispatches intent before calling PagerDuty Events v2 and transitions timeouts/5xx to PENDING_CONFIRMATION."
+    runbook: "docs/features/slo-management/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-01"
+
+  - id: slo-management-jira-tickets
+    class: ticketing
+    status: active
+    owner_feature: slo-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: tell
+    port: "slo-management.incident-notifier.port"
+    adapters: [http, fail-closed]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "cluster-configured"
+    identity: "secret:SLO_JIRA_API_TOKEN"
+    secrets: ["SLO_JIRA_API_TOKEN"]
+    egress_hosts: []
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
+      limits.rps: { value: 16, formula: M-76, source: "decision: config/default.yaml (slo_management.notifier.max_concurrent_requests)" }
+      slo.success: { value: 0.995, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (1x 3d/6h slow burn)" }
+      slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
+    idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
+    degradation: fail-closed
+    user_effect: "Performs check-then-act search before creating slow-burn sprint review Jira ticket and marks timeouts as PENDING_CONFIRMATION."
+    runbook: "docs/features/slo-management/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-01"
+
+  - id: slo-management-orchestrator-budget-gate
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: slo-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    port: "slo-management.budget-gate.port"
+    adapters: [bridge, fail-closed]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/orchestrator__slo.bridge.go (defaultSLOHopTimeout)" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: in-process Layer-3 bridge SLA" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: single primary PG indexed lookup ceiling" }
+    idempotency: "budget-gate:{tenant_id}:{service_name}:{deployment_id}"
+    degradation: fail-closed
+    user_effect: "Blocks non-emergency FEATURE deployments when service error budget is exhausted unless a valid VP/Director override token is consumed."
+    runbook: "docs/features/slo-management/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-01"
+
   - id: infrastructure-as-code-cloud-pricing
     class: third-party
     status: proposed
@@ -2131,3 +2254,31 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-10"
 
+  - id: slo-management-postgres-store
+    class: persistence
+    status: active
+    owner_feature: slo-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "slo-management.repository.port"
+    adapters: [postgres]
+    trust_zone: Z0
+    data_classes_sent: [internal, personal, secret]
+    data_region: "cluster-local"
+    identity: "role:svc_slo_management"
+    secrets: []
+    egress_hosts: []
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "250ms", formula: M-42, source: "decision: integration-policy.yml (primary DB pool connect ceiling)" }
+      timeout.request: { value: "3s", formula: M-42, source: "decision: config/default.yaml + lock_timeout 3s" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: in-cluster PostgreSQL primary durability target" }
+      slo.latency: { value: "100ms", formula: M-29, source: "decision: indexed composite tenant PK/FK lookup target" }
+    idempotency: "{tenant_id}:{entity}:{id}:{version}"
+    degradation: fail-closed
+    user_effect: "Fails closed when PostgreSQL connection is unavailable or tenant RLS context is missing; stores only SHA-256 hex digests of override tokens."
+    runbook: "docs/features/slo-management/business-logic.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-01"

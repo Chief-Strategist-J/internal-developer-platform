@@ -1,0 +1,19 @@
+migration: "20261210130000"
+feature: disaster-recovery
+schema: disaster_recovery
+contract_rev: "2.0"
+reversible: true
+lock_risk: low
+lock_timeout: "3s"
+statement_timeout: "5min"
+tables:
+  - dr_plans
+  - dr_incidents
+  - dr_failover_operations
+  - dr_drill_runs
+  - dr_drill_evidence
+  - dr_restore_operations
+  - dr_breakglass_grants
+role: svc_disaster_recovery
+rls_enforced: true
+cascade_deletes: false

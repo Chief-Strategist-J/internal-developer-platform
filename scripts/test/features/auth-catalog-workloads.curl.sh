@@ -226,3 +226,10 @@ else
     exit 1
 fi
 
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "fintech-team" "catalog-admin")" "fintech-team" GET "/api/v1/services" "200"
+OTHER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "tenant-other-curl" "other-admin")"
+if curl --noproxy "*" -s "http://127.0.0.1:${CLI_PORT}/api/v1/services" -H "Authorization: Bearer ${OTHER_TOKEN}" -H "X-Tenant-ID: tenant-other-curl" | grep -qF "${SVC_ID}"; then
+    echo -e "\033[1;31m[FAIL]\033[0m Tenant isolation: another tenant can see service ${SVC_ID}"
+    exit 1
+fi
+echo -e "\033[1;32m[PASS]\033[0m Tenant isolation: another tenant cannot see service ${SVC_ID}"

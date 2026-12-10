@@ -39,6 +39,9 @@ data:
     argocd:
       endpoint: "https://argocd-server.argocd.svc:443"
       token: ""
+    cost_allocation:
+      operator_tenant_id: "system-admin"
+
     gcp:
       project_id: ""
       cloud_sql_admin_url: "https://sqladmin.googleapis.com/sql/v1beta4"
@@ -349,6 +352,38 @@ data:
           size_classes:
             - { name: small, prices_usd_month: { gcp: 35, aws: 38 } }
             - { name: medium, prices_usd_month: { gcp: 140, aws: 150 } }
+    slo_management:
+      eval_interval_seconds: 60
+      min_traffic_floor: 1000
+      min_absolute_error_count: 5
+      freeze_threshold_ppm: 0
+      auto_recovery_hysteresis_ppm: 50000
+      override_max_ttl_seconds: 86400
+      default_page_limit: 50
+      max_page_limit: 200
+      default_freeze_mode: "ENFORCE"
+      allowed_approver_roles: ["VP_ENGINEERING", "DIRECTOR"]
+      critical: { burn_rate_milli: 14400, long_window_seconds: 3600, short_window_seconds: 300 }
+      severe: { burn_rate_milli: 6000, long_window_seconds: 21600, short_window_seconds: 1800 }
+      slow: { burn_rate_milli: 1000, long_window_seconds: 259200, short_window_seconds: 21600 }
+      promql:
+        bearer_token: ""
+        timeout_seconds: 5
+        max_concurrent_requests: 32
+        failure_threshold: 5
+        recovery_timeout_seconds: 30
+        half_open_max_requests: 3
+      notifier:
+        pagerduty_endpoint: "https://events.pagerduty.com/v2/enqueue"
+        pagerduty_routing_key: ""
+        jira_endpoint: ""
+        jira_api_token: ""
+        jira_project_key: "SRE"
+        timeout_seconds: 5
+        max_concurrent_requests: 16
+        failure_threshold: 5
+        recovery_timeout_seconds: 30
+        half_open_max_requests: 3
   endpoints.yaml: |
     base_path: "/api/v1"
     routes:
