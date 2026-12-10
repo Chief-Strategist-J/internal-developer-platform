@@ -21,8 +21,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +33,16 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
+
+const defaultDeployPort = 8080
+
+type catalogService struct {
+	ID        string `json:"id"`
+	TenantID  string `json:"tenantId"`
+	Name      string `json:"name"`
+	Owner     string `json:"owner"`
+	Lifecycle string `json:"lifecycle"`
+}
 
 type authTokenRequest struct {
 	SubjectID  string   `json:"subjectId"`
@@ -367,7 +379,7 @@ func parseDeployArgs(args []string) (string, deployRequest, error) {
 	fs.StringVar(&req.Environment, "env", "staging", "Target environment")
 	fs.StringVar(&req.Namespace, "namespace", "", "Target namespace")
 	fs.StringVar(&req.TenantID, "tenant", "default", "Tenant ID")
-	fs.IntVar(&req.Port, "port", 8080, "Container port")
+	fs.IntVar(&req.Port, "port", 0, "Container port (default: EXPOSE in the Dockerfile)")
 	fs.IntVar(&req.Replicas, "replicas", 1, "Replica count")
 	fs.StringVar(&req.Strategy, "strategy", "rolling", "Deployment strategy")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -376,7 +388,34 @@ func parseDeployArgs(args []string) (string, deployRequest, error) {
 	if req.Namespace == "" {
 		req.Namespace = req.Environment
 	}
+	if req.Port == 0 {
+		req.Port = dockerfilePort(target)
+	}
 	return target, req, nil
+}
+
+func dockerfilePort(dir string) int {
+	port := defaultDeployPort
+	raw, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
+		return port
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.EqualFold(fields[0], "EXPOSE") {
+			continue
+		}
+		number, _, _ := strings.Cut(fields[1], "/")
+		if exposed, err := strconv.Atoi(number); err == nil && exposed > 0 {
+			port = exposed
+		}
+	}
+	return port
+}
+
+func printDeployPlan(req deployRequest) {
+	fmt.Printf("[INFO] Deploying with these details:\n  Application: %s\n  Image:       %s\n  Environment: %s\n  Namespace:   %s\n  Port:        %d\n  Copies:      %d\n  Strategy:    %s\n  Tenant:      %s\n",
+		req.ServiceName, req.ImageRepository, req.Environment, req.Namespace, req.Port, req.Replicas, req.Strategy, req.TenantID)
 }
 
 func printDeploySummary(run deployRun) {
@@ -406,12 +445,91 @@ func runDeploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	printDeployPlan(payload)
 	run, err := submitDeployment(ctx, token, payload)
 	if err != nil {
 		return err
 	}
 	printDeploySummary(run)
+	if err := registerInCatalog(ctx, token, payload); err != nil {
+		fmt.Printf("[WARN] Deployed, but could not add it to the service catalog: %v\n", err)
+	}
 	return nil
+}
+
+func registerInCatalog(ctx context.Context, token string, deploy deployRequest) error {
+	return instrument.Span(ctx, "idp-cli.http.catalog_register", func(spanCtx context.Context) error {
+		raw, err := callCatalog(spanCtx, http.MethodGet, token, deploy.TenantID, nil)
+		if err != nil {
+			return err
+		}
+		var listed struct {
+			Data []catalogService `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &listed); err != nil {
+			return err
+		}
+		for _, known := range listed.Data {
+			if known.ID == deploy.ServiceName || known.Name == deploy.ServiceName {
+				return nil
+			}
+		}
+		entry := catalogService{ID: deploy.ServiceName, TenantID: deploy.TenantID, Name: deploy.ServiceName, Owner: deployOwner(), Lifecycle: lifecycleFor(deploy.Environment)}
+		body, err := json.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		if _, err := callCatalog(spanCtx, http.MethodPost, token, deploy.TenantID, body); err != nil {
+			return err
+		}
+		fmt.Printf("[INFO] Added %s to the service catalog (owner: %s, stage: %s)\n", entry.Name, entry.Owner, entry.Lifecycle)
+		return nil
+	})
+}
+
+func callCatalog(ctx context.Context, method string, token string, tenantID string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, apiURL()+"/api/v1/services", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-Id", tenantID)
+	if method == http.MethodPost {
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("idp-catalog-%d", time.Now().UnixNano()))
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	resp, err := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("service catalog error (%d): %s", resp.StatusCode, string(raw))
+	}
+	return raw, nil
+}
+
+func deployOwner() string {
+	if current, err := user.Current(); err == nil && current.Username != "" {
+		return current.Username
+	}
+	return "idp-cli"
+}
+
+func lifecycleFor(environment string) string {
+	switch strings.ToLower(environment) {
+	case "prod", "production":
+		return "production"
+	case "staging":
+		return "staging"
+	default:
+		return "experimental"
+	}
 }
 
 func sanitizeName(raw string) string {
