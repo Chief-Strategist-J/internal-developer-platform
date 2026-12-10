@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: infrastructure-as-code API'
+  version: 1.0.0
+  description: Defines the region list. The feature's older endpoints are not described here yet.
+paths:
+  /api/v1/iac/regions:
+    get:
+      summary: List the regions a user can pick for one cloud
+      description: Read live from the cloud account. A cached list is served for a limited time when the cloud cannot be reached.
+      operationId: listIacRegions
+      parameters:
+      - name: cloud
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [gcp, aws]
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Regions available to the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegionListResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Problem Details
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    Region:
+      type: object
+      additionalProperties: false
+      required: [cloud, id]
+      properties:
+        cloud:
+          type: string
+          enum: [gcp, aws]
+        id:
+          type: string
+          description: Region code used by the cloud, for example us-central1
+    RegionListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Region'
+        meta:
+          type: object
+    ProblemDetails:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
