@@ -1,11 +1,17 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261208130000",
+  "last_migration": "20261209170000",
   "checksums": {
     "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
     "automated-rollback/20261208120000_create_automated_rollback_schema.up.sql": "86d4880ae63d98530731cd843d6e7d097f4cf24fae11efc2fe7bf66783efbbc3",
     "automated-rollback/20261208130000_enforce_automated_rollback_full_rls_and_tenant_isolation.down.sql": "34b259035f455315c740e046f9a63cc5525dd36b2be462bc8d47b91404d6f59f",
     "automated-rollback/20261208130000_enforce_automated_rollback_full_rls_and_tenant_isolation.up.sql": "f3752352301c53b5e7f75296371dd7a008dcc129cb7edb000315996264d9d96b",
+    "automated-rollback/20261209140100_add_rollback_active_rollout_unique_index.down.sql": "d8a931aed130189cd4913ed3ac1967e4383d30c411437c95e308410c11c175b9",
+    "automated-rollback/20261209140100_add_rollback_active_rollout_unique_index.up.sql": "58d5dd14d363ff6382c45d0bfb8508187d5b065cfad1eb21fa47f854324d8810",
+    "automated-rollback/20261209150000_create_rollback_settings.down.sql": "873dd44cbb342c4e8c2a4ca37cfccda51d6ffe4c4874aed8c60b0a494780c3ab",
+    "automated-rollback/20261209150000_create_rollback_settings.up.sql": "4541cd7503e345d4f42610b3fd80ed275372b293058b5e76835db3ea8911e407",
+    "automated-rollback/20261209151000_add_rollback_outcome_timing_and_outbox_relay.down.sql": "6abf6e217eef8723489f9fd4f568e20537ce840ad5cf8e06c1fc1e583e49cfa2",
+    "automated-rollback/20261209151000_add_rollback_outcome_timing_and_outbox_relay.up.sql": "d9198d585d09c1561200683bef93b78b249b9b97aad1993f95256a3248e52f9f",
     "cost-allocation/20261129150000_create-cost-allocation-schema.down.sql": "af9a9fc1f29d3b19dc60f5389ed8e38c94faff9e7e12e489c984dc4048678ed1",
     "cost-allocation/20261129150000_create-cost-allocation-schema.up.sql": "9eee513d3c041e4d7258fbf5a7c6e91ca62766703626cc4102690841b9a9bc29",
     "cost-allocation/20261207152500_create_tenant_billing_accounts.down.sql": "2a41187d902c5c52e769e6cc0d5930712b778a8e9a6e5044918172c382b22f81",
@@ -40,6 +46,8 @@
     "environment-management/20261207184500_add_plan_hash_and_class_tfstate_columns.up.sql": "ef83e48ad88984bb870139c49b36abaf092ee7840d43559164e655ff39ae3b09",
     "environment-management/20261208100000_add_em_billing_and_freeze_columns.down.sql": "b2a2f8a28f94c92aba8c29fe88b4c1af104789ee05f1e799b0efca6945e8819a",
     "environment-management/20261208100000_add_em_billing_and_freeze_columns.up.sql": "40d474d720d8176e22a0d081d6282a0be978beb74839bd757e3a99939626f659",
+    "environment-management/20261209140000_enforce_em_strict_tenant_rls_and_platform_scope.down.sql": "6bef7aa702f9e1589f89884d6e30659f1e25ce3f9cd9e6b670e72b32b5e564c2",
+    "environment-management/20261209140000_enforce_em_strict_tenant_rls_and_platform_scope.up.sql": "01fc5c5746b5f29934b3e317935a6af1a930f83b5d6be4c771a49d8a08f38c42",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.down.sql": "06615b70f9472d20726463ce1f07ffa93f1a1f472510e8d8a9b6508e0396e39d",
     "gitops-reconciliation/20261103000003_create-gitops-reconciliations.up.sql": "3bcd8b245ed6064da3617956fa6676e6570324080d0696fbc0f188f1cab02eaf",
     "gitops-reconciliation/20261118000018_create-gitops-secret-mechanisms.down.sql": "a0027d5fb5a315db94ba1cb164776a2e08cc001122ea46cf7f3da44cf5779871",
@@ -60,6 +68,10 @@
     "image-security/20261130163000_upgrade_image_security_v2.up.sql": "746c1221e0a425bd5fcda2d530bf39474a3be2f1d30ad0b1bea052748ad20888",
     "image-security/20261202140000_add_vex_and_quarantine.down.sql": "ebd0b2c061faaefdccb1dc172cef9ad73d71d8d5d5829204b57beb7c36b2de76",
     "image-security/20261202140000_add_vex_and_quarantine.up.sql": "cb8e88308615d664a9b5613c814562b19cf7a5b1e8b9a4b1a04e30f14e454298",
+    "infrastructure-as-code/20261209090000_create_infrastructure_as_code_schema.down.sql": "eb93112fba2cb0451d001e2ff476d629637c34faae8c7c5c8dbb19c6ed3935f0",
+    "infrastructure-as-code/20261209090000_create_infrastructure_as_code_schema.up.sql": "84f0f03e909134f20f2050cd27959b68f64768fd90e6f40dbba8db629cf21f4b",
+    "infrastructure-as-code/20261209170000_add_iac_outbox_trace_context.down.sql": "8ba19c91a4d3e22c68dd7cfc5f625c25774362f073ca96129576d7a7c7f67c54",
+    "infrastructure-as-code/20261209170000_add_iac_outbox_trace_context.up.sql": "9395a135edc6de64456131809d2f79c2e694c3b22659a04e278eccb4bef478ce",
     "kubernetes-workload-provisioning/20261104000004_create-workload-provisions.down.sql": "81d4f7ba2ff450caf6b32cd714bc6b8f07a608f7decd3e746f664cd3a1393ef6",
     "kubernetes-workload-provisioning/20261104000004_create-workload-provisions.up.sql": "ecbf6c159b1526232a296f1a33d820816213ec7d4f3564aa968acb766fc1da75",
     "kubernetes-workload-provisioning/20261105000005_add-strategy-and-status-constraints.down.sql": "fd464777bc2c2c5fc6d1da66360ccbd14e556407e18fc2d4fe84793b958b15b1",
@@ -131,6 +143,8 @@
     "service-catalog/20261127120001_create-service-catalog-schema.down.sql": "1ee2d1fe2ddd92834ce16eb55737e30bf49a505496e07ca2b757f55d58d2d449",
     "service-catalog/20261127120001_create-service-catalog-schema.up.sql": "bced7831782c15eb8bdaa9e314ce19fffa33eb046d614a44642b3eb0396fbac1",
     "service-catalog/20261127120002_move-service-catalog-tables-to-schema.down.sql": "d62e3c90525968b764ce93ae3b38de88fe0cf52b6c97e08a16b9561ca0957d0d",
-    "service-catalog/20261127120002_move-service-catalog-tables-to-schema.up.sql": "382e423ed2fa95871cd72acd46df0d090e38783a712c27d1056cbeca3b3e1017"
+    "service-catalog/20261127120002_move-service-catalog-tables-to-schema.up.sql": "382e423ed2fa95871cd72acd46df0d090e38783a712c27d1056cbeca3b3e1017",
+    "service-templates/20261209140000_create_service_templates_schema.down.sql": "1a6422f668700e04431f4bb502f097419935955c18d4e1f3ef4ddb33dc00167b",
+    "service-templates/20261209140000_create_service_templates_schema.up.sql": "2de762b588131e7e786bff865c9f3b95b82fbb71e86399b1c8d4a47988001560"
   }
 }

@@ -59,3 +59,27 @@ type TenantProjectRecord struct {
 	CreatedAt        time.Time        `json:"createdAt"`
 	UpdatedAt        time.Time        `json:"updatedAt"`
 }
+
+const (
+	SpanHandlerRequest   = "environment-management.handler.request"
+	SpanRepositoryTx     = "environment-management.repository.tx"
+	SpanDBTx             = "db.transaction environment_management"
+	SpanOutboxAppend     = "environment-management.outbox.append"
+	SpanOutboxRelayRun   = "environment-management.lifecycle.outbox_relay.run"
+	SpanOutboxPublish    = "publish environment-management.outbox"
+	EventOutboxAppended  = "outbox.appended"
+	AttrDBSystem         = "db.system"
+	AttrDBSystemValue    = "postgresql"
+	AttrDBNamespace      = "db.namespace"
+	AttrDBOperation      = "db.operation.name"
+	AttrDBOperationTx    = "TRANSACTION"
+	AttrTenantScope      = "app.tenant.scope"
+	TenantScopePlatform  = "platform"
+	TenantScopeTenant    = "tenant"
+	AttrEventType        = "event.type"
+	AttrEventID          = "event.id"
+	AttrRelayBatch       = "outbox.batch.size"
+	AttrRelayRelayed     = "outbox.relayed"
+	OutboxHeaderTraceKey = "traceparent"
+	OutboxHeaderStateKey = "tracestate"
+)

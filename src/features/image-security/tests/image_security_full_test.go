@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"go/parser"
 	"go/token"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -122,7 +123,7 @@ func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
 	}
 	rawWaiver, _ := json.Marshal(waiverBody)
 	wRec := httptest.NewRecorder()
-	mux.ServeHTTP(wRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(rawWaiver)))
+	middlewaretest.As(mux).ServeHTTP(wRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(rawWaiver)))
 	if wRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for waiver, got %d body=%s", wRec.Code, wRec.Body.String())
 	}
@@ -137,13 +138,13 @@ func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
 	}
 	rawInv, _ := json.Marshal(invBody)
 	invPost := httptest.NewRecorder()
-	mux.ServeHTTP(invPost, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(rawInv)))
+	middlewaretest.As(mux).ServeHTTP(invPost, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(rawInv)))
 	if invPost.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for inventory post, got %d body=%s", invPost.Code, invPost.Body.String())
 	}
 
 	invGet := httptest.NewRecorder()
-	mux.ServeHTTP(invGet, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory?tenantId=tenant-1", nil))
+	middlewaretest.As(mux).ServeHTTP(invGet, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory?tenantId=tenant-1", nil))
 	if invGet.Code != http.StatusOK || !strings.Contains(invGet.Body.String(), "checkout-api") {
 		t.Fatalf("expected inventory list with checkout-api, got %d body=%s", invGet.Code, invGet.Body.String())
 	}
@@ -214,13 +215,13 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 		"imageDigest":  testDigest,
 	})
 	invRec := httptest.NewRecorder()
-	mux.ServeHTTP(invRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(invBody)))
+	middlewaretest.As(mux).ServeHTTP(invRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/inventory", bytes.NewReader(invBody)))
 	if invRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for inventory, got %d", invRec.Code)
 	}
 
 	byDigestRec := httptest.NewRecorder()
-	mux.ServeHTTP(byDigestRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory:by-digest?tenantId=tenant-gd&digest="+testDigest, nil))
+	middlewaretest.As(mux).ServeHTTP(byDigestRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory:by-digest?tenantId=tenant-gd&digest="+testDigest, nil))
 	if byDigestRec.Code != http.StatusOK || !strings.Contains(byDigestRec.Body.String(), "ingress-proxy") {
 		t.Fatalf("expected RB-I1 disclosure-to-inventory match for ingress-proxy, got %d body=%s", byDigestRec.Code, byDigestRec.Body.String())
 	}
@@ -235,7 +236,7 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 		},
 	})
 	assessRec := httptest.NewRecorder()
-	mux.ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(unattestedSlotCmd)))
+	middlewaretest.As(mux).ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(unattestedSlotCmd)))
 	if assessRec.Code != http.StatusUnprocessableEntity || !strings.Contains(assessRec.Body.String(), "A01") {
 		t.Fatalf("expected 422 A01 block for unattested initContainer, got %d body=%s", assessRec.Code, assessRec.Body.String())
 	}
@@ -271,7 +272,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		},
 	})
 	vexRec := httptest.NewRecorder()
-	mux.ServeHTTP(vexRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/vex", bytes.NewReader(vexPayload)))
+	middlewaretest.As(mux).ServeHTTP(vexRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/vex", bytes.NewReader(vexPayload)))
 	if vexRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 for VEX create, got %d body=%s", vexRec.Code, vexRec.Body.String())
 	}
@@ -284,7 +285,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		"revokedBy":   "secops",
 	})
 	quarRec := httptest.NewRecorder()
-	mux.ServeHTTP(quarRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/quarantine", bytes.NewReader(quarPayload)))
+	middlewaretest.As(mux).ServeHTTP(quarRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/quarantine", bytes.NewReader(quarPayload)))
 	if quarRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for quarantine, got %d body=%s", quarRec.Code, quarRec.Body.String())
 	}
@@ -296,13 +297,13 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		ImageDigest:     digest,
 	})
 	assessRec := httptest.NewRecorder()
-	mux.ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(assessBody)))
+	middlewaretest.As(mux).ServeHTTP(assessRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(assessBody)))
 	if assessRec.Code != http.StatusUnprocessableEntity || !strings.Contains(assessRec.Body.String(), "RB-I1") {
 		t.Fatalf("expected 422 RB-I1 quarantine block, got %d body=%s", assessRec.Code, assessRec.Body.String())
 	}
 
 	rescanRec := httptest.NewRecorder()
-	mux.ServeHTTP(rescanRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/rescans:trigger?tenantId=t1", nil))
+	middlewaretest.As(mux).ServeHTTP(rescanRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/rescans:trigger?tenantId=t1", nil))
 	if rescanRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for rescan trigger, got %d body=%s", rescanRec.Code, rescanRec.Body.String())
 	}
@@ -322,7 +323,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		},
 	})
 	prioURec := httptest.NewRecorder()
-	mux.ServeHTTP(prioURec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(prioUBreachBody)))
+	middlewaretest.As(mux).ServeHTTP(prioURec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:assess", bytes.NewReader(prioUBreachBody)))
 	if prioURec.Code != http.StatusUnprocessableEntity || !strings.Contains(prioURec.Body.String(), "D04") {
 		t.Fatalf("expected 422 D04 PRIO-U SLA block, got %d body=%s", prioURec.Code, prioURec.Body.String())
 	}
@@ -338,13 +339,13 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		},
 	})
 	waiverRec := httptest.NewRecorder()
-	mux.ServeHTTP(waiverRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(prio0WaiverBody)))
+	middlewaretest.As(mux).ServeHTTP(waiverRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/waivers", bytes.NewReader(prio0WaiverBody)))
 	if waiverRec.Code != http.StatusBadRequest || !strings.Contains(waiverRec.Body.String(), "PRIO-0") {
 		t.Fatalf("expected 400 PRIO-0 waiver block, got %d body=%s", waiverRec.Code, waiverRec.Body.String())
 	}
 
 	backendsRec := httptest.NewRecorder()
-	mux.ServeHTTP(backendsRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/backends", nil))
+	middlewaretest.As(mux).ServeHTTP(backendsRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/backends", nil))
 	if backendsRec.Code != http.StatusOK || !strings.Contains(backendsRec.Body.String(), "self-hosted") {
 		t.Fatalf("expected 200 backends status, got %d body=%s", backendsRec.Code, backendsRec.Body.String())
 	}
@@ -356,13 +357,13 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 		ImageDigest:     "sha256:" + strings.Repeat("d", 64),
 	})
 	shRec := httptest.NewRecorder()
-	mux.ServeHTTP(shRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:self-hosted", bytes.NewReader(shBody)))
+	middlewaretest.As(mux).ServeHTTP(shRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:self-hosted", bytes.NewReader(shBody)))
 	if shRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for self-hosted assess, got %d body=%s", shRec.Code, shRec.Body.String())
 	}
 
 	gcpRec := httptest.NewRecorder()
-	mux.ServeHTTP(gcpRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", bytes.NewReader(shBody)))
+	middlewaretest.As(mux).ServeHTTP(gcpRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", bytes.NewReader(shBody)))
 	if gcpRec.Code != http.StatusServiceUnavailable || !strings.Contains(gcpRec.Body.String(), "GCP Artifact Analysis") {
 		t.Fatalf("expected 503 fail-closed when GCP backend unconfigured, got %d body=%s", gcpRec.Code, gcpRec.Body.String())
 	}
@@ -374,7 +375,7 @@ func TestImageSecurityREST_CloudGCPUnconfiguredIsContract503WithoutConfigDetail(
 	mod.RegisterRoutes(mux)
 	body := `{"tenantId":"tenant-1","namespace":"payments","imageRepository":"registry.example/app:1","imageDigest":"` + testDigest + `"}`
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", strings.NewReader(body)))
+	middlewaretest.As(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", strings.NewReader(body)))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("an unconfigured cloud backend must fail closed with 503, got %d body=%s", rec.Code, rec.Body.String())
 	}

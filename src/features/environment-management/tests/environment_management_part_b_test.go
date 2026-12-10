@@ -356,6 +356,7 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+blockedEnv.EnvUID+constants.EndpointEnvReAuditSuffix, nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Idempotency-Key", "idem-reaudit-1")
+	req.Header.Set("X-Tenant-Id", blockedEnv.TenantRef)
 	rec := doMuxReq(mux, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -540,6 +541,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsBootstrapGCP, strings.NewReader(reqBody))
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Idempotency-Key", "idem-boot-1")
+	req.Header.Set("X-Tenant-Id", "tenant-boot")
 	rec := doMuxReq(mux, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 

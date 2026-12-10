@@ -7,6 +7,7 @@ package restv1
 import (
 	"bytes"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,7 +57,7 @@ func TestProvisionWorkloadHttpSuccess(t *testing.T) {
 	req.Header.Set(constants.HeaderXRequestID, "req-123")
 
 	rec := httptest.NewRecorder()
-	handler.ProvisionWorkload(rec, req)
+	middlewaretest.As(http.HandlerFunc(handler.ProvisionWorkload)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected HTTP 201 Created, got %d. Body: %s", rec.Code, rec.Body.String())
@@ -82,7 +83,7 @@ func TestProvisionWorkloadHttpMalformedPayload(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 
 	rec := httptest.NewRecorder()
-	handler.ProvisionWorkload(rec, req)
+	middlewaretest.As(http.HandlerFunc(handler.ProvisionWorkload)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected HTTP 400 Bad Request, got %d", rec.Code)
@@ -118,12 +119,12 @@ func TestGetWorkloadHttpSuccess(t *testing.T) {
 	body, _ := json.Marshal(cmd)
 	provReq := httptest.NewRequest(http.MethodPost, "/api/v1/workloads", bytes.NewReader(body))
 	provRec := httptest.NewRecorder()
-	handler.ProvisionWorkload(provRec, provReq)
+	middlewaretest.As(http.HandlerFunc(handler.ProvisionWorkload)).ServeHTTP(provRec, provReq)
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/workloads/wkld-get-01", nil)
 	getReq.Header.Set(constants.HeaderXTenantID, "tenant-dev")
 	getRec := httptest.NewRecorder()
-	handler.GetWorkload(getRec, getReq)
+	middlewaretest.As(http.HandlerFunc(handler.GetWorkload)).ServeHTTP(getRec, getReq)
 
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK, got %d", getRec.Code)
