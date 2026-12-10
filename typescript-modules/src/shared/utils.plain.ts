@@ -1,5 +1,9 @@
 // Everyday wording for what people read on screen.
+import MEANINGS from "./code-meanings.json";
 const LABELS: Readonly<Record<string, string>> = {
+  "budget usd": "Monthly budget", "estimated monthly usd": "Expected spend this month", "headroom usd": "Money left", "warn at usd": "Warn me at",
+  "actual monthly usd": "Actual spend this month", warning: "Close to the budget?", "per cloud": "By cloud provider",
+  "stack kind": "Type", "data bearing": "Holds data?", "spot tolerant": "Can use cheaper servers?",
   id: "ID", "subject id": "Person", "role name": "Role", "service name": "Application name", "service id": "Application",
   "app name": "Application name", "app ref": "Application", "type ref": "Environment type", "class ref": "Environment category",
   "image repository": "Where the new version is stored", "image digest": "Version fingerprint", image: "Version to run",
@@ -17,17 +21,24 @@ export function label(name: string): string {
 
 /** Server codes as normal text: ROLLED_BACK -> Rolled back, experimental -> Experimental. */
 export function word(code: string): string {
+  const known = (MEANINGS as Record<string, string>)[code];
+  if (known) return known;
   const text = code.replace(/[_-]+/g, " ").toLowerCase().replace(ACRONYMS, (w) => w.toUpperCase());
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // Only these columns hold codes; names and IDs must stay exactly as saved.
-const CODE_COLUMNS = /(status|state|stage|lifecycle|tier|type|mode|phase|severity|strategy|environment|result|outcome|health|source|setting)$/i;
+const CODE_COLUMNS = /(status|state|stage|lifecycle|tier|type|mode|phase|severity|strategy|environment|result|outcome|health|source|setting|kind)$/i;
 
 export function show(value: string, column: string): string {
   if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return new Date(value).toLocaleString();
   const isCode = /^[A-Z]+(_[A-Z]+)+$/.test(value) || (CODE_COLUMNS.test(column) && /^([A-Z]+|[a-z]+)([_-]([A-Z]+|[a-z]+))*$/.test(value));
   return isCode ? word(value) : value;
+}
+
+export function tone(code: string): "green" | "red" | "gray" {
+  if (/fail|error|reject|block|critical|unhealthy|degraded|forbidden|violat/i.test(code)) return "red";
+  return /^(active|succeeded|success|successful|passed|pass|healthy|ready|synced|approved|completed|published|resolved|merged|verified|rolled_back)$/i.test(code) ? "green" : "gray";
 }
 
 export function problem(status: number): string {

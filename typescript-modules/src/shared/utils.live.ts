@@ -16,7 +16,9 @@ export function rowsOf(data: unknown): Array<Record<string, unknown>> {
 export function cell(value: unknown, column = ""): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  return typeof value === "object" ? JSON.stringify(value) : show(String(value), column);
+  if (typeof value === "number" && /usd$/i.test(column)) return `$${value.toLocaleString("en-US")}`;
+  if (typeof value === "object") return Object.keys(value).length === 0 ? "—" : JSON.stringify(value);
+  return show(String(value), column);
 }
 
 // The image inventory API reads the tenant from the query only.
