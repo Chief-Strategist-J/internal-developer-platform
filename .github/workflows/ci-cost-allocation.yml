@@ -10,6 +10,7 @@ on:
       - 'scripts/migrate/**'
       - '.github/workflows/ci-cost-allocation.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/cost-allocation/**'
@@ -24,6 +25,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Unit, Architecture & Live Postgres Tests
     runs-on: ubuntu-latest
     services:

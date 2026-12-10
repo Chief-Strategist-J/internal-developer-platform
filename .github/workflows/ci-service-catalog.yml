@@ -7,6 +7,7 @@ on:
       - 'src/features/service-catalog/**'
       - '.github/workflows/ci-service-catalog.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/service-catalog/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Service Catalog Tests
     runs-on: ubuntu-latest
     steps:

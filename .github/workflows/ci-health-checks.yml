@@ -7,6 +7,7 @@ on:
       - 'src/features/health-checks/**'
       - '.github/workflows/ci-health-checks.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/health-checks/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Health Checks Tests
     runs-on: ubuntu-latest
     steps:

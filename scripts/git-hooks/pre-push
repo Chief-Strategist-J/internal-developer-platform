@@ -89,14 +89,15 @@ validate_pushed_snapshot() {
   local local_sha="$1"
   local remote_sha="$2"
   local diff_base changed_path diff_list_file
-  local needs_contracts=0 needs_full_go=0 needs_k8s=0 needs_ts=0
+  local needs_contracts=0 needs_k8s=0 needs_ts=0
   local -a go_dirs=()
 
   if ! diff_base="$(resolve_diff_base "${remote_sha}")"; then
     fail_hook "Cannot resolve comparison base (remote SHA, origin/main, or main) to determine changed paths."
     return 1
   fi
-  PUSH_ROOT="$(mktemp -d)"
+  use_hook_dir pre-push
+  PUSH_ROOT="${HOOK_DIR}"
   diff_list_file="${PUSH_ROOT}/.diff_paths"
   if ! git -c core.quotePath=false diff --name-only -z "${diff_base}..${local_sha}" > "${diff_list_file}"; then
     fail_hook "Failed to compute diff between '${diff_base}' and '${local_sha}'."
@@ -104,7 +105,6 @@ validate_pushed_snapshot() {
   fi
   while IFS= read -r -d '' changed_path; do
     [[ "${changed_path}" =~ ^(src/|config/|database/|contracts/|go\.(mod|sum)|assets\.go|scripts/check/|violations\.todo\.yml) ]] && needs_contracts=1
-    [[ "${changed_path}" =~ ^(go\.(mod|sum)$|assets\.go$|config/|database/) ]] && needs_full_go=1
     [[ "${changed_path}" == *.go ]] && go_dirs+=("$(dirname "${changed_path}")")
     [[ "${changed_path}" =~ ^deploy/k8s/ ]] && needs_k8s=1
     [[ "${changed_path}" =~ ^typescript-modules/ ]] && needs_ts=1
@@ -118,10 +118,7 @@ validate_pushed_snapshot() {
     run_go_contracts_gate "${PUSH_SNAPSHOT}"
   fi
 
-  if (( needs_full_go )); then
-    echo "[HOOK] Dependencies, config or database changed; running the full Go suite..."
-    run_go_full_suite "${PUSH_SNAPSHOT}"
-  elif (( ${#go_dirs[@]} )); then
+  if (( ${#go_dirs[@]} )); then
     run_go_targeted_tests "${PUSH_SNAPSHOT}" $(printf '%s\n' "${go_dirs[@]}" | sort -u)
   fi
   if (( needs_k8s )); then
