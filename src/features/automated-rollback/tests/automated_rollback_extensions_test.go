@@ -185,7 +185,7 @@ func TestCrossServiceCorrelationRaisesPlatformIncident(t *testing.T) {
 	})
 	for i, name := range []string{"svc-a", "svc-b", "svc-c"} {
 		_, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-			TenantID: "t-1", ServiceName: name, RolloutID: "r-1", AbortedSHA: "aaaa111" + string(rune('1'+i)),
+			TenantID: "t-1", ServiceName: name, RolloutID: "r-" + name, AbortedSHA: "aaaa111" + string(rune('1'+i)),
 			TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
 		})
 		if err != nil {

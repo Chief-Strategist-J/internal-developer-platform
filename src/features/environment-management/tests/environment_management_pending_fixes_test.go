@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -171,12 +172,16 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	reqSelf := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+prdEnv.EnvUID+"/access/"+grant.ID+":approve", bytes.NewReader(selfApp))
 	reqSelf.Header.Set("Content-Type", "application/json")
 	reqSelf.Header.Set("Idempotency-Key", "acc-self-1")
+	reqSelf.Header.Set("X-Tenant-Id", prdEnv.TenantRef)
+	reqSelf.Header.Set(middlewaretest.HeaderPrincipal, "alice@ex.com")
 	require.Equal(t, http.StatusUnprocessableEntity, doMuxReq(mux, reqSelf).Code)
 
 	peerApp, _ := json.Marshal(contracts.ApproveAccessRequest{Approver: "sec-lead@ex.com"})
 	reqPeer := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+prdEnv.EnvUID+"/access/"+grant.ID+":approve", bytes.NewReader(peerApp))
 	reqPeer.Header.Set("Content-Type", "application/json")
 	reqPeer.Header.Set("Idempotency-Key", "acc-peer-1")
+	reqPeer.Header.Set("X-Tenant-Id", prdEnv.TenantRef)
+	reqPeer.Header.Set(middlewaretest.HeaderPrincipal, "sec-lead@ex.com")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, reqPeer).Code)
 	require.Equal(t, int64(600), cp.PAMGrants[prdEnv.EnvUID+":alice@ex.com"])
 

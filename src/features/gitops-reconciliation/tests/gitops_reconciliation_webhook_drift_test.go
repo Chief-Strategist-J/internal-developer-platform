@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -105,7 +106,7 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 
-	mux.ServeHTTP(w, req)
+	middlewaretest.As(mux).ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK for valid webhook payload, got %d: %s", w.Code, w.Body.String())
 	}
@@ -159,7 +160,7 @@ func TestGitOpsDriftInspectionEndpoint(t *testing.T) {
 	req.Header.Set("x-tenant-id", "fintech")
 	w := httptest.NewRecorder()
 
-	mux.ServeHTTP(w, req)
+	middlewaretest.As(mux).ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK for drift diff, got %d: %s", w.Code, w.Body.String())
 	}

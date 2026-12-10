@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY SQL QUERIES (V.3 role 1
 
  1. Role:
     - Centralizes parameterized PostgreSQL statements for EnvironmentRegistryRepositoryPort,
-      operation ledger, outbox events, and quota queries.
+    operation ledger, outbox events, and quota queries.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -164,6 +164,10 @@ const (
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE state IN ('ACTIVE', 'EXPIRING_WARNED')`
+
+	QuerySetPlatformScope = `SELECT set_config('app.statement_scope', 'platform', true)`
+
+	QueryClearPlatformScope = `SELECT set_config('app.statement_scope', '', true)`
 
 	QueryListAllocatedCIDRs = `
 		SELECT cidr FROM environment_management.cidr_allocations
