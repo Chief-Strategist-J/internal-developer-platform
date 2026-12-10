@@ -7,6 +7,7 @@ on:
       - 'src/features/policy-as-code/**'
       - '.github/workflows/ci-policy-as-code.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/policy-as-code/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Policy as Code Tests
     runs-on: ubuntu-latest
     steps:

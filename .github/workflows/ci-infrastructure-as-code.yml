@@ -18,6 +18,7 @@ on:
       - 'go.mod'
       - 'go.sum'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/infrastructure-as-code/**'
@@ -43,6 +44,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Infrastructure as Code & Live Postgres Tests
     runs-on: ubuntu-latest
     services:

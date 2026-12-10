@@ -7,6 +7,7 @@ on:
       - 'src/features/platform-regime/**'
       - '.github/workflows/ci-platform-regime.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/platform-regime/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Platform Regime Tests
     runs-on: ubuntu-latest
     steps:

@@ -7,6 +7,7 @@ on:
       - 'src/features/disaster-recovery/**'
       - '.github/workflows/ci-disaster-recovery.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/disaster-recovery/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Disaster Recovery Tests
     runs-on: ubuntu-latest
     steps:
