@@ -69,6 +69,19 @@ ensure_local_signing_configured() {
   }
 }
 
+# Go caches builds by folder path, so each hook reuses one folder; a new random folder rebuilds everything.
+use_hook_dir() {
+  local base="${XDG_CACHE_HOME:-${HOME}/.cache}/idp-git-hooks"
+  HOOK_DIR="${base}/$1"
+  mkdir -p "${base}"
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"${HOOK_DIR}.lock"
+    flock 9
+  fi
+  rm -rf "${HOOK_DIR}"
+  mkdir -p "${HOOK_DIR}"
+}
+
 run_go_contracts_gate() {
   local snapshot_dir="$1"
   (
@@ -77,32 +90,21 @@ run_go_contracts_gate() {
   )
 }
 
-run_go_full_suite() {
-  local snapshot_dir="$1"
-  (
-    cd "${snapshot_dir}"
-    go mod verify
-    go test -vet=all -race -timeout 300s ./...
-  )
-}
-
-# Tests the packages holding the changed .go files, plus every package that depends on them.
+# Tests only the packages holding the changed .go files; pull request CI runs the full suite with -race.
 run_go_targeted_tests() {
   local snapshot_dir="$1"
   shift
   (
     cd "${snapshot_dir}"
-    local dir changed="" packages
+    local dir
+    local -a packages=()
     for dir in "$@"; do
       compgen -G "${dir}/*.go" >/dev/null || continue
-      changed+=" $(go list "./${dir}")"
+      packages+=("./${dir}")
     done
-    [[ -n "${changed}" ]] || return 0
-    packages="$(go list -f '{{.ImportPath}} {{join .Deps " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./... |
-      awk -v changed="${changed}" 'BEGIN { split(changed, c, " "); for (i in c) want[c[i]] = 1 } { for (i = 1; i <= NF; i++) if ($i in want) { print $1; next } }')"
-    echo "[HOOK] Testing $(wc -l <<< "${packages}") affected Go package(s)..."
-    # shellcheck disable=SC2086
-    go test -vet=all -race -timeout 300s ${packages}
+    (( ${#packages[@]} )) || return 0
+    echo "[HOOK] Testing ${#packages[@]} changed Go package(s)..."
+    go test -vet=all -timeout 300s "${packages[@]}"
   )
 }
 

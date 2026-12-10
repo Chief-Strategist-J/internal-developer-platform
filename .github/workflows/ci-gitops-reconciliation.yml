@@ -7,6 +7,7 @@ on:
       - 'src/features/gitops-reconciliation/**'
       - '.github/workflows/ci-gitops-reconciliation.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/gitops-reconciliation/**'
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: GitOps Reconciliation Tests
     runs-on: ubuntu-latest
     steps:

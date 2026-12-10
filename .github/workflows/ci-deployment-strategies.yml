@@ -8,6 +8,7 @@ on:
       - 'docs/features/deployment-strategies/**'
       - '.github/workflows/ci-deployment-strategies.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/deployment-strategies/**'
@@ -20,6 +21,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Unit & Architectural Tests
     runs-on: ubuntu-latest
     steps:

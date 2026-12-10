@@ -24,6 +24,7 @@ on:
       - 'go.mod'
       - 'go.sum'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/automated-rollback/**'
@@ -54,6 +55,7 @@ concurrency:
 
 jobs:
   ci-verify:
+    if: github.event.pull_request.draft != true
     name: CI — Contracts, RLS DB Migrations, Unit/Race & Live Curl Tests
     runs-on: ubuntu-latest
     services:
