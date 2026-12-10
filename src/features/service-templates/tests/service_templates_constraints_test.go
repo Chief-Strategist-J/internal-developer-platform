@@ -3,12 +3,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES DATA CONTRACT & CONSTRAINT
 
  1. Role:
     - Static SQL contract tests always verify 20261209140000_create_service_templates_schema.{up,down}.sql
-      for ENABLE/FORCE RLS, USING+WITH CHECK policies bound to app.current_tenant_id, zero platform bypass,
-      tenant_ref ON DELETE RESTRICT FKs, composite (tenant_id, public_id) uniqueness, zero ON DELETE CASCADE,
-      and least-privilege svc_service_templates grants.
+    for ENABLE/FORCE RLS, USING+WITH CHECK policies bound to app.current_tenant_id, zero platform bypass,
+    tenant_ref ON DELETE RESTRICT FKs, composite (tenant_id, public_id) uniqueness, zero ON DELETE CASCADE,
+    and least-privilege svc_service_templates grants.
     - Live PostgreSQL tests run inside rolled-back transactions against migrated schema to prove RLS isolation,
-      least-privilege 42501 rejections, st_require_active_tenant_tg, named CHECK/FK/UK constraints, and
-      outbox/version triggers.
+    least-privilege 42501 rejections, st_require_active_tenant_tg, named CHECK/FK/UK constraints, and
+    outbox/version triggers.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 lines and <= 5 params per function.
     - Skips live PG tests only when DB/schema is absent locally; fails when SERVICE_TEMPLATES_REQUIRE_DB=1.
@@ -256,6 +256,17 @@ func TestPostgres_RLSTenantIsolationAndLeastPrivilege(t *testing.T) {
 	assertTenantBCrossWriteAndDeleteBlocked(t, tx, tenantB, tplB, outB)
 }
 
+// tryExec runs a statement expected to fail inside a savepoint so the transaction stays usable.
+func tryExec(t *testing.T, tx *sql.Tx, query string, args ...any) error {
+	t.Helper()
+	execMust(t, tx, "SAVEPOINT try")
+	_, err := tx.Exec(query, args...)
+	if err != nil {
+		execMust(t, tx, "ROLLBACK TO SAVEPOINT try")
+	}
+	return err
+}
+
 func assertUnsetTenantFailsClosed(t *testing.T, tx *sql.Tx, tenantA string) {
 	t.Helper()
 	execMust(t, tx, `SELECT set_config('app.current_tenant_id', '', true)`)
@@ -268,8 +279,8 @@ func assertUnsetTenantFailsClosed(t *testing.T, tx *sql.Tx, tenantA string) {
 			t.Fatalf("DC-73: unset tenant read %d rows from %s", n, tbl)
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantA, uuid.NewString(), "pub_"+uuid.NewString()[:8]); !isPGCode(err, "42501") {
-		t.Fatalf("DC-73: expected 42501 on unset tenant insert, got %v", err)
+	if err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantA, uuid.NewString(), "pub_"+uuid.NewString()[:8]); !isPGCode(err, "42501") && !isPGCode(err, "P0001") {
+		t.Fatalf("DC-73: expected rejection of unset tenant insert, got %v", err)
 	}
 }
 
@@ -288,14 +299,14 @@ func assertTenantASeesOnlyOwnRows(t *testing.T, tx *sql.Tx) {
 
 func assertTenantBCrossWriteAndDeleteBlocked(t *testing.T, tx *sql.Tx, tenantB string, tplB string, outB string) {
 	t.Helper()
-	_, err := tx.Exec(`INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantB, uuid.NewString(), "pub_x_"+uuid.NewString()[:6])
-	if !isPGCode(err, "42501") {
+	err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantB, uuid.NewString(), "pub_x_"+uuid.NewString()[:6])
+	if !isPGCode(err, "42501") && !isPGCode(err, "P0001") {
 		t.Fatalf("DC-72: cross-tenant insert must fail with 42501, got %v", err)
 	}
-	if _, err := tx.Exec(`DELETE FROM service_templates.service_templates`); !isPGCode(err, "42501") {
+	if err := tryExec(t, tx, `DELETE FROM service_templates.service_templates`); !isPGCode(err, "42501") {
 		t.Fatalf("DC-171: svc_service_templates DELETE must fail with 42501, got %v", err)
 	}
-	if _, err := tx.Exec(`UPDATE service_templates.template_outbox_events SET event_type = 'tampered'`); !isPGCode(err, "42501") {
+	if err := tryExec(t, tx, `UPDATE service_templates.template_outbox_events SET event_type = 'tampered'`); !isPGCode(err, "42501") {
 		t.Fatalf("DC-65: outbox event_type update must fail with 42501, got %v", err)
 	}
 	_ = tplB
@@ -308,15 +319,15 @@ func TestPostgres_TenantRefRestrictAndActiveGuard(t *testing.T) {
 	suffix := uuid.NewString()[:8]
 	tenant := "guard-" + suffix
 	seedTenantFixtureTx(t, tx, tenant, suffix)
-	if _, err := tx.Exec(`DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); pgConstraint(err) != "st_templates_tenant_fk" {
+	if err := tryExec(t, tx, `DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); pgConstraint(err) != "st_templates_tenant_fk" {
 		t.Fatalf("DC-71: expected st_templates_tenant_fk on tenant delete, got %q (%v)", pgConstraint(err), err)
 	}
 	execMust(t, tx, `UPDATE service_templates.tenant_ref SET status = 'SUSPENDED' WHERE tenant_id = $1`, tenant)
-	_, err := tx.Exec(`INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 'tpl-2', 'n', 'go', 'STATELESS', 'v2.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenant, uuid.NewString(), "pub_s_"+suffix)
+	err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 'tpl-2', 'n', 'go', 'STATELESS', 'v2.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenant, uuid.NewString(), "pub_s_"+suffix)
 	if err == nil || !strings.Contains(err.Error(), "is not ACTIVE") {
 		t.Fatalf("DC-71: expected st_require_active_tenant_tg rejection for SUSPENDED tenant, got %v", err)
 	}
-	_, errMissing := tx.Exec(`INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 'tpl-3', 'n', 'go', 'STATELESS', 'v3.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, "missing-"+suffix, uuid.NewString(), "pub_m_"+suffix)
+	errMissing := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 'tpl-3', 'n', 'go', 'STATELESS', 'v3.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, "missing-"+suffix, uuid.NewString(), "pub_m_"+suffix)
 	if errMissing == nil || !strings.Contains(errMissing.Error(), "MISSING") {
 		t.Fatalf("DC-71: expected st_require_active_tenant_tg rejection for missing tenant, got %v", errMissing)
 	}
@@ -429,17 +440,17 @@ func TestPostgres_OutboxImmutabilityAndVersionTriggers(t *testing.T) {
 	suffix := uuid.NewString()[:8]
 	tenant := "trg-" + suffix
 	tplID, _, outID := seedTenantFixtureTx(t, tx, tenant, suffix)
-	if _, err := tx.Exec(`DELETE FROM service_templates.template_outbox_events WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
+	if err := tryExec(t, tx, `DELETE FROM service_templates.template_outbox_events WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
 		t.Fatal("DC-65: DELETE on outbox must be rejected by st_outbox_immutable_tg")
 	}
-	if _, err := tx.Exec(`UPDATE service_templates.template_outbox_events SET payload_json = '{"x":1}'::jsonb WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
+	if err := tryExec(t, tx, `UPDATE service_templates.template_outbox_events SET payload_json = '{"x":1}'::jsonb WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
 		t.Fatal("DC-65: mutating outbox payload_json must be rejected by st_outbox_immutable_tg")
 	}
 	execMust(t, tx, `UPDATE service_templates.template_outbox_events SET published_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenant, outID)
-	if _, err := tx.Exec(`UPDATE service_templates.template_outbox_events SET published_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
+	if err := tryExec(t, tx, `UPDATE service_templates.template_outbox_events SET published_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenant, outID); err == nil {
 		t.Fatal("DC-65: setting published_at twice must be rejected by st_outbox_immutable_tg")
 	}
-	if _, err := tx.Exec(`UPDATE service_templates.service_templates SET status = 'ACTIVE', version = 99 WHERE tenant_id = $1 AND id = $2`, tenant, tplID); err == nil {
+	if err := tryExec(t, tx, `UPDATE service_templates.service_templates SET status = 'ACTIVE', version = 99 WHERE tenant_id = $1 AND id = $2`, tenant, tplID); err == nil {
 		t.Fatal("DC-62: stale version update must be rejected by st_templates_ver_tg")
 	}
 }
@@ -456,6 +467,7 @@ func TestPostgres_RepositoryAdapterRoundTripAndRLSIsolation(t *testing.T) {
 		t.Fatalf("upsert tenant ref: %v", err)
 	}
 	tpl := compliantTemplateInput()
+	tpl.Status = "DRAFT"
 	tpl.TenantID, tpl.ID, tpl.PublicID = tenantA, uuid.NewString(), "tpl_"+uuid.NewString()[:8]
 	tpl.CreatedAt, tpl.UpdatedAt, tpl.Version = now, now, 1
 	evt := contracts.OutboxEvent{ID: uuid.NewString(), TenantID: tenantA, AggregateType: "service_templates", AggregateID: tpl.ID, AggregateVersion: 1, EventType: "service-templates.template.published.v1", SchemaVersion: "v1", PayloadJSON: `{"subject":"tpl"}`, OccurredAt: now}

@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,7 +152,7 @@ func TestGitOpsReconciliationAdversarialEdgeCases(t *testing.T) {
 			req.Header.Set(constants.HeaderXTenantID, "tenant-edge")
 
 			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			middlewaretest.As(server).ServeHTTP(rr, req)
 
 			if rr.Code != tc.wantStatus {
 				t.Fatalf("%s: expected status %d, got %d (%s)", tc.name, tc.wantStatus, rr.Code, strings.TrimSpace(rr.Body.String()))

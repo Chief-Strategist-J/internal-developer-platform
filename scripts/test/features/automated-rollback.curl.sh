@@ -111,7 +111,17 @@ fi
 
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/rollbacks" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" GET "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}" "200"
+# A stale If-Match returns 412 with the current ETag.
+rb_etag() {
+  command curl -s -i --max-time 15 --noproxy "*" -X POST "http://127.0.0.1:${CLI_PORT}$1" \
+    -H "Authorization: Bearer ${RB_TOKEN}" -H "X-Tenant-Id: ${RB_TENANT_ID}" -H 'If-Match: "0"' \
+    -H "Idempotency-Key: idem-etag-$(date +%s%N)" -H "Content-Type: application/json" -d "$2" \
+    | tr -d '\r' | sed -n 's/^[Ee][Tt]ag: //p'
+}
+RB_RECONCILE_BODY='{"revertPrUrl":"https://git.internal/org/payments-curl/pulls/revert-abcdef12","mergedSha":"12345678","argocdSyncedSha":"12345678","rolloutHealthy":true}'
+RB_RESET_BODY='{"approvedBy":"rb-curl-admin","rootCause":"curl verification cleanup"}'
+
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "200" \
-  '{"revertPrUrl":"https://git.internal/org/payments-curl/pulls/revert-abcdef12","mergedSha":"12345678","argocdSyncedSha":"12345678","rolloutHealthy":true}'
+  "${RB_RECONCILE_BODY}" "$(rb_etag "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "${RB_RECONCILE_BODY}")"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "200" \
-  '{"approvedBy":"oncall-lead","rootCause":"curl verification cleanup"}'
+  "${RB_RESET_BODY}" "$(rb_etag "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "${RB_RESET_BODY}")"

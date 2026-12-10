@@ -2,10 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: PRINCIPAL TENANT SCOPE MIDDLEWARE (AP-02)
 
 1. Purpose:
-   - Resolves the tenant ONLY from the verified principal and binds it to the request context
-     so repositories load and mutate inside a tenant-scoped transaction.
+  - Resolves the tenant ONLY from the verified principal and binds it to the request context
+    so repositories load and mutate inside a tenant-scoped transaction.
+
 2. Invariants:
-   - No authenticated subject or no tenant on the subject => 401 (fail closed); never reads tenant from body, query or headers.
+  - No authenticated subject or no tenant on the subject => 401 (fail closed); never reads tenant from body, query or headers.
 */
 package middleware
 
@@ -58,7 +59,8 @@ func RequireIfMatch(w http.ResponseWriter, r *http.Request, currentVersion int64
 		WriteProblem(w, r, http.StatusPreconditionRequired, constants.ErrCodePreconditionRequired, "If-Match header is required")
 		return false
 	}
-	if ifMatch != fmt.Sprintf(`"%d"`, currentVersion) {
+	if etag := fmt.Sprintf(`"%d"`, currentVersion); ifMatch != etag {
+		w.Header().Set(constants.HeaderETag, etag)
 		WriteProblem(w, r, http.StatusPreconditionFailed, constants.ErrCodePreconditionFailed, "If-Match ETag does not match current version")
 		return false
 	}

@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR TESTS (V.3 role 12)
 
  1. Role:
     - Verifies end-to-end single-command orchestration against live Kubernetes adapter
-      (backed by client-go fake clientset in tests), verifying Deployment & Service creation,
-      parallel gate blocking, and fail-closed behavior when cluster client is nil.
+    (backed by client-go fake clientset in tests), verifying Deployment & Service creation,
+    parallel gate blocking, and fail-closed behavior when cluster client is nil.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -95,7 +96,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	middlewaretest.As(mux).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
@@ -140,7 +141,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+createResp.Data.ID+"?tenant_id=default", nil)
 	getRec := httptest.NewRecorder()
-	mux.ServeHTTP(getRec, getReq)
+	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on get by id, got %d", getRec.Code)
 	}
@@ -155,7 +156,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 
 	bReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
 	bRec := httptest.NewRecorder()
-	blockedMux.ServeHTTP(bRec, bReq)
+	middlewaretest.As(blockedMux).ServeHTTP(bRec, bReq)
 	if bRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when security gate blocks, got %d: %s", bRec.Code, bRec.Body.String())
 	}
@@ -169,7 +170,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 
 	nReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
 	nRec := httptest.NewRecorder()
-	noClusterMux.ServeHTTP(nRec, nReq)
+	middlewaretest.As(noClusterMux).ServeHTTP(nRec, nReq)
 	if nRec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 fail-closed when k8s client unavailable, got %d: %s", nRec.Code, nRec.Body.String())
 	}

@@ -25,7 +25,7 @@ cleanup_em_test_data() {
 }
 
 probe_traced_route() {
-  local base_url="$1" token="$2" tenant="$3" method="$4" path="$5" expected_regex="$6" body="${7:-}"
+  local base_url="$1" token="$2" tenant="$3" method="$4" path="$5" expected_regex="$6" body="${7:-}" if_match="${8:-}"
   local trace_id
   trace_id="$(printf "%016x%016x" "$(date +%s)" "$RANDOM")"
   local hdrs=(-s -i --max-time 15 --noproxy "*" -X "${method}" "${base_url}${path}"
@@ -38,6 +38,9 @@ probe_traced_route() {
   fi
   if [ "${method}" = "PATCH" ]; then
     hdrs+=(-H 'If-Match: "1"')
+  fi
+  if [ -n "${if_match}" ]; then
+    hdrs+=(-H "If-Match: ${if_match}")
   fi
   local resp
   resp="$(command curl "${hdrs[@]}" || true)"

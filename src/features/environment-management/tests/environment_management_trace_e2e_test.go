@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,10 +91,11 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-Id", "t-tr")
 	req.Header.Set("Idempotency-Key", "trace-e2e-promo-1")
+	req.Header.Set(middlewaretest.HeaderPrincipal, "dev")
 	req.Header.Set("Traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
 
 	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
+	middlewaretest.As(wrapped).ServeHTTP(rr, req)
 	require.Equal(t, http.StatusUnprocessableEntity, rr.Code)
 	require.Equal(t, traceID, rr.Header().Get("X-Trace-Id"))
 
@@ -221,6 +223,7 @@ func TestDeletePreviewDependencyFailureIsContract503WithoutInternalDetail(t *tes
 	req := httptest.NewRequest(http.MethodDelete, constants.EndpointPreviewsPrefix+failing.ID, nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Idempotency-Key", "idem-del-dep-1")
+	req.Header.Set("X-Tenant-Id", failing.TenantRef)
 	rec := doMuxReq(mux, req)
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	require.NotEmpty(t, rec.Header().Get("Retry-After"))
