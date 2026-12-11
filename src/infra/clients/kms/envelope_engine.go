@@ -7,33 +7,45 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"io"
-	"time"
 
 	"internal-developer-platform/src/shared/errors"
 )
 
+const dekSize = 32
+
 type EnvelopeEncryptionEngine struct {
 	kmsClient KMSClientPort
+	clock     Clock
 }
 
-func NewEnvelopeEncryptionEngine(kmsClient KMSClientPort) *EnvelopeEncryptionEngine {
-	return &EnvelopeEncryptionEngine{
-		kmsClient: kmsClient,
+type EngineOption func(*EnvelopeEncryptionEngine)
+
+func WithClock(clock Clock) EngineOption {
+	return func(e *EnvelopeEncryptionEngine) {
+		if clock != nil {
+			e.clock = clock
+		}
 	}
+}
+
+func NewEnvelopeEncryptionEngine(kmsClient KMSClientPort, opts ...EngineOption) *EnvelopeEncryptionEngine {
+	e := &EnvelopeEncryptionEngine{kmsClient: kmsClient, clock: SystemClock{}}
+	for _, opt := range opts {
+		opt(e)
+	}
+	return e
 }
 
 func (e *EnvelopeEncryptionEngine) EncryptSecret(ctx context.Context, keyURI string, plaintext []byte, additionalData string) (*EncryptedEnvelope, error) {
-	if len(plaintext) == 0 {
-		return nil, errors.NewValidationError("plaintext secret cannot be empty")
-	}
-	if keyURI == "" {
-		return nil, errors.NewValidationError("kms key uri cannot be empty")
+	if err := validateEncryptInput(keyURI, plaintext, additionalData); err != nil {
+		return nil, err
 	}
 
-	dek, err := generateRandomBytes(32, "failed to generate cryptographic dek: ")
+	dek, err := generateRandomBytes(dekSize, "failed to generate cryptographic dek: ")
 	if err != nil {
 		return nil, err
 	}
+	defer Zeroize(dek)
 	nonce, ciphertext, err := sealEnvelopePayload(dek, plaintext, additionalData)
 	if err != nil {
 		return nil, err
@@ -43,10 +55,23 @@ func (e *EnvelopeEncryptionEngine) EncryptSecret(ctx context.Context, keyURI str
 		return nil, errors.NewDownstreamUnavailableError("kms dek encryption failed: " + err.Error())
 	}
 
-	return buildEncryptedEnvelope(keyURI, additionalData, encryptedDEK, nonce, ciphertext), nil
+	return e.buildEncryptedEnvelope(keyURI, additionalData, encryptedDEK, nonce, ciphertext), nil
 }
 
-func buildEncryptedEnvelope(keyURI string, additionalData string, encryptedDEK []byte, nonce []byte, ciphertext []byte) *EncryptedEnvelope {
+func validateEncryptInput(keyURI string, plaintext []byte, additionalData string) error {
+	if len(plaintext) == 0 {
+		return errors.NewValidationError("plaintext secret cannot be empty")
+	}
+	if keyURI == "" {
+		return errors.NewValidationError("kms key uri cannot be empty")
+	}
+	if additionalData == "" {
+		return ErrAADRequired
+	}
+	return nil
+}
+
+func (e *EnvelopeEncryptionEngine) buildEncryptedEnvelope(keyURI string, additionalData string, encryptedDEK []byte, nonce []byte, ciphertext []byte) *EncryptedEnvelope {
 	return &EncryptedEnvelope{
 		Algorithm:      AlgorithmAES256GCM,
 		KeyURI:         keyURI,
@@ -54,7 +79,7 @@ func buildEncryptedEnvelope(keyURI string, additionalData string, encryptedDEK [
 		Nonce:          base64.StdEncoding.EncodeToString(nonce),
 		Ciphertext:     base64.StdEncoding.EncodeToString(ciphertext),
 		AdditionalData: additionalData,
-		CreatedAt:      time.Now().UTC(),
+		CreatedAt:      e.clock.Now().UTC(),
 	}
 }
 
@@ -64,6 +89,9 @@ func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *Encry
 	}
 	if env.KeyURI == "" {
 		return nil, errors.NewValidationError("envelope key uri cannot be empty")
+	}
+	if env.AdditionalData == "" {
+		return nil, ErrAADRequired
 	}
 
 	encryptedDEK, nonce, ciphertext, err := decodeEnvelopeFields(env)
@@ -76,12 +104,24 @@ func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *Encry
 		return nil, errors.NewDownstreamUnavailableError("kms dek decryption failed: " + err.Error())
 	}
 
+	defer Zeroize(dek)
+
 	plaintext, err := openEnvelopePayload(dek, nonce, ciphertext, env.AdditionalData)
 	if err != nil {
 		return nil, err
 	}
 
 	return &DecryptedPayload{Plaintext: plaintext, KeyURI: env.KeyURI}, nil
+}
+
+func (e *EnvelopeEncryptionEngine) DecryptSecretBound(ctx context.Context, env *EncryptedEnvelope, expectedAAD string) (*DecryptedPayload, error) {
+	if expectedAAD == "" {
+		return nil, ErrAADRequired
+	}
+	if env == nil || !aadEqual(env.AdditionalData, expectedAAD) {
+		return nil, ErrAADMismatch
+	}
+	return e.DecryptSecret(ctx, env)
 }
 
 func generateRandomBytes(size int, errPrefix string) ([]byte, error) {
@@ -113,7 +153,7 @@ func sealEnvelopePayload(dek []byte, plaintext []byte, additionalData string) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	return nonce, gcm.Seal(nil, nonce, plaintext, optionalAAD(additionalData)), nil
+	return nonce, gcm.Seal(nil, nonce, plaintext, []byte(additionalData)), nil
 }
 
 func decodeEnvelopeFields(env *EncryptedEnvelope) ([]byte, []byte, []byte, error) {
@@ -133,7 +173,7 @@ func decodeEnvelopeFields(env *EncryptedEnvelope) ([]byte, []byte, []byte, error
 }
 
 func openEnvelopePayload(dek []byte, nonce []byte, ciphertext []byte, additionalData string) ([]byte, error) {
-	if len(dek) != 32 {
+	if len(dek) != dekSize {
 		return nil, errors.NewValidationError("decrypted dek has invalid length")
 	}
 	gcm, err := createGCM(dek, " from dek: ")
@@ -143,16 +183,9 @@ func openEnvelopePayload(dek []byte, nonce []byte, ciphertext []byte, additional
 	if len(nonce) != gcm.NonceSize() {
 		return nil, errors.NewValidationError("invalid nonce size")
 	}
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, optionalAAD(additionalData))
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, []byte(additionalData))
 	if err != nil {
 		return nil, errors.NewValidationError("envelope payload authentication or decryption failed")
 	}
 	return plaintext, nil
-}
-
-func optionalAAD(additionalData string) []byte {
-	if additionalData == "" {
-		return nil
-	}
-	return []byte(additionalData)
 }
