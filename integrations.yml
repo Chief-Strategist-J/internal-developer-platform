@@ -780,6 +780,33 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: platform-audit-trail-postgres
+    class: data
+    status: active
+    owner_feature: platform-audit-trail
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "platform-audit-trail.audit-event-store.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal, personal]
+    identity: "role:svc_platform_audit_trail, role:svc_platform_audit_trail_relay (NOLOGIN, SET LOCAL ROLE; cross-tenant outbox relay)"
+    secrets: ["postgres/svc_platform_audit_trail"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "audit:{tenant}:{event_id}"
+    degradation: fail-closed
+    kill_switch: "enable_platform_audit_trail_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: health-checks-postgres-probes
     class: data
     status: active

@@ -24,7 +24,9 @@ DECLARE
         'svc_identity_integration',
         'svc_automated_rollback',
         'svc_deployment_orchestrator',
-        'svc_slo_management'
+        'svc_slo_management',
+        'svc_platform_audit_trail',
+        'svc_platform_audit_trail_relay'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP

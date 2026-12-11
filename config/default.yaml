@@ -523,3 +523,12 @@ temporal:
   outcome_recovery_window_seconds: 1800
   outcome_reaper_interval_seconds: 60
   outcome_reaper_batch_size: 50
+
+platform_audit_trail:
+  relay_interval_seconds: 5
+  relay_batch_size: 100
+  max_payload_bytes: 65536
+  outbox_retention_days: 7
+  hot_retention_days: 90
+  request_timeout_seconds: 2 # integrations.yml platform-audit-trail-postgres timeout.request
+  enable_platform_audit_trail_store: true # kill switch: false rejects audit writes and pauses the relay (restart to apply)
