@@ -3,7 +3,7 @@ majorVersion: 1
 status: active
 owner: "@platform-core"
 input:
-  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRunRequest
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowInput
   tenant: required
 output:
   schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentStageResult

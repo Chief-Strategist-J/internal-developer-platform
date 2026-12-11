@@ -11,6 +11,7 @@ package restv1
 import (
 	"bytes"
 	"encoding/json"
+	stderrors "errors"
 	"internal-developer-platform/src/shared/errors"
 	"io"
 	"net/http"
@@ -53,6 +54,11 @@ type bodyIdentity struct {
 func requireOwnIdentity(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		raw, err := io.ReadAll(req.Body)
+		var tooLarge *http.MaxBytesError
+		if stderrors.As(err, &tooLarge) {
+			middleware.WriteProblem(w, req, http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, errUnreadableBody)
+			return
+		}
 		if err != nil {
 			middleware.WriteProblem(w, req, http.StatusBadRequest, constants.ErrCodeValidationFailed, errUnreadableBody)
 			return

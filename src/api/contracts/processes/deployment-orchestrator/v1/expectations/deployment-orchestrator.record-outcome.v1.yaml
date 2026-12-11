@@ -2,7 +2,7 @@
 consumer_process: deployment-orchestrator.deploy-workload@v1
 owner: "@platform-core"
 step: deployment-orchestrator.record-outcome@v1
-inputs_sent: [id, tenant_id, status, endpoint_url, failure_reason, stages]
+inputs_sent: [run, outcome, err_kind, reason]  # DeployWorkflowOutput; run carries id, tenant_id, status, endpoint_url, failure_reason, stages
 output_fields_read: [id, status, endpoint_url, stages]
 failure_classes_handled: [transient, invalid, conflict]
 idempotency_expectation: "Persists process_outcome + outbox event in one transaction keyed by <tenant>:<process>:<instance>:outcome:<outcome>."

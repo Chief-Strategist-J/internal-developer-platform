@@ -16,6 +16,8 @@ Generated contract & policy completeness coverage for `deployment-orchestrator.d
 
 ## 2. Failure Policy Completeness (`O-62`, `H-31`)
 
+Declared policy matrix. Not every action is implemented yet: `pause` for `credential` is declared only; the workflow currently maps a pre-deploy `credential` outcome to `failed` and finalizes the process (no resumable paused instance). Treat the other retry/escalate entries as declared policy, not verified runtime behavior.
+
 | Failure Class | `predeploy-gates` | `provision-workload` | `postdeploy-governance` | `record-outcome` |
 |---|---|---|---|---|
 | `rejected` | `fail` (`rejected`) | `compensate` -> `rejected` | `fail` | `fail` |

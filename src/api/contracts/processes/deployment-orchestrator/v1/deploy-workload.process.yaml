@@ -12,26 +12,10 @@ duplicate_start: join
 
 input:
   tenant: required
-  fields:
-    run_id: { type: string, required: true }
-    tenant_id: { type: string, required: true }
-    service_name: { type: string, required: true }
-    namespace: { type: string, required: true }
-    environment: { type: string, required: true }
-    image_repository: { type: string, required: true }
-    image_digest: { type: string, required: true }
-    port: { type: integer, required: true }
-    replicas: { type: integer, required: true }
-    strategy: { type: string, required: true }
-    wait: { type: boolean, required: false }
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowInput
 
 output:
-  fields:
-    id: { type: string }
-    status: { type: string }
-    endpoint_url: { type: string }
-    failure_reason: { type: string }
-    stages: { type: array }
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowOutput
 
 outcomes:
   completed:
@@ -72,6 +56,8 @@ events_emitted:
   - type: deployment-orchestrator.deploy-workload.rejected.v1
     visibility: internal
   - type: deployment-orchestrator.deploy-workload.compensated.v1
+    visibility: internal
+  - type: deployment-orchestrator.deploy-workload.cancelled.v1
     visibility: internal
 
 deadline:

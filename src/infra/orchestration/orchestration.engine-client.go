@@ -100,10 +100,12 @@ func (c *TemporalEngineClient) startRemote(ctx context.Context, req kernelorch.S
 		TaskQueue:                c.resolveQueue(req.Priority, binding.TaskQueue),
 		WorkflowExecutionTimeout: time.Duration(c.cfg.ProcessDeadlineSecs) * time.Second,
 		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
+
+		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}
 	run, err := c.client.ExecuteWorkflow(ctx, opts, binding.WorkflowName, req.Input)
 	if err != nil {
-		return c.handleExecuteError(ctx, wfID, req, binding, err)
+		return c.handleExecuteError(ctx, wfID, req, binding, out, err)
 	}
 	ref := kernelorch.InstanceRef{
 		ProcessID: binding.ProcessID, InstanceID: run.GetID(), RunID: run.GetRunID(),
@@ -122,14 +124,21 @@ func (c *TemporalEngineClient) handleExecuteError(
 	wfID string,
 	req kernelorch.StartProcessRequest,
 	binding kernelorch.ProcessBinding,
+	out any,
 	err error,
 ) (kernelorch.InstanceRef, error) {
 	var already *serviceerror.WorkflowExecutionAlreadyStarted
 	if errors.As(err, &already) {
-		return kernelorch.InstanceRef{
+		ref := kernelorch.InstanceRef{
 			ProcessID: binding.ProcessID, InstanceID: wfID, RunID: already.RunId,
 			BusinessKey: req.BusinessKey, TenantID: req.TenantID, Version: binding.Version, JoinedExisting: true,
-		}, nil
+		}
+		if out != nil {
+			if getErr := c.client.GetWorkflow(ctx, wfID, already.RunId).Get(ctx, out); getErr != nil {
+				return ref, getErr
+			}
+		}
+		return ref, nil
 	}
 	return kernelorch.InstanceRef{}, kernel.NewPortError(kernel.PortErrorUnavailable, "temporal ExecuteWorkflow failed", err)
 }

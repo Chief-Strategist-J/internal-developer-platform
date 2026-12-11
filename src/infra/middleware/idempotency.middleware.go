@@ -225,7 +225,8 @@ func (m *IdempotencyMiddleware) executeWithStore(w http.ResponseWriter, r *http.
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
 	next(rec, r)
 	started, opID := execCtx.tracker.snapshot()
-	saveCtx := context.WithoutCancel(r.Context())
+	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(r.Context()), time.Duration(execCtx.cfg.LeaseSeconds)*time.Second)
+	defer cancelSave()
 	if rec.statusCode >= 500 {
 		m.settleFailure(saveCtx, execCtx.scope, res.Fence, started, opID)
 		return

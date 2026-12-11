@@ -5,4 +5,4 @@ step: deployment-orchestrator.check-policy@v1
 inputs_sent: [tenant_id, namespace, service_name]
 output_fields_read: [stage, status, message, duration_ms]
 failure_classes_handled: [rejected, transient, invalid]
-idempotency_expectation: "Repeated call with same step key returns cached StepOutcome."
+idempotency_expectation: "Repeated call with same step key replays the cached StepOutcome only when a final outcome was persisted; retryable or unknown outcomes are not cached."

@@ -73,14 +73,12 @@ func (h *RBACHandler) completeIssueToken(w http.ResponseWriter, r *http.Request,
 		ttl = time.Duration(req.TTLSeconds) * time.Second
 	}
 	sub := rbacContracts.SubjectFromIssueTokenAPI(req, time.Now().Add(ttl))
-	if len(sub.Roles) == 0 {
-		if roles, err := h.rbacSvc.GetUserRoles(ctx, sub.TenantID, sub.ID); err == nil && len(roles) > 0 {
-			sub.Roles = roles
-		}
+	if err := h.resolveRoles(w, r, ctx, &sub, start); err != nil {
+		return err
 	}
 	if err := h.rbacSvc.AuthorizeTokenGrant(ctx, r.Header.Get(constants.HeaderXBootstrapSecret), r.Header.Get(constants.HeaderAuthorization), sub); err != nil {
 		h.emitFailure(w, r, err, start)
-		h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+		h.completeRequest(ctx, r.URL.Path, statusOf(err), err)
 		return err
 	}
 	token, err := h.rbacSvc.IssueToken(sub)
@@ -95,6 +93,20 @@ func (h *RBACHandler) completeIssueToken(w http.ResponseWriter, r *http.Request,
 	}
 	h.emitSuccess(w, r, http.StatusOK, respData, start)
 	h.completeRequest(ctx, r.URL.Path, http.StatusOK, nil)
+	return nil
+}
+
+func (h *RBACHandler) resolveRoles(w http.ResponseWriter, r *http.Request, ctx context.Context, sub *rbacContracts.Subject, start time.Time) error {
+	if len(sub.Roles) > 0 {
+		return nil
+	}
+	roles, err := h.rbacSvc.GetUserRoles(ctx, sub.TenantID, sub.ID)
+	if err != nil {
+		h.emitFailure(w, r, sharedErrors.NewInternalError("failed to resolve subject roles", err), start)
+		h.completeRequest(ctx, r.URL.Path, http.StatusInternalServerError, err)
+		return err
+	}
+	sub.Roles = roles
 	return nil
 }
 
@@ -444,6 +456,14 @@ func (h *RBACHandler) emitSuccess(w http.ResponseWriter, r *http.Request, status
 
 func (h *RBACHandler) emitDecisionDenied(w http.ResponseWriter, r *http.Request, decision rbacContracts.EvaluationResult, _ time.Time) {
 	middleware.WriteProblem(w, r, http.StatusForbidden, constants.ErrCodeForbidden, decision.Reason)
+}
+
+func statusOf(err error) int {
+	var appErr *sharedErrors.ApplicationError
+	if stdErrors.As(err, &appErr) {
+		return appErr.StatusCode
+	}
+	return http.StatusBadRequest
 }
 
 func (h *RBACHandler) emitFailure(w http.ResponseWriter, r *http.Request, err error, _ time.Time) {

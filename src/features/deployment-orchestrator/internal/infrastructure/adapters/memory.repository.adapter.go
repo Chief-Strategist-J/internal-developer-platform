@@ -120,6 +120,9 @@ func (r *MemoryOrchestratorRepository) ListOutboxEvents(_ context.Context, tenan
 	src := r.outbox[tenantID]
 	out := make([]contracts.OutboxEventRecord, len(src))
 	copy(out, src)
+	for i := range out {
+		out[i].PayloadJSON = append([]byte(nil), out[i].PayloadJSON...)
+	}
 	return out, nil
 }
 

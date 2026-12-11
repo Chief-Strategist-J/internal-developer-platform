@@ -122,10 +122,14 @@ func persistRunAndTransition(ctx context.Context, tx *sql.Tx, run contracts.Depl
 	if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
 		return mapOrchestratorDBError(scanErr)
 	}
-	if _, execErr := tx.ExecContext(ctx, queries.UpdateDeploymentRun,
+	res, execErr := tx.ExecContext(ctx, queries.UpdateDeploymentRun,
 		run.TenantID, run.ID, string(run.Status), run.EndpointURL,
-		run.FailureReason, stagesJSON, run.UpdatedAt.UTC()); execErr != nil {
+		run.FailureReason, stagesJSON, run.UpdatedAt.UTC())
+	if execErr != nil {
 		return mapOrchestratorDBError(execErr)
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return sharedErrors.NewNotFoundError("deployment run not found")
 	}
 	if prevStatus == "" || prevStatus == string(run.Status) {
 		return nil

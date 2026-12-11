@@ -16,6 +16,9 @@ spec:
         app.kubernetes.io/name: temporal
         app.kubernetes.io/part-of: developer-platform
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: temporal
           image: temporalio/auto-setup:1.26.2
@@ -30,7 +33,7 @@ spec:
             - name: DB_PORT
               value: "5432"
             - name: POSTGRES_SEEDS
-              value: postgres.dev.svc
+              value: postgres
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:

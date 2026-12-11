@@ -46,8 +46,8 @@ func TestExecuteAppCommand_OrchestrationWorker(t *testing.T) {
 	}
 	services.Registry.BindOrchestration(wm)
 	code, handled := executeAppCommand(ctx, "orchestration-worker", nil, services)
-	if !handled || code != chassis.ExitSuccess {
-		t.Fatalf("expected handled=true code=%d, got handled=%v code=%d", chassis.ExitSuccess, handled, code)
+	if !handled || code != chassis.ExitDependency {
+		t.Fatalf("expected handled=true code=%d without a temporal client, got handled=%v code=%d", chassis.ExitDependency, handled, code)
 	}
 
 	failWM := infraorch.NewWorkerManager(config.TemporalConfig{Enabled: true, HostPort: "127.0.0.1:17233"}, nil, nil)

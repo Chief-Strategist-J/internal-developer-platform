@@ -33,6 +33,8 @@ secretGenerator:
   - name: platform-credentials
     literals:
       - db_password=idp_local_dev_password
+      - JWT_SECRET=idp-local-polyglot-jwt-signing-key
+      - API_PAGE_CURSOR_SECRET=idp-local-polyglot-cursor-hmac-secret-key
 patches:
   - path: otel-collector-config.patch.yaml
   - path: otel-collector-env.patch.yaml
