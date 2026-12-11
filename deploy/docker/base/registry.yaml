@@ -20,12 +20,6 @@ bases:
     digest: "${RUST_BASE_DIGEST:-}"
     output: "${REGISTRY:-ghcr.io/scaibu}/base-rust"
     healthcheck_style: "binary-subcommand"
-  cpp:
-    upstream: "gcc:16.2.0-bookworm"
-    runtime_upstream: "debian:bookworm-slim"
-    digest: "${CPP_BASE_DIGEST:-}"
-    output: "${REGISTRY:-ghcr.io/scaibu}/base-cpp"
-    healthcheck_style: "binary-subcommand"
 policy:
   max_base_age_days: 30
   scan:

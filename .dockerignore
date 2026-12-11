@@ -4,6 +4,5 @@ __pycache__
 dist
 node_modules
 target
-cpp-modules/build
 deploy/helm/dist
 *.log
