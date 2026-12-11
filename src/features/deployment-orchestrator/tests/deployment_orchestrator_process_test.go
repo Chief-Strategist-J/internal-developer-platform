@@ -208,12 +208,11 @@ func TestDeployWorkloadProcess_DeterministicReplay(t *testing.T) {
 }
 
 type testTemporalProcessEngine struct {
-	handler *stepsv1.DeploymentStepsHandler
-	chain   *middleware.StepChain
+	steps []orchestration.StepBinding
 }
 
-func newTestTemporalProcessEngine(handler *stepsv1.DeploymentStepsHandler, chain *middleware.StepChain) *testTemporalProcessEngine {
-	return &testTemporalProcessEngine{handler: handler, chain: chain}
+func (e *testTemporalProcessEngine) bindSteps(steps []orchestration.StepBinding) {
+	e.steps = steps
 }
 
 func (e *testTemporalProcessEngine) Start(ctx context.Context, req orchestration.StartProcessRequest) (orchestration.InstanceRef, error) {
@@ -225,7 +224,9 @@ func (e *testTemporalProcessEngine) ExecuteAndAwait(_ context.Context, req orche
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: req.TenantID + ":" + req.ProcessID + ":" + req.BusinessKey})
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
-	registerAllTestActivities(env, e.handler, e.chain)
+	for _, sb := range e.steps {
+		env.RegisterActivityWithOptions(sb.Handler, activity.RegisterOptions{Name: sb.Contract})
+	}
 	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, req.Input)
 	if err := env.GetWorkflowError(); err != nil {
 		return orchestration.InstanceRef{}, err

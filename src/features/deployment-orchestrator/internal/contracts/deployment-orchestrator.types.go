@@ -81,6 +81,7 @@ type StepResultRecord struct {
 	StepKey      string `json:"step_key"`
 	StepContract string `json:"step_contract"`
 	OutcomeClass string `json:"outcome_class"`
+	Reason       string `json:"reason"`
 	Succeeded    bool   `json:"succeeded"`
 	OutputJSON   []byte `json:"output_json"`
 	FencingToken int64  `json:"fencing_token"`

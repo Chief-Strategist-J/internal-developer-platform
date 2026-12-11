@@ -14,6 +14,7 @@ package orchestration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -165,7 +166,25 @@ func (c *TemporalEngineClient) Signal(ctx context.Context, req kernelorch.Signal
 	if c.client == nil {
 		return kernel.NewPortError(kernel.PortErrorUnavailable, "temporal client is not connected", nil)
 	}
-	return c.client.SignalWorkflow(ctx, req.Instance.InstanceID, req.Instance.RunID, req.SignalName, req.Payload)
+	var payload any = req.Payload
+	if json.Valid(req.Payload) {
+		payload = json.RawMessage(req.Payload)
+	}
+	return c.client.SignalWorkflow(ctx, req.Instance.InstanceID, req.Instance.RunID, req.SignalName, payload)
+}
+
+type controlSignalPayload struct {
+	SignalID string `json:"signal_id"`
+	Reason   string `json:"reason"`
+	Seq      int64  `json:"seq"`
+}
+
+func (c *TemporalEngineClient) sendControl(ctx context.Context, ref kernelorch.InstanceRef, signalName, reason string) error {
+	if c.client == nil {
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "temporal client is not connected", nil)
+	}
+	payload := controlSignalPayload{SignalID: uuid.NewString(), Reason: reason, Seq: time.Now().UnixMicro()}
+	return c.client.SignalWorkflow(ctx, ref.InstanceID, ref.RunID, signalName, payload)
 }
 
 func (c *TemporalEngineClient) Query(ctx context.Context, req kernelorch.QueryProcessRequest) (kernelorch.InstanceStatus, error) {
@@ -183,28 +202,14 @@ func (c *TemporalEngineClient) Query(ctx context.Context, req kernelorch.QueryPr
 	return out, nil
 }
 
-func (c *TemporalEngineClient) Cancel(ctx context.Context, ref kernelorch.InstanceRef, _ string) error {
-	if c.client == nil {
-		return kernel.NewPortError(kernel.PortErrorUnavailable, "temporal client is not connected", nil)
-	}
-	return c.client.CancelWorkflow(ctx, ref.InstanceID, ref.RunID)
+func (c *TemporalEngineClient) Cancel(ctx context.Context, ref kernelorch.InstanceRef, reason string) error {
+	return c.sendControl(ctx, ref, "cancel", reason)
 }
 
 func (c *TemporalEngineClient) Pause(ctx context.Context, ref kernelorch.InstanceRef, reason string) error {
-	return c.setPausedState(ctx, ref, true, reason)
+	return c.sendControl(ctx, ref, "pause", reason)
 }
 
 func (c *TemporalEngineClient) Resume(ctx context.Context, ref kernelorch.InstanceRef) error {
-	return c.setPausedState(ctx, ref, false, "")
-}
-
-func (c *TemporalEngineClient) setPausedState(ctx context.Context, ref kernelorch.InstanceRef, paused bool, reason string) error {
-	if c.client == nil {
-		return kernel.NewPortError(kernel.PortErrorUnavailable, "temporal client is not connected", nil)
-	}
-	sigName := "resume"
-	if paused {
-		sigName = "pause"
-	}
-	return c.client.SignalWorkflow(ctx, ref.InstanceID, ref.RunID, sigName, reason)
+	return c.sendControl(ctx, ref, "resume", "")
 }

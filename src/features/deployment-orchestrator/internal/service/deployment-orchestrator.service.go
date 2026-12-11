@@ -122,7 +122,10 @@ func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Cont
 		Priority: orchestration.PriorityCritical, Input: payload,
 	}
 	var rawOut []byte
-	if _, execErr := s.engine.ExecuteAndAwait(ctx, startReq, &rawOut); execErr != nil {
+	if ref, execErr := s.engine.ExecuteAndAwait(ctx, startReq, &rawOut); execErr != nil {
+		if ref.InstanceID != "" && ctx.Err() != nil {
+			return run, execErr
+		}
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, execErr.Error(), execErr)
 	}
 	var wfOut contracts.DeployWorkflowOutput

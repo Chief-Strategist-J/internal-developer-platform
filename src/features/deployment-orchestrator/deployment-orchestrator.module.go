@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"net/http"
 	"strings"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/rest/v1"
 	stepsv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/steps/v1"
@@ -122,7 +123,11 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	stepsHandler := stepsv1.NewDeploymentStepsHandler(stepDeps)
 	stepBindings := stepsHandler.StepBindings(stepChain)
 	chainErr := stepChain.VerifyOrder()
-	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue)}
+	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue, featOrch.ActivityPolicy{
+		StepDeadline:    time.Duration(cfg.StepDeadlineSecs) * time.Second,
+		ProcessDeadline: time.Duration(cfg.ProcessDeadlineSecs) * time.Second,
+		MaxAttempts:     int32(cfg.MaxAttempts),
+	})}
 	engine, workers := resolveEngineClient(deps.ProcessEngine, cfg)
 	for _, pb := range procBindings {
 		workers.RegisterProcess(pb)

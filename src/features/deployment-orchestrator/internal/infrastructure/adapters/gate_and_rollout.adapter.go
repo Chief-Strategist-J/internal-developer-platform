@@ -269,13 +269,10 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 
 func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Context, req contracts.DeployRequest) (string, error) {
 	labels := buildWorkloadLabels(req)
-	if err := a.verifyDeploymentOwner(ctx, req.Namespace, req.ServiceName, req.TenantID); err != nil {
-		return "", err
-	}
 	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
 		return "", err
 	}
-	if _, err := a.client.CreateOrUpdateDeployment(ctx, req.Namespace, buildWorkloadDeployment(req, labels)); err != nil {
+	if _, err := a.client.CreateOrUpdateDeploymentGuarded(ctx, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID)); err != nil {
 		return "", err
 	}
 	if err := a.reconcileService(ctx, req.Namespace, req.ServiceName, int32(req.Port), labels); err != nil {
@@ -286,23 +283,13 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 
 const tenantLabel = "idp.platform/tenant"
 
-func (a *LiveKubernetesRolloutAdapter) verifyDeploymentOwner(ctx context.Context, namespace, name, tenantID string) error {
-	var existing *appsv1.Deployment
-	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
-		got, getErr := a.client.Clientset().AppsV1().Deployments(namespace).Get(opCtx, name, metav1.GetOptions{})
-		if k8serrors.IsNotFound(getErr) {
-			return nil
+func tenantOwnerGuard(tenantID string) k8sclient.DeploymentGuard {
+	return func(existing *appsv1.Deployment) error {
+		if existing.Labels[tenantLabel] != tenantID {
+			return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
 		}
-		existing = got
-		return getErr
-	})
-	if err != nil {
-		return err
+		return nil
 	}
-	if existing != nil && existing.Labels[tenantLabel] != tenantID {
-		return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
-	}
-	return nil
 }
 
 func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {

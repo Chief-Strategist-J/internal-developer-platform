@@ -13,6 +13,8 @@ package stepsv1
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -25,6 +27,8 @@ import (
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/orchestration"
 )
+
+const stepResultSaveAttempts = 3
 
 const (
 	ContractVerifyIdentity    = "deployment-orchestrator.verify-identity@v1"
@@ -174,16 +178,14 @@ func (h *DeploymentStepsHandler) failedProvisionOutcome(ctx context.Context, tas
 		Succeeded: false, Class: mapErrToFailureClass(deployErr),
 		AttemptsExhausted: isExhaustedErr(deployErr), Reason: deployErr.Error(), Output: raw,
 	}
-	persistStepResult(ctx, h.deps.Durability, task, out)
-	return out
+	return persistStepResult(ctx, h.deps.Durability, task, out)
 }
 
 func (h *DeploymentStepsHandler) succeededProvisionOutcome(ctx context.Context, task orchestration.StepTask, endpointURL string, dur int64) orchestration.StepOutcome {
 	stage := contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: dur}
 	raw, _ := json.Marshal(contracts.DeploymentRun{EndpointURL: endpointURL, Stages: []contracts.StageResult{stage}})
 	out := orchestration.StepOutcome{Succeeded: true, Output: raw}
-	persistStepResult(ctx, h.deps.Durability, task, out)
-	return out
+	return persistStepResult(ctx, h.deps.Durability, task, out)
 }
 
 func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
@@ -241,18 +243,17 @@ func (h *DeploymentStepsHandler) RecordOutcome(ctx context.Context, task orchest
 	}
 	now := time.Now().UTC()
 	outIn.Run.UpdatedAt = now
+	if err := h.persistOutcomeAndOutbox(ctx, task, outIn, now); err != nil {
+		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
+	}
 	if h.deps.Repo != nil {
 		if err := h.deps.Repo.UpdateRun(context.WithoutCancel(ctx), outIn.Run); err != nil {
 			return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
 		}
 	}
-	if err := h.persistOutcomeAndOutbox(ctx, task, outIn, now); err != nil {
-		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
-	}
 	raw, _ := json.Marshal(outIn.Run)
 	out := orchestration.StepOutcome{Succeeded: true, Output: raw}
-	persistStepResult(ctx, h.deps.Durability, task, out)
-	return out, nil
+	return persistStepResult(ctx, h.deps.Durability, task, out), nil
 }
 
 func (h *DeploymentStepsHandler) persistOutcomeAndOutbox(ctx context.Context, task orchestration.StepTask, outIn contracts.DeployWorkflowOutput, now time.Time) error {
@@ -278,8 +279,7 @@ func (h *DeploymentStepsHandler) failClosedGate(ctx context.Context, task orches
 	stage := contracts.StageResult{Stage: stageName, Status: contracts.StageStatusFailed, Message: reason}
 	raw, _ := json.Marshal(stage)
 	out := orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassTransient, AttemptsExhausted: true, Reason: reason, Output: raw}
-	persistStepResult(ctx, h.deps.Durability, task, out)
-	return out
+	return persistStepResult(ctx, h.deps.Durability, task, out)
 }
 
 type gateEvalInput struct {
@@ -296,15 +296,13 @@ func (h *DeploymentStepsHandler) finishGateStep(ctx context.Context, task orches
 		stage := contracts.StageResult{Stage: in.stageName, Status: contracts.StageStatusFailed, Message: in.callErr.Error(), DurationMs: in.durMs}
 		raw, _ := json.Marshal(stage)
 		out := orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(in.callErr), AttemptsExhausted: isExhaustedErr(in.callErr), Reason: in.callErr.Error(), Output: raw}
-		persistStepResult(ctx, h.deps.Durability, task, out)
-		return out
+		return persistStepResult(ctx, h.deps.Durability, task, out)
 	}
 	if !in.allowed {
 		stage := contracts.StageResult{Stage: in.stageName, Status: contracts.StageStatusBlocked, Message: in.reason, DurationMs: in.durMs}
 		raw, _ := json.Marshal(stage)
 		out := orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassRejected, Reason: in.reason, Output: raw}
-		persistStepResult(ctx, h.deps.Durability, task, out)
-		return out
+		return persistStepResult(ctx, h.deps.Durability, task, out)
 	}
 	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{
 		Stage: in.stageName, Status: contracts.StageStatusPassed, Message: in.passMsg, DurationMs: in.durMs,
@@ -330,8 +328,7 @@ func invalidOutcome(reason string) orchestration.StepOutcome {
 func marshalStageOutcome(ctx context.Context, store ports.OrchestrationDurabilityPort, task orchestration.StepTask, stage contracts.StageResult) orchestration.StepOutcome {
 	raw, _ := json.Marshal(stage)
 	out := orchestration.StepOutcome{Succeeded: true, Output: raw}
-	persistStepResult(ctx, store, task, out)
-	return out
+	return persistStepResult(ctx, store, task, out)
 }
 
 type stagesOutcomeSpec struct {
@@ -350,8 +347,7 @@ func marshalStagesOutcome(ctx context.Context, store ports.OrchestrationDurabili
 		Reason:            spec.reason,
 		Output:            raw,
 	}
-	persistStepResult(ctx, store, task, out)
-	return out
+	return persistStepResult(ctx, store, task, out)
 }
 
 func isFinalStepOutcome(out orchestration.StepOutcome) bool {
@@ -367,20 +363,33 @@ func isFinalStepOutcome(out orchestration.StepOutcome) bool {
 	}
 }
 
-func persistStepResult(ctx context.Context, store ports.OrchestrationDurabilityPort, task orchestration.StepTask, out orchestration.StepOutcome) {
+func persistStepResult(ctx context.Context, store ports.OrchestrationDurabilityPort, task orchestration.StepTask, out orchestration.StepOutcome) orchestration.StepOutcome {
 	if store == nil || task.IdempotencyKey == "" || !isFinalStepOutcome(out) {
-		return
+		return out
 	}
-	_ = store.SaveStepResult(context.WithoutCancel(ctx), contracts.StepResultRecord{
-		ID:           "sres_" + task.InstanceID + "_" + task.StepID,
+	rec := contracts.StepResultRecord{
+		ID:           stepResultRecordID(task),
 		TenantID:     task.TenantID,
 		StepKey:      task.IdempotencyKey,
 		StepContract: task.StepContract,
 		OutcomeClass: string(out.Class),
+		Reason:       out.Reason,
 		Succeeded:    out.Succeeded,
 		OutputJSON:   out.Output,
 		FencingToken: task.FencingToken,
-	})
+	}
+	var saveErr error
+	for attempt := 0; attempt < stepResultSaveAttempts; attempt++ {
+		if saveErr = store.SaveStepResult(context.WithoutCancel(ctx), rec); saveErr == nil {
+			return out
+		}
+	}
+	return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassTransient, Reason: "step result not durably recorded: " + saveErr.Error()}
+}
+
+func stepResultRecordID(task orchestration.StepTask) string {
+	sum := sha256.Sum256([]byte(task.IdempotencyKey))
+	return "sres_" + hex.EncodeToString(sum[:])
 }
 
 func mapErrToFailureClass(err error) orchestration.FailureClass {

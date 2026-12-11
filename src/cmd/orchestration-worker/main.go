@@ -91,10 +91,11 @@ func registerWorkerAdminRoutes(mux *http.ServeMux, s *app.PlatformServices) {
 	app.RegisterAdminRoutes(mux, s)
 }
 
-func startWorkerBackground(ctx context.Context, s *app.PlatformServices) {
-	if s != nil && s.WorkerManager != nil {
-		_ = s.WorkerManager.Start(ctx)
+func startWorkerBackground(ctx context.Context, s *app.PlatformServices) error {
+	if s == nil || s.WorkerManager == nil {
+		return nil
 	}
+	return s.WorkerManager.Start(ctx)
 }
 
 func executeWorkerCommand(ctx context.Context, command string, _ []string, s *app.PlatformServices) (int, bool) {

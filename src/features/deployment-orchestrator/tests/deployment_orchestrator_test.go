@@ -188,14 +188,15 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 func assertTemporalEngineEndToEnd(t *testing.T, raw []byte) {
 	t.Helper()
 	fakeCS := k8sfake.NewSimpleClientset()
-	_, handler, chain := buildConformanceStepDeps(fakeCS)
+	engine := &testTemporalProcessEngine{}
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 		KubeClient:    k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()),
 		SecurityGate:  stubSecurityGate{admitted: true},
 		PolicyGate:    stubPolicyGate{allowed: true},
 		Ecosystem:     stubEcosystem{},
-		ProcessEngine: newTestTemporalProcessEngine(handler, chain),
+		ProcessEngine: engine,
 	})
+	engine.bindSteps(mod.Steps())
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
@@ -204,6 +205,29 @@ func assertTemporalEngineEndToEnd(t *testing.T, raw []byte) {
 	middlewaretest.As(mux).ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 via injected Temporal ProcessEngine, got %d: %s", rec.Code, rec.Body.String())
+	}
+	assertPersistedRunReady(t, mux, rec.Body.Bytes())
+}
+
+func assertPersistedRunReady(t *testing.T, mux *http.ServeMux, created []byte) {
+	t.Helper()
+	var resp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(created, &resp); err != nil || resp.Data.ID == "" {
+		t.Fatalf("decode created run: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+resp.Data.ID+"?tenant_id=default", nil))
+	var got struct {
+		Data struct {
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Data.Status != "READY" {
+		t.Fatalf("expected persisted READY run, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
