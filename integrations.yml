@@ -780,6 +780,33 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: platform-audit-trail-postgres
+    class: data
+    status: active
+    owner_feature: platform-audit-trail
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "platform-audit-trail.audit-event-store.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal, personal]
+    identity: "role:svc_platform_audit_trail, role:svc_platform_audit_trail_relay (NOLOGIN, SET LOCAL ROLE; cross-tenant outbox relay)"
+    secrets: ["postgres/svc_platform_audit_trail"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
+    idempotency: "audit:{tenant}:{event_id}"
+    degradation: fail-closed
+    kill_switch: "enable_platform_audit_trail_store"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: health-checks-postgres-probes
     class: data
     status: active
@@ -2282,3 +2309,175 @@ integrations:
     runbook: "docs/features/slo-management/business-logic.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
+
+processes:
+  - id: "deployment-orchestrator.deploy-workload"
+    status: active
+    owner_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    escalation:
+      levels: ["platform-core-oncall", "platform-engineering-lead"]
+      security_contact: platform-security-oncall
+      integration_owners:
+        image-security: platform-security-oncall
+        policy-as-code: platform-security-oncall
+        identity-integration: platform-security-oncall
+        kubernetes-workload-provisioning: platform-core-oncall
+    contract: "contracts/processes/deployment-orchestrator/v1/deploy-workload.process.yaml"
+    signals_contract: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+    definition: "src/features/deployment-orchestrator/internal/orchestration/deployment-orchestrator.deploy-workload.process.go"
+    rules: "src/features/deployment-orchestrator/internal/domain/rules/deployment-orchestrator.deploy-workload.rules.go"
+    diagram: "src/features/deployment-orchestrator/generated/deployment-orchestrator.deploy-workload.diagram.md"
+    versions_active: { default: "1", by_flag: "none" }
+    state_schema: { version: "1", upcasters_from: [] }
+    trigger: command
+    business_key: "{tenant}:{service_name}:{environment}:{id}"
+    duplicate_start: join
+    start_rule: "allow_valid_deployment"
+    priority: critical
+    policy_profile: platform-default@v1
+    kill_switch: "enable_deployment_orchestrator"
+    kill_behaviour: pause
+    tenant_inactive_behaviour: reject
+    principal:
+      mode: on_behalf_of
+      service_principal: "workload:idp-deployment-orchestrator"
+      reauthorize_steps: ["provision-workload"]
+    data_classes:
+      state: [internal]
+      history: [internal]
+    erasure:
+      retention: "30d"
+      method: "tenant-scoped history purge on process retention expiry"
+    pivot: "provision-workload"
+    stages:
+      - id: "predeploy-gates"
+        compensation_scope: false
+        overlap: false
+      - id: "provision-and-rollout"
+        compensation_scope: true
+        overlap: false
+      - id: "postdeploy-governance"
+        compensation_scope: false
+        overlap: false
+      - id: "outcome"
+        compensation_scope: false
+        overlap: false
+    steps:
+      - step: "verify-identity"
+        stage: "predeploy-gates"
+        uses: "deployment-orchestrator.verify-identity@v1"
+        integration: "deployment-orchestrator-postgres"
+        side_effect_class: none
+        latency_class: short
+        compensation: "not needed"
+        lookup: "none"
+        after: []
+        needs: []
+        when: "has_identity_gate"
+        lock: "none"
+        serialize_by: "none"
+        optional: true
+      - step: "assess-image"
+        stage: "predeploy-gates"
+        uses: "deployment-orchestrator.assess-image@v1"
+        integration: "deployment-orchestrator-image-security"
+        side_effect_class: none
+        latency_class: short
+        compensation: "not needed"
+        lookup: "none"
+        after: []
+        needs: []
+        when: "none"
+        lock: "none"
+        serialize_by: "none"
+        optional: false
+      - step: "check-policy"
+        stage: "predeploy-gates"
+        uses: "deployment-orchestrator.check-policy@v1"
+        integration: "deployment-orchestrator-policy-as-code"
+        side_effect_class: none
+        latency_class: short
+        compensation: "not needed"
+        lookup: "none"
+        after: []
+        needs: []
+        when: "none"
+        lock: "none"
+        serialize_by: "none"
+        optional: false
+      - step: "evaluate-predeploy"
+        stage: "predeploy-gates"
+        uses: "deployment-orchestrator.evaluate-predeploy@v1"
+        integration: "deployment-orchestrator-postgres"
+        side_effect_class: none
+        latency_class: short
+        compensation: "not needed"
+        lookup: "none"
+        after: []
+        needs: []
+        when: "none"
+        lock: "none"
+        serialize_by: "none"
+        optional: true
+      - step: "provision-workload"
+        stage: "provision-and-rollout"
+        uses: "deployment-orchestrator.provision-workload@v1"
+        integration: "deployment-orchestrator-workload-provisioning"
+        side_effect_class: external
+        latency_class: short
+        compensation: "deployment-orchestrator.compensate-workload@v1"
+        lookup: "deployment-orchestrator.lookup-workload@v1"
+        after: ["assess-image", "check-policy", { step: "verify-identity", outcome: any }, { step: "evaluate-predeploy", outcome: any }]
+        needs: []
+        when: "none"
+        lock: "{tenant}:{namespace}:{service_name}"
+        serialize_by: "{tenant}:{namespace}:{service_name}"
+        optional: false
+      - step: "evaluate-postdeploy"
+        stage: "postdeploy-governance"
+        uses: "deployment-orchestrator.evaluate-postdeploy@v1"
+        integration: "deployment-orchestrator-deployment-strategies"
+        side_effect_class: none
+        latency_class: short
+        compensation: "not needed"
+        lookup: "none"
+        after: ["provision-workload"]
+        needs: []
+        when: "should_run_postdeploy"
+        lock: "none"
+        serialize_by: "none"
+        optional: true
+      - step: "record-outcome"
+        stage: "outcome"
+        uses: "deployment-orchestrator.record-outcome@v1"
+        integration: "deployment-orchestrator-postgres"
+        side_effect_class: internal
+        latency_class: instant
+        compensation: "forward-only"
+        lookup: "none"
+        after: [{ step: "provision-workload", outcome: any }, { step: "evaluate-postdeploy", outcome: any }]
+        needs: []
+        when: "none"
+        lock: "none"
+        serialize_by: "none"
+        optional: false
+    parameters:
+      process.deadline: { value: "10m", formula: M-42, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      process.stuck_threshold: { value: "5m", formula: M-42, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      process.max_attempts_total: { value: 25, formula: M-55, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      process.retention: { value: "30d", formula: M-78, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      process.start_rate: { value: 60, formula: M-76, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      step.deadline: { value: "60s", formula: M-42, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      step.min_remaining: { value: "5s", formula: M-42, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      step.heartbeat_interval: { value: "10s", formula: M-42, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      compensation.retry.max_attempts: { value: 3, formula: M-55, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      compensation.retry.backoff: { value: "2s", formula: M-56, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+    runbook: "docs/runbooks/deployment-orchestrator.deploy-workload.md"
+    coverage: "docs/processes/deployment-orchestrator.deploy-workload.coverage.md"
+    review_due: "2027-03-11"

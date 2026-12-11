@@ -133,6 +133,42 @@ problems:
     retryable: true
     log_level: WARN
     client_action: "Slow down; respect Retry-After"
+  AUDIT_EVENT_INVALID:
+    status: 400
+    title: "Audit event is invalid"
+    retryable: false
+    log_level: WARN
+    client_action: "Fix the audit event and resend"
+  AUDIT_APPEND_ONLY:
+    status: 409
+    title: "Audit records are append-only"
+    retryable: false
+    log_level: WARN
+    client_action: "Stop; audit records cannot be changed"
+  AUDIT_EVENT_DUPLICATE:
+    status: 409
+    title: "Audit event already recorded"
+    retryable: false
+    log_level: WARN
+    client_action: "Treat as already recorded"
+  AUDIT_TX_REQUIRED:
+    status: 500
+    title: "Tier-0 audit append requires the caller transaction"
+    retryable: false
+    log_level: ERROR
+    client_action: "Report the traceId"
+  AUDIT_INTERNAL:
+    status: 500
+    title: "Unexpected audit trail error"
+    retryable: false
+    log_level: ERROR
+    client_action: "Report the traceId"
+  AUDIT_STORE_DISABLED:
+    status: 503
+    title: "Audit store is disabled"
+    retryable: true
+    log_level: ERROR
+    client_action: "Wait, then resend unchanged"
   HEADERS_TOO_LARGE:
     status: 431
     title: "Request header fields exceed declared size limit"

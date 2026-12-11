@@ -6,7 +6,7 @@ resources:
 secretGenerator:
   - name: platform-credentials
     literals:
-      - JWT_SECRET=platform-secure-jwt-signing-key-production
+      - JWT_SECRET=idp-dev-kind-cluster-jwt-signing-key
       - RBAC_BOOTSTRAP_SECRET=platform-dev-bootstrap-secret-32bytes
       - API_PAGE_CURSOR_SECRET=idp-dev-cursor-hmac-secret-dev-kind-cluster-key
 generatorOptions:
@@ -31,14 +31,6 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
-          name: JWT_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: platform-credentials
-              key: JWT_SECRET
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
           name: RBAC_BOOTSTRAP_SECRET
           valueFrom:
             secretKeyRef:
@@ -52,6 +44,18 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: API_PAGE_CURSOR_SECRET
+  - target:
+      kind: Deployment
+      name: orchestration-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RBAC_BOOTSTRAP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: RBAC_BOOTSTRAP_SECRET
   - target:
       kind: Ingress
       name: platform-api-ingress

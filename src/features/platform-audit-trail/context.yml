@@ -1,2 +1,466 @@
+# context.yml — platform-audit-trail feature (v3.0 schema, XI.1)
 feature: platform-audit-trail
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+
+exposes:
+  - Recorder
+
+asks: []
+
+events:
+  produces:
+    - type: platform-audit-trail.audit.recorded.v1
+      visibility: internal
+      retention: 90d
+      schema: src/api/contracts/asyncapi/platform-audit-trail/v1/audit.recorded.json
+  consumes: []
+
+projections: []
+
+tunables:
+  relay_interval: 5s
+  relay_batch_size: 100
+  max_payload_bytes: 65536
+  outbox_retention_days: 7
+  hot_retention_days: 90
+  source: "decision: docs/features/platform-audit-trail/adr.md (provisional defaults, owner confirmation pending; values live in internal/contracts types)"
+
+persistence:
+  schema: platform_audit_trail
+  role: svc_platform_audit_trail
+  relay_role: svc_platform_audit_trail_relay
+  tenant_scoped: true
+  data_classes:
+    actor_subject_id: personal
+    actor_ingress_ip: personal
+    actor_user_agent: personal
+    tenant_id: internal
+    action_verb: internal
+    outcome_status: internal
+  erasure: crypto-shredding
+
+ports:
+  - name: audit-outbox
+    adapters: [postgres, memory]
+  - name: audit-event-store
+    adapters: [postgres, memory]
+  - name: unit-of-work
+    adapters: [postgres, memory]
+  - name: worm-anchor
+    adapters: [memory]
+
+lifecycles:
+  - name: outbox-relay
+    roles: [worker]
+    lease: true
+
+tiers: [rules]
+
+deviations: []
+waivers: []
+
+integrations: [platform-audit-trail-postgres]
+
+entities:
+  - entity: audit_outbox
+    owner_feature: platform-audit-trail
+    criticality: critical
+    nature: ledger
+    schema: platform_audit_trail
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: audit_outbox
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_outbox_pk, audit_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_outbox_aggregate_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_outbox_aggregate_id_ck]
+        mutability: immutable
+        data_class: personal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [audit_outbox_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: schema_version
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_outbox_schema_version_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tier
+        type: smallint
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_outbox_tier_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_outbox_payload_ck]
+        mutability: immutable
+        data_class: personal
+      - name: headers
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_outbox_headers_ck]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at_ns
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: [audit_outbox_guard_update]
+        mutability: append-only
+        data_class: internal
+      - name: relay_attempts
+        type: int
+        null: no
+        default: 0
+        normalize: none
+        constraints: [audit_outbox_relay_attempts_ck, audit_outbox_guard_update]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Audit row commits atomically with the mutation via the caller transaction (P0-01, DM-102)"
+        enforced_by: audit_outbox_pk
+      - text: "Outbox rows allow only a one-time published_at update or a relay_attempts increment by the relay role; TRUNCATE is rejected"
+        enforced_by: audit_outbox_guard_update
+      - text: "Only audit_outbox_prune (relay role) may DELETE, and only PUBLISHED rows older than the retention argument"
+        enforced_by: audit_outbox_guard_delete
+      - text: "Tenant sessions cannot elevate: cross-tenant access is granted only by policies TO svc_platform_audit_trail_relay"
+        enforced_by: audit_outbox_relay_select
+  - entity: audit_events
+    owner_feature: platform-audit-trail
+    criticality: critical
+    nature: ledger
+    schema: platform_audit_trail
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: audit_events
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_pk, audit_events_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_pk, audit_events_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [audit_events_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tier
+        type: smallint
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_events_tier_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_events_payload_ck]
+        mutability: immutable
+        data_class: personal
+      - name: headers
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_events_headers_ck]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at_ns
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: source
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_source_ck]
+        mutability: immutable
+        data_class: internal
+      - name: actor_subject_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_actor_subject_id_ck]
+        mutability: immutable
+        data_class: personal
+      - name: action_verb
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_action_verb_ck]
+        mutability: immutable
+        data_class: internal
+      - name: target_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_target_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: target_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_target_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: outcome_status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_events_outcome_ck]
+        mutability: immutable
+        data_class: internal
+      - name: subject
+        type: varchar(255)
+        null: yes: "optional CloudEvents subject; absent when the event has no subject"
+        default: none
+        normalize: trim
+        constraints: [audit_events_subject_ck]
+        mutability: immutable
+        data_class: internal
+      - name: correlation_id
+        type: varchar(128)
+        null: yes: "optional; absent when the request carried no correlation id"
+        default: none
+        normalize: trim
+        constraints: [audit_events_correlation_ck]
+        mutability: immutable
+        data_class: internal
+      - name: causation_id
+        type: varchar(128)
+        null: yes: "optional; absent when the event has no causing event"
+        default: none
+        normalize: trim
+        constraints: [audit_events_causation_ck]
+        mutability: immutable
+        data_class: internal
+      - name: recorded_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: chain_seq
+        type: bigint
+        null: yes: "unset until the relay chains the row (Phase 1)"
+        default: none
+        normalize: none
+        constraints: [audit_events_chain_seq_ck, audit_events_tenant_chain_seq_uq]
+        mutability: immutable
+        data_class: internal
+      - name: prev_hash
+        type: bytea
+        null: yes: "unset until chained; genesis rows have no predecessor"
+        default: none
+        normalize: none
+        constraints: [audit_events_prev_hash_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_hash
+        type: bytea
+        null: yes: "unset until chained"
+        default: none
+        normalize: none
+        constraints: [audit_events_event_hash_ck]
+        mutability: immutable
+        data_class: internal
+      - name: chain_nonce
+        type: bytea
+        null: yes: "unset until chained"
+        default: none
+        normalize: none
+        constraints: [audit_events_chain_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "UPDATE and DELETE on audit_events are rejected (P0-02)"
+        enforced_by: audit_events_no_update
+      - text: "TRUNCATE and DELETE on audit_events are rejected"
+        enforced_by: audit_events_no_truncate
+      - text: "Relay replay is idempotent per tenant and event id"
+        enforced_by: audit_events_pk
+      - text: "A chained row carries a 32-byte prev_hash and event_hash and a unique per-tenant chain_seq"
+        enforced_by: audit_events_tenant_chain_seq_uq
+  - entity: audit_chain_roots
+    owner_feature: platform-audit-trail
+    criticality: critical
+    nature: ledger
+    schema: platform_audit_trail
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: audit_chain_roots
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_chain_roots_pk, audit_chain_roots_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_chain_roots_pk, audit_chain_roots_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: from_seq
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_chain_roots_range_ck]
+        mutability: immutable
+        data_class: internal
+      - name: to_seq
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_chain_roots_range_ck, audit_chain_roots_range_uq]
+        mutability: immutable
+        data_class: internal
+      - name: leaf_count
+        type: int
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_chain_roots_leaf_count_ck]
+        mutability: immutable
+        data_class: internal
+      - name: merkle_root
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_chain_roots_root_ck]
+        mutability: immutable
+        data_class: internal
+      - name: worm_ref
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [audit_chain_roots_worm_ref_ck]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "UPDATE, DELETE and TRUNCATE on audit_chain_roots are rejected"
+        enforced_by: audit_chain_roots_no_update
+      - text: "One root per tenant chain range"
+        enforced_by: audit_chain_roots_range_uq

@@ -17,6 +17,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -31,12 +32,15 @@ type OutboxRelayer interface {
 }
 
 type OutboxRelayLifecycle struct {
-	svc      OutboxRelayer
-	interval time.Duration
-	batch    int
-	cancel   context.CancelFunc
-	ready    atomic.Bool
+	svc       OutboxRelayer
+	interval  time.Duration
+	batch     int
+	cancel    context.CancelFunc
+	ready     atomic.Bool
+	exclusive db.Exclusive
 }
+
+func (l *OutboxRelayLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func NewOutboxRelayLifecycle(svc OutboxRelayer, interval time.Duration, batch int) *OutboxRelayLifecycle {
 	return &OutboxRelayLifecycle{svc: svc, interval: interval, batch: batch}
@@ -70,7 +74,7 @@ func (l *OutboxRelayLifecycle) runLoop(loopCtx context.Context) {
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			l.RunOnce(loopCtx)
+			l.exclusive.Run(loopCtx, l.RunOnce)
 		}
 	}
 }

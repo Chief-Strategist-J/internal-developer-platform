@@ -2,13 +2,16 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED POSTGRES SESSION PRELUDE QUERIES
 
 1. Purpose:
-   - Holds parameterized PostgreSQL session setting SQL used by db.pool.go.
+  - Holds parameterized PostgreSQL session setting SQL used by db.pool.go.
+
 2. Invariants:
-   - Zero inline comments inside function bodies (C-01).
+  - Zero inline comments inside function bodies (C-01).
 */
 package queries
 
 const (
 	SetCurrentTenantSessionSQL = `SELECT set_config('app.current_tenant_id', $1, true)`
 	SetPlatformScopeSessionSQL = `SELECT set_config('app.statement_scope', 'platform', true)`
+	TryAdvisoryLockSQL         = `SELECT pg_try_advisory_lock(hashtext($1))`
+	AdvisoryUnlockSQL          = `SELECT pg_advisory_unlock(hashtext($1))`
 )

@@ -10,6 +10,7 @@ package rules
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -21,10 +22,27 @@ var (
 	sha256Pattern      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
+const reservedNamespacePrefix = "kube-"
+
+var reservedNamespaces = []string{"argocd", "observability", "external-secrets", "idp"}
+
+func isProtectedNamespace(ns string) bool {
+	return strings.HasPrefix(ns, reservedNamespacePrefix) || slices.Contains(reservedNamespaces, ns)
+}
+
 func NormalizeAndValidate(req contracts.DeployRequest) (contracts.DeployRequest, error) {
 	req = applyDeployDefaults(normalizeDeployFields(req))
+	if req.TenantID == "" {
+		return req, sharedErrors.NewValidationError("tenant_id is required")
+	}
+	if req.Environment == "" {
+		return req, sharedErrors.NewValidationError("environment is required")
+	}
 	if !serviceNamePattern.MatchString(req.ServiceName) {
 		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
+	}
+	if isProtectedNamespace(req.Namespace) {
+		return req, sharedErrors.NewForbiddenError("namespace is reserved for the platform")
 	}
 	if req.ImageRepository == "" {
 		return req, sharedErrors.NewValidationError("image_repository is required")
@@ -50,12 +68,6 @@ func normalizeDeployFields(req contracts.DeployRequest) contracts.DeployRequest 
 }
 
 func applyDeployDefaults(req contracts.DeployRequest) contracts.DeployRequest {
-	if req.TenantID == "" {
-		req.TenantID = "default"
-	}
-	if req.Environment == "" {
-		req.Environment = "staging"
-	}
 	if req.Namespace == "" {
 		req.Namespace = req.Environment
 	}

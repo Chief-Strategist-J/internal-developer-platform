@@ -1,0 +1,8 @@
+# Consumer Expectation: deployment-orchestrator.assess-image@v1 (H-72)
+consumer_process: deployment-orchestrator.deploy-workload@v1
+owner: "@platform-core"
+step: deployment-orchestrator.assess-image@v1
+inputs_sent: [tenant_id, namespace, image_repository, image_digest]
+output_fields_read: [stage, status, message, duration_ms]
+failure_classes_handled: [rejected, transient, invalid, unavailable]
+idempotency_expectation: "Repeated call with same step key returns cached StepOutcome."

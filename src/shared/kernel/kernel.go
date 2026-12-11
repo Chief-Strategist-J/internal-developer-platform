@@ -24,13 +24,33 @@ const (
 	PortErrorUnavailable PortErrorKind = "unavailable"
 	PortErrorRejected    PortErrorKind = "rejected"
 	PortErrorInternal    PortErrorKind = "internal"
+	PortErrorThrottled   PortErrorKind = "throttled"
+	PortErrorUnknown     PortErrorKind = "unknown"
+	PortErrorCredential  PortErrorKind = "credential"
+	PortErrorInvalid     PortErrorKind = "invalid"
 )
 
 type PortError struct {
-	Kind      PortErrorKind
-	Message   string
-	Cause     error
-	Retryable bool
+	Kind              PortErrorKind
+	Message           string
+	Cause             error
+	Retryable         bool
+	RetryAfter        time.Duration
+	Reason            string
+	AttemptsExhausted bool
+}
+
+func IsKindRetryable(kind PortErrorKind) bool {
+	return kind == PortErrorUnavailable || kind == PortErrorThrottled || kind == PortErrorUnknown
+}
+
+func NewPortError(kind PortErrorKind, message string, cause error) *PortError {
+	return &PortError{
+		Kind:      kind,
+		Message:   message,
+		Cause:     cause,
+		Retryable: IsKindRetryable(kind),
+	}
 }
 
 func (e *PortError) Error() string {

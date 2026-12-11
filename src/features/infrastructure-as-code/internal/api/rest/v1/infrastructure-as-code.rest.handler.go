@@ -259,8 +259,12 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	ticker := time.NewTicker(h.ssePoll)
 	defer ticker.Stop()
 	last := int64(-1)
+	rc := http.NewResponseController(c.w)
 	for {
 		if run.Version != last {
+			if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+				return nil
+			}
 			writeSSE(c.w, run)
 			flusher.Flush()
 			last = run.Version

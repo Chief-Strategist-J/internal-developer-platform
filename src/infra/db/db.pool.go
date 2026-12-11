@@ -12,11 +12,45 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"regexp"
 
 	"internal-developer-platform/src/infra/db/queries"
 )
+
+type Exclusive func(ctx context.Context, fn func(context.Context))
+
+func (e Exclusive) Run(ctx context.Context, fn func(context.Context)) {
+	if e == nil {
+		fn(ctx)
+		return
+	}
+	e(ctx, fn)
+}
+
+func NewExclusive(pool *sql.DB, name string) Exclusive {
+	if pool == nil {
+		return nil
+	}
+	return func(ctx context.Context, fn func(context.Context)) {
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		var held bool
+		if err := conn.QueryRowContext(ctx, queries.TryAdvisoryLockSQL, name).Scan(&held); err != nil || !held {
+			return
+		}
+		defer func() {
+			if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, name); err != nil {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			}
+		}()
+		fn(ctx)
+	}
+}
 
 var validSQLIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
 

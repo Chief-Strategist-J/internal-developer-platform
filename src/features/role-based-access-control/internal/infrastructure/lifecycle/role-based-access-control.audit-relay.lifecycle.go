@@ -19,6 +19,7 @@ import (
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
@@ -37,7 +38,11 @@ type AuditOutboxRelayLifecycle struct {
 	ready    atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+
+	exclusive db.Exclusive
 }
+
+func (l *AuditOutboxRelayLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func NewAuditOutboxRelayLifecycle(outbox AuditOutboxReaderPort, emitter ports.SIEMAlertEmitterPort, interval time.Duration) *AuditOutboxRelayLifecycle {
 	if interval <= 0 {
@@ -87,7 +92,7 @@ func (l *AuditOutboxRelayLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			l.relayBatch(ctx)
+			l.exclusive.Run(ctx, l.relayBatch)
 		}
 	}
 }

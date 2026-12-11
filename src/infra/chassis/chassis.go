@@ -31,6 +31,8 @@ const (
 	ExitTimeout    = 6
 )
 
+const stopFatalListener = "FATAL_LISTENER"
+
 type bootContext struct {
 	configPath   string
 	validateOnly bool
@@ -91,7 +93,10 @@ func runServiceLifecycle[S any](ctx context.Context, bootCtx *bootContext, spec 
 		}
 	}
 	if spec.StartBackgroundWorkers != nil {
-		spec.StartBackgroundWorkers(bootCtx.rootCtx, app.services)
+		if err := spec.StartBackgroundWorkers(bootCtx.rootCtx, app.services); err != nil {
+			logger.Error(ctx, "background worker startup failed", observability.String("error", err.Error()))
+			return ExitDependency
+		}
 	}
 	app.publicServer, app.adminServer, app.metricsServer = wireCommand(app, cfg, spec)
 	stopReason := runLongLived(bootCtx.rootCtx, app, logger)
@@ -215,7 +220,7 @@ func runLongLived[S any](rootCtx context.Context, app *composedApp[S], logger *o
 		return "SIGTERM/SIGINT"
 	case err := <-fatalChan:
 		logger.Error(rootCtx, "listener fatal error", observability.String("error", err.Error()))
-		return "FATAL_LISTENER"
+		return stopFatalListener
 	}
 }
 
@@ -238,6 +243,9 @@ func shutdown[S any](app *composedApp[S], logger *observability.Logger, stopReas
 		drainServer(ctx, shutdownCtx, app.metricsServer, "metrics", logger)
 	if hasError {
 		return ExitTimeout
+	}
+	if stopReason == stopFatalListener {
+		return ExitRuntime
 	}
 	logger.Info(ctx, "graceful shutdown completed successfully", observability.Int("exit_code", ExitSuccess))
 	return ExitSuccess

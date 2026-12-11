@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP CONTRACT CHAIN MIDDLEWARE (AP-20, AP-35
 
  1. Role (Layer 1, G-05):
     - Enforces outer-edge transport guardrails in strict III-A.3 precedence order:
-      Recover -> Deadline (504) -> Header/Body limits (431/413) -> CORS (AP-87) ->
-      Pre-auth client rate limit (429) -> Accept/Format/API-Version checks (406/400).
+    Recover -> Deadline (504) -> Header/Body limits (431/413) -> CORS (AP-87) ->
+    Pre-auth client rate limit (429) -> Accept/Format/API-Version checks (406/400).
     - Also enforces PostAuthRateLimit for principal/agent rate limiting after RBAC auth.
  2. Invariants:
     - Zero src/app/ or src/features/ imports; <= 30 lines per function; zero inline comments.
@@ -37,10 +37,25 @@ type tokenBucket struct {
 }
 
 type rateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*tokenBucket
-	rps     float64
-	burst   float64
+	mu        sync.Mutex
+	buckets   map[string]*tokenBucket
+	rps       float64
+	burst     float64
+	lastSweep time.Time
+}
+
+const rateLimiterSweepInterval = time.Minute
+
+func (rl *rateLimiter) evictRefilled(now time.Time) {
+	if now.Sub(rl.lastSweep) < rateLimiterSweepInterval {
+		return
+	}
+	rl.lastSweep = now
+	for key, b := range rl.buckets {
+		if b.tokens+now.Sub(b.lastRefill).Seconds()*rl.rps >= rl.burst {
+			delete(rl.buckets, key)
+		}
+	}
 }
 
 var (
@@ -86,6 +101,7 @@ func (rl *rateLimiter) allow(key string) bool {
 	now := time.Now()
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	rl.evictRefilled(now)
 	b, ok := rl.buckets[key]
 	if !ok {
 		rl.buckets[key] = &tokenBucket{tokens: rl.burst - 1, lastRefill: now}
@@ -140,7 +156,7 @@ func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.AP
 		WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
 		return true
 	}
-	if !isHealthProbePath(r.URL.Path) && !limiter.allow(clientKeyFromRequest(r)) {
+	if !isHealthProbePath(r.URL.Path) && !limiter.allow(rateLimitKey(r, cfg.RateLimit.TrustForwardedFor)) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeRateLimited))
 		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
 		return true
@@ -248,6 +264,18 @@ func exceedsHeaderBytes(hdr http.Header, maxBytes int) bool {
 	}
 	return total > maxBytes
 }
+
+func rateLimitKey(r *http.Request, trustForwardedFor bool) string {
+	if trustForwardedFor {
+		hops := strings.Split(r.Header.Get(headerForwardedFor), ",")
+		if last := strings.TrimSpace(hops[len(hops)-1]); last != "" {
+			return last
+		}
+	}
+	return clientKeyFromRequest(r)
+}
+
+const headerForwardedFor = "X-Forwarded-For"
 
 func clientKeyFromRequest(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

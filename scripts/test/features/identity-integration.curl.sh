@@ -161,7 +161,7 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-ad
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/ci-trust" "200|201|400|422" '{"tenantId":"system-admin","issuer":"https://token.actions.githubusercontent.com","repository":"Chief-Strategist-J/idp"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/ci-trust?tenantId=system-admin" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/tokens:exchange" "200|400|401|403|422" '{"subjectToken":"bad","audience":"idp"}'
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/users:approve" "200|400|404|422" '{"tenantId":"system-admin","userId":"missing","approver":"sec-lead"}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/users:approve" "200|400|404|422" '{"tenantId":"system-admin","userId":"missing"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/mfa:step-up" "200|400|401|422" '{"tenantId":"system-admin","userId":"alice","factor":"webauthn"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/oidc/callback" "200|400|401|404|422" '{"code":"bad","state":"bad"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/scim/v2/Users?tenantId=system-admin" "200|400"

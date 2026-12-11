@@ -1,0 +1,186 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL TYPES (V.3 role 04, E-01)
+
+ 1. Role:
+    - CloudEvents-style AuditEvent, its data sub-structs, tier enum, tunable defaults and domain errors.
+ 2. Invariants:
+    - Tunables live here as named constants; no literal tunables elsewhere in the feature.
+    - Zero inline comments below this header.
+*/
+package contracts
+
+import (
+	"errors"
+	"time"
+
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type Tier int
+
+const (
+	Tier0 Tier = 0
+	Tier1 Tier = 1
+)
+
+const (
+	SpecVersion            = "1.0"
+	SchemaVersion          = "v1"
+	DataContentType        = "application/json"
+	RedactedMask           = "[REDACTED_PII]"
+	OutcomeSuccess         = "success"
+	OutcomeFailure         = "failure"
+	OutcomeDenied          = "denied"
+	DefaultRelayInterval   = 5 * time.Second
+	DefaultRelayBatchSize  = 100
+	DefaultMaxPayloadBytes = 65536
+	OutboxRetentionDays    = 7
+	HotRetentionDays       = 90
+	TraceparentHeader      = "traceparent"
+	FeatureName            = "platform-audit-trail"
+	AttrFeature            = "app.feature"
+	AttrRole               = "app.role"
+	RoleLifecycle          = "lifecycle"
+	OpRecord               = "record"
+	OpRelayPending         = "relay_pending"
+	OpListByTenant         = "list_by_tenant"
+	OpPruneOutbox          = "prune_outbox"
+	SpanServicePrefix      = FeatureName + ".service."
+	SpanRelayEvent         = FeatureName + ".service.relay_event"
+	SpanRelayRun           = FeatureName + ".lifecycle.outbox_relay.run"
+	EventOutboxAppended    = "outbox.appended"
+	AttrEventID            = "audit.event_id"
+	AttrEventType          = "audit.event_type"
+	CodeInvalidEvent       = "AUDIT_EVENT_INVALID"
+	CodeAppendOnly         = "AUDIT_APPEND_ONLY"
+	CodeDuplicateEvent     = "AUDIT_EVENT_DUPLICATE"
+	CodeTxRequired         = "AUDIT_TX_REQUIRED"
+	CodeInternal           = "AUDIT_INTERNAL"
+	CodeStoreDisabled      = "AUDIT_STORE_DISABLED"
+)
+
+type Retention = time.Duration
+
+type Limits struct {
+	MaxPayloadBytes int
+	StoreDisabled   bool
+}
+
+type PendingEvent struct {
+	AuditEvent
+	DecodeErr error
+}
+
+type DomainError struct {
+	Code    string
+	Kind    kernel.PortErrorKind
+	Message string
+}
+
+func (e *DomainError) Error() string { return e.Message }
+
+type IdGenerator interface {
+	NewID() (string, error)
+}
+
+type Clock interface {
+	Now() time.Time
+}
+
+type Runtime struct {
+	IDs   IdGenerator
+	Clock Clock
+}
+
+func ToPortError(err error) *kernel.PortError {
+	var port *kernel.PortError
+	if errors.As(err, &port) {
+		return port
+	}
+	var de *DomainError
+	if errors.As(err, &de) {
+		return kernel.NewPortError(de.Kind, err.Error(), err)
+	}
+	return kernel.NewPortError(kernel.PortErrorInternal, err.Error(), err)
+}
+
+var (
+	ErrInvalidEvent   error = &DomainError{Code: CodeInvalidEvent, Kind: kernel.PortErrorInvalid, Message: "audit event is invalid"}
+	ErrAppendOnly     error = &DomainError{Code: CodeAppendOnly, Kind: kernel.PortErrorRejected, Message: "audit records are append-only"}
+	ErrDuplicateEvent error = &DomainError{Code: CodeDuplicateEvent, Kind: kernel.PortErrorConflict, Message: "audit event already recorded"}
+	ErrTxRequired     error = &DomainError{Code: CodeTxRequired, Kind: kernel.PortErrorRejected, Message: "tier-0 audit append requires the caller transaction"}
+	ErrStoreDisabled  error = &DomainError{Code: CodeStoreDisabled, Kind: kernel.PortErrorUnavailable, Message: "audit store is disabled by its kill switch"}
+)
+
+type Actor struct {
+	SubjectID string `json:"subject_id"`
+	SessionID string `json:"session_id,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
+	IngressIP string `json:"ingress_ip,omitempty"`
+	TenantID  string `json:"tenant_id,omitempty"`
+}
+
+type Action struct {
+	Service    string `json:"service,omitempty"`
+	Method     string `json:"method,omitempty"`
+	Verb       string `json:"verb"`
+	APIVersion string `json:"api_version,omitempty"`
+}
+
+type TargetResource struct {
+	Type        string `json:"type"`
+	ResourceID  string `json:"resource_id"`
+	TenantID    string `json:"tenant_id,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+type Outcome struct {
+	Status    string `json:"status"`
+	HTTPCode  int    `json:"http_code,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
+	LatencyMs int64  `json:"latency_ms,omitempty"`
+}
+
+type EventData struct {
+	Actor   Actor          `json:"actor"`
+	Action  Action         `json:"action"`
+	Target  TargetResource `json:"target"`
+	Outcome Outcome        `json:"outcome"`
+}
+
+type AuditEvent struct {
+	SpecVersion   string
+	ID            string
+	Source        string
+	Type          string
+	Time          time.Time
+	Subject       string
+	TenantID      string
+	CorrelationID string
+	CausationID   string
+	Traceparent   string
+	Tier          Tier
+	Redacted      bool
+	Data          EventData
+}
+
+type Headers struct {
+	SpecVersion   string `json:"specversion"`
+	Source        string `json:"source"`
+	Subject       string `json:"subject,omitempty"`
+	CorrelationID string `json:"correlation_id,omitempty"`
+	CausationID   string `json:"causation_id,omitempty"`
+	Traceparent   string `json:"traceparent,omitempty"`
+	SchemaVersion string `json:"schema_version"`
+	Redacted      bool   `json:"redacted,omitempty"`
+}
+
+type Row struct {
+	ID           string
+	TenantID     string
+	EventType    string
+	Tier         int
+	OccurredAtNS int64
+	Payload      string
+	Headers      string
+}

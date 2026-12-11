@@ -1,0 +1,291 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL POSTGRES ADAPTER (V.3 role 11, P0-01, DM-102)
+
+ 1. Role:
+    - Implements the ports on the platform_audit_trail schema under role svc_platform_audit_trail.
+    - Append joins the caller-supplied transaction so the audit row commits atomically with the mutation.
+ 2. Invariants:
+    - Tier-0 Append without a caller transaction fails closed; no silent separate-transaction write.
+    - The relay runs under the dedicated relay role, never a statement_scope GUC; reads and inserts of the ledger never UPDATE or DELETE.
+    - Zero inline comments below this header.
+*/
+package adapters
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/lib/pq"
+
+	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
+	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	auditSchema = "platform_audit_trail"
+	auditRole   = "svc_platform_audit_trail"
+	relayRole   = "svc_platform_audit_trail_relay"
+	uniqueCode  = "23505"
+	guardCode   = "P0001"
+)
+
+var (
+	invalidClasses     = map[pq.ErrorClass]bool{"22": true, "23": true}
+	unavailableClasses = map[pq.ErrorClass]bool{"08": true, "40": true, "53": true, "55": true, "57": true}
+)
+
+type txKey struct{}
+
+type PostgresAdapter struct {
+	db      *sql.DB
+	timeout time.Duration
+}
+
+func NewPostgresAdapter(pool *sql.DB, requestTimeout time.Duration) *PostgresAdapter {
+	return &PostgresAdapter{db: pool, timeout: requestTimeout}
+}
+
+func ctxTx(ctx context.Context) (*sql.Tx, bool) {
+	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
+	return tx, ok && tx != nil
+}
+
+func (a *PostgresAdapter) begin(ctx context.Context, scope db.FeatureTxScope) (*sql.Tx, error) {
+	scope.Schema = auditSchema
+	if scope.Role == "" {
+		scope.Role = auditRole
+	}
+	return db.BeginFeatureTx(ctx, a.db, scope)
+}
+
+func finishTx(tx *sql.Tx, err error) error {
+	if err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return errors.Join(err, rbErr)
+		}
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	if tx, nested := ctxTx(ctx); nested {
+		return inSavepoint(ctx, tx, fn)
+	}
+	return instrument.ClientSpan(ctx, "db.tx audit_relay", func(ctx context.Context) error {
+		tx, err := a.begin(ctx, db.FeatureTxScope{Role: relayRole})
+		if err != nil {
+			return fmt.Errorf("begin audit unit of work: %w", mapError(err))
+		}
+		return finishTx(tx, fn(context.WithValue(ctx, txKey{}, tx)))
+	})
+}
+
+func inSavepoint(ctx context.Context, tx *sql.Tx, fn func(ctx context.Context) error) error {
+	if _, err := tx.ExecContext(ctx, queries.FlowRelaySavepoint); err != nil {
+		return mapError(err)
+	}
+	if err := fn(ctx); err != nil {
+		_, rbErr := tx.ExecContext(ctx, queries.FlowRelayRollbackToSavepoint)
+		return errors.Join(err, mapError(rbErr))
+	}
+	_, err := tx.ExecContext(ctx, queries.FlowRelayReleaseSavepoint)
+	return mapError(err)
+}
+
+func (a *PostgresAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	if tx, ok := ctxTx(ctx); ok {
+		return fn(tx)
+	}
+	tx, err := a.begin(ctx, db.FeatureTxScope{TenantID: tenantID})
+	if err != nil {
+		return err
+	}
+	return finishTx(tx, fn(tx))
+}
+
+func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
+	row, err := contracts.ToRow(ev)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, queries.FlowSetCurrentTenantIfUnset, ev.TenantID); err != nil {
+		return mapError(err)
+	}
+	_, err = tx.ExecContext(ctx, queries.FlowInsertAuditOutbox,
+		row.ID, row.TenantID, ev.Data.Target.Type, ev.Data.Target.ResourceID, row.EventType,
+		contracts.SchemaVersion, row.Tier, row.Payload, row.Headers, ev.Time.UTC(), row.OccurredAtNS)
+	return mapError(err)
+}
+
+func mapError(err error) error {
+	var pqErr *pq.Error
+	if errors.Is(err, context.DeadlineExceeded) {
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store timed out", err)
+	}
+	if !errors.As(err, &pqErr) {
+		return instrument.FromExternal(err)
+	}
+	switch {
+	case string(pqErr.Code) == uniqueCode:
+		return contracts.ErrDuplicateEvent
+	case string(pqErr.Code) == guardCode:
+		return contracts.ErrAppendOnly
+	case invalidClasses[pqErr.Code.Class()]:
+		return fmt.Errorf("%w: constraint %q: %w", contracts.ErrInvalidEvent, pqErr.Constraint, err)
+	case unavailableClasses[pqErr.Code.Class()]:
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store unavailable", err)
+	}
+	return instrument.FromExternal(err)
+}
+
+func (a *PostgresAdapter) Append(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
+	if tx == nil && ev.Tier == contracts.Tier0 {
+		return contracts.ErrTxRequired
+	}
+	_, err := traced(ctx, a.timeout, "db.insert audit_outbox", func(ctx context.Context) (struct{}, error) {
+		if tx != nil {
+			return struct{}{}, insertOutbox(ctx, tx, ev)
+		}
+		return struct{}{}, a.withTenantTx(ctx, ev.TenantID, func(own *sql.Tx) error { return insertOutbox(ctx, own, ev) })
+	})
+	return err
+}
+
+func scanEvents(rows *sql.Rows) ([]contracts.AuditEvent, error) {
+	defer rows.Close()
+	var out []contracts.AuditEvent
+	for rows.Next() {
+		var r contracts.Row
+		if err := rows.Scan(&r.ID, &r.TenantID, &r.EventType, &r.Tier, &r.Payload, &r.Headers, &r.OccurredAtNS); err != nil {
+			return nil, err
+		}
+		ev, err := contracts.FromRow(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
+
+func scanPending(rows *sql.Rows) ([]contracts.PendingEvent, error) {
+	defer rows.Close()
+	var out []contracts.PendingEvent
+	for rows.Next() {
+		var r contracts.Row
+		if err := rows.Scan(&r.ID, &r.TenantID, &r.EventType, &r.Tier, &r.Payload, &r.Headers, &r.OccurredAtNS); err != nil {
+			return nil, mapError(err)
+		}
+		ev, err := contracts.FromRow(r)
+		if err != nil {
+			ev = contracts.AuditEvent{ID: r.ID, TenantID: r.TenantID, Time: time.Unix(0, r.OccurredAtNS).UTC()}
+		}
+		out = append(out, contracts.PendingEvent{AuditEvent: ev, DecodeErr: err})
+	}
+	return out, mapError(rows.Err())
+}
+
+func (a *PostgresAdapter) ClaimPending(ctx context.Context, limit int) ([]contracts.PendingEvent, error) {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return nil, errors.New("claim pending requires a unit of work")
+	}
+	return traced(ctx, a.timeout, "db.select audit_outbox", func(ctx context.Context) ([]contracts.PendingEvent, error) {
+		rows, err := tx.QueryContext(ctx, queries.FlowClaimPendingAuditOutbox, limit)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return scanPending(rows)
+	})
+}
+
+func traced[T any](ctx context.Context, timeout time.Duration, name string, fn func(ctx context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return instrument.ClientSpanResult(ctx, name, fn)
+}
+
+func (a *PostgresAdapter) MarkPublished(ctx context.Context, tenantID, eventID string) error {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return errors.New("mark published requires a unit of work")
+	}
+	return a.updateOutbox(ctx, tx, queries.FlowMarkAuditOutboxPublished, tenantID, eventID)
+}
+
+func (a *PostgresAdapter) MarkFailed(ctx context.Context, tenantID, eventID string) error {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return errors.New("mark failed requires a unit of work")
+	}
+	return a.updateOutbox(ctx, tx, queries.FlowMarkAuditOutboxFailed, tenantID, eventID)
+}
+
+func (a *PostgresAdapter) updateOutbox(ctx context.Context, tx *sql.Tx, query, tenantID, eventID string) error {
+	_, err := traced(ctx, a.timeout, "db.update audit_outbox", func(ctx context.Context) (struct{}, error) {
+		_, e := tx.ExecContext(ctx, query, tenantID, eventID)
+		return struct{}{}, mapError(e)
+	})
+	return err
+}
+
+func (a *PostgresAdapter) PruneOutbox(ctx context.Context, retention time.Duration) (int64, error) {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return 0, errors.New("prune outbox requires a unit of work")
+	}
+	return traced(ctx, a.timeout, "db.call audit_outbox_prune", func(ctx context.Context) (int64, error) {
+		var removed int64
+		err := tx.QueryRowContext(ctx, queries.FlowPruneAuditOutbox, fmt.Sprintf("%d seconds", int64(retention.Seconds()))).Scan(&removed)
+		return removed, mapError(err)
+	})
+}
+
+func (a *PostgresAdapter) Insert(ctx context.Context, ev contracts.AuditEvent) (bool, error) {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return false, errors.New("insert audit event requires a unit of work")
+	}
+	row, err := contracts.ToRow(ev)
+	if err != nil {
+		return false, err
+	}
+	return traced(ctx, a.timeout, "db.insert audit_events", func(ctx context.Context) (bool, error) {
+		res, e := tx.ExecContext(ctx, queries.FlowInsertAuditEvent, eventArgs(ev, row)...)
+		if e != nil {
+			return false, mapError(e)
+		}
+		n, e := res.RowsAffected()
+		return n > 0, e
+	})
+}
+
+func eventArgs(ev contracts.AuditEvent, row contracts.Row) []any {
+	d := ev.Data
+	return []any{
+		row.ID, row.TenantID, row.EventType, ev.Source, ev.Subject, ev.CorrelationID, ev.CausationID, row.Tier,
+		d.Actor.SubjectID, d.Action.Verb, d.Target.Type, d.Target.ResourceID, d.Outcome.Status,
+		row.Payload, row.Headers, ev.Time.UTC(), row.OccurredAtNS,
+	}
+}
+
+func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+	return traced(ctx, a.timeout, "db.select audit_events", func(ctx context.Context) (out []contracts.AuditEvent, err error) {
+		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, qErr := tx.QueryContext(ctx, queries.FlowListAuditEventsByTenant, tenantID, limit)
+			if qErr != nil {
+				return mapError(qErr)
+			}
+			out, qErr = scanEvents(rows)
+			return qErr
+		})
+		return out, err
+	})
+}

@@ -21,3 +21,16 @@
   3. Enforce 4096-bit RSA or ECDSA P-256/P-384 key algorithms.
 - **Consequences**: Hand-rolled OpenSSL scripts are eliminated; certificates rotate automatically without pod downtime; Private CA root keys remain securely inside the dedicated PKI infrastructure.
 
+
+---
+
+## Phase 0 Decision Records
+
+> **Revision Scope (`2026-12-11`):** Phase 0 design decisions, each in its own file under [decisions/](decisions/). They narrow or clarify the ADRs above; they do not replace them.
+
+| ADR | Title | Register | Status | Reversibility |
+|---|---|---|---|---|
+| [**ADR-D1**](decisions/ADR-D1-envelope-ciphertext-in-postgres.md) | Envelope ciphertext in Postgres as separate `bytea` columns (resolves `DC-130` tension, clarifies ADR-001 envelope format) | Q1, Q6, `P0-01`, `P0-02` | Accepted | Costly |
+| [**ADR-D2**](decisions/ADR-D2-own-outbox-audit-events.md) | Audit via own outbox event `secrets-management.audit.<verb_past>.v1` and own relay | Q3, `X-09`, `G-08`, `H-85` | Accepted | Reversible |
+| [**ADR-D3**](decisions/ADR-D3-phase-0a-scope.md) | Phase 0a: static secrets and kill-switch; dynamic secrets and leases are Phase 1 | Q7, Q12 | Accepted | Reversible |
+| [**ADR-D4**](decisions/ADR-D4-tenant-guc-name.md) | Tenant GUC `app.current_tenant_id` varchar; open against `DC-73` | Q13, `DC-73` | Accepted, cross-feature item open | Costly |

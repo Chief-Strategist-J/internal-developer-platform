@@ -10,8 +10,10 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/shared/kernel/orchestration"
 )
 
 type OrchestratorRepositoryPort interface {
@@ -19,6 +21,22 @@ type OrchestratorRepositoryPort interface {
 	UpdateRun(ctx context.Context, run contracts.DeploymentRun) error
 	GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error)
 	ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error)
+}
+
+type OrchestrationDurabilityPort interface {
+	SaveStepResult(ctx context.Context, rec contracts.StepResultRecord) error
+	FindStepResult(ctx context.Context, tenantID string, stepKey string) (*orchestration.StepOutcome, error)
+	SaveOutcomeAndOutbox(ctx context.Context, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord) error
+	ListOutboxEvents(ctx context.Context, tenantID string) ([]contracts.OutboxEventRecord, error)
+}
+
+type OutcomeRecoveryPort interface {
+	ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error)
+}
+
+type WorkloadLifecyclePort interface {
+	CompensateWorkload(ctx context.Context, req contracts.DeployRequest) error
+	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
 }
 
 type SecurityGatePort interface {
