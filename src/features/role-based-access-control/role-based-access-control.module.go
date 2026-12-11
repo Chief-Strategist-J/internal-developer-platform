@@ -14,6 +14,7 @@ package rbac
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"time"
 
@@ -86,10 +87,15 @@ func BuildModule(deps ModuleDeps) *RBACModule {
 	svc := buildRBACService(deps, revocationRepo, rbacAuditOutbox, siemEmitter)
 	attachSidecarPDP(svc, cfg)
 	authorizer := service.NewRBACAuthorizerProvider(svc)
-	mw := middleware.NewRBACMiddleware(authorizer)
+	mw := middleware.NewRBACMiddleware(authorizer).WithServerPolicy(cfg)
 	handler := restv1.NewRBACHandler(svc)
 	router := restv1.NewRBACRouterWithIdempotency(handler, mw, deps.IdempotencyMiddleware)
 	lifecycles := buildModuleLifecycles(svc, revocationRepo, rbacAuditOutbox, siemEmitter)
+	for _, lc := range lifecycles {
+		if relay, ok := lc.(*rbacLifecycle.AuditOutboxRelayLifecycle); ok {
+			relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
+		}
+	}
 	return &RBACModule{
 		svc:        svc,
 		authorizer: authorizer,
@@ -131,6 +137,7 @@ func buildRBACService(
 		FederationHMACSecret: cfg.RBAC.FederationHMACSecret,
 		TaskLeaseHMACSecret:  cfg.RBAC.TaskLeaseHMACSecret,
 		BootstrapSecret:      cfg.RBAC.BootstrapSecret,
+		MaxTokenTTL:          time.Duration(cfg.Auth.MaxTokenTTLSeconds) * time.Second,
 		Environment:          cfg.Environment,
 		DevStagingMaxQuota:   cfg.RBAC.DevStagingMaxQuota,
 		AllowedStartHourUTC:  cfg.RBAC.ABACAllowedStartHour,

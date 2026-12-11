@@ -8,6 +8,7 @@ package adapters
 
 import (
 	"context"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -15,7 +16,20 @@ import (
 	"internal-developer-platform/src/infra/observability"
 )
 
-type MemoryHealthCheckerAdapter struct{}
+const databasePingTimeout = 2 * time.Second
+
+type Pinger interface {
+	PingContext(ctx context.Context) error
+}
+
+type MemoryHealthCheckerAdapter struct {
+	database Pinger
+}
+
+func (a *MemoryHealthCheckerAdapter) WithDatabase(database Pinger) *MemoryHealthCheckerAdapter {
+	a.database = database
+	return a
+}
 
 func NewMemoryHealthCheckerAdapter() *MemoryHealthCheckerAdapter {
 	return &MemoryHealthCheckerAdapter{}
@@ -23,6 +37,13 @@ func NewMemoryHealthCheckerAdapter() *MemoryHealthCheckerAdapter {
 
 func (a *MemoryHealthCheckerAdapter) GetDatabaseHealth(ctx context.Context) healthContracts.ComponentHealth {
 	res, _ := observability.RunTraced(ctx, "health.probe.database", func(ctx context.Context) (healthContracts.ComponentHealth, error) {
+		if a.database != nil {
+			pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+			defer cancel()
+			if err := a.database.PingContext(pingCtx); err != nil {
+				return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusUnhealthy, Message: "database unreachable"}, nil
+			}
+		}
 		return healthContracts.ComponentHealth{
 			Component: "postgresql",
 			Status:    healthContracts.StatusHealthy,

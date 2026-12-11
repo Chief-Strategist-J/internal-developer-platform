@@ -162,6 +162,16 @@ components:
           type: string
         wait:
           type: boolean
+        session_id:
+          type: string
+        repository_id:
+          type: string
+        ref:
+          type: string
+        agent_id:
+          type: string
+        delegating_subject:
+          type: string
     DeploymentRunResponseWrapper:
       type: object
       additionalProperties: false
@@ -196,6 +206,91 @@ components:
           x-untrusted-content: true
         duration_ms:
           type: integer
+    DeploymentRunState:
+      type: object
+      required:
+      - id
+      - tenant_id
+      - status
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        service_name:
+          type: string
+        namespace:
+          type: string
+        environment:
+          type: string
+        image_repository:
+          type: string
+        image_digest:
+          type: string
+        port:
+          type: integer
+        replicas:
+          type: integer
+        strategy:
+          type: string
+        status:
+          type: string
+        endpoint_url:
+          type: string
+        failure_reason:
+          type: string
+        stages:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/DeploymentStageResult'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DeploymentStageResultList:
+      type:
+      - array
+      - 'null'
+      items:
+        $ref: '#/components/schemas/DeploymentStageResult'
+    DeployWorkflowInput:
+      type: object
+      required:
+      - run
+      - request
+      properties:
+        run:
+          $ref: '#/components/schemas/DeploymentRunState'
+        request:
+          $ref: '#/components/schemas/DeploymentRunRequest'
+        has_identity_gate:
+          type: boolean
+        has_post_deploy:
+          type: boolean
+        process_id:
+          type: string
+        actor:
+          type: string
+        subject:
+          type: string
+    DeployWorkflowOutput:
+      type: object
+      required:
+      - run
+      - outcome
+      properties:
+        run:
+          $ref: '#/components/schemas/DeploymentRunState'
+        outcome:
+          type: string
+        err_kind:
+          type: string
+        reason:
+          type: string
     PageMeta:
       type: object
       additionalProperties: false

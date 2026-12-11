@@ -96,7 +96,7 @@ Every WP has an **AC**. Not done until demonstrated.
 
 ### WP-11 Platform plumbing
 - [ ] Fill `database/migrations`, `messaging/schemas`; verify Helm lint/template, kubeconform, ArgoCD app diffs, Terraform plan
-- [ ] Decide `rust-modules`/`cpp-modules` purpose (e.g. fast manifest linter) or delete
+- [ ] Decide `rust-modules` purpose (e.g. fast manifest linter) or delete
 
 ## 3. Deep-dive concepts to master
 - [ ] Kubernetes control plane: kube-apiserver (authn -> authz -> admission mutating -> validation -> validating -> etcd), watch/informer/work-queue pattern, controller reconcile loop, level-triggered vs edge-triggered

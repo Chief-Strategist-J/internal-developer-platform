@@ -1,0 +1,310 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT TYPES (V.3 role 04, E-01, P0-01)
+
+ 1. Role:
+    - Value types, commands, tunable config with defaults, domain errors and the redacting SecretValue.
+ 2. Invariants:
+    - SecretValue holds its bytes behind a closure so no formatting, reflection or serialization path can print them.
+    - Tunables enter through Config; their defaults are named here once.
+    - Zero inline comments below this header.
+*/
+package contracts
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"time"
+
+	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	FeatureName       = "secrets-management"
+	RedactedMarker    = "[REDACTED_SECRET]"
+	SchemaVersion     = "v1"
+	VisibilityEvents  = "integration"
+	TraceparentHeader = "traceparent"
+	SpanServicePrefix = FeatureName + ".service."
+	SpanRelayRun      = FeatureName + ".lifecycle.outbox_relay.run"
+	SpanRelayEvent    = FeatureName + ".service.relay_event"
+
+	OpRegisterKey  = "register_tenant_key"
+	OpCreateSecret = "create_secret"
+	OpPutVersion   = "put_version"
+	OpReadSecret   = "read_secret"
+	OpBindSubject  = "bind_subject"
+	OpRevokeSecret = "revoke_secret"
+	OpListSecrets  = "list_secrets"
+	OpRelayPending = "relay_pending"
+
+	eventPrefix           = FeatureName + ".audit."
+	eventSuffix           = ".v1"
+	EventTenantKeyAdded   = eventPrefix + "tenant_key_registered" + eventSuffix
+	EventSecretCreated    = eventPrefix + "secret_created" + eventSuffix
+	EventVersionAdded     = eventPrefix + "secret_version_added" + eventSuffix
+	EventSecretAccessed   = eventPrefix + "secret_accessed" + eventSuffix
+	EventAccessDenied     = eventPrefix + "secret_access_denied" + eventSuffix
+	EventSubjectBound     = eventPrefix + "secret_bound" + eventSuffix
+	EventSecretRevoked    = eventPrefix + "secret_revoked" + eventSuffix
+	AggregateSecret       = "secret"
+	AggregateTenantKey    = "tenant_key"
+	SecretTypeStatic      = "static"
+	SubjectServiceAccount = "k8s_service_account"
+	OutcomeSuccess        = "success"
+	OutcomeDenied         = "denied"
+	StateActive           = "active"
+	StateRevoked          = "revoked"
+	idBytes               = 16
+	hoursPerDay           = 24
+)
+
+const (
+	defaultMaxSecretBytes       = 65536
+	defaultMaxPathLength        = 255
+	defaultMaxListLimit         = 100
+	defaultRelayIntervalSeconds = 5
+	defaultRelayBatchSize       = 100
+	defaultOutboxRetentionDays  = 7
+)
+
+type Config struct {
+	MaxSecretBytes       int `yaml:"max_secret_bytes"`
+	MaxPathLength        int `yaml:"max_path_length"`
+	MaxListLimit         int `yaml:"max_list_limit"`
+	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
+	RelayBatchSize       int `yaml:"relay_batch_size"`
+	OutboxRetentionDays  int `yaml:"outbox_retention_days"`
+}
+
+func (c Config) WithDefaults() Config {
+	for _, d := range []struct {
+		dst *int
+		def int
+	}{
+		{&c.MaxSecretBytes, defaultMaxSecretBytes},
+		{&c.MaxPathLength, defaultMaxPathLength},
+		{&c.MaxListLimit, defaultMaxListLimit},
+		{&c.RelayIntervalSeconds, defaultRelayIntervalSeconds},
+		{&c.RelayBatchSize, defaultRelayBatchSize},
+		{&c.OutboxRetentionDays, defaultOutboxRetentionDays},
+	} {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+	c.MaxPathLength = min(c.MaxPathLength, defaultMaxPathLength)
+	return c
+}
+
+func Days(n int) time.Duration { return time.Duration(n) * hoursPerDay * time.Hour }
+
+type SecretValue struct {
+	reveal func() []byte
+}
+
+func NewSecretValue(raw []byte) SecretValue {
+	own := bytes.Clone(raw)
+	return SecretValue{reveal: func() []byte { return own }}
+}
+
+func (v SecretValue) Reveal() []byte {
+	if v.reveal == nil {
+		return nil
+	}
+	return v.reveal()
+}
+
+func (v SecretValue) Len() int { return len(v.Reveal()) }
+
+func (v SecretValue) Zeroize() { clear(v.Reveal()) }
+
+func (v SecretValue) String() string { return RedactedMarker }
+
+func (v SecretValue) GoString() string { return RedactedMarker }
+
+func (v SecretValue) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, RedactedMarker) }
+
+func (v SecretValue) MarshalText() ([]byte, error) { return []byte(RedactedMarker), nil }
+
+func (v SecretValue) LogValue() slog.Value { return slog.StringValue(RedactedMarker) }
+
+type SecretRef struct {
+	TenantID string
+	Path     string
+	Actor    string
+}
+
+type WriteCommand struct {
+	SecretRef
+	Value SecretValue
+}
+
+type Subject struct {
+	Kind string
+	Ref  string
+}
+
+type AccessCommand struct {
+	SecretRef
+	Subject Subject
+}
+
+type KeyCommand struct {
+	TenantID string
+	KeyURI   string
+	Actor    string
+}
+
+type ListQuery struct {
+	TenantID  string
+	AfterPath string
+	Limit     int
+}
+
+type TenantKey struct {
+	ID        string
+	TenantID  string
+	KeyURI    string
+	State     string
+	CreatedAt time.Time
+}
+
+type Secret struct {
+	ID             string
+	TenantID       string
+	Path           string
+	Type           string
+	State          string
+	CurrentVersion int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	RevokedAt      *time.Time
+}
+
+type Envelope struct {
+	Algorithm    string
+	KeyURI       string
+	EncryptedDEK []byte
+	Nonce        []byte
+	Ciphertext   []byte
+}
+
+type SecretVersion struct {
+	ID        string
+	TenantID  string
+	SecretID  string
+	Version   int
+	State     string
+	Envelope  Envelope
+	CreatedAt time.Time
+	RevokedAt *time.Time
+}
+
+type Binding struct {
+	ID        string
+	TenantID  string
+	SecretID  string
+	Subject   Subject
+	CreatedAt time.Time
+}
+
+type AuditPayload struct {
+	Actor       string `json:"actor"`
+	Path        string `json:"path,omitempty"`
+	Version     int    `json:"version,omitempty"`
+	Outcome     string `json:"outcome"`
+	Reason      string `json:"reason,omitempty"`
+	SubjectKind string `json:"subject_kind,omitempty"`
+	SubjectRef  string `json:"subject_ref,omitempty"`
+}
+
+type EventHeaders struct {
+	SchemaVersion string `json:"schema_version"`
+	Traceparent   string `json:"traceparent,omitempty"`
+}
+
+type OutboxEvent struct {
+	ID            string
+	TenantID      string
+	AggregateType string
+	AggregateID   string
+	Type          string
+	Payload       AuditPayload
+	Headers       EventHeaders
+	OccurredAt    time.Time
+}
+
+type IdGenerator interface {
+	NewID() (string, error)
+}
+
+type Clock interface {
+	Now() time.Time
+}
+
+type Runtime struct {
+	IDs   IdGenerator
+	Clock Clock
+}
+
+type randomIDs struct{}
+
+func (randomIDs) NewID() (string, error) {
+	buf := make([]byte, idBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultRuntime() Runtime { return Runtime{IDs: randomIDs{}, Clock: systemClock{}} }
+
+type DomainError struct {
+	Code    string
+	Kind    kernel.PortErrorKind
+	Message string
+}
+
+func (e *DomainError) Error() string { return e.Message }
+
+func domainError(code string, kind kernel.PortErrorKind, message string) error {
+	return &DomainError{Code: code, Kind: kind, Message: message}
+}
+
+var (
+	ErrInvalid         = domainError("SECRET_INVALID", kernel.PortErrorInvalid, "secret request is invalid")
+	ErrPayloadTooLarge = domainError("SECRET_PAYLOAD_TOO_LARGE", kernel.PortErrorInvalid, "secret value exceeds the size limit")
+	ErrNotFound        = domainError("SECRET_NOT_FOUND", kernel.PortErrorNotFound, "secret not found")
+	ErrDuplicate       = domainError("SECRET_DUPLICATE", kernel.PortErrorConflict, "secret resource already exists")
+	ErrVersionConflict = domainError("SECRET_VERSION_CONFLICT", kernel.PortErrorConflict, "secret changed concurrently")
+	ErrRevoked         = domainError("SECRET_REVOKED", kernel.PortErrorRejected, "secret is revoked")
+	ErrNotBound        = domainError("SECRET_NOT_BOUND", kernel.PortErrorRejected, "subject is not bound to the secret")
+	ErrNoTenantKey     = domainError("SECRET_TENANT_KEY_MISSING", kernel.PortErrorRejected, "tenant has no active encryption key")
+	ErrKeyBoundary     = domainError("SECRET_KEY_BOUNDARY", kernel.PortErrorRejected, "encryption key belongs to another tenant")
+	ErrKeyUnavailable  = domainError("SECRET_KMS_UNAVAILABLE", kernel.PortErrorUnavailable, "key management service unavailable")
+	ErrTampered        = domainError("SECRET_TAMPERED", kernel.PortErrorInvalid, "secret envelope failed authentication")
+)
+
+func ToPortError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var port *kernel.PortError
+	if errors.As(err, &port) {
+		return port
+	}
+	var de *DomainError
+	if errors.As(err, &de) {
+		return kernel.NewPortError(de.Kind, de.Message, err)
+	}
+	return kernel.NewPortError(kernel.PortErrorInternal, "secrets management internal failure", err)
+}

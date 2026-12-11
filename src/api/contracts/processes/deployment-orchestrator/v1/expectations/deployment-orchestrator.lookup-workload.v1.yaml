@@ -1,0 +1,8 @@
+# Consumer Expectation: deployment-orchestrator.lookup-workload@v1 (H-72)
+consumer_process: deployment-orchestrator.deploy-workload@v1
+owner: "@platform-core"
+step: deployment-orchestrator.lookup-workload@v1
+inputs_sent: [tenant_id, namespace, service_name, port]
+output_fields_read: [endpoint_url, status]
+failure_classes_handled: [notFound, transient, invalid]
+idempotency_expectation: "Read-only lookup; safe to invoke repeatedly."

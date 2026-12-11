@@ -37,9 +37,15 @@ type RedisConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret string `yaml:"jwt_secret"`
-	Issuer    string `yaml:"issuer"`
+	JWTSecret          string `yaml:"jwt_secret"`
+	Issuer             string `yaml:"issuer"`
+	MaxTokenTTLSeconds int    `yaml:"max_token_ttl_seconds"`
 }
+
+const (
+	repoJWTSecret             = "platform-secure-jwt-signing-key-production"
+	defaultMaxTokenTTLSeconds = 28800
+)
 
 type KubernetesConfig struct {
 	Endpoint       string `yaml:"endpoint"`
@@ -211,6 +217,8 @@ type RBACConfig struct {
 	SidecarPDPEndpoint     string `yaml:"sidecar_pdp_endpoint"`
 	SidecarPDPTimeoutMs    int    `yaml:"sidecar_pdp_timeout_ms"`
 	BootstrapSecret        string `yaml:"bootstrap_secret"`
+	ChangeFreezeActive     bool   `yaml:"change_freeze_active"`
+	RequireStepUpMFA       bool   `yaml:"require_step_up_mfa"`
 }
 
 type IdentityConfig struct {
@@ -368,13 +376,14 @@ type APILimitsConfig struct {
 }
 
 type APIRateLimitConfig struct {
-	PreAuthRPS        int `yaml:"pre_auth_rps"`
-	PreAuthBurst      int `yaml:"pre_auth_burst"`
-	PrincipalRPS      int `yaml:"principal_rps"`
-	PrincipalBurst    int `yaml:"principal_burst"`
-	AgentRPS          int `yaml:"agent_rps"`
-	AgentBurst        int `yaml:"agent_burst"`
-	RetryAfterSeconds int `yaml:"retry_after_seconds"`
+	PreAuthRPS        int  `yaml:"pre_auth_rps"`
+	PreAuthBurst      int  `yaml:"pre_auth_burst"`
+	PrincipalRPS      int  `yaml:"principal_rps"`
+	PrincipalBurst    int  `yaml:"principal_burst"`
+	AgentRPS          int  `yaml:"agent_rps"`
+	AgentBurst        int  `yaml:"agent_burst"`
+	RetryAfterSeconds int  `yaml:"retry_after_seconds"`
+	TrustForwardedFor bool `yaml:"trust_forwarded_for"`
 }
 
 type APIPageConfig struct {
@@ -424,6 +433,40 @@ type APIConfig struct {
 	Deprecation    APIDeprecationConfig `yaml:"deprecation"`
 }
 
+type TemporalConfig struct {
+	Enabled             bool   `yaml:"enabled"`
+	HostPort            string `yaml:"host_port"`
+	Namespace           string `yaml:"namespace"`
+	DefaultTaskQueue    string `yaml:"default_task_queue"`
+	CriticalTaskQueue   string `yaml:"critical_task_queue"`
+	BackgroundTaskQueue string `yaml:"background_task_queue"`
+	LeaseTTLSeconds     int    `yaml:"lease_ttl_seconds"`
+	ProcessDeadlineSecs int    `yaml:"process_deadline_seconds"`
+	StepDeadlineSecs    int    `yaml:"step_deadline_seconds"`
+	MaxAttempts         int    `yaml:"max_attempts"`
+
+	FinalizeTimeoutSeconds       int `yaml:"finalize_timeout_seconds"`
+	StepResultRetentionHours     int `yaml:"step_result_retention_hours"`
+	OutcomeRecoveryWindowSeconds int `yaml:"outcome_recovery_window_seconds"`
+	OutcomeReaperIntervalSeconds int `yaml:"outcome_reaper_interval_seconds"`
+	OutcomeReaperBatchSize       int `yaml:"outcome_reaper_batch_size"`
+}
+
+type PlatformAuditTrailConfig struct {
+	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
+	RelayBatchSize       int `yaml:"relay_batch_size"`
+	MaxPayloadBytes      int `yaml:"max_payload_bytes"`
+	OutboxRetentionDays  int `yaml:"outbox_retention_days"`
+	HotRetentionDays     int `yaml:"hot_retention_days"`
+
+	RequestTimeoutSeconds int   `yaml:"request_timeout_seconds"`
+	StoreEnabled          *bool `yaml:"enable_platform_audit_trail_store"`
+}
+
+func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
+	return c.StoreEnabled == nil || *c.StoreEnabled
+}
+
 type AppConfig struct {
 	Environment           string                      `yaml:"environment"`
 	Server                ServerConfig                `yaml:"server"`
@@ -447,6 +490,8 @@ type AppConfig struct {
 	FeatureFlags          FeatureFlags                `yaml:"feature_flags"`
 	Endpoints             EndpointsConfig             `yaml:"endpoints"`
 	API                   APIConfig                   `yaml:"api"`
+	Temporal              TemporalConfig              `yaml:"temporal"`
+	PlatformAuditTrail    PlatformAuditTrailConfig    `yaml:"platform_audit_trail"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -524,6 +569,8 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyRedisSentinelEnvOverrides(cfg)
 	applyFallbackEnvOverrides(cfg)
 	applyEnvMgmtOverrides(cfg)
+	applyTemporalOverrides(cfg)
+	ApplyPlatformAuditTrailDefaults(&cfg.PlatformAuditTrail)
 	applyAPIDefaults(cfg)
 }
 
@@ -641,6 +688,10 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 		{"ENABLE_MESH_ROUTING", &cfg.FeatureFlags.EnableMeshRouting},
 		{"ENABLE_DR_FENCING_BRIDGE", &cfg.FeatureFlags.EnableDRFencingBridge},
 		{"ENABLE_PROMETHEUS_ANALYSIS_GATE", &cfg.FeatureFlags.EnablePrometheusAnalysisGate},
+		{"RBAC_CHANGE_FREEZE_ACTIVE", &cfg.RBAC.ChangeFreezeActive},
+		{"RBAC_REQUIRE_STEP_UP_MFA", &cfg.RBAC.RequireStepUpMFA},
+		{"API_RATELIMIT_TRUST_FORWARDED_FOR", &cfg.API.RateLimit.TrustForwardedFor},
+		{"TEMPORAL_ENABLED", &cfg.Temporal.Enabled},
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")
@@ -808,6 +859,67 @@ func applyEnvBindings(bindings []strEnvBinding) {
 	}
 }
 
+func applyTemporalOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"TEMPORAL_HOST_PORT", &cfg.Temporal.HostPort},
+		{"TEMPORAL_NAMESPACE", &cfg.Temporal.Namespace},
+		{"TEMPORAL_DEFAULT_TASK_QUEUE", &cfg.Temporal.DefaultTaskQueue},
+		{"TEMPORAL_CRITICAL_TASK_QUEUE", &cfg.Temporal.CriticalTaskQueue},
+		{"TEMPORAL_BACKGROUND_TASK_QUEUE", &cfg.Temporal.BackgroundTaskQueue},
+	})
+	if cfg.Temporal.Namespace == "" {
+		cfg.Temporal.Namespace = "default"
+	}
+	if cfg.Temporal.DefaultTaskQueue == "" {
+		cfg.Temporal.DefaultTaskQueue = "idp-orchestration-normal"
+	}
+	if cfg.Temporal.CriticalTaskQueue == "" {
+		cfg.Temporal.CriticalTaskQueue = "idp-orchestration-critical"
+	}
+	if cfg.Temporal.BackgroundTaskQueue == "" {
+		cfg.Temporal.BackgroundTaskQueue = "idp-orchestration-background"
+	}
+	if cfg.Temporal.LeaseTTLSeconds <= 0 {
+		cfg.Temporal.LeaseTTLSeconds = 30
+	}
+	ApplyTemporalRecoveryDefaults(&cfg.Temporal)
+}
+
+func ApplyTemporalRecoveryDefaults(t *TemporalConfig) {
+	for _, d := range []struct {
+		dst *int
+		def int
+	}{
+		{&t.FinalizeTimeoutSeconds, 30},
+		{&t.StepResultRetentionHours, 720},
+		{&t.OutcomeRecoveryWindowSeconds, 1800},
+		{&t.OutcomeReaperIntervalSeconds, 60},
+		{&t.OutcomeReaperBatchSize, 50},
+	} {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+}
+
+func ApplyPlatformAuditTrailDefaults(c *PlatformAuditTrailConfig) {
+	for _, d := range []struct {
+		dst *int
+		def int
+	}{
+		{&c.RelayIntervalSeconds, 5},
+		{&c.RelayBatchSize, 100},
+		{&c.MaxPayloadBytes, 65536},
+		{&c.OutboxRetentionDays, 7},
+		{&c.HotRetentionDays, 90},
+		{&c.RequestTimeoutSeconds, 2},
+	} {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+}
+
 func validateConfig(cfg *AppConfig) error {
 	if err := validatePortConfig(cfg); err != nil {
 		return err
@@ -815,7 +927,13 @@ func validateConfig(cfg *AppConfig) error {
 	if err := validateEndpointAndSecretConfig(cfg); err != nil {
 		return err
 	}
+	if cfg.Auth.MaxTokenTTLSeconds <= 0 {
+		cfg.Auth.MaxTokenTTLSeconds = defaultMaxTokenTTLSeconds
+	}
 	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if (envLower == "production" || envLower == "staging") && cfg.Auth.JWTSecret == repoJWTSecret {
+		return fmt.Errorf("auth.jwt_secret must be overridden via JWT_SECRET in %s", envLower)
+	}
 	if (envLower == "production" || envLower == "staging") &&
 		(strings.TrimSpace(cfg.API.Page.CursorSecret) == "" || cfg.API.Page.CursorSecret == defaultPageCursorSecret) {
 		return fmt.Errorf("api.page.cursor_secret must be overridden via API_PAGE_CURSOR_SECRET in %s", envLower)

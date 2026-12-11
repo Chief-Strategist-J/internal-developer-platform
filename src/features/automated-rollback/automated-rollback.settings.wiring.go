@@ -10,10 +10,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOMATED ROLLBACK SETTINGS WIRING (V.3 role
 package automatedrollback
 
 import (
+	"database/sql"
+
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -39,10 +42,12 @@ func applySettingsDeps(deps *service.ServiceDeps, cfg *config.AppConfig) {
 	deps.OutboxMaxAttempts = cfg.Rollback.Outbox.MaxAttempts
 }
 
-func outboxLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig) []kernel.Lifecycle {
+func outboxLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig, pool *sql.DB) []kernel.Lifecycle {
 	if cfg == nil || cfg.Rollback.Outbox.RelayIntervalSeconds <= 0 || cfg.Rollback.Outbox.BatchSize <= 0 {
 		return nil
 	}
 	ob := cfg.Rollback.Outbox
-	return []kernel.Lifecycle{lifecycle.NewOutboxRelayLifecycle(svc, seconds(ob.RelayIntervalSeconds), ob.BatchSize)}
+	relay := lifecycle.NewOutboxRelayLifecycle(svc, seconds(ob.RelayIntervalSeconds), ob.BatchSize)
+	relay.SetExclusive(db.NewExclusive(pool, relay.Name()))
+	return []kernel.Lifecycle{relay}
 }

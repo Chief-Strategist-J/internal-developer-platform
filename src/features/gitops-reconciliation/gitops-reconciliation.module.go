@@ -12,6 +12,7 @@ package gitopsreconciliation
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"time"
 
@@ -77,7 +78,9 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	router := restv1.NewGitOpsReconciliationRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	var lcs []kernel.Lifecycle
 	if deps.DB != nil {
-		lcs = append(lcs, gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second))
+		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second)
+		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
+		lcs = append(lcs, relay)
 	}
 	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: lcs}
 }

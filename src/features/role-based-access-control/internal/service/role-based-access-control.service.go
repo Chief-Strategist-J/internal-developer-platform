@@ -92,6 +92,7 @@ type RBACServiceDeps struct {
 	FederationHMACSecret string
 	TaskLeaseHMACSecret  string
 	BootstrapSecret      string
+	MaxTokenTTL          time.Duration
 	Environment          string
 	DevStagingMaxQuota   int
 	AllowedStartHourUTC  int
@@ -196,6 +197,7 @@ type RBACService struct {
 	federationHMACSecret string
 	taskLeaseHMACSecret  string
 	bootstrapSecret      string
+	maxTokenTTL          time.Duration
 	environment          string
 	devStagingMaxQuota   int
 	allowedStartHourUTC  int
@@ -226,6 +228,7 @@ func NewRBACServiceWithDeps(deps RBACServiceDeps) *RBACService {
 		federationHMACSecret: deps.FederationHMACSecret,
 		taskLeaseHMACSecret:  deps.TaskLeaseHMACSecret,
 		bootstrapSecret:      deps.BootstrapSecret,
+		maxTokenTTL:          deps.MaxTokenTTL,
 		environment:          deps.Environment,
 		devStagingMaxQuota:   deps.DevStagingMaxQuota,
 		allowedStartHourUTC:  deps.AllowedStartHourUTC,
@@ -486,13 +489,30 @@ func (s *RBACService) VerifyTokenIssuanceAccess(ctx context.Context, bootstrapHe
 			}
 			return err
 		}
-		if s.bootstrapSecret != "" || strings.EqualFold(s.environment, "production") {
-			err := errors.NewUnauthorizedError("token issuance requires bootstrap secret or admin authorization")
-			logger.Warn(ctx, "token issuance rejected: missing credentials", observability.String("error", err.Error()))
-			return err
-		}
-		return nil
+		err := errors.NewUnauthorizedError("token issuance requires bootstrap secret or admin authorization")
+		logger.Warn(ctx, "token issuance rejected: missing credentials", observability.String("error", err.Error()))
+		return err
 	})
+}
+
+func (s *RBACService) AuthorizeTokenGrant(ctx context.Context, bootstrapHeader string, authHeader string, requested rbacContracts.Subject) error {
+	if s.maxTokenTTL > 0 && time.Until(requested.ExpiresAt) > s.maxTokenTTL {
+		return errors.NewValidationError(fmt.Sprintf("ttlSeconds must not exceed %d", int64(s.maxTokenTTL.Seconds())))
+	}
+	if s.bootstrapSecret != "" && hmac.Equal([]byte(bootstrapHeader), []byte(s.bootstrapSecret)) {
+		return nil
+	}
+	caller, err := s.AuthenticateToken(ctx, strings.TrimPrefix(authHeader, constants.BearerPrefix))
+	if err != nil {
+		return err
+	}
+	return rules.CheckTokenGrant(*caller, requested)
+}
+
+func (s *RBACService) IssueApprovedToken(subject rbacContracts.Subject) (string, error) {
+	return observability.RunTraced(context.Background(), rbacSpanPrefix+".issue_approved_token", func(context.Context) (string, error) {
+		return s.tokenVerifier.IssueToken(subject)
+	}, attribute.String("subject.id", subject.ID), attribute.String("tenant_id", subject.TenantID))
 }
 
 func (s *RBACService) IssueToken(subject rbacContracts.Subject) (string, error) {
@@ -1320,7 +1340,7 @@ func buildPermitCacheKey(req rbacContracts.EvaluationRequest) string {
 		roles[i] = string(r)
 	}
 	return fmt.Sprintf(
-		"%s|%s|%s|%s|%s|%s|%s|%t|%t|%t|%s",
+		"%s|%s|%s|%s|%s|%s|%s|%t|%t|%t|%s|%v",
 		req.Subject.ID,
 		req.Subject.TenantID,
 		req.TargetTenantID,
@@ -1332,5 +1352,6 @@ func buildPermitCacheKey(req rbacContracts.EvaluationRequest) string {
 		req.RequireStepUpMFA,
 		req.Subject.MFAVerified,
 		strings.Join(roles, ","),
+		req.Subject.Permissions,
 	)
 }

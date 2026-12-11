@@ -34,6 +34,11 @@ spec:
             - configMapRef:
                 name: internal-developer-platform-config
           env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: platform-credentials
+                  key: JWT_SECRET
             - name: DATABASE_PASSWORD
               valueFrom:
                 secretKeyRef:

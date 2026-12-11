@@ -39,7 +39,10 @@ type PreviewReaperLifecycle struct {
 	lastDriftAt   time.Time
 	cancel        context.CancelFunc
 	ready         atomic.Bool
+	exclusive     db.Exclusive
 }
+
+func (l *PreviewReaperLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *PreviewReaperLifecycle) SetInfraClients(k8s *kubernetes.KubernetesClient, argo *argocd.ArgoCDClient) {
 	l.k8s = k8s
@@ -82,7 +85,7 @@ func (l *PreviewReaperLifecycle) runLoop(loopCtx context.Context) {
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			l.runOnce(loopCtx)
+			l.exclusive.Run(loopCtx, l.runOnce)
 		}
 	}
 }

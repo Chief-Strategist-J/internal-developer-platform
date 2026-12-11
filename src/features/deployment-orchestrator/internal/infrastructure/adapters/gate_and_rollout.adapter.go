@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR GATE & K8S ROLLOUT A
 
  1. Role:
     - Adapts security/policy bridge providers and executes real Kubernetes Namespace,
-      Deployment, and Service reconciliation via k8s.io/client-go.
+    Deployment, and Service reconciliation via k8s.io/client-go.
  2. Invariants:
     - Fail-closed when security, policy, or Kubernetes client is unavailable (I-06).
     - Zero fake/bypass drivers in production path; zero inline comments below header.
@@ -272,7 +272,7 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
 		return "", err
 	}
-	if _, err := a.client.CreateOrUpdateDeployment(ctx, req.Namespace, buildWorkloadDeployment(req, labels)); err != nil {
+	if _, err := a.client.CreateOrUpdateDeploymentGuarded(ctx, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID)); err != nil {
 		return "", err
 	}
 	if err := a.reconcileService(ctx, req.Namespace, req.ServiceName, int32(req.Port), labels); err != nil {
@@ -281,11 +281,22 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
 }
 
+const tenantLabel = "idp.platform/tenant"
+
+func tenantOwnerGuard(tenantID string) k8sclient.DeploymentGuard {
+	return func(existing *appsv1.Deployment) error {
+		if existing.Labels[tenantLabel] != tenantID {
+			return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
+		}
+		return nil
+	}
+}
+
 func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {
 	return map[string]string{
 		"app.kubernetes.io/name":       req.ServiceName,
 		"app.kubernetes.io/managed-by": "idp-deployment-orchestrator",
-		"idp.platform/tenant":          req.TenantID,
+		tenantLabel:                    req.TenantID,
 		"idp.platform/environment":     req.Environment,
 	}
 }
@@ -346,4 +357,44 @@ func buildWorkloadService(namespace, name string, port int32, labels map[string]
 			Ports:    []corev1.ServicePort{{Name: "http", Port: port, TargetPort: intstr.FromInt32(port)}},
 		},
 	}
+}
+
+func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, req contracts.DeployRequest) error {
+	return instrument.ClientSpan(ctx, "k8s.rollout compensate_workload", func(ctx context.Context) error {
+		if a.client == nil {
+			return sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
+		}
+		return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+			cs := a.client.Clientset()
+			if err := cs.AppsV1().Deployments(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return err
+			}
+			if err := cs.CoreV1().Services(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return err
+			}
+			return nil
+		})
+	})
+}
+
+func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
+	if a.client == nil {
+		return "", false, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
+	}
+	var exists bool
+	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		_, getErr := a.client.Clientset().AppsV1().Deployments(req.Namespace).Get(opCtx, req.ServiceName, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
+			return nil
+		}
+		if getErr != nil {
+			return getErr
+		}
+		exists = true
+		return nil
+	})
+	if err != nil || !exists {
+		return "", false, err
+	}
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), true, nil
 }

@@ -194,3 +194,24 @@ func TestLoadConfigSLOManagementDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("SLO env overrides not applied: prom=%q notifier=%+v", cfg.Observability.PrometheusURL, slo.Notifier)
 	}
 }
+
+func TestLoadConfigTemporalDefaultsAndOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get working dir: %v", err)
+	}
+	t.Setenv("TEMPORAL_HOST_PORT", "temporal.idp-system.svc:7233")
+	t.Setenv("TEMPORAL_NAMESPACE", "idp-prod")
+	t.Setenv("TEMPORAL_ENABLED", "true")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("load default config failed: %v", err)
+	}
+	if !cfg.Temporal.Enabled || cfg.Temporal.HostPort != "temporal.idp-system.svc:7233" || cfg.Temporal.Namespace != "idp-prod" {
+		t.Fatalf("unexpected temporal config: %+v", cfg.Temporal)
+	}
+	if cfg.Temporal.DefaultTaskQueue != "idp-orchestration-normal" || cfg.Temporal.CriticalTaskQueue != "idp-orchestration-critical" || cfg.Temporal.LeaseTTLSeconds != 30 {
+		t.Fatalf("unexpected temporal defaults: %+v", cfg.Temporal)
+	}
+}

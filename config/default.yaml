@@ -20,6 +20,7 @@ redis:
 auth:
   jwt_secret: "platform-secure-jwt-signing-key-production"
   issuer: "internal-developer-platform"
+  max_token_ttl_seconds: 28800
 
 kubernetes:
   endpoint: "https://k8s-api.internal:6443"
@@ -120,6 +121,8 @@ rbac:
   sidecar_pdp_engine: "opa"
   sidecar_pdp_endpoint: ""
   sidecar_pdp_timeout_ms: 250
+  change_freeze_active: false
+  require_step_up_mfa: false
 
 identity_integration:
   user_token_ttl_seconds: 900
@@ -287,6 +290,7 @@ api:
     principal_burst: 200
     agent_rps: 60
     agent_burst: 120
+    trust_forwarded_for: false
     retry_after_seconds: 1
   page:
     default_limit: 50
@@ -502,3 +506,29 @@ slo_management:
     failure_threshold: 5
     recovery_timeout_seconds: 30
     half_open_max_requests: 3
+
+temporal:
+  enabled: true
+  host_port: ""
+  namespace: "default"
+  default_task_queue: "idp-orchestration-normal"
+  critical_task_queue: "idp-orchestration-critical"
+  background_task_queue: "idp-orchestration-background"
+  lease_ttl_seconds: 30
+  process_deadline_seconds: 600
+  step_deadline_seconds: 60
+  max_attempts: 3
+  finalize_timeout_seconds: 30
+  step_result_retention_hours: 720
+  outcome_recovery_window_seconds: 1800
+  outcome_reaper_interval_seconds: 60
+  outcome_reaper_batch_size: 50
+
+platform_audit_trail:
+  relay_interval_seconds: 5
+  relay_batch_size: 100
+  max_payload_bytes: 65536
+  outbox_retention_days: 7
+  hot_retention_days: 90
+  request_timeout_seconds: 2 # integrations.yml platform-audit-trail-postgres timeout.request
+  enable_platform_audit_trail_store: true # kill switch: false rejects audit writes and pauses the relay (restart to apply)

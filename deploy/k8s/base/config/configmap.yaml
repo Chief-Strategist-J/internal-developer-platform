@@ -14,6 +14,9 @@ data:
   DATABASE_URL: "postgres://postgres:postgres_dev_password_123@postgres.dev.svc:5432/idp_db?sslmode=disable"
   REDIS_ADDR: "redis.dev.svc:6379"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.dev.svc:4318"
+  TEMPORAL_ENABLED: "true"
+  TEMPORAL_HOST_PORT: "temporal:7233"
+  TEMPORAL_NAMESPACE: "default"
   default.yaml: |
     server:
       name: "internal-developer-platform"
@@ -34,6 +37,7 @@ data:
     auth:
       jwt_secret: "platform-secure-jwt-signing-key-production"
       issuer: "internal-developer-platform"
+      max_token_ttl_seconds: 28800
     kubernetes:
       endpoint: "https://kubernetes.default.svc:443"
     argocd:
@@ -384,6 +388,17 @@ data:
         failure_threshold: 5
         recovery_timeout_seconds: 30
         half_open_max_requests: 3
+    temporal:
+      enabled: true
+      host_port: ""
+      namespace: "default"
+      default_task_queue: "idp-orchestration-normal"
+      critical_task_queue: "idp-orchestration-critical"
+      background_task_queue: "idp-orchestration-background"
+      lease_ttl_seconds: 30
+      process_deadline_seconds: 600
+      step_deadline_seconds: 60
+      max_attempts: 3
   endpoints.yaml: |
     base_path: "/api/v1"
     routes:

@@ -74,3 +74,56 @@ type DeploymentRun struct {
 	CreatedAt       time.Time     `json:"created_at"`
 	UpdatedAt       time.Time     `json:"updated_at"`
 }
+
+type StepResultRecord struct {
+	ID           string `json:"id"`
+	TenantID     string `json:"tenant_id"`
+	StepKey      string `json:"step_key"`
+	StepContract string `json:"step_contract"`
+	OutcomeClass string `json:"outcome_class"`
+	Reason       string `json:"reason"`
+	Succeeded    bool   `json:"succeeded"`
+	OutputJSON   []byte `json:"output_json"`
+	FencingToken int64  `json:"fencing_token"`
+}
+
+type ProcessOutcomeRecord struct {
+	ID          string        `json:"id"`
+	TenantID    string        `json:"tenant_id"`
+	ProcessID   string        `json:"process_id"`
+	InstanceID  string        `json:"instance_id"`
+	RunID       string        `json:"run_id"`
+	Outcome     string        `json:"outcome"`
+	Reason      string        `json:"reason"`
+	EndpointURL string        `json:"endpoint_url"`
+	Stages      []StageResult `json:"stages"`
+	RecordedAt  time.Time     `json:"recorded_at"`
+}
+
+type OutboxEventRecord struct {
+	ID            string    `json:"id"`
+	TenantID      string    `json:"tenant_id"`
+	AggregateID   string    `json:"aggregate_id"`
+	EventType     string    `json:"event_type"`
+	SchemaVersion string    `json:"schema_version"`
+	Visibility    string    `json:"visibility"`
+	PayloadJSON   []byte    `json:"payload_json"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
+type DeployWorkflowInput struct {
+	Run             DeploymentRun `json:"run"`
+	Request         DeployRequest `json:"request"`
+	HasIdentityGate bool          `json:"has_identity_gate"`
+	HasPostDeploy   bool          `json:"has_post_deploy"`
+	ProcessID       string        `json:"process_id"`
+	Actor           string        `json:"actor"`
+	Subject         string        `json:"subject"`
+}
+
+type DeployWorkflowOutput struct {
+	Run     DeploymentRun `json:"run"`
+	Outcome string        `json:"outcome"`
+	ErrKind string        `json:"err_kind,omitempty"`
+	Reason  string        `json:"reason,omitempty"`
+}

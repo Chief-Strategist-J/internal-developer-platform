@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MODULE (V.3 role 15, 
 
  1. Role:
     - Assembles EnvironmentManagementService and EnvironmentRegistryService with Postgres/memory
-      repositories, GCP/ControlPlane HTTP/memory adapters, preview-reaper Lifecycle, and REST router.
+    repositories, GCP/ControlPlane HTTP/memory adapters, preview-reaper Lifecycle, and REST router.
  2. Invariants:
     - Zero goroutines or tickers in constructors (G-11); zero inline comments below this header.
 */
@@ -12,6 +12,7 @@ package environmentmanagement
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetDriftInterval(time.Duration(settings.DriftIntervalSeconds) * time.Second)
 	k8s, argo := resolveInfraClients(deps)
 	lc.SetInfraClients(k8s, argo)
+	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
 		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc},
 	}

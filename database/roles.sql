@@ -2,12 +2,14 @@
 -- Auto-derived from src/features/*/context.yml persistence declarations.
 
 CREATE SCHEMA IF NOT EXISTS platform;
+CREATE SCHEMA IF NOT EXISTS orchestration;
 
 DO $$
 DECLARE
     role_name TEXT;
     role_list TEXT[] := ARRAY[
         'svc_platform',
+        'svc_orchestration',
         'svc_outbox_relay',
         'svc_service_catalog',
         'svc_rbac',
@@ -21,7 +23,10 @@ DECLARE
         'svc_environment_management',
         'svc_identity_integration',
         'svc_automated_rollback',
-        'svc_slo_management'
+        'svc_deployment_orchestrator',
+        'svc_slo_management',
+        'svc_platform_audit_trail',
+        'svc_platform_audit_trail_relay'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP
@@ -33,6 +38,8 @@ END $$;
 
 REVOKE ALL ON SCHEMA platform FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA platform TO svc_platform;
+REVOKE ALL ON SCHEMA orchestration FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA orchestration TO svc_orchestration;
 
 -- Non-bypass application login role: RLS applies (NOSUPERUSER NOBYPASSRLS); features reach their schema via SET LOCAL ROLE svc_*.
 -- The password is provisioned out-of-band (ALTER ROLE idp_app PASSWORD ...) and injected through the DATABASE_URL secret; never committed.

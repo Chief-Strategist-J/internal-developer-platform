@@ -1,2 +1,511 @@
+# context.yml — secrets-management feature (v3.0 schema, XI.1)
 feature: secrets-management
-mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+
+exposes:
+  - Secrets
+
+asks: []
+
+events:
+  produces:
+    - type: secrets-management.audit.tenant_key_registered.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_created.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_version_added.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_accessed.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_access_denied.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_bound.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.secret_revoked.v1
+      visibility: integration
+      retention: 7d
+  consumes: []
+
+projections: []
+
+tunables:
+  max_secret_bytes: 65536
+  max_path_length: 255
+  max_list_limit: 100
+  relay_interval: 5s
+  relay_batch_size: 100
+  outbox_retention_days: 7
+  source: "max_secret_bytes: decision docs/features/secrets-management/business-logic.md tier 1; others provisional, owner confirmation pending; defaults live in internal/contracts types"
+
+persistence:
+  schema: secrets_management
+  role: svc_secrets_management
+  relay_role: svc_secrets_management_relay
+  tenant_scoped: true
+  data_classes:
+    ciphertext: secret
+    encrypted_dek: secret
+    nonce: secret
+    path: internal
+    subject_ref: internal
+    payload: personal
+    tenant_id: internal
+  erasure: crypto-shredding
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: keywrap
+    adapters: [kms]
+  - name: event-publisher
+    adapters: []
+
+lifecycles:
+  - name: outbox-relay
+    roles: [worker]
+    lease: true
+
+tiers: [rules, machine]
+
+deviations:
+  - rule: DC-130
+    note: "This feature is the secret manager, so it stores envelope ciphertext (docs/features/secrets-management/decisions/ADR-D1-envelope-ciphertext-in-postgres.md)"
+  - rule: DC-73
+    note: "Tenant GUC app.current_tenant_id varchar (decisions/ADR-D4-tenant-guc-name.md)"
+waivers: []
+
+integrations: [secrets-management-postgres, secrets-management-gcp-kms]
+
+entities:
+  - entity: tenant_keys
+    owner_feature: secrets-management
+    criticality: critical
+    nature: reference
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: tenant_keys
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [tenant_keys_pk, tenant_keys_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [tenant_keys_pk, tenant_keys_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: key_uri
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [tenant_keys_key_uri_ck, tenant_keys_tenant_key_uri_uk]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [tenant_keys_state_ck, tenant_keys_one_active_uk]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "One active key reference per tenant (P0-02)"
+        enforced_by: tenant_keys_one_active_uk
+  - entity: secrets
+    owner_feature: secrets-management
+    criticality: critical
+    nature: master
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: secrets
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_pk, secrets_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_pk, secrets_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: path
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [secrets_path_ck, secrets_tenant_path_uk]
+        mutability: immutable
+        data_class: internal
+      - name: secret_type
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_state_ck, secrets_revoked_ck]
+        mutability: mutable
+        data_class: internal
+      - name: current_version
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_current_version_ck]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: revoked_at
+        type: timestamptz
+        null: yes: "set only when revoked"
+        default: none
+        normalize: utc
+        constraints: [secrets_revoked_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Revoked is terminal and only state and version move forward"
+        enforced_by: secrets_guard_update
+      - text: "Secrets are never deleted"
+        enforced_by: secrets_no_delete
+      - text: "A path is unique per tenant"
+        enforced_by: secrets_tenant_path_uk
+  - entity: secret_versions
+    owner_feature: secrets-management
+    criticality: critical
+    nature: ledger
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: secret_versions
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_versions_pk, secret_versions_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_versions_pk, secret_versions_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: secret_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_versions_secret_fk, secret_versions_secret_version_uk]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_versions_version_ck, secret_versions_secret_version_uk]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_versions_state_ck, secret_versions_one_active_uk]
+        mutability: mutable
+        data_class: internal
+      - name: algorithm
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_versions_algorithm_ck]
+        mutability: immutable
+        data_class: internal
+      - name: key_uri
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_versions_key_uri_ck]
+        mutability: immutable
+        data_class: internal
+      - name: encrypted_dek
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_versions_dek_ck]
+        mutability: immutable
+        data_class: secret
+      - name: nonce
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_versions_nonce_ck]
+        mutability: immutable
+        data_class: secret
+      - name: ciphertext
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_versions_ciphertext_ck]
+        mutability: immutable
+        data_class: secret
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: revoked_at
+        type: timestamptz
+        null: yes: "set only when revoked"
+        default: none
+        normalize: utc
+        constraints: [secret_versions_revoked_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Envelope and identity columns are immutable and state moves only forward (no plaintext column exists, P0-01)"
+        enforced_by: secret_versions_immutable_trg
+      - text: "Versions are never deleted"
+        enforced_by: secret_versions_no_delete
+      - text: "At most one active version per secret"
+        enforced_by: secret_versions_one_active_uk
+  - entity: secret_bindings
+    owner_feature: secrets-management
+    criticality: critical
+    nature: reference
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: secret_bindings
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_bindings_pk, secret_bindings_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_bindings_pk, secret_bindings_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: secret_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_bindings_secret_fk, secret_bindings_subject_uk]
+        mutability: immutable
+        data_class: internal
+      - name: subject_kind
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secret_bindings_subject_kind_ck, secret_bindings_subject_uk]
+        mutability: immutable
+        data_class: internal
+      - name: subject_ref
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secret_bindings_subject_ref_ck, secret_bindings_subject_uk]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "One binding per secret and subject"
+        enforced_by: secret_bindings_subject_uk
+  - entity: secrets_outbox
+    owner_feature: secrets-management
+    criticality: critical
+    nature: ledger
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: secrets_outbox
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_outbox_pk, secrets_outbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_outbox_pk, secrets_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_outbox_aggregate_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_outbox_aggregate_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [secrets_outbox_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: schema_version
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_outbox_schema_version_ck]
+        mutability: immutable
+        data_class: internal
+      - name: visibility
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_outbox_visibility_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_outbox_payload_ck]
+        mutability: immutable
+        data_class: personal
+      - name: headers
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [secrets_outbox_headers_ck]
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes: "unset until relayed"
+        default: none
+        normalize: utc
+        constraints: [secrets_outbox_guard_update]
+        mutability: append-only
+        data_class: internal
+    invariants:
+      - text: "Audit row commits atomically with the state change (DM-102)"
+        enforced_by: secrets_outbox_pk
+      - text: "Only a one-time published_at update is allowed"
+        enforced_by: secrets_outbox_guard_update
+      - text: "Only published rows can be pruned"
+        enforced_by: secrets_outbox_guard_delete
