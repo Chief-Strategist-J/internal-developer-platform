@@ -24,3 +24,9 @@ type DecryptedPayload struct {
 	Plaintext []byte
 	KeyURI    string
 }
+
+func (p *DecryptedPayload) Zeroize() {
+	if p != nil {
+		Zeroize(p.Plaintext)
+	}
+}
