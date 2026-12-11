@@ -452,6 +452,21 @@ type TemporalConfig struct {
 	OutcomeReaperBatchSize       int `yaml:"outcome_reaper_batch_size"`
 }
 
+type PlatformAuditTrailConfig struct {
+	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
+	RelayBatchSize       int `yaml:"relay_batch_size"`
+	MaxPayloadBytes      int `yaml:"max_payload_bytes"`
+	OutboxRetentionDays  int `yaml:"outbox_retention_days"`
+	HotRetentionDays     int `yaml:"hot_retention_days"`
+
+	RequestTimeoutSeconds int   `yaml:"request_timeout_seconds"`
+	StoreEnabled          *bool `yaml:"enable_platform_audit_trail_store"`
+}
+
+func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
+	return c.StoreEnabled == nil || *c.StoreEnabled
+}
+
 type AppConfig struct {
 	Environment           string                      `yaml:"environment"`
 	Server                ServerConfig                `yaml:"server"`
@@ -476,6 +491,7 @@ type AppConfig struct {
 	Endpoints             EndpointsConfig             `yaml:"endpoints"`
 	API                   APIConfig                   `yaml:"api"`
 	Temporal              TemporalConfig              `yaml:"temporal"`
+	PlatformAuditTrail    PlatformAuditTrailConfig    `yaml:"platform_audit_trail"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -554,6 +570,7 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyFallbackEnvOverrides(cfg)
 	applyEnvMgmtOverrides(cfg)
 	applyTemporalOverrides(cfg)
+	ApplyPlatformAuditTrailDefaults(&cfg.PlatformAuditTrail)
 	applyAPIDefaults(cfg)
 }
 
@@ -878,6 +895,24 @@ func ApplyTemporalRecoveryDefaults(t *TemporalConfig) {
 		{&t.OutcomeRecoveryWindowSeconds, 1800},
 		{&t.OutcomeReaperIntervalSeconds, 60},
 		{&t.OutcomeReaperBatchSize, 50},
+	} {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+}
+
+func ApplyPlatformAuditTrailDefaults(c *PlatformAuditTrailConfig) {
+	for _, d := range []struct {
+		dst *int
+		def int
+	}{
+		{&c.RelayIntervalSeconds, 5},
+		{&c.RelayBatchSize, 100},
+		{&c.MaxPayloadBytes, 65536},
+		{&c.OutboxRetentionDays, 7},
+		{&c.HotRetentionDays, 90},
+		{&c.RequestTimeoutSeconds, 2},
 	} {
 		if *d.dst <= 0 {
 			*d.dst = d.def

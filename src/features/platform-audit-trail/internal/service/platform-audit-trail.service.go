@@ -1,0 +1,204 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL SERVICE (V.3 role 06, OT-01)
+
+ 1. Role:
+    - Record: redact, normalize/validate, classify tier, then append to the outbox in the caller transaction.
+    - RelayPending: move pending outbox rows into the append-only ledger idempotently, then mark them published.
+    - PruneOutbox: delete published outbox rows older than the configured retention.
+ 2. Invariants:
+    - No env or goroutines here; the clock is injected through contracts.Runtime; the caller supplies event id and time so a retry stays one event.
+    - A row that fails to relay is rolled back alone, counted, and retried after rows with fewer attempts; it never blocks the batch.
+    - The kill switch makes Record fail closed and pauses relay and prune.
+    - Operations emit RED metrics and the relay exports outbox lag (OT-01, D-03); errors leave as kernel.PortError wrapping the DomainError.
+    - A crash between ledger insert and mark is safe: replay hits ON CONFLICT DO NOTHING.
+    - Zero inline comments below this header.
+*/
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
+	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
+	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+type AuditService struct {
+	outbox   ports.AuditOutboxPort
+	store    ports.AuditEventStorePort
+	uow      ports.UnitOfWork
+	redactor *rules.Redactor
+	rt       contracts.Runtime
+	limits   contracts.Limits
+}
+
+func NewAuditService(outbox ports.AuditOutboxPort, store ports.AuditEventStorePort, uow ports.UnitOfWork, redactor *rules.Redactor, rt contracts.Runtime) *AuditService {
+	limits := contracts.Limits{MaxPayloadBytes: contracts.DefaultMaxPayloadBytes}
+	return &AuditService{outbox: outbox, store: store, uow: uow, redactor: redactor, rt: rt, limits: limits}
+}
+
+func (s *AuditService) WithLimits(limits contracts.Limits) *AuditService {
+	if limits.MaxPayloadBytes <= 0 {
+		limits.MaxPayloadBytes = s.limits.MaxPayloadBytes
+	}
+	s.limits = limits
+	return s
+}
+
+func portErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return contracts.ToPortError(err)
+}
+
+func (s *AuditService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
+	start := s.rt.Clock.Now()
+	err := instrument.Span(ctx, contracts.SpanServicePrefix+op, fn)
+	outcome := contracts.OutcomeSuccess
+	if err != nil {
+		outcome = contracts.OutcomeFailure
+	}
+	observability.RecordAuditOperation(op, outcome, s.rt.Clock.Now().Sub(start))
+	return err
+}
+
+func traceparentOf(ctx context.Context) string {
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	return carrier[contracts.TraceparentHeader]
+}
+
+func (s *AuditService) prepare(ctx context.Context, ev contracts.AuditEvent) (contracts.AuditEvent, error) {
+	data, err := ev.Data.Map()
+	if err != nil {
+		return ev, err
+	}
+	res := s.redactor.Redact(data)
+	redacted, _ := res.Payload.(map[string]any)
+	if ev.Data, err = contracts.EventDataFromMap(redacted); err != nil {
+		return ev, err
+	}
+	if ev.Traceparent == "" {
+		ev.Traceparent = traceparentOf(ctx)
+	}
+	ev.Redacted = res.DLP
+	ev.Tier = rules.ClassifyTier(ev)
+	return contracts.NormalizeAndValidate(ev, s.limits.MaxPayloadBytes)
+}
+
+func (s *AuditService) Record(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
+	return s.observe(ctx, contracts.OpRecord, func(ctx context.Context) error {
+		if s.limits.StoreDisabled {
+			return portErr(contracts.ErrStoreDisabled)
+		}
+		prepared, err := s.prepare(ctx, ev)
+		if err == nil {
+			err = s.outbox.Append(ctx, tx, prepared)
+		}
+		if err != nil {
+			return portErr(err)
+		}
+		instrument.AddEvent(ctx, contracts.EventOutboxAppended, attribute.String(contracts.AttrEventID, prepared.ID), attribute.String(contracts.AttrEventType, prepared.Type))
+		return nil
+	})
+}
+
+func (s *AuditService) relayOne(ctx context.Context, p contracts.PendingEvent) error {
+	return instrument.Span(ctx, contracts.SpanRelayEvent, func(ctx context.Context) error {
+		observability.LinkAuditOrigin(ctx, map[string]string{contracts.TraceparentHeader: p.Traceparent})
+		if p.DecodeErr != nil {
+			return p.DecodeErr
+		}
+		return s.uow.Run(ctx, func(ctx context.Context) error {
+			if _, err := s.store.Insert(ctx, p.AuditEvent); err != nil {
+				return err
+			}
+			return s.outbox.MarkPublished(ctx, p.TenantID, p.ID)
+		})
+	}, attribute.String(contracts.AttrEventID, p.ID))
+}
+
+func (s *AuditService) recordLag(pending []contracts.PendingEvent) {
+	now := s.rt.Clock.Now()
+	oldest := now
+	for _, ev := range pending {
+		if ev.Time.Before(oldest) {
+			oldest = ev.Time
+		}
+	}
+	observability.SetAuditOutboxLag(now.Sub(oldest), len(pending))
+}
+
+type relayResult struct {
+	relayed int
+	failed  error
+}
+
+func (s *AuditService) relayBatch(ctx context.Context, limit int, res *relayResult) error {
+	pending, err := s.outbox.ClaimPending(ctx, limit)
+	if err != nil {
+		return err
+	}
+	s.recordLag(pending)
+	for _, p := range pending {
+		rowErr := s.relayOne(ctx, p)
+		if rowErr == nil {
+			res.relayed++
+			continue
+		}
+		res.failed = errors.Join(res.failed, rowErr)
+		if err = s.outbox.MarkFailed(ctx, p.TenantID, p.ID); err != nil {
+			return errors.Join(res.failed, err)
+		}
+	}
+	return nil
+}
+
+func (s *AuditService) RelayPending(ctx context.Context, limit int) (int, error) {
+	if s.limits.StoreDisabled {
+		return 0, nil
+	}
+	var res relayResult
+	err := s.observe(ctx, contracts.OpRelayPending, func(ctx context.Context) error {
+		err := s.uow.Run(ctx, func(txCtx context.Context) error {
+			return s.relayBatch(txCtx, limit, &res)
+		})
+		if err != nil {
+			res.relayed = 0
+			return portErr(err)
+		}
+		return portErr(res.failed)
+	})
+	return res.relayed, err
+}
+
+func (s *AuditService) PruneOutbox(ctx context.Context, retention contracts.Retention) (int64, error) {
+	if s.limits.StoreDisabled || retention <= 0 {
+		return 0, nil
+	}
+	var removed int64
+	err := s.observe(ctx, contracts.OpPruneOutbox, func(ctx context.Context) error {
+		return portErr(s.uow.Run(ctx, func(txCtx context.Context) (err error) {
+			removed, err = s.outbox.PruneOutbox(txCtx, retention)
+			return err
+		}))
+	})
+	return removed, err
+}
+
+func (s *AuditService) ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+	var out []contracts.AuditEvent
+	err := s.observe(ctx, contracts.OpListByTenant, func(ctx context.Context) error {
+		var listErr error
+		out, listErr = s.store.ListByTenant(ctx, tenantID, limit)
+		return portErr(listErr)
+	})
+	return out, err
+}

@@ -35,6 +35,7 @@ import (
 	imagesecurity "internal-developer-platform/src/features/image-security"
 	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
+	platformaudittrail "internal-developer-platform/src/features/platform-audit-trail"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
@@ -55,6 +56,7 @@ type PlatformServices struct {
 	RBACModule                 *rbac.RBACModule
 	GitOpsModule               *gitopsreconciliation.GitOpsModule
 	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
+	AuditTrailModule           *platformaudittrail.PlatformAuditTrailModule
 	RegimeModule               *platformregime.PlatformRegimeModule
 	PolicyModule               *policyascode.PolicyAsCodeModule
 	CatalogModule              *servicecatalog.ServiceCatalogModule
@@ -90,6 +92,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
 	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail})
 	buildCoreDomainModules(db, cfg, mw, out)
 	buildDeliveryModules(db, cfg, mw, out)
 	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
@@ -177,7 +180,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule,
