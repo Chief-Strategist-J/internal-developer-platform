@@ -16,6 +16,7 @@ package orchestration
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -38,7 +39,47 @@ const (
 	stepContractLookup         = "deployment-orchestrator.lookup-workload@v1"
 	stepContractPostDeploy     = "deployment-orchestrator.evaluate-postdeploy@v1"
 	stepContractRecordOutcome  = "deployment-orchestrator.record-outcome@v1"
+
+	defaultStepDeadline    = 60 * time.Second
+	defaultProcessDeadline = 10 * time.Minute
+	defaultMaxAttempts     = 3
+
+	signalCancel = "cancel"
+	signalPause  = "pause"
+	signalResume = "resume"
 )
+
+var controlSignalNames = []string{signalCancel, signalPause, signalResume}
+
+type ActivityPolicy struct {
+	StepDeadline    time.Duration
+	ProcessDeadline time.Duration
+	MaxAttempts     int32
+}
+
+func (p ActivityPolicy) withDefaults() ActivityPolicy {
+	if p.StepDeadline <= 0 {
+		p.StepDeadline = defaultStepDeadline
+	}
+	if p.ProcessDeadline <= 0 {
+		p.ProcessDeadline = defaultProcessDeadline
+	}
+	if p.MaxAttempts <= 0 {
+		p.MaxAttempts = defaultMaxAttempts
+	}
+	return p
+}
+
+type controlPayload struct {
+	SignalID string `json:"signal_id"`
+	Reason   string `json:"reason"`
+	Seq      int64  `json:"seq"`
+}
+
+type controlCommand struct {
+	name string
+	controlPayload
+}
 
 type processState struct {
 	input         contracts.DeployWorkflowInput
@@ -47,7 +88,11 @@ type processState struct {
 	paused        bool
 	cancelReason  string
 	provisioned   bool
+	dispatched    bool
+	noChange      bool
 	activityInput []byte
+	policy        ActivityPolicy
+	seenSignals   map[string]bool
 }
 
 type preDeployGateResults struct {
@@ -61,18 +106,29 @@ type preDeployGateResults struct {
 	ecoErr error
 }
 
-func DeployWorkloadProcessBinding(taskQueue string) kernelorch.ProcessBinding {
+func DeployWorkloadProcessBinding(taskQueue string, policies ...ActivityPolicy) kernelorch.ProcessBinding {
+	var policy ActivityPolicy
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
+	policy = policy.withDefaults()
 	return kernelorch.ProcessBinding{
 		ProcessID:    rules.ProcessIDDeployWorkload,
 		Version:      "1",
 		WorkflowName: WorkflowNameDeployWorkload,
 		TaskQueue:    taskQueue,
-		WorkflowFn:   DeployWorkloadProcess,
-		Definition:   DeployWorkloadProcessDefinition(),
+		WorkflowFn: func(ctx workflow.Context, rawInput []byte) ([]byte, error) {
+			return runDeployWorkload(ctx, rawInput, policy)
+		},
+		Definition: deployWorkloadProcessDefinition(policy),
 	}
 }
 
 func DeployWorkloadProcessDefinition() kernelorch.Process {
+	return deployWorkloadProcessDefinition(ActivityPolicy{}.withDefaults())
+}
+
+func deployWorkloadProcessDefinition(policy ActivityPolicy) kernelorch.Process {
 	return kernelorch.Process{
 		ID:                  rules.ProcessIDDeployWorkload,
 		Version:             "1",
@@ -82,7 +138,7 @@ func DeployWorkloadProcessDefinition() kernelorch.Process {
 		Defaults: kernelorch.ProcessDefaults{
 			PolicyProfile: "platform-default@v1",
 			Priority:      kernelorch.PriorityCritical,
-			Deadline:      10 * time.Minute,
+			Deadline:      policy.ProcessDeadline,
 		},
 		Stages: buildDeployWorkloadStages(),
 	}
@@ -98,25 +154,36 @@ func buildDeployWorkloadStages() []kernelorch.Stage {
 }
 
 func DeployWorkloadProcess(ctx workflow.Context, rawInput []byte) ([]byte, error) {
+	return runDeployWorkload(ctx, rawInput, ActivityPolicy{}.withDefaults())
+}
+
+func runDeployWorkload(ctx workflow.Context, rawInput []byte, policy ActivityPolicy) ([]byte, error) {
 	var in contracts.DeployWorkflowInput
 	if err := json.Unmarshal(rawInput, &in); err != nil {
 		return nil, err
 	}
 	_ = workflow.GetVersion(ctx, "deploy-workload-v1", workflow.DefaultVersion, 1)
 	st := initProcessState(ctx, in, rawInput)
+	st.policy = policy
 	registerWorkflowHandlers(ctx, st)
-	drainControlSignals(ctx, st)
+	if waitIfPausedOrCancelled(ctx, st) {
+		return finalizeCancelled(ctx, st)
+	}
 	if out, done := runPreDeployStage(ctx, st); done {
 		return finalizeProcessOutcome(ctx, st, out)
 	}
-	waitIfPausedOrCancelled(ctx, st)
-	if st.cancelled {
+	if waitIfPausedOrCancelled(ctx, st) {
 		return finalizeCancelled(ctx, st)
 	}
 	if out, done := runProvisionPivotStage(ctx, st); done {
 		return finalizeProcessOutcome(ctx, st, out)
 	}
-	runPostDeployStage(ctx, st)
+	if waitIfPausedOrCancelled(ctx, st) {
+		return finalizeCancelled(ctx, st)
+	}
+	if out, done := runPostDeployStage(ctx, st); done {
+		return finalizeProcessOutcome(ctx, st, out)
+	}
 	return finalizeCompleted(ctx, st)
 }
 
@@ -126,6 +193,7 @@ func initProcessState(ctx workflow.Context, in contracts.DeployWorkflowInput, ra
 	return &processState{
 		input:         in,
 		activityInput: raw,
+		seenSignals:   map[string]bool{},
 		status: kernelorch.InstanceStatus{
 			InstanceID:   info.WorkflowExecution.ID,
 			RunID:        in.Run.ID,
@@ -147,47 +215,77 @@ func registerWorkflowHandlers(ctx workflow.Context, st *processState) {
 }
 
 func drainControlSignals(ctx workflow.Context, st *processState) {
-	cancelCh := workflow.GetSignalChannel(ctx, "cancel")
-	pauseCh := workflow.GetSignalChannel(ctx, "pause")
-	resumeCh := workflow.GetSignalChannel(ctx, "resume")
-	for {
-		var sigReason string
-		if cancelCh.ReceiveAsync(&sigReason) {
-			st.cancelled = true
-			st.cancelReason = sigReason
-			continue
+	var cmds []controlCommand
+	for _, name := range controlSignalNames {
+		ch := workflow.GetSignalChannel(ctx, name)
+		for {
+			var raw interface{}
+			if !ch.ReceiveAsync(&raw) {
+				break
+			}
+			cmds = append(cmds, controlCommand{name: name, controlPayload: decodeControlPayload(raw)})
 		}
-		if pauseCh.ReceiveAsync(&sigReason) {
-			st.paused = true
-			st.status.State = kernelorch.StatePaused
-			continue
-		}
-		if resumeCh.ReceiveAsync(&sigReason) {
-			st.paused = false
-			st.status.State = kernelorch.StateRunning
-			continue
-		}
-		break
+	}
+	sort.SliceStable(cmds, func(i, j int) bool { return cmds[i].Seq < cmds[j].Seq })
+	for _, cmd := range cmds {
+		applyControlCommand(st, cmd)
 	}
 }
 
-func waitIfPausedOrCancelled(ctx workflow.Context, st *processState) {
-	drainControlSignals(ctx, st)
-	if !st.paused || st.cancelled {
-		return
+func decodeControlPayload(raw interface{}) controlPayload {
+	var p controlPayload
+	switch v := raw.(type) {
+	case string:
+		p.Reason = v
+	case map[string]interface{}:
+		if b, err := json.Marshal(v); err == nil {
+			_ = json.Unmarshal(b, &p)
+		}
 	}
-	_ = workflow.Await(ctx, func() bool {
-		drainControlSignals(ctx, st)
-		return !st.paused || st.cancelled
-	})
+	return p
+}
+
+func applyControlCommand(st *processState, cmd controlCommand) {
+	if cmd.SignalID != "" {
+		key := cmd.name + ":" + cmd.SignalID
+		if st.seenSignals[key] {
+			return
+		}
+		st.seenSignals[key] = true
+	}
+	switch cmd.name {
+	case signalCancel:
+		st.cancelled = true
+		st.cancelReason = cmd.Reason
+	case signalPause:
+		st.paused = true
+		st.status.State = kernelorch.StatePaused
+	case signalResume:
+		st.paused = false
+		st.status.State = kernelorch.StateRunning
+	}
+}
+
+func waitIfPausedOrCancelled(ctx workflow.Context, st *processState) bool {
+	drainControlSignals(ctx, st)
+	if st.paused && !st.cancelled {
+		_ = workflow.Await(ctx, func() bool {
+			drainControlSignals(ctx, st)
+			return !st.paused || st.cancelled
+		})
+	}
+	return st.cancelled
 }
 
 func stepDeadlineFor(ctx workflow.Context, st *processState) time.Duration {
-	declared := 60 * time.Second
-	if st == nil || st.status.StartedAt.IsZero() {
+	if st == nil {
+		return defaultStepDeadline
+	}
+	declared := st.policy.StepDeadline
+	if st.status.StartedAt.IsZero() {
 		return declared
 	}
-	rem := st.status.StartedAt.Add(10 * time.Minute).Sub(workflow.Now(ctx))
+	rem := st.status.StartedAt.Add(st.policy.ProcessDeadline).Sub(workflow.Now(ctx))
 	if rem <= time.Second {
 		return time.Second
 	}
@@ -200,9 +298,8 @@ func stepDeadlineFor(ctx workflow.Context, st *processState) time.Duration {
 func stepActivityContext(ctx workflow.Context, st *processState) workflow.Context {
 	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: stepDeadlineFor(ctx, st),
-		HeartbeatTimeout:    10 * time.Second,
 		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts:    3,
+			MaximumAttempts:    st.policy.MaxAttempts,
 			InitialInterval:    100 * time.Millisecond,
 			BackoffCoefficient: 2.0,
 		},
@@ -345,6 +442,7 @@ func runProvisionPivotStage(ctx workflow.Context, st *processState) (contracts.D
 	st.status.CurrentStage = "provision-and-rollout"
 	_ = machines.Transition(&st.input.Run, contracts.RunStatusProvisioning)
 	_ = machines.Transition(&st.input.Run, contracts.RunStatusDeploying)
+	st.dispatched = true
 	out, actErr := dispatchProvisionWithPolicy(ctx, st)
 	if actErr != nil {
 		return handleProvisionFailure(ctx, st, kernelorch.StepOutcome{Class: kernelorch.ClassTransient, Reason: actErr.Error()}), true
@@ -400,13 +498,26 @@ func handleProvisionFailure(ctx workflow.Context, st *processState, out kernelor
 	if json.Unmarshal(out.Output, &runPatch) == nil {
 		st.input.Run.Stages = append(st.input.Run.Stages, runPatch.Stages...)
 	}
+	st.noChange = isNonMutatingFailure(out.Class)
 	if runCompensateIfNeeded(ctx, st) {
 		return failWorkflowOutput(st, contracts.RunStatusFailed, "compensated", string(out.Class), out.Reason)
 	}
 	return failWorkflowOutput(st, contracts.RunStatusFailed, "failed", string(out.Class), out.Reason)
 }
 
+func isNonMutatingFailure(class kernelorch.FailureClass) bool {
+	switch class {
+	case kernelorch.ClassRejected, kernelorch.ClassInvalid, kernelorch.ClassCredential, kernelorch.ClassConflict, kernelorch.ClassNotFound:
+		return true
+	}
+	return false
+}
+
 func runCompensateIfNeeded(ctx workflow.Context, st *processState) bool {
+	if !st.dispatched || st.noChange {
+		return false
+	}
+	ctx, _ = workflow.NewDisconnectedContext(ctx)
 	rState := rules.RoutingState{PivotReached: st.status.PivotReached, ProvisionSucceeded: st.provisioned, Cancelled: st.cancelled}
 	if !rules.EvaluateCompensationBranch(rState, workflow.Now(ctx)) {
 		return false
@@ -423,18 +534,24 @@ func runCompensateIfNeeded(ctx workflow.Context, st *processState) bool {
 	return false
 }
 
-func runPostDeployStage(ctx workflow.Context, st *processState) {
+func runPostDeployStage(ctx workflow.Context, st *processState) (contracts.DeployWorkflowOutput, bool) {
 	rState := rules.RoutingState{HasPostDeploy: st.input.HasPostDeploy, ProvisionSucceeded: st.provisioned, Cancelled: st.cancelled}
 	if !rules.EvaluatePostDeployBranch(rState, workflow.Now(ctx)) {
-		return
+		return contracts.DeployWorkflowOutput{}, false
 	}
 	st.status.CurrentStage = "postdeploy-governance"
 	task := buildStepTask(ctx, st, "evaluate-postdeploy", stepContractPostDeploy, st.activityInput)
 	var out kernelorch.StepOutcome
-	if err := workflow.ExecuteActivity(stepActivityContext(ctx, st), stepContractPostDeploy, task).Get(ctx, &out); err == nil {
-		appendDecodedStages(st, out.Output)
+	err := workflow.ExecuteActivity(stepActivityContext(ctx, st), stepContractPostDeploy, task).Get(ctx, &out)
+	appendDecodedStages(st, out.Output)
+	if err != nil {
+		return failWorkflowOutput(st, contracts.RunStatusFailed, "failed", "unavailable", err.Error()), true
+	}
+	if !out.Succeeded && !out.Degraded {
+		return failWorkflowOutput(st, contracts.RunStatusFailed, "failed", string(out.Class), out.Reason), true
 	}
 	st.status.StagesCompleted = append(st.status.StagesCompleted, "postdeploy-governance")
+	return contracts.DeployWorkflowOutput{}, false
 }
 
 func failWorkflowOutput(st *processState, status contracts.RunStatus, outcome, errKind, reason string) contracts.DeployWorkflowOutput {
@@ -457,6 +574,7 @@ func finalizeCompleted(ctx workflow.Context, st *processState) ([]byte, error) {
 }
 
 func finalizeProcessOutcome(ctx workflow.Context, st *processState, out contracts.DeployWorkflowOutput) ([]byte, error) {
+	ctx, _ = workflow.NewDisconnectedContext(ctx)
 	st.status.CurrentStage = "outcome"
 	st.status.State = kernelorch.StateCompleting
 	payload, _ := json.Marshal(out)

@@ -81,7 +81,7 @@ func (h *RBACHandler) completeIssueToken(w http.ResponseWriter, r *http.Request,
 		h.completeRequest(ctx, r.URL.Path, statusOf(err), err)
 		return err
 	}
-	token, err := h.rbacSvc.IssueToken(sub)
+	token, err := h.rbacSvc.IssueApprovedToken(sub)
 	if err != nil {
 		h.emitFailure(w, r, sharedErrors.NewInternalError("failed to issue token", err), start)
 		h.completeRequest(ctx, r.URL.Path, http.StatusInternalServerError, err)

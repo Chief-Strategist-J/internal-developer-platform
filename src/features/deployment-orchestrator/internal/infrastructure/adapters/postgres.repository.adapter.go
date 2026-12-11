@@ -233,7 +233,7 @@ func (r *PostgresOrchestratorRepository) SaveStepResult(ctx context.Context, rec
 		return r.withTenantTx(ctx, rec.TenantID, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, queries.InsertStepResult,
 				rec.ID, rec.TenantID, rec.StepKey, rec.StepContract, rec.OutcomeClass,
-				rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(30*24*time.Hour))
+				rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(30*24*time.Hour), rec.Reason)
 			return mapOrchestratorDBError(err)
 		})
 	})
@@ -256,12 +256,12 @@ func (r *PostgresOrchestratorRepository) FindStepResult(ctx context.Context, ten
 }
 
 func scanStepResultRow(ctx context.Context, tx *sql.Tx, tenantID, stepKey string) (*orchestration.StepOutcome, error) {
-	var id, tID, sKey, sContract, class string
+	var id, tID, sKey, sContract, class, reason string
 	var outRaw []byte
 	var token int64
 	var out orchestration.StepOutcome
 	scanErr := tx.QueryRowContext(ctx, queries.SelectStepResultByKey, tenantID, stepKey).Scan(
-		&id, &tID, &sKey, &sContract, &class, &out.Succeeded, &outRaw, &token)
+		&id, &tID, &sKey, &sContract, &class, &out.Succeeded, &outRaw, &token, &reason)
 	if errors.Is(scanErr, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -270,6 +270,7 @@ func scanStepResultRow(ctx context.Context, tx *sql.Tx, tenantID, stepKey string
 	}
 	out.Class = orchestration.FailureClass(class)
 	out.Output = outRaw
+	out.Reason = reason
 	return &out, nil
 }
 

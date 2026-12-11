@@ -95,28 +95,48 @@ func inspectPurityAST(t *testing.T, path string, file *ast.File) {
 	slashed := filepath.ToSlash(path)
 	isDomain := strings.Contains(slashed, "/internal/domain/")
 	isService := strings.Contains(slashed, "/internal/service/")
-	isTest := strings.HasSuffix(slashed, "_test.go")
+	imports := importBindings(file)
 	ast.Inspect(file, func(n ast.Node) bool {
 		if _, ok := n.(*ast.GoStmt); ok && (isDomain || isService) {
 			t.Errorf("G-11: forbidden go statement in %s", path)
 		}
 		if sel, ok := n.(*ast.SelectorExpr); ok {
-			checkForbiddenSelector(t, path, sel, isDomain, isTest)
+			checkForbiddenSelector(t, path, sel, imports)
 		}
 		return true
 	})
 }
 
-func checkForbiddenSelector(t *testing.T, path string, sel *ast.SelectorExpr, isDomain, isTest bool) {
+func importBindings(file *ast.File) map[string]string {
+	out := map[string]string{}
+	for _, spec := range file.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := filepath.Base(importPath)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		out[name] = importPath
+	}
+	return out
+}
+
+func checkForbiddenSelector(t *testing.T, path string, sel *ast.SelectorExpr, imports map[string]string) {
 	t.Helper()
+	slashed := filepath.ToSlash(path)
+	isDomain := strings.Contains(slashed, "/internal/domain/")
+	isTest := strings.HasSuffix(slashed, "_test.go")
 	pkg, ok := sel.X.(*ast.Ident)
 	if !ok {
 		return
 	}
-	if !isTest && pkg.Name == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
+	pkgPath := imports[pkg.Name]
+	if !isTest && pkgPath == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
 		t.Errorf("CFG-01: direct env access in %s", path)
 	}
-	if isDomain && pkg.Name == "time" && (sel.Sel.Name == "Now" || sel.Sel.Name == "NewTicker" || sel.Sel.Name == "AfterFunc") {
+	if isDomain && pkgPath == "time" && (sel.Sel.Name == "Now" || sel.Sel.Name == "NewTicker" || sel.Sel.Name == "AfterFunc") {
 		t.Errorf("G-11/O-51: non-deterministic time.%s in domain %s", sel.Sel.Name, path)
 	}
 }

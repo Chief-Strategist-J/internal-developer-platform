@@ -14,8 +14,11 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"internal-developer-platform/src/app/bridges"
@@ -221,15 +224,17 @@ func RegisterAdminRoutes(mux *http.ServeMux, s *PlatformServices) {
 	}
 }
 
-func StartAllLifecycles(ctx context.Context, s *PlatformServices) {
+func StartAllLifecycles(ctx context.Context, s *PlatformServices) error {
 	if s == nil || s.Registry == nil {
-		return
+		return nil
 	}
+	var errs []error
 	for _, lc := range s.Registry.Lifecycles() {
 		if lc != nil {
-			_ = lc.Start(ctx)
+			errs = append(errs, lc.Start(ctx))
 		}
 	}
+	return errors.Join(errs...)
 }
 
 func RunOrchestrationWorkers(ctx context.Context, s *PlatformServices) error {
@@ -249,9 +254,29 @@ func RunOrchestrationWorkers(ctx context.Context, s *PlatformServices) error {
 			return fmt.Errorf("orchestration worker requires a configured temporal client")
 		}
 	}
+	clearReady, err := markWorkersReady()
+	if err != nil {
+		stopWorkerLifecycles(started)
+		return err
+	}
 	<-ctx.Done()
+	clearReady()
 	stopWorkerLifecycles(started)
 	return nil
+}
+
+const workerReadyFileName = "orchestration-worker.ready"
+
+func WorkerReadyFilePath() string {
+	return filepath.Join(os.TempDir(), workerReadyFileName)
+}
+
+func markWorkersReady() (func(), error) {
+	path := WorkerReadyFilePath()
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		return nil, fmt.Errorf("write worker readiness file: %w", err)
+	}
+	return func() { _ = os.Remove(path) }, nil
 }
 
 func orchestrationWorkerLifecycles(s *PlatformServices) []kernel.Lifecycle {

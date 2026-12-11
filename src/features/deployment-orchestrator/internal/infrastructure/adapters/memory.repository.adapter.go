@@ -97,6 +97,7 @@ func (r *MemoryOrchestratorRepository) FindStepResult(_ context.Context, tenantI
 	return &orchestration.StepOutcome{
 		Succeeded: rec.Succeeded,
 		Class:     orchestration.FailureClass(rec.OutcomeClass),
+		Reason:    rec.Reason,
 		Output:    append([]byte(nil), rec.OutputJSON...),
 	}, nil
 }

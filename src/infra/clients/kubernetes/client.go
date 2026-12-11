@@ -172,32 +172,41 @@ func (c *KubernetesClient) CreateOrUpdateResourceQuota(ctx context.Context, name
 	return result, err
 }
 
+type DeploymentGuard func(existing *appsv1.Deployment) error
+
 func (c *KubernetesClient) CreateOrUpdateDeployment(ctx context.Context, namespace string, deploy *appsv1.Deployment) (*appsv1.Deployment, error) {
+	return c.CreateOrUpdateDeploymentGuarded(ctx, namespace, deploy, nil)
+}
+
+func (c *KubernetesClient) CreateOrUpdateDeploymentGuarded(ctx context.Context, namespace string, deploy *appsv1.Deployment, guard DeploymentGuard) (*appsv1.Deployment, error) {
 	var result *appsv1.Deployment
 	err := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
-		existing, getErr := c.clientset.AppsV1().Deployments(namespace).Get(opCtx, deploy.Name, metav1.GetOptions{})
-		if getErr != nil {
-			if k8serrors.IsNotFound(getErr) {
-				created, createErr := c.clientset.AppsV1().Deployments(namespace).Create(opCtx, deploy, metav1.CreateOptions{})
-				if createErr != nil {
-					return c.mapKubernetesError(createErr)
-				}
-				result = created
-				return nil
-			}
-			return c.mapKubernetesError(getErr)
-		}
-
-		existing.Spec = deploy.Spec
-		existing.Labels = deploy.Labels
-		updated, updateErr := c.clientset.AppsV1().Deployments(namespace).Update(opCtx, existing, metav1.UpdateOptions{})
-		if updateErr != nil {
-			return c.mapKubernetesError(updateErr)
-		}
-		result = updated
-		return nil
+		out, opErr := c.upsertDeployment(opCtx, namespace, deploy, guard)
+		result = out
+		return opErr
 	})
 	return result, err
+}
+
+func (c *KubernetesClient) upsertDeployment(ctx context.Context, namespace string, deploy *appsv1.Deployment, guard DeploymentGuard) (*appsv1.Deployment, error) {
+	deployments := c.clientset.AppsV1().Deployments(namespace)
+	existing, getErr := deployments.Get(ctx, deploy.Name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(getErr) {
+		created, createErr := deployments.Create(ctx, deploy, metav1.CreateOptions{})
+		return created, c.mapKubernetesError(createErr)
+	}
+	if getErr != nil {
+		return nil, c.mapKubernetesError(getErr)
+	}
+	if guard != nil {
+		if guardErr := guard(existing); guardErr != nil {
+			return nil, guardErr
+		}
+	}
+	existing.Spec = deploy.Spec
+	existing.Labels = deploy.Labels
+	updated, updateErr := deployments.Update(ctx, existing, metav1.UpdateOptions{})
+	return updated, c.mapKubernetesError(updateErr)
 }
 
 func (c *KubernetesClient) GetDeployment(ctx context.Context, namespace string, name string) (*appsv1.Deployment, error) {

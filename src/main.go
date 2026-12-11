@@ -78,8 +78,8 @@ func registerAppAdminRoutes(mux *http.ServeMux, s *AppServices) {
 	app.RegisterAdminRoutes(mux, s)
 }
 
-func startAppWorkers(ctx context.Context, s *AppServices) {
-	app.StartAllLifecycles(ctx, s)
+func startAppWorkers(ctx context.Context, s *AppServices) error {
+	return app.StartAllLifecycles(ctx, s)
 }
 
 func executeAppCommand(ctx context.Context, command string, args []string, s *AppServices) (int, bool) {

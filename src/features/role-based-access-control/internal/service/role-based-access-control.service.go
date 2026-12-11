@@ -509,6 +509,12 @@ func (s *RBACService) AuthorizeTokenGrant(ctx context.Context, bootstrapHeader s
 	return rules.CheckTokenGrant(*caller, requested)
 }
 
+func (s *RBACService) IssueApprovedToken(subject rbacContracts.Subject) (string, error) {
+	return observability.RunTraced(context.Background(), rbacSpanPrefix+".issue_approved_token", func(context.Context) (string, error) {
+		return s.tokenVerifier.IssueToken(subject)
+	}, attribute.String("subject.id", subject.ID), attribute.String("tenant_id", subject.TenantID))
+}
+
 func (s *RBACService) IssueToken(subject rbacContracts.Subject) (string, error) {
 	ctx := context.Background()
 	return observability.RunTraced(ctx, rbacSpanPrefix+".issue_token", func(ctx context.Context) (string, error) {

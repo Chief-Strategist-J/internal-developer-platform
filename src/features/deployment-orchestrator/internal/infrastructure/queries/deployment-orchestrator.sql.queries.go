@@ -27,7 +27,8 @@ const (
 	SelectDeploymentRunStatusByID = `
 		SELECT status
 		FROM deployment_orchestrator.deployment_runs
-		WHERE tenant_id = $1 AND id = $2`
+		WHERE tenant_id = $1 AND id = $2
+		FOR UPDATE`
 
 	UpdateDeploymentRun = `
 		UPDATE deployment_orchestrator.deployment_runs
@@ -65,15 +66,20 @@ const (
 	InsertStepResult = `
 		INSERT INTO deployment_orchestrator.step_results (
 			id, tenant_id, step_key, step_contract, outcome_class,
-			succeeded, output_json, fencing_token, created_at, expires_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-		ON CONFLICT (tenant_id, step_key) DO NOTHING`
+			succeeded, output_json, fencing_token, created_at, expires_at, reason
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		ON CONFLICT (tenant_id, step_key) DO UPDATE SET
+			id = EXCLUDED.id, step_contract = EXCLUDED.step_contract,
+			outcome_class = EXCLUDED.outcome_class, succeeded = EXCLUDED.succeeded,
+			output_json = EXCLUDED.output_json, fencing_token = EXCLUDED.fencing_token,
+			created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, reason = EXCLUDED.reason
+		WHERE deployment_orchestrator.step_results.expires_at <= NOW()`
 
 	SelectStepResultByKey = `
 		SELECT id, tenant_id, step_key, step_contract, outcome_class,
-		       succeeded, output_json, fencing_token
+		       succeeded, output_json, fencing_token, reason
 		FROM deployment_orchestrator.step_results
-		WHERE tenant_id = $1 AND step_key = $2`
+		WHERE tenant_id = $1 AND step_key = $2 AND expires_at > NOW()`
 
 	InsertProcessOutcome = `
 		INSERT INTO deployment_orchestrator.process_outcome (

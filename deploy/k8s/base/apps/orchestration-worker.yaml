@@ -68,10 +68,9 @@ spec:
           readinessProbe:
             exec:
               command:
-                - /app/platform-svc
-                - -validate-only
-                - -config
-                - /app/config/default.yaml
+                - /bin/sh
+                - -c
+                - "test -f /tmp/orchestration-worker.ready"
             initialDelaySeconds: 5
             periodSeconds: 15
       volumes:
