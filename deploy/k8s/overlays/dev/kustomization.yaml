@@ -45,6 +45,26 @@ patches:
               name: platform-credentials
               key: API_PAGE_CURSOR_SECRET
   - target:
+      kind: Deployment
+      name: orchestration-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RBAC_BOOTSTRAP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: RBAC_BOOTSTRAP_SECRET
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: API_PAGE_CURSOR_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: API_PAGE_CURSOR_SECRET
+  - target:
       kind: Ingress
       name: platform-api-ingress
     patch: |-

@@ -1,0 +1,95 @@
+# Process Contract: deployment-orchestrator.deploy-workload@v1 (O-21, H-74)
+name: deployment-orchestrator.deploy-workload
+majorVersion: 1
+status: active
+owner_feature: deployment-orchestrator
+owner: "@platform-core"
+oncall: platform-core-oncall
+
+trigger: command
+business_key: "{tenant}:{service_name}:{environment}:{id}"
+duplicate_start: join
+
+input:
+  tenant: required
+  fields:
+    run_id: { type: string, required: true }
+    tenant_id: { type: string, required: true }
+    service_name: { type: string, required: true }
+    namespace: { type: string, required: true }
+    environment: { type: string, required: true }
+    image_repository: { type: string, required: true }
+    image_digest: { type: string, required: true }
+    port: { type: integer, required: true }
+    replicas: { type: integer, required: true }
+    strategy: { type: string, required: true }
+    wait: { type: boolean, required: false }
+
+output:
+  fields:
+    id: { type: string }
+    status: { type: string }
+    endpoint_url: { type: string }
+    failure_reason: { type: string }
+    stages: { type: array }
+
+outcomes:
+  completed:
+    status: READY
+    meaning: "Pre-deploy gates passed, workload provisioned in Kubernetes, post-deploy governance recorded, and outcome persisted."
+  rejected:
+    status: BLOCKED
+    meaning: "A pre-deploy security, policy, identity, or regime gate denied admission."
+  compensated:
+    status: FAILED
+    meaning: "Provisioning failed before pivot completion and compensation reconciled/cleaned up partial resources."
+  failed:
+    status: FAILED
+    meaning: "Unrecoverable technical failure or downstream unavailability; manual review if compensation incomplete."
+  cancelled:
+    status: FAILED
+    meaning: "Cancelled by operator signal before pivot completion."
+
+status_model:
+  stages:
+    - id: predeploy-gates
+      label: "Evaluating identity, image-security, policy-as-code, and ecosystem pre-deploy gates"
+    - id: provision-and-rollout
+      label: "Provisioning Kubernetes namespace, deployment, and service"
+    - id: postdeploy-governance
+      label: "Evaluating post-deploy governance hooks"
+    - id: outcome
+      label: "Persisting terminal process_outcome and emitting outbox event"
+
+signals: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+queries: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+
+events_emitted:
+  - type: deployment-orchestrator.deploy-workload.completed.v1
+    visibility: internal
+  - type: deployment-orchestrator.deploy-workload.failed.v1
+    visibility: internal
+  - type: deployment-orchestrator.deploy-workload.rejected.v1
+    visibility: internal
+  - type: deployment-orchestrator.deploy-workload.compensated.v1
+    visibility: internal
+
+deadline:
+  value: "10m"
+  source: "decision: docs/desison/adr-temporal-orchestration.md"
+slo:
+  success: { value: 0.999, source: "decision: docs/desison/adr-temporal-orchestration.md" }
+  latency: { value: "15s", source: "decision: docs/desison/adr-temporal-orchestration.md" }
+priority_class: critical
+pivot: provision-workload
+
+step_contracts_used:
+  - deployment-orchestrator.verify-identity@v1
+  - deployment-orchestrator.assess-image@v1
+  - deployment-orchestrator.check-policy@v1
+  - deployment-orchestrator.evaluate-predeploy@v1
+  - deployment-orchestrator.provision-workload@v1
+  - deployment-orchestrator.compensate-workload@v1
+  - deployment-orchestrator.lookup-workload@v1
+  - deployment-orchestrator.evaluate-postdeploy@v1
+  - deployment-orchestrator.record-outcome@v1

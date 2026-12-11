@@ -23,8 +23,13 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 type stubSecurityGate struct {
@@ -173,5 +178,138 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	middlewaretest.As(noClusterMux).ServeHTTP(nRec, nReq)
 	if nRec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 fail-closed when k8s client unavailable, got %d: %s", nRec.Code, nRec.Body.String())
+	}
+	if err := mod.VerifyChainOrder(); err != nil {
+		t.Fatalf("H-63 step chain order verification failed: %v", err)
+	}
+	assertTemporalEngineEndToEnd(t, raw)
+}
+
+func assertTemporalEngineEndToEnd(t *testing.T, raw []byte) {
+	t.Helper()
+	fakeCS := k8sfake.NewSimpleClientset()
+	_, handler, chain := buildConformanceStepDeps(fakeCS)
+	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		KubeClient:    k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()),
+		SecurityGate:  stubSecurityGate{admitted: true},
+		PolicyGate:    stubPolicyGate{allowed: true},
+		Ecosystem:     stubEcosystem{},
+		ProcessEngine: newTestTemporalProcessEngine(handler, chain),
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 via injected Temporal ProcessEngine, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeploymentOrchestrator_StrictRequiredFieldsDC03(t *testing.T) {
+	assertDC03RulesAndServiceRejection(t)
+	fakeCS := k8sfake.NewSimpleClientset()
+	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		KubeClient:   k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()),
+		SecurityGate: stubSecurityGate{admitted: true},
+		PolicyGate:   stubPolicyGate{allowed: true},
+	})
+	mux := http.NewServeMux()
+	mod.RegisterRoutes(mux)
+
+	cases := []struct {
+		name    string
+		method  string
+		target  string
+		payload map[string]any
+	}{
+		{
+			name:   "empty_tenant_id_post",
+			method: http.MethodPost,
+			target: "/api/v1/deployments",
+			payload: map[string]any{
+				"tenant_id":        "",
+				"service_name":     "demo-orders-service",
+				"environment":      "staging",
+				"image_repository": "ghcr.io/org/demo-orders-service",
+				"image_digest":     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+		{
+			name:   "empty_environment_post",
+			method: http.MethodPost,
+			target: "/api/v1/deployments",
+			payload: map[string]any{
+				"tenant_id":        "acme-corp",
+				"service_name":     "demo-orders-service",
+				"environment":      "",
+				"image_repository": "ghcr.io/org/demo-orders-service",
+				"image_digest":     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+		{
+			name:   "missing_tenant_id_list",
+			method: http.MethodGet,
+			target: "/api/v1/deployments",
+		},
+		{
+			name:   "missing_tenant_id_get",
+			method: http.MethodGet,
+			target: "/api/v1/deployments/drun_missing",
+		},
+	}
+
+	for _, tc := range cases {
+		var body *bytes.Reader
+		if tc.payload != nil {
+			raw, _ := json.Marshal(tc.payload)
+			body = bytes.NewReader(raw)
+		} else {
+			body = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(tc.method, tc.target, body)
+		if tc.payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		middlewaretest.As(mux).ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: expected 400 Bad Request, got %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func isValidationError(err error) bool {
+	appErr, ok := sharedErrors.AsApplicationError(err)
+	return ok && appErr.StatusCode == http.StatusBadRequest && appErr.CanonicalCode == "VALIDATION_FAILED"
+}
+
+func assertDC03RulesAndServiceRejection(t *testing.T) {
+	t.Helper()
+	valid := contracts.DeployRequest{
+		TenantID: "acme", ServiceName: "orders-api", Environment: "prod",
+		ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	noTenant := valid
+	noTenant.TenantID = ""
+	if _, err := rules.NormalizeAndValidate(noTenant); !isValidationError(err) {
+		t.Fatalf("expected ValidationError for empty tenant_id, got %v", err)
+	}
+	noEnv := valid
+	noEnv.Environment = ""
+	if _, err := rules.NormalizeAndValidate(noEnv); !isValidationError(err) {
+		t.Fatalf("expected ValidationError for empty environment, got %v", err)
+	}
+	norm, err := rules.NormalizeAndValidate(valid)
+	if err != nil || norm.Namespace != "prod" || norm.Port != 8080 || norm.Replicas != 1 || norm.Strategy != "rolling" {
+		t.Fatalf("expected optional defaults preserved, got norm=%+v err=%v", norm, err)
+	}
+	svc := service.NewDeploymentOrchestratorService(adapters.NewMemoryOrchestratorRepository(), nil, nil, nil)
+	if _, err := svc.GetRun(context.Background(), "", "drun_1"); !isValidationError(err) {
+		t.Fatalf("expected ValidationError on GetRun with empty tenant_id, got %v", err)
+	}
+	if _, err := svc.ListRuns(context.Background(), ""); !isValidationError(err) {
+		t.Fatalf("expected ValidationError on ListRuns with empty tenant_id, got %v", err)
 	}
 }

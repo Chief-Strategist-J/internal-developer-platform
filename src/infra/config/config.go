@@ -433,6 +433,19 @@ type APIConfig struct {
 	Deprecation    APIDeprecationConfig `yaml:"deprecation"`
 }
 
+type TemporalConfig struct {
+	Enabled             bool   `yaml:"enabled"`
+	HostPort            string `yaml:"host_port"`
+	Namespace           string `yaml:"namespace"`
+	DefaultTaskQueue    string `yaml:"default_task_queue"`
+	CriticalTaskQueue   string `yaml:"critical_task_queue"`
+	BackgroundTaskQueue string `yaml:"background_task_queue"`
+	LeaseTTLSeconds     int    `yaml:"lease_ttl_seconds"`
+	ProcessDeadlineSecs int    `yaml:"process_deadline_seconds"`
+	StepDeadlineSecs    int    `yaml:"step_deadline_seconds"`
+	MaxAttempts         int    `yaml:"max_attempts"`
+}
+
 type AppConfig struct {
 	Environment           string                      `yaml:"environment"`
 	Server                ServerConfig                `yaml:"server"`
@@ -456,6 +469,7 @@ type AppConfig struct {
 	FeatureFlags          FeatureFlags                `yaml:"feature_flags"`
 	Endpoints             EndpointsConfig             `yaml:"endpoints"`
 	API                   APIConfig                   `yaml:"api"`
+	Temporal              TemporalConfig              `yaml:"temporal"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -533,6 +547,7 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyRedisSentinelEnvOverrides(cfg)
 	applyFallbackEnvOverrides(cfg)
 	applyEnvMgmtOverrides(cfg)
+	applyTemporalOverrides(cfg)
 	applyAPIDefaults(cfg)
 }
 
@@ -653,6 +668,7 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 		{"RBAC_CHANGE_FREEZE_ACTIVE", &cfg.RBAC.ChangeFreezeActive},
 		{"RBAC_REQUIRE_STEP_UP_MFA", &cfg.RBAC.RequireStepUpMFA},
 		{"API_RATELIMIT_TRUST_FORWARDED_FOR", &cfg.API.RateLimit.TrustForwardedFor},
+		{"TEMPORAL_ENABLED", &cfg.Temporal.Enabled},
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")
@@ -817,6 +833,31 @@ func applyEnvBindings(bindings []strEnvBinding) {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = v
 		}
+	}
+}
+
+func applyTemporalOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"TEMPORAL_HOST_PORT", &cfg.Temporal.HostPort},
+		{"TEMPORAL_NAMESPACE", &cfg.Temporal.Namespace},
+		{"TEMPORAL_DEFAULT_TASK_QUEUE", &cfg.Temporal.DefaultTaskQueue},
+		{"TEMPORAL_CRITICAL_TASK_QUEUE", &cfg.Temporal.CriticalTaskQueue},
+		{"TEMPORAL_BACKGROUND_TASK_QUEUE", &cfg.Temporal.BackgroundTaskQueue},
+	})
+	if cfg.Temporal.Namespace == "" {
+		cfg.Temporal.Namespace = "default"
+	}
+	if cfg.Temporal.DefaultTaskQueue == "" {
+		cfg.Temporal.DefaultTaskQueue = "idp-orchestration-normal"
+	}
+	if cfg.Temporal.CriticalTaskQueue == "" {
+		cfg.Temporal.CriticalTaskQueue = "idp-orchestration-critical"
+	}
+	if cfg.Temporal.BackgroundTaskQueue == "" {
+		cfg.Temporal.BackgroundTaskQueue = "idp-orchestration-background"
+	}
+	if cfg.Temporal.LeaseTTLSeconds <= 0 {
+		cfg.Temporal.LeaseTTLSeconds = 30
 	}
 }
 

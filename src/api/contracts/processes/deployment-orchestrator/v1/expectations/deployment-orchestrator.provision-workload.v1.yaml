@@ -1,0 +1,10 @@
+# Consumer Expectation: deployment-orchestrator.provision-workload@v1 (H-72)
+consumer_process: deployment-orchestrator.deploy-workload@v1
+owner: "@platform-core"
+step: deployment-orchestrator.provision-workload@v1
+inputs_sent: [tenant_id, service_name, namespace, environment, image_repository, image_digest, port, replicas, strategy]
+output_fields_read: [endpoint_url, status, stages]
+failure_classes_handled: [transient, conflict, unknown, rejected, invalid, credential, throttled]
+lookup_expectation: "On unknown outcome, deployment-orchestrator.lookup-workload@v1 resolves whether Deployment/Service exists."
+compensation_expectation: "On pre-pivot cancel or failure, deployment-orchestrator.compensate-workload@v1 cleans up partial manifests."
+idempotency_expectation: "Repeated call with same step key returns cached StepOutcome from step_results."

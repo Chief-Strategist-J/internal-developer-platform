@@ -1,0 +1,334 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: COMPOSITION ROOT PLATFORM SERVICES (L-02, L-03, H-74, H-77)
+
+ 1. Role:
+    - Single composition root constructing all 19 feature modules in dependency order,
+    wiring capability bindings and X-03 bridges, binding orchestration step/process
+    contracts to WorkerManager, and managing orchestration worker lifecycles.
+ 2. Invariants:
+    - Zero goroutine spawns or time.NewTicker calls in BuildPlatformServices (G-11).
+    - Every function <= 30 non-blank lines, <= 5 parameters; zero inline comments below header.
+*/
+package app
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/http"
+	"time"
+
+	"internal-developer-platform/src/app/bridges"
+	automatedrollback "internal-developer-platform/src/features/automated-rollback"
+	autoscaling "internal-developer-platform/src/features/autoscaling"
+	costallocation "internal-developer-platform/src/features/cost-allocation"
+	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
+	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
+	disasterrecovery "internal-developer-platform/src/features/disaster-recovery"
+	environmentmanagement "internal-developer-platform/src/features/environment-management"
+	gitopsreconciliation "internal-developer-platform/src/features/gitops-reconciliation"
+	healthchecks "internal-developer-platform/src/features/health-checks"
+	identityintegration "internal-developer-platform/src/features/identity-integration"
+	imagesecurity "internal-developer-platform/src/features/image-security"
+	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
+	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
+	platformregime "internal-developer-platform/src/features/platform-regime"
+	policyascode "internal-developer-platform/src/features/policy-as-code"
+	rbac "internal-developer-platform/src/features/role-based-access-control"
+	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
+	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	slomanagement "internal-developer-platform/src/features/slo-management"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/middleware"
+	infraorch "internal-developer-platform/src/infra/orchestration"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type PlatformServices struct {
+	Registry                   *Registry
+	Bindings                   CapabilityBindings
+	WorkerManager              *infraorch.WorkerManager
+	RBACModule                 *rbac.RBACModule
+	GitOpsModule               *gitopsreconciliation.GitOpsModule
+	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
+	RegimeModule               *platformregime.PlatformRegimeModule
+	PolicyModule               *policyascode.PolicyAsCodeModule
+	CatalogModule              *servicecatalog.ServiceCatalogModule
+	HealthModule               *healthchecks.HealthChecksModule
+	DRModule                   *disasterrecovery.DisasterRecoveryModule
+	ImageSecModule             *imagesecurity.ImageSecurityModule
+	IdentityModule             *identityintegration.IdentityModule
+	SelfServiceModule          *selfserviceprovisioning.SelfServiceProvisioningModule
+	AutoscalingModule          *autoscaling.AutoscalingModule
+	AutomatedRollbackModule    *automatedrollback.AutomatedRollbackModule
+	InfrastructureAsCodeModule *infrastructureascode.InfrastructureAsCodeModule
+	CostAllocationModule       *costallocation.CostAllocationModule
+	DeploymentStrategiesModule *deploymentstrategies.DeploymentStrategiesModule
+	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
+	SLOManagementModule        *slomanagement.SLOManagementModule
+	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
+}
+
+type sharedMiddleware struct {
+	resCfg  resilience.ResilienceConfig
+	rbacMW  *middleware.RBACMiddleware
+	idempMW *middleware.IdempotencyMiddleware
+}
+
+func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices, error) {
+	if db == nil {
+		return nil, fmt.Errorf("database connection is required for production persistence")
+	}
+	resConfig := resilience.DefaultResilienceConfig()
+	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.Redis.Address, cfg.API)
+	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
+	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
+	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
+	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
+	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
+	buildCoreDomainModules(db, cfg, mw, out)
+	buildDeliveryModules(db, cfg, mw, out)
+	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
+		return nil, err
+	}
+	buildOrchestratorModule(db, cfg, mw, out)
+	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
+		DB: db, Config: cfg, ResilienceCfg: resConfig, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
+	out.Registry = buildModuleRegistry(out)
+	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
+	out.Registry.BindOrchestration(out.WorkerManager)
+	return out, nil
+}
+
+func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
+	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: db, Baseline: &regimeBaseline, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
+		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
+		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.HealthModule = healthchecks.BuildModule(db)
+	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+}
+
+func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	out.GitOpsModule = gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		TaskLeasePort: bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
+	})
+	out.WorkloadModule = kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		AsyncDriftPort: bridges.NewWorkloadRBACBridge(out.RBACModule.BridgeProvider()), RegimeGuard: bridges.NewWorkloadRegimeBridge(out.RegimeModule.BridgeProvider()),
+		PolicyGuard: bridges.NewWorkloadPolicyBridge(out.PolicyModule.BridgeProvider()), ImageSecGuard: bridges.NewWorkloadImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		IdentityGuard: bridges.NewWorkloadIdentityBridge(out.IdentityModule.BridgeProvider()),
+	})
+	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
+		DB: db, RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DRGuard: bridges.NewDeploymentDRBridge(out.DRModule.BridgeProvider()),
+	})
+	buildRollbackCostAndEnvModules(db, cfg, mw, out)
+}
+
+func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	out.AutomatedRollbackModule = automatedrollback.BuildModule(automatedrollback.ModuleDeps{
+		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
+		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		OperatorTenantID: cfg.CostAllocation.OperatorTenantID,
+	})
+	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
+		DB: db, Config: cfg, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
+		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		RBACMiddleware:    mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+}
+
+func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	eco := &bridges.OrchestratorEcosystemBridge{
+		Regime: out.RegimeModule.BridgeProvider(), DR: out.DRModule.BridgeProvider(), Health: out.HealthModule.BridgeProvider(),
+		Catalog: out.CatalogModule.BridgeProvider(), Environment: out.EnvironmentMgmtModule.BridgeProvider(),
+		Provisioning: out.SelfServiceModule.BridgeProvider(), Workload: out.WorkloadModule.BridgeProvider(),
+		GitOps: out.GitOpsModule.BridgeProvider(), Strategies: out.DeploymentStrategiesModule.BridgeProvider(),
+		Autoscaling: out.AutoscalingModule.BridgeProvider(), Cost: out.CostAllocationModule.BridgeProvider(),
+		Rollback: out.AutomatedRollbackModule.BridgeProvider(), SLO: out.SLOManagementModule.BridgeProvider(),
+	}
+	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg,
+		SecurityGate: bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
+		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
+		Ecosystem:    eco, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+}
+
+func buildModuleRegistry(s *PlatformServices) *Registry {
+	return NewRegistry(
+		s.RBACModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
+		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
+		s.InfrastructureAsCodeModule,
+	)
+}
+
+func extractWorkerManager(mod *deploymentorchestrator.DeploymentOrchestratorModule) *infraorch.WorkerManager {
+	if mod == nil {
+		return nil
+	}
+	for _, lc := range mod.Lifecycles() {
+		if wm, ok := lc.(*infraorch.WorkerManager); ok {
+			return wm
+		}
+	}
+	return nil
+}
+
+func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
+	s.RBACModule.RegisterRoutes(mux)
+	s.GitOpsModule.RegisterRoutes(mux)
+	s.WorkloadModule.RegisterRoutes(mux)
+	s.CatalogModule.RegisterRoutes(mux)
+	s.RegimeModule.RegisterRoutes(mux)
+	s.PolicyModule.RegisterRoutes(mux)
+	s.DRModule.RegisterRoutes(mux)
+	s.ImageSecModule.RegisterRoutes(mux)
+	s.IdentityModule.RegisterRoutes(mux)
+	s.SelfServiceModule.RegisterRoutes(mux)
+	s.AutoscalingModule.RegisterRoutes(mux)
+	s.AutomatedRollbackModule.RegisterRoutes(mux)
+	s.CostAllocationModule.RegisterRoutes(mux)
+	s.DeploymentStrategiesModule.RegisterRoutes(mux)
+	s.EnvironmentMgmtModule.RegisterRoutes(mux)
+	s.SLOManagementModule.RegisterRoutes(mux)
+	s.OrchestratorModule.RegisterRoutes(mux)
+	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
+	s.HealthModule.RegisterPublicRoutes(mux)
+}
+
+func RegisterAdminRoutes(mux *http.ServeMux, s *PlatformServices) {
+	if s != nil && s.HealthModule != nil {
+		s.HealthModule.RegisterAdminRoutes(mux)
+	}
+}
+
+func StartAllLifecycles(ctx context.Context, s *PlatformServices) {
+	if s == nil || s.Registry == nil {
+		return
+	}
+	for _, lc := range s.Registry.Lifecycles() {
+		if lc != nil {
+			_ = lc.Start(ctx)
+		}
+	}
+}
+
+func RunOrchestrationWorkers(ctx context.Context, s *PlatformServices) error {
+	workers := orchestrationWorkerLifecycles(s)
+	if len(workers) == 0 {
+		return fmt.Errorf("no orchestration worker lifecycles registered")
+	}
+	started := make([]kernel.Lifecycle, 0, len(workers))
+	for _, w := range workers {
+		if err := w.Start(ctx); err != nil {
+			stopWorkerLifecycles(started)
+			return err
+		}
+		started = append(started, w)
+	}
+	<-ctx.Done()
+	stopWorkerLifecycles(started)
+	return nil
+}
+
+func orchestrationWorkerLifecycles(s *PlatformServices) []kernel.Lifecycle {
+	if s == nil {
+		return nil
+	}
+	var out []kernel.Lifecycle
+	if s.Registry != nil {
+		for _, lc := range s.Registry.Lifecycles() {
+			if _, ok := lc.(*infraorch.WorkerManager); ok {
+				out = append(out, lc)
+			}
+		}
+	}
+	if len(out) == 0 && s.WorkerManager != nil {
+		out = append(out, s.WorkerManager)
+	}
+	return out
+}
+
+func stopWorkerLifecycles(lifecycles []kernel.Lifecycle) {
+	for _, w := range lifecycles {
+		if w != nil {
+			_ = w.Stop(context.Background())
+		}
+	}
+}
+
+func buildSLOManagementModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
+	sc := cfg.SLOManagement
+	mod, err := slomanagement.BuildModule(slomanagement.ModuleDeps{
+		DB:                    db,
+		PromQLConfig:          slomanagement.PromQLConfig{BaseURL: cfg.Observability.PrometheusURL, BearerToken: sc.PromQL.BearerToken, RequestTimeout: time.Duration(sc.PromQL.TimeoutSeconds) * time.Second, Resilience: sloResilience(sc.PromQL.MaxConcurrentRequests, sc.PromQL.FailureThreshold, sc.PromQL.RecoveryTimeoutSeconds, sc.PromQL.HalfOpenMaxRequests)},
+		NotifierConfig:        sloNotifierFromConfig(cfg),
+		PolicyConfig:          sloPolicyFromConfig(sc),
+		RBACMiddleware:        mw.rbacMW,
+		IdempotencyMiddleware: mw.idempMW,
+	})
+	if err != nil {
+		return err
+	}
+	out.SLOManagementModule = mod
+	return nil
+}
+
+func sloPolicyFromConfig(cfg config.SLOManagementConfig) slomanagement.PolicyConfig {
+	freeze, hyst := cfg.FreezeThresholdPpm, cfg.AutoRecoveryHysteresisPpm
+	return slomanagement.PolicyConfig{
+		EvalIntervalSeconds: cfg.EvalIntervalSeconds, MinTrafficFloor: cfg.MinTrafficFloor, MinAbsoluteErrorCount: cfg.MinAbsoluteErrorCount,
+		FreezeThresholdPpm: &freeze, AutoRecoveryHysteresisPpm: &hyst, OverrideMaxTTLSeconds: cfg.OverrideMaxTTLSeconds,
+		Critical:         slomanagement.BurnWindowRule{BurnRateMilli: cfg.Critical.BurnRateMilli, LongWindowSeconds: cfg.Critical.LongWindowSeconds, ShortWindowSeconds: cfg.Critical.ShortWindowSeconds},
+		Severe:           slomanagement.BurnWindowRule{BurnRateMilli: cfg.Severe.BurnRateMilli, LongWindowSeconds: cfg.Severe.LongWindowSeconds, ShortWindowSeconds: cfg.Severe.ShortWindowSeconds},
+		Slow:             slomanagement.BurnWindowRule{BurnRateMilli: cfg.Slow.BurnRateMilli, LongWindowSeconds: cfg.Slow.LongWindowSeconds, ShortWindowSeconds: cfg.Slow.ShortWindowSeconds},
+		DefaultPageLimit: cfg.DefaultPageLimit, MaxPageLimit: cfg.MaxPageLimit, DefaultFreezeMode: slomanagement.FreezeMode(cfg.DefaultFreezeMode), AllowedApproverRoles: cfg.AllowedApproverRoles,
+	}
+}
+
+func sloNotifierFromConfig(appCfg *config.AppConfig) slomanagement.NotifierConfig {
+	n := appCfg.SLOManagement.Notifier
+	pdKey, jiraURL, jiraToken := n.PagerDutyRoutingKey, n.JiraEndpoint, n.JiraAPIToken
+	if pdKey == "" {
+		pdKey = appCfg.Rollback.Notify.RoutingKey
+	}
+	if jiraURL == "" {
+		jiraURL = appCfg.RBAC.JiraEndpoint
+	}
+	if jiraToken == "" {
+		jiraToken = appCfg.RBAC.JiraAPIToken
+	}
+	return slomanagement.NotifierConfig{
+		PagerDutyEndpoint: n.PagerDutyEndpoint, PagerDutyRoutingKey: pdKey, JiraEndpoint: jiraURL, JiraAPIToken: jiraToken,
+		JiraProjectKey: n.JiraProjectKey, RequestTimeout: time.Duration(n.TimeoutSeconds) * time.Second,
+		Resilience: sloResilience(n.MaxConcurrentRequests, n.FailureThreshold, n.RecoveryTimeoutSeconds, n.HalfOpenMaxRequests),
+	}
+}
+
+func sloResilience(maxConc, failThresh, recSec, halfOpen int) resilience.ResilienceConfig {
+	base := resilience.DefaultResilienceConfig()
+	base.MaxConcurrentRequests = maxConc
+	base.FailureThreshold = failThresh
+	base.RecoveryTimeout = time.Duration(recSec) * time.Second
+	base.HalfOpenMaxRequests = halfOpen
+	return base
+}

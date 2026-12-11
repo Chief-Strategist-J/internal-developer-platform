@@ -57,3 +57,102 @@ parameters:
   gameday.interval:
     value: "90d"
     source: "decision: docs/features/disaster-recovery/business-logic.md (quarterly DR drill cadence)"
+  retry.max_attempts_cap:
+    value: 3
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  retry.budget_ratio_cap:
+    value: 0.10
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  retry.amplification_cap:
+    value: 9
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  ask.max_depth:
+    value: 2
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  event.dual_publish_min_releases:
+    value: 2
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  event.dual_publish_min_days:
+    value: "30d"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  process.deadline:
+    value: "10m"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  process.stuck_threshold:
+    value: "5m"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  process.max_attempts_total:
+    value: 25
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  process.retention:
+    value: "30d"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  process.start_rate:
+    value: 60
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  step.deadline:
+    value: "60s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  step.min_remaining:
+    value: "5s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  step.heartbeat_interval:
+    value: "10s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  fanout.max_concurrency:
+    value: 10
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  fanout.chunk_size:
+    value: 50
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  queue.max_concurrency.critical:
+    value: 32
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  queue.max_concurrency.normal:
+    value: 16
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  queue.max_concurrency.background:
+    value: 8
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  tenant.fair_share:
+    value: 0.25
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  lock.lease_ttl:
+    value: "30s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  lock.renew_interval:
+    value: "10s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  priority.aging_interval:
+    value: "60s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  gate.timeout.approval:
+    value: "24h"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  gate.timeout.signal:
+    value: "1h"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  gate.timeout.condition:
+    value: "15m"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  manual.response_deadline:
+    value: "4h"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  polling.interval:
+    value: "15s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  compensation.retry.max_attempts:
+    value: 3
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  compensation.retry.backoff:
+    value: "2s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  shadow.promotion_criteria:
+    value: "error_rate_delta<=0.001,p99_ratio<=1.10,min_samples>=1000"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  slo.success:
+    value: 0.999
+    source: "decision: docs/desison/adr-temporal-orchestration.md"
+  slo.latency:
+    value: "15s"
+    source: "decision: docs/desison/adr-temporal-orchestration.md"

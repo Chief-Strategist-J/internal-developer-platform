@@ -1,0 +1,22 @@
+name: deployment-orchestrator.evaluate-postdeploy
+majorVersion: 1
+status: active
+owner: "@platform-core"
+input:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRunRequest
+  tenant: required
+output:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentStageResult
+failure_classes: [transient, invalid]
+idempotency: "<tenant>:<process>:<instance-id>:<step-id>"
+side_effect: none
+completion: synchronous
+compensation: not-needed
+lookup: none
+latency_class: short
+deadline: { default: step.deadline, max: step.deadline }
+concurrency_key: none
+capacity: { per_tenant: tenant.fair_share, total: queue.max_concurrency.critical }
+data_classes: { input: [internal], output: [internal] }
+integrations_used: ["deployment-orchestrator-deployment-strategies"]
+conformance_suite: "src/features/deployment-orchestrator/tests/deployment_orchestrator_step_conformance_test.go"
