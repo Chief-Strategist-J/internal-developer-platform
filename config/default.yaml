@@ -518,3 +518,8 @@ temporal:
   process_deadline_seconds: 600
   step_deadline_seconds: 60
   max_attempts: 3
+  finalize_timeout_seconds: 30
+  step_result_retention_hours: 720
+  outcome_recovery_window_seconds: 1800
+  outcome_reaper_interval_seconds: 60
+  outcome_reaper_batch_size: 50

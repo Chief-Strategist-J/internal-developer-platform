@@ -13,6 +13,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/shared/kernel/orchestration"
@@ -123,6 +124,23 @@ func (r *MemoryOrchestratorRepository) ListOutboxEvents(_ context.Context, tenan
 	copy(out, src)
 	for i := range out {
 		out[i].PayloadJSON = append([]byte(nil), out[i].PayloadJSON...)
+	}
+	return out, nil
+}
+
+func (r *MemoryOrchestratorRepository) ListRunsAwaitingOutcome(_ context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	recorded := make(map[string]bool, len(r.outcomes))
+	for _, o := range r.outcomes {
+		recorded[o.TenantID+"|"+o.RunID] = true
+	}
+	var out []contracts.DeploymentRun
+	for _, run := range r.runs {
+		terminal := run.Status == contracts.RunStatusReady || run.Status == contracts.RunStatusBlocked || run.Status == contracts.RunStatusFailed
+		if !terminal && run.UpdatedAt.Before(olderThan) && !recorded[run.TenantID+"|"+run.ID] && len(out) < limit {
+			out = append(out, cloneRun(run))
+		}
 	}
 	return out, nil
 }

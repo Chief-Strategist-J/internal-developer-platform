@@ -22,6 +22,7 @@ import (
 	stepsv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/steps/v1"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	featOrch "internal-developer-platform/src/features/deployment-orchestrator/internal/orchestration"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
@@ -65,7 +66,8 @@ type DeploymentOrchestratorModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
-	repo := resolveOrchestratorRepo(deps)
+	tcfg := resolveTemporalConfig(deps.Config)
+	repo := resolveOrchestratorRepo(deps, tcfg)
 	secBridge := adapters.NewSecurityGateBridgeAdapter(buildSecurityGateFn(deps.SecurityGate))
 	polBridge := adapters.NewPolicyGateBridgeAdapter(buildPolicyGateFn(deps.PolicyGate))
 	rollout := resolveRolloutExecutor(deps)
@@ -75,9 +77,11 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	idBridge := buildIdentityBridge(deps.IdentityGate, gateRunner)
 	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
 	rt := buildOrchestrationRuntime(deps, stepDeps)
-	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil)
+	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
+		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
+		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: []kernel.Lifecycle{rt.workers}, chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: []kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
@@ -118,8 +122,8 @@ type orchestrationRuntime struct {
 
 func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps) orchestrationRuntime {
 	cfg := resolveTemporalConfig(deps.Config)
-	leases := infraorch.NewLeaseManager()
-	stepChain := middleware.NewStepChain(leases, stepDeps.Durability)
+	leaseTTL := time.Duration(cfg.LeaseTTLSeconds) * time.Second
+	stepChain := middleware.NewStepChain(resolveLeaseStore(deps.DB, leaseTTL), stepDeps.Durability).WithLeaseTTL(leaseTTL)
 	stepsHandler := stepsv1.NewDeploymentStepsHandler(stepDeps)
 	stepBindings := stepsHandler.StepBindings(stepChain)
 	chainErr := stepChain.VerifyOrder()
@@ -138,14 +142,24 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings, chainErr: chainErr}
 }
 
+func resolveLeaseStore(db *sql.DB, leaseTTL time.Duration) infraorch.LeaseStore {
+	if db == nil {
+		return infraorch.NewLeaseManager()
+	}
+	return infraorch.NewPostgresLeaseStore(db, leaseTTL)
+}
+
 func resolveTemporalConfig(appCfg *config.AppConfig) config.TemporalConfig {
 	if appCfg == nil {
-		return config.TemporalConfig{Enabled: true, Namespace: "default", DefaultTaskQueue: "idp-orchestration-normal", CriticalTaskQueue: "idp-orchestration-critical", BackgroundTaskQueue: "idp-orchestration-background", LeaseTTLSeconds: 30, ProcessDeadlineSecs: 600, StepDeadlineSecs: 60, MaxAttempts: 3}
+		cfg := config.TemporalConfig{Enabled: true, Namespace: "default", DefaultTaskQueue: "idp-orchestration-normal", CriticalTaskQueue: "idp-orchestration-critical", BackgroundTaskQueue: "idp-orchestration-background", LeaseTTLSeconds: 30, ProcessDeadlineSecs: 600, StepDeadlineSecs: 60, MaxAttempts: 3}
+		config.ApplyTemporalRecoveryDefaults(&cfg)
+		return cfg
 	}
 	cfg := appCfg.Temporal
 	if !cfg.Enabled && strings.TrimSpace(cfg.HostPort) == "" && cfg.DefaultTaskQueue == "" {
 		cfg.Enabled = true
 	}
+	config.ApplyTemporalRecoveryDefaults(&cfg)
 	return cfg
 }
 
@@ -168,9 +182,9 @@ func resolveEngineClient(existing ProcessEngine, cfg config.TemporalConfig) (Pro
 	return infraorch.NewTemporalEngineClient(cfg, rawClient, workers), workers
 }
 
-func resolveOrchestratorRepo(deps ModuleDeps) ports.OrchestratorRepositoryPort {
+func resolveOrchestratorRepo(deps ModuleDeps, cfg config.TemporalConfig) ports.OrchestratorRepositoryPort {
 	if deps.DB != nil {
-		return adapters.NewPostgresOrchestratorRepository(deps.DB)
+		return adapters.NewPostgresOrchestratorRepository(deps.DB).WithStepResultRetention(time.Duration(cfg.StepResultRetentionHours) * time.Hour)
 	}
 	return adapters.NewMemoryOrchestratorRepository()
 }

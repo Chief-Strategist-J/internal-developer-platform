@@ -401,6 +401,9 @@ func mapErrToFailureClass(err error) orchestration.FailureClass {
 	if errors.As(err, &appErr) && appErr.StatusCode == http.StatusTooManyRequests {
 		return orchestration.ClassThrottled
 	}
+	if errors.Is(err, context.DeadlineExceeded) || (appErr != nil && appErr.StatusCode == http.StatusGatewayTimeout) {
+		return orchestration.ClassDeadline
+	}
 	switch {
 	case sharedErrors.IsForbiddenError(err):
 		return orchestration.ClassRejected

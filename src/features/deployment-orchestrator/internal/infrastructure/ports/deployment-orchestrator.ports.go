@@ -10,6 +10,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/shared/kernel/orchestration"
@@ -27,6 +28,10 @@ type OrchestrationDurabilityPort interface {
 	FindStepResult(ctx context.Context, tenantID string, stepKey string) (*orchestration.StepOutcome, error)
 	SaveOutcomeAndOutbox(ctx context.Context, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord) error
 	ListOutboxEvents(ctx context.Context, tenantID string) ([]contracts.OutboxEventRecord, error)
+}
+
+type OutcomeRecoveryPort interface {
+	ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error)
 }
 
 type WorkloadLifecyclePort interface {
