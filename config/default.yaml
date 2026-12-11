@@ -20,6 +20,7 @@ redis:
 auth:
   jwt_secret: "platform-secure-jwt-signing-key-production"
   issuer: "internal-developer-platform"
+  max_token_ttl_seconds: 28800
 
 kubernetes:
   endpoint: "https://k8s-api.internal:6443"
@@ -120,6 +121,8 @@ rbac:
   sidecar_pdp_engine: "opa"
   sidecar_pdp_endpoint: ""
   sidecar_pdp_timeout_ms: 250
+  change_freeze_active: false
+  require_step_up_mfa: false
 
 identity_integration:
   user_token_ttl_seconds: 900
@@ -287,6 +290,7 @@ api:
     principal_burst: 200
     agent_rps: 60
     agent_burst: 120
+    trust_forwarded_for: false
     retry_after_seconds: 1
   page:
     default_limit: 50

@@ -37,9 +37,15 @@ type RedisConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret string `yaml:"jwt_secret"`
-	Issuer    string `yaml:"issuer"`
+	JWTSecret          string `yaml:"jwt_secret"`
+	Issuer             string `yaml:"issuer"`
+	MaxTokenTTLSeconds int    `yaml:"max_token_ttl_seconds"`
 }
+
+const (
+	repoJWTSecret             = "platform-secure-jwt-signing-key-production"
+	defaultMaxTokenTTLSeconds = 28800
+)
 
 type KubernetesConfig struct {
 	Endpoint       string `yaml:"endpoint"`
@@ -211,6 +217,8 @@ type RBACConfig struct {
 	SidecarPDPEndpoint     string `yaml:"sidecar_pdp_endpoint"`
 	SidecarPDPTimeoutMs    int    `yaml:"sidecar_pdp_timeout_ms"`
 	BootstrapSecret        string `yaml:"bootstrap_secret"`
+	ChangeFreezeActive     bool   `yaml:"change_freeze_active"`
+	RequireStepUpMFA       bool   `yaml:"require_step_up_mfa"`
 }
 
 type IdentityConfig struct {
@@ -368,13 +376,14 @@ type APILimitsConfig struct {
 }
 
 type APIRateLimitConfig struct {
-	PreAuthRPS        int `yaml:"pre_auth_rps"`
-	PreAuthBurst      int `yaml:"pre_auth_burst"`
-	PrincipalRPS      int `yaml:"principal_rps"`
-	PrincipalBurst    int `yaml:"principal_burst"`
-	AgentRPS          int `yaml:"agent_rps"`
-	AgentBurst        int `yaml:"agent_burst"`
-	RetryAfterSeconds int `yaml:"retry_after_seconds"`
+	PreAuthRPS        int  `yaml:"pre_auth_rps"`
+	PreAuthBurst      int  `yaml:"pre_auth_burst"`
+	PrincipalRPS      int  `yaml:"principal_rps"`
+	PrincipalBurst    int  `yaml:"principal_burst"`
+	AgentRPS          int  `yaml:"agent_rps"`
+	AgentBurst        int  `yaml:"agent_burst"`
+	RetryAfterSeconds int  `yaml:"retry_after_seconds"`
+	TrustForwardedFor bool `yaml:"trust_forwarded_for"`
 }
 
 type APIPageConfig struct {
@@ -641,6 +650,9 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 		{"ENABLE_MESH_ROUTING", &cfg.FeatureFlags.EnableMeshRouting},
 		{"ENABLE_DR_FENCING_BRIDGE", &cfg.FeatureFlags.EnableDRFencingBridge},
 		{"ENABLE_PROMETHEUS_ANALYSIS_GATE", &cfg.FeatureFlags.EnablePrometheusAnalysisGate},
+		{"RBAC_CHANGE_FREEZE_ACTIVE", &cfg.RBAC.ChangeFreezeActive},
+		{"RBAC_REQUIRE_STEP_UP_MFA", &cfg.RBAC.RequireStepUpMFA},
+		{"API_RATELIMIT_TRUST_FORWARDED_FOR", &cfg.API.RateLimit.TrustForwardedFor},
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")
@@ -815,7 +827,13 @@ func validateConfig(cfg *AppConfig) error {
 	if err := validateEndpointAndSecretConfig(cfg); err != nil {
 		return err
 	}
+	if cfg.Auth.MaxTokenTTLSeconds <= 0 {
+		cfg.Auth.MaxTokenTTLSeconds = defaultMaxTokenTTLSeconds
+	}
 	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if (envLower == "production" || envLower == "staging") && cfg.Auth.JWTSecret == repoJWTSecret {
+		return fmt.Errorf("auth.jwt_secret must be overridden via JWT_SECRET in %s", envLower)
+	}
 	if (envLower == "production" || envLower == "staging") &&
 		(strings.TrimSpace(cfg.API.Page.CursorSecret) == "" || cfg.API.Page.CursorSecret == defaultPageCursorSecret) {
 		return fmt.Errorf("api.page.cursor_secret must be overridden via API_PAGE_CURSOR_SECRET in %s", envLower)

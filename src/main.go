@@ -115,7 +115,7 @@ func buildAppServices(deps chassis.Dependencies) (*AppServices, error) {
 	idempMW := middleware.NewIdempotencyMiddlewareWithStores(deps.DB, deps.Config.Redis.Address, deps.Config.API)
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: deps.DB, Config: deps.Config, IdempotencyMiddleware: idempMW})
 	bindings := app.CapabilityBindings{Authorizer: rbacMod.Authorizer()}
-	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer)
+	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(deps.Config)
 	out := &AppServices{Bindings: bindings, RBACModule: rbacMod}
 	buildCoreDomainModules(deps, resConfig, rbacMW, idempMW, out)
 	buildDeliveryModules(deps, resConfig, rbacMW, idempMW, out)
@@ -141,7 +141,7 @@ func buildCoreDomainModules(deps chassis.Dependencies, resCfg resilience.Resilie
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: deps.DB, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
-	out.HealthModule = healthchecks.BuildModule()
+	out.HealthModule = healthchecks.BuildModule(deps.DB)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: deps.DB, Config: deps.Config, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW})
 }
 
@@ -178,7 +178,7 @@ func buildRollbackCostAndEnvModules(deps chassis.Dependencies, rbacMW *middlewar
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: deps.DB, Config: deps.Config, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
 		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
-		RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		RBACMiddleware:    rbacMW, IdempotencyMiddleware: idempMW,
 	})
 }
 
@@ -280,10 +280,10 @@ func sloPolicyFromConfig(cfg config.SLOManagementConfig) slomanagement.PolicyCon
 	return slomanagement.PolicyConfig{
 		EvalIntervalSeconds: cfg.EvalIntervalSeconds, MinTrafficFloor: cfg.MinTrafficFloor, MinAbsoluteErrorCount: cfg.MinAbsoluteErrorCount,
 		FreezeThresholdPpm: &freeze, AutoRecoveryHysteresisPpm: &hyst, OverrideMaxTTLSeconds: cfg.OverrideMaxTTLSeconds,
-		Critical:             slomanagement.BurnWindowRule{BurnRateMilli: cfg.Critical.BurnRateMilli, LongWindowSeconds: cfg.Critical.LongWindowSeconds, ShortWindowSeconds: cfg.Critical.ShortWindowSeconds},
-		Severe:               slomanagement.BurnWindowRule{BurnRateMilli: cfg.Severe.BurnRateMilli, LongWindowSeconds: cfg.Severe.LongWindowSeconds, ShortWindowSeconds: cfg.Severe.ShortWindowSeconds},
-		Slow:                 slomanagement.BurnWindowRule{BurnRateMilli: cfg.Slow.BurnRateMilli, LongWindowSeconds: cfg.Slow.LongWindowSeconds, ShortWindowSeconds: cfg.Slow.ShortWindowSeconds},
-		DefaultPageLimit:     cfg.DefaultPageLimit, MaxPageLimit: cfg.MaxPageLimit, DefaultFreezeMode: slomanagement.FreezeMode(cfg.DefaultFreezeMode), AllowedApproverRoles: cfg.AllowedApproverRoles,
+		Critical:         slomanagement.BurnWindowRule{BurnRateMilli: cfg.Critical.BurnRateMilli, LongWindowSeconds: cfg.Critical.LongWindowSeconds, ShortWindowSeconds: cfg.Critical.ShortWindowSeconds},
+		Severe:           slomanagement.BurnWindowRule{BurnRateMilli: cfg.Severe.BurnRateMilli, LongWindowSeconds: cfg.Severe.LongWindowSeconds, ShortWindowSeconds: cfg.Severe.ShortWindowSeconds},
+		Slow:             slomanagement.BurnWindowRule{BurnRateMilli: cfg.Slow.BurnRateMilli, LongWindowSeconds: cfg.Slow.LongWindowSeconds, ShortWindowSeconds: cfg.Slow.ShortWindowSeconds},
+		DefaultPageLimit: cfg.DefaultPageLimit, MaxPageLimit: cfg.MaxPageLimit, DefaultFreezeMode: slomanagement.FreezeMode(cfg.DefaultFreezeMode), AllowedApproverRoles: cfg.AllowedApproverRoles,
 	}
 }
 

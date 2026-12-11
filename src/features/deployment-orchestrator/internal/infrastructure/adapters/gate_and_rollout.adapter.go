@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR GATE & K8S ROLLOUT A
 
  1. Role:
     - Adapts security/policy bridge providers and executes real Kubernetes Namespace,
-      Deployment, and Service reconciliation via k8s.io/client-go.
+    Deployment, and Service reconciliation via k8s.io/client-go.
  2. Invariants:
     - Fail-closed when security, policy, or Kubernetes client is unavailable (I-06).
     - Zero fake/bypass drivers in production path; zero inline comments below header.
@@ -269,6 +269,9 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 
 func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Context, req contracts.DeployRequest) (string, error) {
 	labels := buildWorkloadLabels(req)
+	if err := a.verifyDeploymentOwner(ctx, req.Namespace, req.ServiceName, req.TenantID); err != nil {
+		return "", err
+	}
 	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
 		return "", err
 	}
@@ -281,11 +284,29 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
 }
 
+const tenantLabel = "idp.platform/tenant"
+
+func (a *LiveKubernetesRolloutAdapter) verifyDeploymentOwner(ctx context.Context, namespace, name, tenantID string) error {
+	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		existing, err := a.client.Clientset().AppsV1().Deployments(namespace).Get(opCtx, name, metav1.GetOptions{})
+		if k8serrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if existing.Labels[tenantLabel] != tenantID {
+			return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
+		}
+		return nil
+	})
+}
+
 func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {
 	return map[string]string{
 		"app.kubernetes.io/name":       req.ServiceName,
 		"app.kubernetes.io/managed-by": "idp-deployment-orchestrator",
-		"idp.platform/tenant":          req.TenantID,
+		tenantLabel:                    req.TenantID,
 		"idp.platform/environment":     req.Environment,
 	}
 }

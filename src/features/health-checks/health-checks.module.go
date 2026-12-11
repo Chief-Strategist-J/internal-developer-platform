@@ -25,8 +25,8 @@ type HealthChecksModule struct {
 	router  *restv1.HealthCheckRouter
 }
 
-func BuildModule() *HealthChecksModule {
-	repo := adapters.NewMemoryHealthCheckerAdapter()
+func BuildModule(database adapters.Pinger) *HealthChecksModule {
+	repo := adapters.NewMemoryHealthCheckerAdapter().WithDatabase(database)
 	svc := service.NewHealthCheckService(repo)
 	handler := restv1.NewHealthCheckHandler(svc)
 	router := restv1.NewHealthCheckRouter(handler)

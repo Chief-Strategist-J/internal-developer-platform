@@ -57,6 +57,13 @@ func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.WriteDomainError(w, r, err, status)
 }
 
+func ownTenant(r *http.Request, claimed string) string {
+	if tenant, ok := middleware.PrincipalTenant(r); ok {
+		return tenant
+	}
+	return claimed
+}
+
 func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.create.handler", func(ctx context.Context) error {
 		var req contracts.DeployRequest
@@ -69,6 +76,7 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		req.TenantID = ownTenant(r, req.TenantID)
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", req.TenantID),
 			attribute.String("service.name", req.ServiceName),
@@ -91,6 +99,7 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		tenantID = ownTenant(r, tenantID)
 		runs, err := h.svc.ListRuns(ctx, tenantID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
@@ -119,7 +128,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseW
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		run, err := h.svc.GetRun(ctx, tenantID, runID)
+		run, err := h.svc.GetRun(ctx, ownTenant(r, tenantID), runID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil

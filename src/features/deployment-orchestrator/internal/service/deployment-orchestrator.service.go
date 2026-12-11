@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR SERVICE (V.3 role 07
 
  1. Role:
     - Coordinates single-command deployment runs: normalizes input, invokes pre-deploy
-      gate runner, provisions & rolls out via live Kubernetes, and runs Day-2 hooks.
+    gate runner, provisions & rolls out via live Kubernetes, and runs Day-2 hooks.
  2. Invariants:
     - Zero raw goroutines in service layer (G-11); zero inline comments below header.
 */
@@ -62,7 +62,7 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 	_ = machines.Transition(run, status)
 	run.FailureReason = reason
 	run.UpdatedAt = time.Now().UTC()
-	_ = s.repo.UpdateRun(ctx, *run)
+	_ = s.repo.UpdateRun(context.WithoutCancel(ctx), *run)
 	return *run, err
 }
 
@@ -126,7 +126,7 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	_ = machines.Transition(&run, contracts.RunStatusReady)
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
-	return run, s.repo.UpdateRun(ctx, run)
+	return run, s.repo.UpdateRun(context.WithoutCancel(ctx), run)
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {

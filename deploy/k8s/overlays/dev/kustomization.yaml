@@ -6,7 +6,7 @@ resources:
 secretGenerator:
   - name: platform-credentials
     literals:
-      - JWT_SECRET=platform-secure-jwt-signing-key-production
+      - JWT_SECRET=idp-dev-kind-cluster-jwt-signing-key
       - RBAC_BOOTSTRAP_SECRET=platform-dev-bootstrap-secret-32bytes
       - API_PAGE_CURSOR_SECRET=idp-dev-cursor-hmac-secret-dev-kind-cluster-key
 generatorOptions:
@@ -28,14 +28,6 @@ patches:
       kind: Deployment
       name: platform-api
     patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: JWT_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: platform-credentials
-              key: JWT_SECRET
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:

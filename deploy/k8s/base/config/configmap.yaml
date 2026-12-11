@@ -34,6 +34,7 @@ data:
     auth:
       jwt_secret: "platform-secure-jwt-signing-key-production"
       issuer: "internal-developer-platform"
+      max_token_ttl_seconds: 28800
     kubernetes:
       endpoint: "https://kubernetes.default.svc:443"
     argocd:

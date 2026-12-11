@@ -78,6 +78,11 @@ func (h *RBACHandler) completeIssueToken(w http.ResponseWriter, r *http.Request,
 			sub.Roles = roles
 		}
 	}
+	if err := h.rbacSvc.AuthorizeTokenGrant(ctx, r.Header.Get(constants.HeaderXBootstrapSecret), r.Header.Get(constants.HeaderAuthorization), sub); err != nil {
+		h.emitFailure(w, r, err, start)
+		h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+		return err
+	}
 	token, err := h.rbacSvc.IssueToken(sub)
 	if err != nil {
 		h.emitFailure(w, r, sharedErrors.NewInternalError("failed to issue token", err), start)
@@ -674,6 +679,7 @@ func (h *RBACHandler) runTerminalSSEStream(w http.ResponseWriter, ctx context.Co
 	defer cancel()
 	sessionID := sub.ID + ":" + sub.JTI + ":" + time.Now().UTC().Format(time.RFC3339Nano)
 	h.rbacSvc.TrackStreamingSession(sessionID, &streamingSessionCloser{cancel: cancel}, expiresAt)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)

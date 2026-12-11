@@ -2,11 +2,12 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DISTRIBUTED IDEMPOTENCY MIDDLEWARE
 
 1. Purpose:
-   - Enforces AP-41 storage-backed idempotency for mutating endpoints keyed by (principal_id, route_template, idempotency_key).
-   - Delegates PostgreSQL persistence exclusively to db.PostgresIdempotencyStore with fail-closed 503 on store outage.
+  - Enforces AP-41 storage-backed idempotency for mutating endpoints keyed by (principal_id, route_template, idempotency_key).
+  - Delegates PostgreSQL persistence exclusively to db.PostgresIdempotencyStore with fail-closed 503 on store outage.
+
 2. Invariants:
-   - Zero SQL strings or *sql.DB queries in middleware; every function <= 30 lines and <= 5 parameters.
-   - Zero inline comments inside function bodies (C-01).
+  - Zero SQL strings or *sql.DB queries in middleware; every function <= 30 lines and <= 5 parameters.
+  - Zero inline comments inside function bodies (C-01).
 */
 package middleware
 
@@ -224,15 +225,12 @@ func (m *IdempotencyMiddleware) executeWithStore(w http.ResponseWriter, r *http.
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
 	next(rec, r)
 	started, opID := execCtx.tracker.snapshot()
+	saveCtx := context.WithoutCancel(r.Context())
 	if rec.statusCode >= 500 {
-		if started {
-			m.store.MarkPending(r.Context(), execCtx.scope, res.Fence, opID)
-			return
-		}
-		m.store.Release(r.Context(), execCtx.scope, res.Fence)
+		m.settleFailure(saveCtx, execCtx.scope, res.Fence, started, opID)
 		return
 	}
-	m.store.Complete(r.Context(), types.IdempotencyCompleteInput{
+	m.store.Complete(saveCtx, types.IdempotencyCompleteInput{
 		Scope:       execCtx.scope,
 		Fence:       res.Fence,
 		StatusCode:  rec.statusCode,
@@ -240,6 +238,14 @@ func (m *IdempotencyMiddleware) executeWithStore(w http.ResponseWriter, r *http.
 		Body:        append([]byte(nil), rec.body.Bytes()...),
 		OperationID: opID,
 	})
+}
+
+func (m *IdempotencyMiddleware) settleFailure(ctx context.Context, scope types.IdempotencyScope, fence int64, started bool, opID string) {
+	if started {
+		m.store.MarkPending(ctx, scope, fence, opID)
+		return
+	}
+	m.store.Release(ctx, scope, fence)
 }
 
 func renderStorePreconditionOutcome(w http.ResponseWriter, r *http.Request, res *types.IdempotencyAcquireResult) bool {
@@ -273,7 +279,7 @@ func (m *IdempotencyMiddleware) executeWithRedis(w http.ResponseWriter, r *http.
 	}
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
 	next(rec, r)
-	m.finalizeRedis(ctx, redisKey, rec, execCtx)
+	m.finalizeRedis(context.WithoutCancel(ctx), redisKey, rec, execCtx)
 }
 
 func (m *IdempotencyMiddleware) tryAcquireRedis(w http.ResponseWriter, r *http.Request, redisKey string, execCtx idempExecCtx) bool {

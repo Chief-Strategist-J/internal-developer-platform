@@ -17,6 +17,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -29,6 +30,36 @@ const SubjectContextKey contextKey = "rbac_subject"
 
 type RBACMiddleware struct {
 	authorizer authz.Authorizer
+	policy     ingressPolicy
+}
+
+type ingressPolicy struct {
+	production       bool
+	changeFreeze     bool
+	requireStepUpMFA bool
+}
+
+const environmentProduction = "production"
+
+func (m *RBACMiddleware) WithServerPolicy(cfg *config.AppConfig) *RBACMiddleware {
+	if cfg != nil {
+		m.policy = ingressPolicy{
+			production:       strings.EqualFold(strings.TrimSpace(cfg.Environment), environmentProduction),
+			changeFreeze:     cfg.RBAC.ChangeFreezeActive,
+			requireStepUpMFA: cfg.RBAC.RequireStepUpMFA,
+		}
+	}
+	return m
+}
+
+func (p ingressPolicy) tighten(req authz.RouteCheckRequest) authz.RouteCheckRequest {
+	if !p.production || req.Action == authz.ActionRead || !(p.changeFreeze || p.requireStepUpMFA) {
+		return req
+	}
+	req.TargetEnvironment = environmentProduction
+	req.ChangeFreezeActive = req.ChangeFreezeActive || p.changeFreeze
+	req.RequireStepUpMFA = req.RequireStepUpMFA || p.requireStepUpMFA
+	return req
 }
 
 func NewRBACMiddleware(authorizer authz.Authorizer) *RBACMiddleware {
@@ -82,7 +113,7 @@ func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.Respons
 		WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or invalid authorization header")
 		return nil, false
 	}
-	evalReq := buildRouteCheckRequestFromHTTP(r, r.Header.Get(constants.HeaderXTenantID), resource, action)
+	evalReq := m.policy.tighten(buildRouteCheckRequestFromHTTP(r, r.Header.Get(constants.HeaderXTenantID), resource, action))
 	subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, strings.TrimPrefix(authHeader, constants.BearerPrefix), evalReq)
 	if err != nil {
 		status, code := http.StatusForbidden, "FORBIDDEN"
@@ -156,14 +187,6 @@ func buildRouteCheckRequestFromHTTP(r *http.Request, targetTenant string, resour
 	}
 	if ageSec, err := strconv.ParseInt(r.Header.Get(constants.HeaderXPolicySnapshotAgeSec), 10, 64); err == nil && ageSec > 0 {
 		req.PolicySnapshotAgeSec = ageSec
-	}
-	if ticketID := r.Header.Get(constants.HeaderXBreakGlassTicket); ticketID != "" {
-		ttlSeconds, _ := strconv.Atoi(r.Header.Get(constants.HeaderXBreakGlassTTL))
-		req.BreakGlassTicketID = ticketID
-		req.BreakGlassApproved = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassApproved), "true")
-		req.BreakGlassTier0Prod = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassTier0), "true")
-		req.BreakGlassDualAuth = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassDualAuth), "true")
-		req.BreakGlassTTLSeconds = ttlSeconds
 	}
 	return req
 }

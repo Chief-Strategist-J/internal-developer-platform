@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION REST HANDLER (V.3 role 
 
  1. Role:
     - Exposes HTTP handlers for OIDC PKCE flow, session refresh/logout, backchannel/SSF signals,
-      SCIM 2.0 Users & Groups, directory reconciliation, security-approved group mappings,
-      CI OIDC trust, WIF token exchange, phishing-resistant MFA step-up, and break-glass access.
+    SCIM 2.0 Users & Groups, directory reconciliation, security-approved group mappings,
+    CI OIDC trust, WIF token exchange, phishing-resistant MFA step-up, and break-glass access.
  2. Invariants:
     - Every response uses shared types.ApiResponse envelope with Meta built by utils.BuildResponseMeta.
     - Closed JSON decoding via dec.DisallowUnknownFields() and trailing-token rejection.
@@ -42,6 +42,7 @@ func extractIngressMeta(r *http.Request) utils.IngressMetadata {
 	meta := middleware.ExtractIngressMetadata(r)
 	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil && sub.TenantID != "" {
 		meta.TenantID = sub.TenantID
+		meta.UserID = sub.ID
 		return meta
 	}
 	tenantID := meta.TenantID
@@ -315,7 +316,7 @@ func parseOIDCCallbackRequest(r *http.Request) (oidcCallbackRequest, error) {
 		TenantID: strings.TrimSpace(q.Get("tenantId")), IssuerURL: firstNonEmpty(q.Get("issuer_url"), q.Get("issuerUrl")),
 		Code: strings.TrimSpace(q.Get("code")), RedirectURI: firstNonEmpty(q.Get("redirect_uri"), q.Get("redirectUri")),
 		PKCEVerifier: firstNonEmpty(q.Get("code_verifier"), q.Get("pkceVerifier")),
-		State: strings.TrimSpace(q.Get("state")), ExpectedNonce: strings.TrimSpace(q.Get("nonce")), RawIDToken: strings.TrimSpace(q.Get("id_token")),
+		State:        strings.TrimSpace(q.Get("state")), ExpectedNonce: strings.TrimSpace(q.Get("nonce")), RawIDToken: strings.TrimSpace(q.Get("id_token")),
 	}, nil
 }
 
