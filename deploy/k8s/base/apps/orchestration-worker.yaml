@@ -29,7 +29,12 @@ spec:
             - name: TEMPORAL_ENABLED
               value: "true"
             - name: TEMPORAL_HOST_PORT
-              value: "temporal.dev.svc:7233"
+              value: "temporal:7233"
+            - name: API_PAGE_CURSOR_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: platform-credentials
+                  key: API_PAGE_CURSOR_SECRET
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:

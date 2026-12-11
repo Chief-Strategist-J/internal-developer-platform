@@ -160,13 +160,23 @@ func (c *StepChain) enforceGuardsAndInvoke(ctx context.Context, task orchestrati
 	if failed, ok := c.checkPreconditions(task); ok {
 		return failed, nil
 	}
-	if cached, found := c.lookupIdempotentResult(ctx, task); found {
+	cached, found, lookupErr := c.lookupIdempotentResult(ctx, task)
+	if lookupErr != nil {
+		return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassTransient, Reason: "step result store unavailable"}, nil
+	}
+	if found {
 		return cached, nil
 	}
 	if next == nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassInvalid, Reason: "step handler not bound"}, nil
 	}
-	return next(WithStepClaim(ctx, task.OnBehalfOf), task)
+	stepCtx := WithStepClaim(ctx, task.OnBehalfOf)
+	if !task.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		stepCtx, cancel = context.WithDeadline(stepCtx, task.Deadline)
+		defer cancel()
+	}
+	return next(stepCtx, task)
 }
 
 func (c *StepChain) checkPreconditions(task orchestration.StepTask) (orchestration.StepOutcome, bool) {
@@ -208,16 +218,19 @@ func (c *StepChain) checkTenantAndPrincipal(task orchestration.StepTask) (orches
 	return orchestration.StepOutcome{}, false
 }
 
-func (c *StepChain) lookupIdempotentResult(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, bool) {
+func (c *StepChain) lookupIdempotentResult(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, bool, error) {
 	if c.results == nil || task.IdempotencyKey == "" {
-		return orchestration.StepOutcome{}, false
+		return orchestration.StepOutcome{}, false, nil
 	}
 	stored, err := c.results.FindStepResult(ctx, task.TenantID, task.IdempotencyKey)
-	if err != nil || stored == nil {
-		return orchestration.StepOutcome{}, false
+	if err != nil {
+		return orchestration.StepOutcome{}, false, err
+	}
+	if stored == nil {
+		return orchestration.StepOutcome{}, false, nil
 	}
 	instrument.AddEvent(ctx, "step_chain.idempotent_replay", attribute.String("step_key", task.IdempotencyKey))
-	return *stored, true
+	return *stored, true, nil
 }
 
 func (c *StepChain) recordAudit(ctx context.Context, task orchestration.StepTask, out orchestration.StepOutcome) {

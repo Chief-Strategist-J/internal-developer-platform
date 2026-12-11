@@ -40,8 +40,8 @@ func TestWorkerEntrypoint_ArgsConfigAndExecution(t *testing.T) {
 	wm := infraorch.NewWorkerManager(config.TemporalConfig{Enabled: true}, nil, nil)
 	services := &app.PlatformServices{Registry: app.NewRegistry(), WorkerManager: wm}
 	code, handled := executeWorkerCommand(ctx, "orchestration-worker", nil, services)
-	if !handled || code != chassis.ExitSuccess {
-		t.Fatalf("expected graceful exit 0, got handled=%v code=%d", handled, code)
+	if !handled || code != chassis.ExitDependency {
+		t.Fatalf("expected dependency exit without a temporal client, got handled=%v code=%d", handled, code)
 	}
 
 	failWM := infraorch.NewWorkerManager(config.TemporalConfig{Enabled: true, HostPort: "127.0.0.1:17233"}, nil, nil)

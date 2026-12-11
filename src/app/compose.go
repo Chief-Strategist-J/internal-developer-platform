@@ -244,6 +244,10 @@ func RunOrchestrationWorkers(ctx context.Context, s *PlatformServices) error {
 			return err
 		}
 		started = append(started, w)
+		if wm, ok := w.(*infraorch.WorkerManager); ok && !wm.Connected() {
+			stopWorkerLifecycles(started)
+			return fmt.Errorf("orchestration worker requires a configured temporal client")
+		}
 	}
 	<-ctx.Done()
 	stopWorkerLifecycles(started)

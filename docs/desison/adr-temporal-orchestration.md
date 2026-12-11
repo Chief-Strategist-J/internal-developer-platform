@@ -15,7 +15,7 @@ Governs:
 Adopt **Temporal (`go.temporal.io/sdk` v1.53.0)** as the single platform durable execution engine (`O-00`, `O-97`, closing `OQ-01`).
 
 - Production deployments connect to a self-hosted or managed Temporal cluster configured via `temporal.host_port` and `temporal.namespace` in `config/default.yaml`.
-- In DB-less / server-less unit and integration environments (`temporal.host_port == ""`), `src/infra/orchestration/orchestration.engine-client.go` executes real Temporal workflows and activities through `go.temporal.io/sdk/testsuite` (`TestWorkflowEnvironment`) so deterministic replay, signal/query handlers, timers, parallel branches, and compensation logic are always exercised against the Temporal SDK.
+- When `temporal.host_port == ""` the module returns a nil engine and the service runs the legacy in-process pipeline (no Temporal workflow executes). Workflow tests that need deterministic replay, signal/query handlers, timers, parallel branches, and compensation must inject the `go.temporal.io/sdk/testsuite` (`TestWorkflowEnvironment`) engine explicitly.
 - Process definitions are code-defined workflows (`OQ-07`) placed strictly in `src/features/<owner>/internal/orchestration/<owner>.<process>.process.go` (Role 20, `H-22`, `H-75`) so `domain/` and `service/` never import `go.temporal.io/sdk`.
 - Step handlers are pure Go handlers in `src/features/<provider>/api/steps/v<n>/<provider>.steps.handler.go` (Role 02s, `H-71`) wrapped with the M-04 step task middleware chain (`src/infra/middleware/step_chain.middleware.go`) and registered as Temporal activities via `src/app/step_bindings.go` (`H-102`) and `src/infra/orchestration/orchestration.workers.go`.
 

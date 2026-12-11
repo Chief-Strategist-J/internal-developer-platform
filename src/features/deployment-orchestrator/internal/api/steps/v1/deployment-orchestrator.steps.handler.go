@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -386,6 +387,10 @@ func mapErrToFailureClass(err error) orchestration.FailureClass {
 	var portErr *kernel.PortError
 	if errors.As(err, &portErr) {
 		return orchestration.PortErrorToFailureClass(portErr.Kind)
+	}
+	var appErr *sharedErrors.ApplicationError
+	if errors.As(err, &appErr) && appErr.StatusCode == http.StatusTooManyRequests {
+		return orchestration.ClassThrottled
 	}
 	switch {
 	case sharedErrors.IsForbiddenError(err):

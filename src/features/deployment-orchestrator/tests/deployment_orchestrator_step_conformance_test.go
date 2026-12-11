@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	stepsv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/steps/v1"
@@ -84,6 +86,7 @@ func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 	if compErr != nil || !compOut.Succeeded {
 		t.Fatalf("expected compensate-workload to delete resources, got %+v err=%v", compOut, compErr)
 	}
+	assertWorkloadDeleted(t, fakeCS, req)
 	assertOutcomeAndOutboxSaved(t, repo, bindings[8].Handler, req)
 }
 
@@ -100,5 +103,15 @@ func assertOutcomeAndOutboxSaved(t *testing.T, repo *adapters.MemoryOrchestrator
 	events, _ := repo.ListOutboxEvents(context.Background(), "default")
 	if len(events) != 1 || events[0].EventType != "deployment-orchestrator.deploy-workload.completed.v1" || events[0].Visibility != "internal" {
 		t.Fatalf("expected 1 internal outbox event, got %+v", events)
+	}
+}
+
+func assertWorkloadDeleted(t *testing.T, fakeCS *k8sfake.Clientset, req contracts.DeployRequest) {
+	t.Helper()
+	if _, getErr := fakeCS.AppsV1().Deployments(req.Namespace).Get(context.Background(), req.ServiceName, metav1.GetOptions{}); !k8serrors.IsNotFound(getErr) {
+		t.Fatalf("expected deployment deleted by compensation, err=%v", getErr)
+	}
+	if _, getErr := fakeCS.CoreV1().Services(req.Namespace).Get(context.Background(), req.ServiceName, metav1.GetOptions{}); !k8serrors.IsNotFound(getErr) {
+		t.Fatalf("expected service deleted by compensation, err=%v", getErr)
 	}
 }

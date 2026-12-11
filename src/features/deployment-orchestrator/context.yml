@@ -68,6 +68,10 @@ events:
       visibility: internal
       schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.compensated.json
       retention: 30d
+    - type: deployment-orchestrator.deploy-workload.cancelled.v1
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.cancelled.json
+      retention: 30d
   consumes: []
 
 ports:

@@ -15,7 +15,7 @@ data:
   REDIS_ADDR: "redis.dev.svc:6379"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.dev.svc:4318"
   TEMPORAL_ENABLED: "true"
-  TEMPORAL_HOST_PORT: "temporal.dev.svc:7233"
+  TEMPORAL_HOST_PORT: "temporal:7233"
   TEMPORAL_NAMESPACE: "default"
   default.yaml: |
     server:

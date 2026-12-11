@@ -24,7 +24,7 @@ var (
 
 const reservedNamespacePrefix = "kube-"
 
-var reservedNamespaces = []string{"argocd", "observability", "external-secrets"}
+var reservedNamespaces = []string{"argocd", "observability", "external-secrets", "idp"}
 
 func isProtectedNamespace(ns string) bool {
 	return strings.HasPrefix(ns, reservedNamespacePrefix) || slices.Contains(reservedNamespaces, ns)

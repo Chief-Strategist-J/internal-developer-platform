@@ -249,7 +249,6 @@ func (h *InfrastructureAsCodeHandler) RunEvents() http.HandlerFunc {
 		if !ok {
 			return sharederrors.NewInternalError("streaming unsupported")
 		}
-		_ = http.NewResponseController(c.w).SetWriteDeadline(time.Time{})
 		c.w.Header().Set(constants.HeaderContentType, contentTypeSSE)
 		c.w.WriteHeader(http.StatusOK)
 		return h.stream(c, run, flusher)
@@ -260,8 +259,12 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	ticker := time.NewTicker(h.ssePoll)
 	defer ticker.Stop()
 	last := int64(-1)
+	rc := http.NewResponseController(c.w)
 	for {
 		if run.Version != last {
+			if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+				return nil
+			}
 			writeSSE(c.w, run)
 			flusher.Flush()
 			last = run.Version

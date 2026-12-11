@@ -112,8 +112,9 @@ func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T)
 	if authOut.Class != orchestration.ClassCredential {
 		t.Fatalf("expected ClassCredential for untrusted actor, got %+v", authOut)
 	}
-	if _, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask("provision-workload", "unknown.step@v9", "k", []byte(`{}`))); err != nil {
-		t.Fatalf("expected M-04 to return StepOutcome instead of raw error")
+	unkOut, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask("provision-workload", "unknown.step@v9", "k", []byte(`{}`)))
+	if err != nil || unkOut.Succeeded || unkOut.Class != orchestration.ClassInvalid {
+		t.Fatalf("expected M-04 to return unsuccessful ClassInvalid StepOutcome, out=%+v err=%v", unkOut, err)
 	}
 }
 

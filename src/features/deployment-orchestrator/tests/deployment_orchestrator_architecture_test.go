@@ -17,6 +17,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,7 +60,10 @@ func checkFileImports(t *testing.T, path, slashed string, file *ast.File) {
 	allowTemporal := strings.Contains(slashed, "/internal/orchestration/") || isTest
 	isStepHandler := strings.Contains(slashed, "/internal/api/steps/")
 	for _, spec := range file.Imports {
-		imp := strings.Trim(spec.Path.Value, `"`)
+		imp, unquoteErr := strconv.Unquote(spec.Path.Value)
+		if unquoteErr != nil {
+			t.Fatalf("%s: bad import literal %s: %v", path, spec.Path.Value, unquoteErr)
+		}
 		if strings.HasPrefix(imp, featureImportPrefix) && !strings.HasPrefix(imp, ownFeaturePrefix) {
 			t.Errorf("H-13a: %s imports forbidden feature %s", path, imp)
 		}

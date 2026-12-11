@@ -287,19 +287,22 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 const tenantLabel = "idp.platform/tenant"
 
 func (a *LiveKubernetesRolloutAdapter) verifyDeploymentOwner(ctx context.Context, namespace, name, tenantID string) error {
-	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
-		existing, err := a.client.Clientset().AppsV1().Deployments(namespace).Get(opCtx, name, metav1.GetOptions{})
-		if k8serrors.IsNotFound(err) {
+	var existing *appsv1.Deployment
+	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		got, getErr := a.client.Clientset().AppsV1().Deployments(namespace).Get(opCtx, name, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		if existing.Labels[tenantLabel] != tenantID {
-			return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
-		}
-		return nil
+		existing = got
+		return getErr
 	})
+	if err != nil {
+		return err
+	}
+	if existing != nil && existing.Labels[tenantLabel] != tenantID {
+		return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
+	}
+	return nil
 }
 
 func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {

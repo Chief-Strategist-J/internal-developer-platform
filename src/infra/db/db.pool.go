@@ -12,6 +12,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"regexp"
 
@@ -42,7 +43,11 @@ func NewExclusive(pool *sql.DB, name string) Exclusive {
 		if err := conn.QueryRowContext(ctx, queries.TryAdvisoryLockSQL, name).Scan(&held); err != nil || !held {
 			return
 		}
-		defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, name) }()
+		defer func() {
+			if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, name); err != nil {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			}
+		}()
 		fn(ctx)
 	}
 }

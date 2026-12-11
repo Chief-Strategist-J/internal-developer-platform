@@ -76,6 +76,10 @@ func (m *WorkerManager) Name() string {
 	return "temporal-orchestration-workers"
 }
 
+func (m *WorkerManager) Connected() bool {
+	return m.client != nil
+}
+
 func (m *WorkerManager) Ready() bool {
 	return m.ready.Load()
 }
