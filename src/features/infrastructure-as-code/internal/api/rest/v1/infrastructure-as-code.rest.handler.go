@@ -249,6 +249,7 @@ func (h *InfrastructureAsCodeHandler) RunEvents() http.HandlerFunc {
 		if !ok {
 			return sharederrors.NewInternalError("streaming unsupported")
 		}
+		_ = http.NewResponseController(c.w).SetWriteDeadline(time.Time{})
 		c.w.Header().Set(constants.HeaderContentType, contentTypeSSE)
 		c.w.WriteHeader(http.StatusOK)
 		return h.stream(c, run, flusher)

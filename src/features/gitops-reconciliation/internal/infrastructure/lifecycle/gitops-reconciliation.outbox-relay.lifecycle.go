@@ -16,6 +16,7 @@ import (
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -29,7 +30,11 @@ type GitOpsOutboxRelayLifecycle struct {
 	ready    atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+
+	exclusive db.Exclusive
 }
+
+func (l *GitOpsOutboxRelayLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func NewGitOpsOutboxRelayLifecycle(svc *service.GitOpsReconciliationService, interval time.Duration) *GitOpsOutboxRelayLifecycle {
 	if interval <= 0 {
@@ -78,7 +83,7 @@ func (l *GitOpsOutboxRelayLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			l.relayOnce(ctx)
+			l.exclusive.Run(ctx, l.relayOnce)
 		}
 	}
 }

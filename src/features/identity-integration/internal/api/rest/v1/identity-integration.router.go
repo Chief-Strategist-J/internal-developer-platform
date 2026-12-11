@@ -9,7 +9,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION REST ROUTER (V.3 role 0
 package restv1
 
 import (
+	"bytes"
+	"encoding/json"
+	"internal-developer-platform/src/shared/errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
@@ -31,7 +36,50 @@ func (r *IdentityRouter) guard(resource authz.Resource, action authz.Action, nex
 	if r.rbacMiddle == nil {
 		return next
 	}
-	return r.rbacMiddle.RequirePermission(resource, action, next)
+	return r.rbacMiddle.RequirePermission(resource, action, requireOwnIdentity(next))
+}
+
+const (
+	errUnreadableBody   = "request body could not be read"
+	errNoPrincipal      = "authenticated principal is required"
+	errApproverMismatch = "approver does not match the authenticated principal"
+)
+
+type bodyIdentity struct {
+	TenantID string `json:"tenantId"`
+	Approver string `json:"approver"`
+}
+
+func requireOwnIdentity(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			middleware.WriteProblem(w, req, http.StatusBadRequest, constants.ErrCodeValidationFailed, errUnreadableBody)
+			return
+		}
+		req.Body = io.NopCloser(bytes.NewReader(raw))
+		var claimed bodyIdentity
+		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&claimed)
+		if err := checkOwnIdentity(req, claimed); err != nil {
+			middleware.WriteDomainError(w, req, err, http.StatusForbidden)
+			return
+		}
+		next(w, req)
+	}
+}
+
+func checkOwnIdentity(req *http.Request, claimed bodyIdentity) error {
+	sub := middleware.GetSubjectFromContext(req.Context())
+	if sub == nil {
+		return errors.NewUnauthorizedError(errNoPrincipal)
+	}
+	if err := middleware.VerifyPrincipalMatch(req, strings.TrimSpace(claimed.TenantID)); err != nil {
+		return err
+	}
+	if approver := strings.TrimSpace(claimed.Approver); approver != "" && approver != sub.ID {
+		return errors.NewForbiddenError(errApproverMismatch)
+	}
+	return nil
 }
 
 func (r *IdentityRouter) wrapUnsafe(next http.HandlerFunc) http.HandlerFunc {

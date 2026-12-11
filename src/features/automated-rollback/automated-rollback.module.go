@@ -62,10 +62,10 @@ func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	svc := service.NewAutomatedRollbackService(sdeps)
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, deps.Config)}
+	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, deps.Config, deps.DB)}
 }
 
-func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig) []kernel.Lifecycle {
+func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig, pool *sql.DB) []kernel.Lifecycle {
 	var out []kernel.Lifecycle
 	if cfg == nil {
 		return out
@@ -74,7 +74,7 @@ func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfi
 	if rb.QuarantineReapSeconds > 0 && rb.KubernetesTimeoutSeconds > 0 {
 		out = append(out, lifecycle.NewQuarantineReaperLifecycle(svc, seconds(rb.QuarantineReapSeconds), seconds(rb.KubernetesTimeoutSeconds)))
 	}
-	out = append(out, outboxLifecycles(svc, cfg)...)
+	out = append(out, outboxLifecycles(svc, cfg, pool)...)
 	return out
 }
 

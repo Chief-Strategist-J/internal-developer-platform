@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,31 @@ func validateSubjectAndBreakGlass(req rbacContracts.EvaluationRequest, now time.
 		return EvaluateBreakGlassElevation(*req.BreakGlass), true
 	}
 	return rbacContracts.EvaluationResult{}, false
+}
+
+func CheckTokenGrant(caller rbacContracts.Subject, requested rbacContracts.Subject) error {
+	if hasPlatformAdminRole(caller.Roles) {
+		return nil
+	}
+	if requested.TenantID != caller.TenantID {
+		return errors.NewForbiddenError("cannot issue a token for another tenant")
+	}
+	if !isSubset(requested.Roles, caller.Roles) || !isSubset(requested.Permissions, caller.Permissions) || !isSubset(requested.GroupMemberships, caller.GroupMemberships) {
+		return errors.NewForbiddenError("cannot issue a token with more access than your own")
+	}
+	if (requested.MFAVerified && !caller.MFAVerified) || (requested.Classification != "" && requested.Classification != caller.Classification) {
+		return errors.NewForbiddenError("cannot issue a token with stronger assurance than your own")
+	}
+	return nil
+}
+
+func isSubset[T comparable](want []T, have []T) bool {
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasPlatformAdminRole(roles []rbacContracts.RoleName) bool {
