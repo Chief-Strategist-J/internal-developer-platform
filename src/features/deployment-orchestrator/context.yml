@@ -11,8 +11,63 @@ asks:
   - image-security
   - policy-as-code
 
+processes:
+  owns: ["deployment-orchestrator.deploy-workload"]
+  uses_steps:
+    - "deployment-orchestrator.verify-identity@v1"
+    - "deployment-orchestrator.assess-image@v1"
+    - "deployment-orchestrator.check-policy@v1"
+    - "deployment-orchestrator.evaluate-predeploy@v1"
+    - "deployment-orchestrator.provision-workload@v1"
+    - "deployment-orchestrator.compensate-workload@v1"
+    - "deployment-orchestrator.lookup-workload@v1"
+    - "deployment-orchestrator.evaluate-postdeploy@v1"
+    - "deployment-orchestrator.record-outcome@v1"
+
+steps:
+  provides:
+    - contract: deployment-orchestrator.verify-identity@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.assess-image@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.check-policy@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.evaluate-predeploy@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.provision-workload@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.compensate-workload@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.lookup-workload@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.evaluate-postdeploy@v1
+      roles: [orchestration-worker]
+    - contract: deployment-orchestrator.record-outcome@v1
+      roles: [orchestration-worker]
+
+ingress:
+  rest: contracts/openapi/deployment-orchestrator/v1/openapi.yaml
+  webhooks: []
+  omit: []
+
 events:
-  produces: []
+  produces:
+    - type: deployment-orchestrator.deploy-workload.completed.v1
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.completed.json
+      retention: 30d
+    - type: deployment-orchestrator.deploy-workload.failed.v1
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.failed.json
+      retention: 30d
+    - type: deployment-orchestrator.deploy-workload.rejected.v1
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.rejected.json
+      retention: 30d
+    - type: deployment-orchestrator.deploy-workload.compensated.v1
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.compensated.json
+      retention: 30d
   consumes: []
 
 ports:
@@ -27,7 +82,7 @@ ports:
 
 lifecycles: []
 
-tiers: [rules, machine, postgres, rest]
+tiers: [rules, machine, postgres, rest, steps, process]
 
 integrations:
   - deployment-orchestrator-postgres
@@ -221,4 +276,249 @@ entities:
     invariants:
       - text: "Every transition references an existing deployment_runs record (do_trans_run_fk) with valid state transition order (DC-12)"
         enforced_by: FlowCheckDeploymentRunsWithoutTransitions
-    owner: "@platform-core"
+  - entity: step_results
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: step_results
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_step_results_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_step_results_pk, do_step_results_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: step_key
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_step_results_key_uq, do_step_results_key_ck]
+        mutability: immutable
+        data_class: internal
+      - name: step_contract
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_step_results_contract_ck]
+        mutability: immutable
+        data_class: internal
+      - name: outcome_class
+        type: varchar(32)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: succeeded
+        type: boolean
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: output_json
+        type: jsonb
+        null: no
+        default: "'{}'::jsonb"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: fencing_token
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [do_step_results_token_ck]
+        mutability: immutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: "NOW() + INTERVAL '30 days'"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Each tenant_id + step_key produces at most one persisted StepOutcome (H-53, H-81)"
+        enforced_by: do_step_results_key_uq
+  - entity: process_outcome
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    criticality: critical
+    consistency_boundary: deployment_runs
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_process_outcome_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_process_outcome_pk, do_process_outcome_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: process_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_process_outcome_instance_uq]
+        mutability: immutable
+        data_class: internal
+      - name: instance_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_process_outcome_instance_uq]
+        mutability: immutable
+        data_class: internal
+      - name: run_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_process_outcome_run_fk]
+        mutability: immutable
+        data_class: internal
+      - name: outcome
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_process_outcome_outcome_ck]
+        mutability: immutable
+        data_class: internal
+      - name: reason
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: endpoint_url
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: stages_json
+        type: jsonb
+        null: no
+        default: "'[]'::jsonb"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every process_outcome record is persisted atomically with its outbox event in one transaction (H-50)"
+        enforced_by: FlowCheckProcessOutcomesWithoutOutbox
+  - entity: outbox
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    criticality: critical
+    consistency_boundary: deployment_runs
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_outbox_pk, do_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_outbox_agg_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_outbox_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: schema_version
+        type: varchar(32)
+        null: no
+        default: "'v1'"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: visibility
+        type: varchar(32)
+        null: no
+        default: "'internal'"
+        normalize: none
+        constraints: [do_outbox_vis_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: "'{}'::jsonb"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every outbox row is written inside deployment_orchestrator's own transaction with visibility internal (H-50, H-52)"
+        enforced_by: FlowCheckProcessOutcomesWithoutOutbox

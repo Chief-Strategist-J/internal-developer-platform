@@ -1,0 +1,22 @@
+name: deployment-orchestrator.record-outcome
+majorVersion: 1
+status: active
+owner: "@platform-core"
+input:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRun
+  tenant: required
+output:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRun
+failure_classes: [transient, invalid, conflict]
+idempotency: "<tenant>:<process>:<instance-id>:outcome:<outcome>"
+side_effect: internal
+completion: synchronous
+compensation: forward-only
+lookup: none
+latency_class: instant
+deadline: { default: step.deadline, max: step.deadline }
+concurrency_key: none
+capacity: { per_tenant: tenant.fair_share, total: queue.max_concurrency.critical }
+data_classes: { input: [internal], output: [internal] }
+integrations_used: ["deployment-orchestrator-postgres"]
+conformance_suite: "src/features/deployment-orchestrator/tests/deployment_orchestrator_step_conformance_test.go"

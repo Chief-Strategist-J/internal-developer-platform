@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestration-worker
+  labels:
+    app.kubernetes.io/name: orchestration-worker
+    app.kubernetes.io/part-of: developer-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orchestration-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orchestration-worker
+        app.kubernetes.io/part-of: developer-platform
+    spec:
+      containers:
+        - name: orchestration-worker
+          image: ghcr.io/scaibu/platform-api:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - orchestration-worker
+          envFrom:
+            - configMapRef:
+                name: internal-developer-platform-config
+          env:
+            - name: TEMPORAL_ENABLED
+              value: "true"
+            - name: TEMPORAL_HOST_PORT
+              value: "temporal.dev.svc:7233"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: platform-credentials
+                  key: JWT_SECRET
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: config-volume
+              mountPath: /app/config
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: 512Mi
+            requests:
+              cpu: "100m"
+              memory: 128Mi
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - "test -d /proc/1"
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            exec:
+              command:
+                - /app/platform-svc
+                - -validate-only
+                - -config
+                - /app/config/default.yaml
+            initialDelaySeconds: 5
+            periodSeconds: 15
+      volumes:
+        - name: config-volume
+          configMap:
+            name: internal-developer-platform-config
+            items:
+              - key: default.yaml
+                path: default.yaml
+              - key: endpoints.yaml
+                path: endpoints.yaml
+              - key: feature-flags.yaml
+                path: feature-flags.yaml
+        - name: tmp
+          emptyDir: {}

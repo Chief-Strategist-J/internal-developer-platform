@@ -32,6 +32,12 @@ func isProtectedNamespace(ns string) bool {
 
 func NormalizeAndValidate(req contracts.DeployRequest) (contracts.DeployRequest, error) {
 	req = applyDeployDefaults(normalizeDeployFields(req))
+	if req.TenantID == "" {
+		return req, sharedErrors.NewValidationError("tenant_id is required")
+	}
+	if req.Environment == "" {
+		return req, sharedErrors.NewValidationError("environment is required")
+	}
 	if !serviceNamePattern.MatchString(req.ServiceName) {
 		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
 	}
@@ -62,12 +68,6 @@ func normalizeDeployFields(req contracts.DeployRequest) contracts.DeployRequest 
 }
 
 func applyDeployDefaults(req contracts.DeployRequest) contracts.DeployRequest {
-	if req.TenantID == "" {
-		req.TenantID = "default"
-	}
-	if req.Environment == "" {
-		req.Environment = "staging"
-	}
 	if req.Namespace == "" {
 		req.Namespace = req.Environment
 	}

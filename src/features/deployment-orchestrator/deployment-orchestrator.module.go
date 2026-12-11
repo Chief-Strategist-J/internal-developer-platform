@@ -1,11 +1,13 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR MODULE (V.3 role 15, X-05)
+ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR MODULE (V.3 role 15, X-05, H-79)
 
  1. Role:
-    - Assembles DeploymentOrchestratorService with Postgres/memory store, security/policy
-      bridge adapters, live Kubernetes rollout adapter, and REST router, satisfying kernel.Module.
+    - Assembles DeploymentOrchestratorService with Postgres/memory store, security/policy/identity
+    bridge adapters, live Kubernetes rollout adapter, M-04 step handlers, Temporal process
+    engine/workers, and REST router, satisfying kernel.Module and OrchestrationModule.
  2. Invariants:
-    - Zero goroutines or tickers in constructors (G-11); zero inline comments below header.
+    - Zero goroutines or tickers in constructors (G-11); every function <= 30 non-blank lines.
+    - Zero inline comments below this header.
 */
 package deploymentorchestrator
 
@@ -16,16 +18,25 @@ import (
 	"strings"
 
 	restv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/rest/v1"
+	stepsv1 "internal-developer-platform/src/features/deployment-orchestrator/internal/api/steps/v1"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	featOrch "internal-developer-platform/src/features/deployment-orchestrator/internal/orchestration"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	infraorch "internal-developer-platform/src/infra/orchestration"
 	"internal-developer-platform/src/shared/kernel"
+	kernelorch "internal-developer-platform/src/shared/kernel/orchestration"
 )
+
+type ProcessEngine interface {
+	kernelorch.ProcessControl
+	ExecuteAndAwait(ctx context.Context, req kernelorch.StartProcessRequest, out any) (kernelorch.InstanceRef, error)
+}
 
 type ModuleDeps struct {
 	DB                    *sql.DB
@@ -39,32 +50,117 @@ type ModuleDeps struct {
 	RolloutExecutor       ports.RolloutExecutorPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	ProcessEngine         ProcessEngine
 }
 
 type DeploymentOrchestratorModule struct {
-	svc    *service.DeploymentOrchestratorService
-	router *restv1.DeploymentOrchestratorRouter
-	routes []kernel.Route
+	svc        *service.DeploymentOrchestratorService
+	router     *restv1.DeploymentOrchestratorRouter
+	routes     []kernel.Route
+	steps      []kernelorch.StepBinding
+	processes  []kernelorch.ProcessBinding
+	lifecycles []kernel.Lifecycle
+	chainErr   error
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	repo := resolveOrchestratorRepo(deps)
-	secFn := buildSecurityGateFn(deps.SecurityGate)
-	polFn := buildPolicyGateFn(deps.PolicyGate)
+	secBridge := adapters.NewSecurityGateBridgeAdapter(buildSecurityGateFn(deps.SecurityGate))
+	polBridge := adapters.NewPolicyGateBridgeAdapter(buildPolicyGateFn(deps.PolicyGate))
 	rollout := resolveRolloutExecutor(deps)
 	preFn, postFn := buildEcosystemHookFns(deps.Ecosystem)
 	ecoAdapter := adapters.NewEcosystemBridgeAdapter(preFn, postFn)
-	gateRunner := adapters.NewParallelGateRunnerAdapter(
-		adapters.NewSecurityGateBridgeAdapter(secFn),
-		adapters.NewPolicyGateBridgeAdapter(polFn),
-		ecoAdapter,
-	)
-	if idFn := buildIdentityGateFn(deps.IdentityGate); idFn != nil {
-		gateRunner.WithIdentityGate(adapters.NewIdentityGateBridgeAdapter(idFn))
-	}
-	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout)
+	gateRunner := adapters.NewParallelGateRunnerAdapter(secBridge, polBridge, ecoAdapter)
+	idBridge := buildIdentityBridge(deps.IdentityGate, gateRunner)
+	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
+	rt := buildOrchestrationRuntime(deps, stepDeps)
+	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: []kernel.Lifecycle{rt.workers}, chainErr: rt.chainErr}
+}
+
+func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
+	idFn := buildIdentityGateFn(gate)
+	if idFn == nil {
+		return nil
+	}
+	idBridge := adapters.NewIdentityGateBridgeAdapter(idFn)
+	gateRunner.WithIdentityGate(idBridge)
+	return idBridge
+}
+
+type stepDepsInput struct {
+	repo    ports.OrchestratorRepositoryPort
+	sec     ports.SecurityGatePort
+	pol     ports.PolicyGatePort
+	id      ports.IdentityGatePort
+	eco     ports.EcosystemGovernancePort
+	rollout ports.RolloutExecutorPort
+}
+
+func buildStepDeps(in stepDepsInput) stepsv1.StepHandlerDeps {
+	durability, _ := in.repo.(ports.OrchestrationDurabilityPort)
+	lifecycle, _ := in.rollout.(ports.WorkloadLifecyclePort)
+	return stepsv1.StepHandlerDeps{
+		Repo: in.repo, Durability: durability, Security: in.sec, Policy: in.pol,
+		Identity: in.id, Ecosystem: in.eco, Rollout: in.rollout, Lifecycle: lifecycle,
+	}
+}
+
+type orchestrationRuntime struct {
+	engine    ProcessEngine
+	workers   *infraorch.WorkerManager
+	steps     []kernelorch.StepBinding
+	processes []kernelorch.ProcessBinding
+	chainErr  error
+}
+
+func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps) orchestrationRuntime {
+	cfg := resolveTemporalConfig(deps.Config)
+	leases := infraorch.NewLeaseManager()
+	stepChain := middleware.NewStepChain(leases, stepDeps.Durability)
+	stepsHandler := stepsv1.NewDeploymentStepsHandler(stepDeps)
+	stepBindings := stepsHandler.StepBindings(stepChain)
+	chainErr := stepChain.VerifyOrder()
+	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue)}
+	engine, workers := resolveEngineClient(deps.ProcessEngine, cfg)
+	for _, pb := range procBindings {
+		workers.RegisterProcess(pb)
+	}
+	for _, sb := range stepBindings {
+		workers.RegisterStep(sb)
+	}
+	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings, chainErr: chainErr}
+}
+
+func resolveTemporalConfig(appCfg *config.AppConfig) config.TemporalConfig {
+	if appCfg == nil {
+		return config.TemporalConfig{Enabled: true, Namespace: "default", DefaultTaskQueue: "idp-orchestration-normal", CriticalTaskQueue: "idp-orchestration-critical", BackgroundTaskQueue: "idp-orchestration-background", LeaseTTLSeconds: 30, ProcessDeadlineSecs: 600, StepDeadlineSecs: 60, MaxAttempts: 3}
+	}
+	cfg := appCfg.Temporal
+	if !cfg.Enabled && strings.TrimSpace(cfg.HostPort) == "" && cfg.DefaultTaskQueue == "" {
+		cfg.Enabled = true
+	}
+	return cfg
+}
+
+type workerProvider interface {
+	Workers() *infraorch.WorkerManager
+}
+
+func resolveEngineClient(existing ProcessEngine, cfg config.TemporalConfig) (ProcessEngine, *infraorch.WorkerManager) {
+	if existing != nil {
+		if wp, ok := existing.(workerProvider); ok && wp.Workers() != nil {
+			return existing, wp.Workers()
+		}
+		return existing, infraorch.NewWorkerManager(cfg, nil, nil)
+	}
+	if !cfg.Enabled || strings.TrimSpace(cfg.HostPort) == "" {
+		return nil, infraorch.NewWorkerManager(cfg, nil, nil)
+	}
+	rawClient, _ := infraorch.DialTemporalClient(cfg)
+	workers := infraorch.NewWorkerManager(cfg, rawClient, nil)
+	return infraorch.NewTemporalEngineClient(cfg, rawClient, workers), workers
 }
 
 func resolveOrchestratorRepo(deps ModuleDeps) ports.OrchestratorRepositoryPort {
@@ -158,8 +254,13 @@ func buildIdentityGateFn(gate IdentityGateBridge) adapters.IdentityCheckFunc {
 func (m *DeploymentOrchestratorModule) Name() string                         { return "deployment-orchestrator" }
 func (m *DeploymentOrchestratorModule) Routes() []kernel.Route               { return m.routes }
 func (m *DeploymentOrchestratorModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *DeploymentOrchestratorModule) Lifecycles() []kernel.Lifecycle       { return nil }
-func (m *DeploymentOrchestratorModule) Provides() []string                   { return []string{"deployment-orchestrator"} }
+func (m *DeploymentOrchestratorModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
+func (m *DeploymentOrchestratorModule) Provides() []string {
+	return []string{"deployment-orchestrator"}
+}
+func (m *DeploymentOrchestratorModule) Steps() []kernelorch.StepBinding        { return m.steps }
+func (m *DeploymentOrchestratorModule) Processes() []kernelorch.ProcessBinding { return m.processes }
+func (m *DeploymentOrchestratorModule) VerifyChainOrder() error                { return m.chainErr }
 
 func (m *DeploymentOrchestratorModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)

@@ -21,7 +21,13 @@ const (
 	InsertDeploymentRunTransition = `
 		INSERT INTO deployment_orchestrator.deployment_run_transitions (
 			id, tenant_id, run_id, from_status, to_status, reason
-		) VALUES ($1, $2, $3, $4, $5, $6)`
+		) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (id) DO NOTHING`
+
+	SelectDeploymentRunStatusByID = `
+		SELECT status
+		FROM deployment_orchestrator.deployment_runs
+		WHERE tenant_id = $1 AND id = $2`
 
 	UpdateDeploymentRun = `
 		UPDATE deployment_orchestrator.deployment_runs
@@ -55,4 +61,45 @@ const (
 		LEFT JOIN deployment_orchestrator.deployment_run_transitions t
 		       ON t.tenant_id = r.tenant_id AND t.run_id = r.id
 		WHERE r.status <> 'PENDING' AND t.id IS NULL`
+
+	InsertStepResult = `
+		INSERT INTO deployment_orchestrator.step_results (
+			id, tenant_id, step_key, step_contract, outcome_class,
+			succeeded, output_json, fencing_token, created_at, expires_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		ON CONFLICT (tenant_id, step_key) DO NOTHING`
+
+	SelectStepResultByKey = `
+		SELECT id, tenant_id, step_key, step_contract, outcome_class,
+		       succeeded, output_json, fencing_token
+		FROM deployment_orchestrator.step_results
+		WHERE tenant_id = $1 AND step_key = $2`
+
+	InsertProcessOutcome = `
+		INSERT INTO deployment_orchestrator.process_outcome (
+			id, tenant_id, process_id, instance_id, run_id,
+			outcome, reason, endpoint_url, stages_json, recorded_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		ON CONFLICT (tenant_id, process_id, instance_id) DO NOTHING`
+
+	InsertOutboxEvent = `
+		INSERT INTO deployment_orchestrator.outbox (
+			id, tenant_id, aggregate_id, event_type, schema_version,
+			visibility, payload, occurred_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`
+
+	SelectOutboxEventsByTenant = `
+		SELECT id, tenant_id, aggregate_id, event_type, schema_version,
+		       visibility, payload, occurred_at
+		FROM deployment_orchestrator.outbox
+		WHERE tenant_id = $1
+		ORDER BY occurred_at DESC
+		LIMIT 100`
+
+	FlowCheckProcessOutcomesWithoutOutbox = `
+		SELECT p.id
+		FROM deployment_orchestrator.process_outcome p
+		LEFT JOIN deployment_orchestrator.outbox o
+		       ON o.tenant_id = p.tenant_id AND o.aggregate_id = p.run_id
+		WHERE o.id IS NULL`
 )

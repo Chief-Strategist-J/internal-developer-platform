@@ -368,3 +368,43 @@ func buildWorkloadService(namespace, name string, port int32, labels map[string]
 		},
 	}
 }
+
+func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, req contracts.DeployRequest) error {
+	return instrument.ClientSpan(ctx, "k8s.rollout compensate_workload", func(ctx context.Context) error {
+		if a.client == nil {
+			return sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
+		}
+		return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+			cs := a.client.Clientset()
+			if err := cs.AppsV1().Deployments(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return err
+			}
+			if err := cs.CoreV1().Services(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return err
+			}
+			return nil
+		})
+	})
+}
+
+func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
+	if a.client == nil {
+		return "", false, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
+	}
+	var exists bool
+	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		_, getErr := a.client.Clientset().AppsV1().Deployments(req.Namespace).Get(opCtx, req.ServiceName, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
+			return nil
+		}
+		if getErr != nil {
+			return getErr
+		}
+		exists = true
+		return nil
+	})
+	if err != nil || !exists {
+		return "", false, err
+	}
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), true, nil
+}
