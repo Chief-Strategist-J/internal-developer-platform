@@ -1,0 +1,74 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT SERVICE (V.3 role 06, OT-01, DM-102, P0-01)
+
+ 1. Role:
+    - Orchestrates validate, decide, seal/open and persist; every state change appends its audit event in the same unit of work.
+ 2. Invariants:
+    - KMS calls happen outside database transactions; the write transaction re-checks state under a row lock.
+    - Plaintext is returned only after the access event has committed (fail closed).
+    - Ids and clock are injected; no env, time package or goroutines. Zero inline comments below this header.
+*/
+package service
+
+import (
+	"context"
+
+	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+type Deps struct {
+	Repo      ports.Repository
+	Keys      ports.KeyWrap
+	Publisher ports.EventPublisher
+	Runtime   contracts.Runtime
+	Config    contracts.Config
+}
+
+type SecretsService struct {
+	repo      ports.Repository
+	keys      ports.KeyWrap
+	publisher ports.EventPublisher
+	rt        contracts.Runtime
+	cfg       contracts.Config
+}
+
+func NewSecretsService(d Deps) *SecretsService {
+	return &SecretsService{repo: d.Repo, keys: d.Keys, publisher: d.Publisher, rt: d.Runtime, cfg: d.Config.WithDefaults()}
+}
+
+func (s *SecretsService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
+	return contracts.ToPortError(observability.WithSpan(ctx, contracts.SpanServicePrefix+op, fn))
+}
+
+type auditRecord struct {
+	eventType     string
+	tenantID      string
+	aggregateType string
+	aggregateID   string
+	payload       contracts.AuditPayload
+}
+
+func secretRecord(eventType string, secret contracts.Secret, actor string) auditRecord {
+	return auditRecord{
+		eventType: eventType, tenantID: secret.TenantID,
+		aggregateType: contracts.AggregateSecret, aggregateID: secret.ID,
+		payload: contracts.AuditPayload{Actor: actor, Path: secret.Path, Version: secret.CurrentVersion, Outcome: contracts.OutcomeSuccess},
+	}
+}
+
+func (s *SecretsService) audit(ctx context.Context, r auditRecord) error {
+	id, err := s.rt.IDs.NewID()
+	if err != nil {
+		return err
+	}
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	return s.repo.AppendEvent(ctx, contracts.OutboxEvent{
+		ID: id, TenantID: r.tenantID, AggregateType: r.aggregateType, AggregateID: r.aggregateID,
+		Type: r.eventType, Payload: r.payload, OccurredAt: s.rt.Clock.Now(),
+		Headers: contracts.EventHeaders{SchemaVersion: contracts.SchemaVersion, Traceparent: carrier[contracts.TraceparentHeader]},
+	})
+}

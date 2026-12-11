@@ -1,0 +1,65 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT MODULE (V.3 role 15, G-11, X-05)
+
+ 1. Role:
+    - Assembles adapters, service and the outbox relay lifecycle; returns the kernel.Module surface.
+ 2. Invariants:
+    - No business logic; lifecycles are returned, never started here (G-11).
+    - Without a Publisher no relay runs, so audit events stay unpublished in the outbox instead of being dropped.
+    - Zero inline comments below this header.
+*/
+package secretsmanagement
+
+import (
+	"database/sql"
+
+	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/secrets-management/internal/service"
+	"internal-developer-platform/src/infra/clients/kms"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type ModuleDeps struct {
+	DB        *sql.DB
+	Config    Config
+	KMS       kms.KMSClientPort
+	Publisher EventPublisher
+}
+
+type SecretsManagementModule struct {
+	secrets    Secrets
+	lifecycles []kernel.Lifecycle
+}
+
+func BuildModule(deps ModuleDeps) *SecretsManagementModule {
+	cfg := deps.Config.WithDefaults()
+	svc := service.NewSecretsService(service.Deps{
+		Repo:      adapters.NewPostgresAdapter(deps.DB),
+		Keys:      adapters.NewKMSKeyWrap(deps.KMS),
+		Publisher: deps.Publisher,
+		Runtime:   contracts.DefaultRuntime(),
+		Config:    cfg,
+	})
+	module := &SecretsManagementModule{secrets: svc}
+	if deps.Publisher != nil {
+		relay := lifecycle.NewOutboxRelayLifecycle(svc, cfg)
+		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
+		module.lifecycles = []kernel.Lifecycle{relay}
+	}
+	return module
+}
+
+func (m *SecretsManagementModule) Name() string { return contracts.FeatureName }
+
+func (m *SecretsManagementModule) Routes() []kernel.Route { return nil }
+
+func (m *SecretsManagementModule) EventHandlers() []kernel.EventHandler { return nil }
+
+func (m *SecretsManagementModule) Lifecycles() []kernel.Lifecycle { return m.lifecycles }
+
+func (m *SecretsManagementModule) Provides() []string { return nil }
+
+func (m *SecretsManagementModule) Secrets() Secrets { return m.secrets }
