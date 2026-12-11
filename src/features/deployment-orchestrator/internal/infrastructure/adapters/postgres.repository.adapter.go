@@ -46,11 +46,17 @@ var (
 )
 
 type PostgresOrchestratorRepository struct {
-	db *sql.DB
+	db                  *sql.DB
+	stepResultRetention time.Duration
 }
 
 func NewPostgresOrchestratorRepository(dbConn *sql.DB) *PostgresOrchestratorRepository {
 	return &PostgresOrchestratorRepository{db: dbConn}
+}
+
+func (r *PostgresOrchestratorRepository) WithStepResultRetention(d time.Duration) *PostgresOrchestratorRepository {
+	r.stepResultRetention = d
+	return r
 }
 
 func mapOrchestratorDBError(err error) error {
@@ -197,6 +203,36 @@ func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID 
 	})
 }
 
+func (r *PostgresOrchestratorRepository) ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error) {
+	return instrument.ClientSpanResult(ctx, "db.select deployment_runs awaiting outcome", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
+		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", "")
+		var runs []contracts.DeploymentRun
+		err := r.withTenantTx(ctx, "", func(tx *sql.Tx) error {
+			if _, scanErr := tx.ExecContext(ctx, queries.EnableReaperScan); scanErr != nil {
+				return mapOrchestratorDBError(scanErr)
+			}
+			return collectAwaitingRuns(ctx, tx, olderThan, limit, &runs)
+		})
+		return runs, err
+	})
+}
+
+func collectAwaitingRuns(ctx context.Context, tx *sql.Tx, olderThan time.Time, limit int, out *[]contracts.DeploymentRun) error {
+	rows, queryErr := tx.QueryContext(ctx, queries.ListRunsAwaitingOutcome, olderThan.UTC(), limit)
+	if queryErr != nil {
+		return mapOrchestratorDBError(queryErr)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var item contracts.DeploymentRun
+		if scanErr := scanDeploymentRun(rows, &item); scanErr != nil {
+			return mapOrchestratorDBError(scanErr)
+		}
+		*out = append(*out, item)
+	}
+	return mapOrchestratorDBError(rows.Err())
+}
+
 func setOrchestratorDBAttrs(ctx context.Context, op, table, tenantID string) {
 	instrument.SetAttrs(ctx,
 		attribute.String("db.system", "postgresql"),
@@ -233,7 +269,7 @@ func (r *PostgresOrchestratorRepository) SaveStepResult(ctx context.Context, rec
 		return r.withTenantTx(ctx, rec.TenantID, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, queries.InsertStepResult,
 				rec.ID, rec.TenantID, rec.StepKey, rec.StepContract, rec.OutcomeClass,
-				rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(30*24*time.Hour), rec.Reason)
+				rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(r.stepResultRetention), rec.Reason)
 			return mapOrchestratorDBError(err)
 		})
 	})

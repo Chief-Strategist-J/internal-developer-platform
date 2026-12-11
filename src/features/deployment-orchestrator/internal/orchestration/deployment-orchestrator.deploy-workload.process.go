@@ -320,7 +320,7 @@ func buildStepTask(ctx workflow.Context, st *processState, stepID, contract stri
 		StepID:         stepID,
 		StepContract:   contract,
 		IdempotencyKey: key,
-		FencingToken:   1,
+		FencingToken:   0,
 		Deadline:       dl,
 		OnBehalfOf: kernelorch.OnBehalfOfClaim{
 			Actor:     "workload:idp-orchestration-engine",

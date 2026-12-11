@@ -4,7 +4,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATION LEASES & IDEMPOTENCY KEYS (H-6
  1. Role:
     - Implements H-81 canonical idempotency key builders (<tenant>:<process>:<instance-id>:<step-id>,
     :compensate, :outcome:<outcome>, :stage:<stage>, :i:<item>, :n:<iter>).
-    - Provides LeaseManager with monotonically increasing fencing tokens per lock key.
+    - Provides the LeaseStore port and the in-memory LeaseManager (tests / no database);
+    PostgresLeaseStore is the authoritative store. Tokens are monotonic per lock key; only
+    the latest issued token validates.
  2. Invariants:
     - Zero feature imports; thread-safe state; every function <= 30 non-blank lines, <= 5 params.
     - Zero inline comments below this header.
@@ -40,6 +42,17 @@ func BuildFanoutItemKey(stepKey, itemKey string) string {
 func BuildLoopIterationKey(stepKey string, iteration int) string {
 	return fmt.Sprintf("%s:n:%d", stepKey, iteration)
 }
+
+type LeaseStore interface {
+	AcquireLease(key, owner string, ttl time.Duration) (int64, bool)
+	ReleaseLease(key, owner string)
+	ValidateToken(key string, token int64) bool
+}
+
+var (
+	_ LeaseStore = (*LeaseManager)(nil)
+	_ LeaseStore = (*PostgresLeaseStore)(nil)
+)
 
 type leaseEntry struct {
 	owner     string
@@ -121,5 +134,5 @@ func (m *LeaseManager) ValidateToken(key string, token int64) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return token >= m.highest[key]
+	return token == m.highest[key]
 }

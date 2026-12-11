@@ -48,7 +48,7 @@ func makeStepTask(stepID, contract, key string, payload []byte) orchestration.St
 	return orchestration.StepTask{
 		ProcessID: "deployment-orchestrator.deploy-workload", ProcessVersion: "1",
 		InstanceID: "drun_conf1", TenantID: "default", StepID: stepID, StepContract: contract,
-		IdempotencyKey: key, FencingToken: 1, Deadline: now.Add(time.Minute),
+		IdempotencyKey: key, FencingToken: 0, Deadline: now.Add(time.Minute),
 		OnBehalfOf: orchestration.OnBehalfOfClaim{
 			Actor: "workload:idp-orchestration-engine", Subject: "ci-bot", TenantID: "default", ExpiresAt: now.Add(time.Minute),
 		},

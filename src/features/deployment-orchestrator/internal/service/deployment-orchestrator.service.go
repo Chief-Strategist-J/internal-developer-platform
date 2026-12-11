@@ -41,6 +41,9 @@ type DeploymentOrchestratorService struct {
 	engine          ProcessExecutor
 	hasIdentityGate bool
 	hasPostDeploy   bool
+	finalizeTimeout time.Duration
+	recoveryWindow  time.Duration
+	recoveryBatch   int
 }
 
 func NewDeploymentOrchestratorService(
@@ -64,6 +67,25 @@ func (s *DeploymentOrchestratorService) WithProcessEngine(engine ProcessExecutor
 	return s
 }
 
+func (s *DeploymentOrchestratorService) WithFinalizeTimeout(d time.Duration) *DeploymentOrchestratorService {
+	s.finalizeTimeout = d
+	return s
+}
+
+func (s *DeploymentOrchestratorService) persistTerminalRun(ctx context.Context, run contracts.DeploymentRun) error {
+	fctx, cancel := s.finalizeCtx(ctx)
+	defer cancel()
+	return s.repo.UpdateRun(fctx, run)
+}
+
+func (s *DeploymentOrchestratorService) finalizeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached := context.WithoutCancel(ctx)
+	if s.finalizeTimeout <= 0 {
+		return detached, func() {}
+	}
+	return context.WithTimeout(detached, s.finalizeTimeout)
+}
+
 func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 	now := time.Now().UTC()
 	return contracts.DeploymentRun{
@@ -80,7 +102,7 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 	_ = machines.Transition(run, status)
 	run.FailureReason = reason
 	run.UpdatedAt = time.Now().UTC()
-	_ = s.repo.UpdateRun(context.WithoutCancel(ctx), *run)
+	_ = s.persistTerminalRun(ctx, *run)
 	return *run, err
 }
 
@@ -197,7 +219,7 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	_ = machines.Transition(&run, contracts.RunStatusReady)
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
-	return run, s.repo.UpdateRun(context.WithoutCancel(ctx), run)
+	return run, s.persistTerminalRun(ctx, run)
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {

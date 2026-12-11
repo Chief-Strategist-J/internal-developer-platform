@@ -444,6 +444,12 @@ type TemporalConfig struct {
 	ProcessDeadlineSecs int    `yaml:"process_deadline_seconds"`
 	StepDeadlineSecs    int    `yaml:"step_deadline_seconds"`
 	MaxAttempts         int    `yaml:"max_attempts"`
+
+	FinalizeTimeoutSeconds       int `yaml:"finalize_timeout_seconds"`
+	StepResultRetentionHours     int `yaml:"step_result_retention_hours"`
+	OutcomeRecoveryWindowSeconds int `yaml:"outcome_recovery_window_seconds"`
+	OutcomeReaperIntervalSeconds int `yaml:"outcome_reaper_interval_seconds"`
+	OutcomeReaperBatchSize       int `yaml:"outcome_reaper_batch_size"`
 }
 
 type AppConfig struct {
@@ -858,6 +864,24 @@ func applyTemporalOverrides(cfg *AppConfig) {
 	}
 	if cfg.Temporal.LeaseTTLSeconds <= 0 {
 		cfg.Temporal.LeaseTTLSeconds = 30
+	}
+	ApplyTemporalRecoveryDefaults(&cfg.Temporal)
+}
+
+func ApplyTemporalRecoveryDefaults(t *TemporalConfig) {
+	for _, d := range []struct {
+		dst *int
+		def int
+	}{
+		{&t.FinalizeTimeoutSeconds, 30},
+		{&t.StepResultRetentionHours, 720},
+		{&t.OutcomeRecoveryWindowSeconds, 1800},
+		{&t.OutcomeReaperIntervalSeconds, 60},
+		{&t.OutcomeReaperBatchSize, 50},
+	} {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
 	}
 }
 

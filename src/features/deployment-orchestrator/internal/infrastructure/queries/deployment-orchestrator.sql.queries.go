@@ -56,6 +56,21 @@ const (
 		ORDER BY created_at DESC
 		LIMIT 50`
 
+	EnableReaperScan = `SELECT set_config('app.reaper_scan', 'on', true)`
+
+	ListRunsAwaitingOutcome = `
+		SELECT r.id, r.tenant_id, r.service_name, r.namespace, r.environment,
+		       r.image_repository, r.image_digest, r.port, r.replicas, r.strategy,
+		       r.status, r.endpoint_url, r.failure_reason, r.stages_json, r.created_at, r.updated_at
+		FROM deployment_orchestrator.deployment_runs r
+		WHERE r.status NOT IN ('READY', 'BLOCKED', 'FAILED')
+		  AND r.updated_at < $1
+		  AND NOT EXISTS (
+		      SELECT 1 FROM deployment_orchestrator.process_outcome p
+		      WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id)
+		ORDER BY r.updated_at ASC
+		LIMIT $2`
+
 	FlowCheckDeploymentRunsWithoutTransitions = `
 		SELECT r.id
 		FROM deployment_orchestrator.deployment_runs r

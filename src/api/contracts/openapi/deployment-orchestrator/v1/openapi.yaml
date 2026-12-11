@@ -162,6 +162,16 @@ components:
           type: string
         wait:
           type: boolean
+        session_id:
+          type: string
+        repository_id:
+          type: string
+        ref:
+          type: string
+        agent_id:
+          type: string
+        delegating_subject:
+          type: string
     DeploymentRunResponseWrapper:
       type: object
       additionalProperties: false

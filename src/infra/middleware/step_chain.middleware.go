@@ -34,6 +34,11 @@ type FencingTokenValidator interface {
 	ValidateToken(key string, token int64) bool
 }
 
+type FencingTokenIssuer interface {
+	AcquireLease(key, owner string, ttl time.Duration) (int64, bool)
+	ReleaseLease(key, owner string)
+}
+
 type StepAuditRecord struct {
 	WorkloadActor string
 	OnBehalfOf    string
@@ -53,6 +58,7 @@ type StepChain struct {
 	fencing         FencingTokenValidator
 	results         StepResultStore
 	auditSink       StepAuditSink
+	leaseTTL        time.Duration
 	nowFn           func() time.Time
 	stageOrder      []string
 }
@@ -95,6 +101,11 @@ func (c *StepChain) RegisterContracts(contracts ...string) *StepChain {
 
 func (c *StepChain) WithAuditSink(sink StepAuditSink) *StepChain {
 	c.auditSink = sink
+	return c
+}
+
+func (c *StepChain) WithLeaseTTL(ttl time.Duration) *StepChain {
+	c.leaseTTL = ttl
 	return c
 }
 
@@ -157,6 +168,11 @@ func (c *StepChain) traceAndDispatch(ctx context.Context, task orchestration.Ste
 }
 
 func (c *StepChain) enforceGuardsAndInvoke(ctx context.Context, task orchestration.StepTask, next orchestration.StepHandlerFunc) (orchestration.StepOutcome, error) {
+	release, failed, denied := c.issueToken(&task)
+	defer release()
+	if denied {
+		return failed, nil
+	}
 	if failed, ok := c.checkPreconditions(task); ok {
 		return failed, nil
 	}
@@ -177,6 +193,23 @@ func (c *StepChain) enforceGuardsAndInvoke(ctx context.Context, task orchestrati
 		defer cancel()
 	}
 	return next(stepCtx, task)
+}
+
+func (c *StepChain) issueToken(task *orchestration.StepTask) (func(), orchestration.StepOutcome, bool) {
+	issuer, ok := c.fencing.(FencingTokenIssuer)
+	if !ok || c.leaseTTL <= 0 || task.FencingToken > 0 || task.IdempotencyKey == "" {
+		return func() {}, orchestration.StepOutcome{}, false
+	}
+	owner := task.InstanceID
+	if owner == "" {
+		owner = task.IdempotencyKey
+	}
+	token, acquired := issuer.AcquireLease(task.IdempotencyKey, owner, c.leaseTTL)
+	if !acquired {
+		return func() {}, orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassLost, Reason: "step lease held by another owner"}, true
+	}
+	task.FencingToken = token
+	return func() { issuer.ReleaseLease(task.IdempotencyKey, owner) }, orchestration.StepOutcome{}, false
 }
 
 func (c *StepChain) checkPreconditions(task orchestration.StepTask) (orchestration.StepOutcome, bool) {
