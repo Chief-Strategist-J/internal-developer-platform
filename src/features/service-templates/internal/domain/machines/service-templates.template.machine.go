@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: TEMPLATE VERSION LIFECYCLE FSM
 
  1. Role:
-    - Enforces TemplateVersionStatus state transitions per ADR-004 and business-logic.md §3 & §5.
+    - Enforces TemplateVersionStatus state transitions per ADR-004 and overview.md §3 & §5.
     - Lifecycle: DRAFT -> ACTIVE -> DEPRECATED -> YANKED (with emergency ACTIVE -> YANKED).
  2. Invariants:
     - Transition DRAFT -> ACTIVE requires publishGatesPassed == true.
@@ -31,10 +31,10 @@ type templateTransitionKey struct {
 }
 
 var templateTransitionTable = map[templateTransitionKey]contracts.TemplateVersionStatus{
-	{contracts.TemplateStatusDraft, EventPublishTemplate}:        contracts.TemplateStatusActive,
-	{contracts.TemplateStatusActive, EventDeprecateTemplate}:     contracts.TemplateStatusDeprecated,
-	{contracts.TemplateStatusActive, EventYankTemplate}:          contracts.TemplateStatusYanked,
-	{contracts.TemplateStatusDeprecated, EventYankTemplate}:      contracts.TemplateStatusYanked,
+	{contracts.TemplateStatusDraft, EventPublishTemplate}:    contracts.TemplateStatusActive,
+	{contracts.TemplateStatusActive, EventDeprecateTemplate}: contracts.TemplateStatusDeprecated,
+	{contracts.TemplateStatusActive, EventYankTemplate}:      contracts.TemplateStatusYanked,
+	{contracts.TemplateStatusDeprecated, EventYankTemplate}:  contracts.TemplateStatusYanked,
 }
 
 func TransitionTemplateVersion(

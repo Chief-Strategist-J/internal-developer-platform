@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — `platform-audit-trail`
 
-> **Revision Scope (`2026-12-11`):** Records the Phase 0 design decisions for `platform-audit-trail` taken from `business-logic.md` and the Phase 0 implementation spec. Each ADR is a separate file in [decisions/](decisions/). Open items that still need an owner answer are listed at the end and keep their provisional defaults.
+> **Revision Scope (`2026-12-11`):** Records the Phase 0 design decisions for `platform-audit-trail` taken from `overview.md` and the Phase 0 implementation spec. Each ADR is a separate file in [decisions/](decisions/). Open items that still need an owner answer are listed at the end and keep their provisional defaults.
 
 | ADR | Title | Decision register | Status | Reversibility |
 |---|---|---|---|---|
@@ -10,6 +10,7 @@
 | [**ADR-004**](decisions/ADR-004-database-level-immutability.md) | Immutability by DB triggers, `REVOKE` and row-level security | `P0-02`, `DC-65`, `DC-21` | Accepted | Costly |
 | [**ADR-005**](decisions/ADR-005-hash-chain-in-relay-merkle-to-worm.md) | Hash chain in the single-writer relay (Phase 1); Merkle roots to WORM | `P0-02`, Q6 | Accepted for Phase 1 | Costly |
 | [**ADR-006**](decisions/ADR-006-backpressure-tiering.md) | Backpressure by event tier; Tier-1/2 transport deferred | Edge Case 01, Q4 | Accepted (transport **Proposed**) | Reversible |
+| [**ADR-007**](decisions/ADR-007-list-api-closed-schema-and-cursor.md) | `GET /api/v1/audit/events` is a closed schema with signed `(occurred_at,id)` cursors; invalid cursor is 400, unexpected error is 500 | `AP-06`, `AP-50`, `API-EC-25..28` | Accepted | Reversible |
 
 ---
 
@@ -21,6 +22,7 @@
 - **ADR-004:** `audit_events_no_update`, `audit_events_no_delete`, `audit_events_no_truncate`, plus `REVOKE` and `FORCE` row-level security with no update or delete policy.
 - **ADR-005:** Hash, `chain_seq` and `prev_hash` are assigned in the relay, not the producer, to avoid a hot-row lock. A Merkle root per 60 seconds goes to S3 Object Lock or GCS Bucket Lock. Phase 0 adds no hash columns.
 - **ADR-006:** Tier-0 is never throttled. Tier-2 noise is aggregated above 80 percent buffer fill. Tier-1 transport waits for a broker.
+- **ADR-007:** Only `limit` and `cursor` are accepted, once each. No silent cap: over-max `limit` is 400. Cursors sign sort key `occurred_at,id`, and a cursor whose event is missing is `CURSOR_INVALID` in memory and Postgres. Unexpected errors are 500, dependency failures 503 with `Retry-After`, deadlines 504.
 
 ---
 

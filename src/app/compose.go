@@ -19,11 +19,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/app/bridges"
 	automatedrollback "internal-developer-platform/src/features/automated-rollback"
 	autoscaling "internal-developer-platform/src/features/autoscaling"
+	centralizedobservability "internal-developer-platform/src/features/centralized-observability"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
@@ -33,15 +35,18 @@ import (
 	healthchecks "internal-developer-platform/src/features/health-checks"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
 	imagesecurity "internal-developer-platform/src/features/image-security"
+	incidentmanagement "internal-developer-platform/src/features/incident-management"
 	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformaudittrail "internal-developer-platform/src/features/platform-audit-trail"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
+	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	slomanagement "internal-developer-platform/src/features/slo-management"
+	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
@@ -57,6 +62,9 @@ type PlatformServices struct {
 	GitOpsModule               *gitopsreconciliation.GitOpsModule
 	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
 	AuditTrailModule           *platformaudittrail.PlatformAuditTrailModule
+	SecretsModule              *secretsmanagement.SecretsManagementModule
+	IncidentModule             *incidentmanagement.IncidentManagementModule
+	ObservabilityModule        *centralizedobservability.CentralizedObservabilityModule
 	RegimeModule               *platformregime.PlatformRegimeModule
 	PolicyModule               *policyascode.PolicyAsCodeModule
 	CatalogModule              *servicecatalog.ServiceCatalogModule
@@ -86,13 +94,16 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 		return nil, fmt.Errorf("database connection is required for production persistence")
 	}
 	resConfig := resilience.DefaultResilienceConfig()
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.Redis.Address, cfg.API)
+	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.API)
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
 	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
-	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail})
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: rbacMW})
+	if err := buildSecurityModules(db, cfg, mw, out); err != nil {
+		return nil, err
+	}
 	buildCoreDomainModules(db, cfg, mw, out)
 	buildDeliveryModules(db, cfg, mw, out)
 	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
@@ -106,6 +117,56 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
 	out.Registry.BindOrchestration(out.WorkerManager)
 	return out, nil
+}
+
+// Without a key service secrets fail closed; the local key is never used in production.
+func devKMS(cfg *config.AppConfig) kms.KMSClientPort {
+	if cfg.SecretsManagement.DevKMSKey == "" || strings.EqualFold(strings.TrimSpace(cfg.Environment), "production") {
+		return nil
+	}
+	return kms.NewDevKMSClient(cfg.SecretsManagement.DevKMSKey)
+}
+
+func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int) secretsmanagement.Config {
+	var hosts []string
+	for _, h := range strings.Split(c.AllowedDatabaseHosts, ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return secretsmanagement.Config{
+		MaxSecretBytes: c.MaxSecretBytes, MaxPathLength: c.MaxPathLength, MaxListLimit: c.MaxListLimit,
+		RelayIntervalSeconds: c.RelayIntervalSeconds, RelayBatchSize: c.RelayBatchSize, OutboxRetentionDays: c.OutboxRetentionDays,
+		DefaultLeaseTTLSeconds: c.DefaultLeaseTTLSeconds, MaxLeaseTTLSeconds: c.MaxLeaseTTLSeconds, MinLeaseTTLSeconds: c.MinLeaseTTLSeconds,
+		IssueTimeoutSeconds: c.IssueTimeoutSeconds, UpstreamTimeoutSeconds: c.UpstreamTimeoutSeconds,
+		SweepIntervalSeconds: c.SweepIntervalSeconds, SweepBatchSize: c.SweepBatchSize,
+		MaxRevokeAttempts: c.MaxRevokeAttempts, RevokeBackoffSeconds: c.RevokeBackoffSeconds, MaxRevokeBackoffSeconds: c.MaxRevokeBackoffSeconds,
+		MaxGrantRoles: c.MaxGrantRoles, AllowedDatabaseHosts: hosts,
+		RevokeAmplificationCap: c.RevokeAmplificationCap, RevokeJitterPercent: c.RevokeJitterPercent,
+		ShutdownDeadlineSeconds: shutdownDeadlineSeconds,
+	}
+}
+
+func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
+	var err error
+	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
+		DB: db, KMS: devKMS(cfg), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Config: secretsConfig(cfg.SecretsManagement, cfg.Server.ShutdownDeadlineSeconds),
+	})
+	if err != nil {
+		return err
+	}
+	out.IncidentModule, err = incidentmanagement.BuildModule(incidentmanagement.ModuleDeps{
+		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Config: incidentmanagement.Config{
+			WebhookTokens: cfg.IncidentManagement.WebhookTokens, PagerTargets: cfg.IncidentManagement.PagerTargets,
+			ShutdownDeadline: time.Duration(cfg.Server.ShutdownDeadlineSeconds) * time.Second,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return buildObservabilityModule(cfg, mw, out)
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -180,7 +241,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.AuditTrailModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule,
@@ -204,6 +265,10 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.GitOpsModule.RegisterRoutes(mux)
 	s.WorkloadModule.RegisterRoutes(mux)
 	s.CatalogModule.RegisterRoutes(mux)
+	s.SecretsModule.RegisterRoutes(mux)
+	s.AuditTrailModule.RegisterRoutes(mux)
+	s.IncidentModule.RegisterRoutes(mux)
+	s.ObservabilityModule.RegisterRoutes(mux)
 	s.RegimeModule.RegisterRoutes(mux)
 	s.PolicyModule.RegisterRoutes(mux)
 	s.DRModule.RegisterRoutes(mux)

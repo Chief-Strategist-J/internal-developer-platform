@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -354,11 +355,15 @@ type EndpointsConfig struct {
 }
 
 type APIIdempotencyConfig struct {
-	RetentionSeconds  int `yaml:"retention_seconds"`
-	LeaseSeconds      int `yaml:"lease_seconds"`
-	RetryAfterSeconds int `yaml:"retry_after_seconds"`
-	KeyMaxLength      int `yaml:"key_max_length"`
+	RetentionSeconds  int    `yaml:"retention_seconds"`
+	LeaseSeconds      int    `yaml:"lease_seconds"`
+	RetryAfterSeconds int    `yaml:"retry_after_seconds"`
+	KeyMaxLength      int    `yaml:"key_max_length"`
+	Store             string `yaml:"store"`
+	FingerprintKey    string `yaml:"fingerprint_key"`
 }
+
+const IdempotencyStoreMemory = "memory"
 
 type APIRequestIDConfig struct {
 	Format string `yaml:"format"`
@@ -467,31 +472,155 @@ func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
 	return c.StoreEnabled == nil || *c.StoreEnabled
 }
 
+type SecretsManagementConfig struct {
+	DevKMSKey string `yaml:"dev_kms_key"`
+	// Comma separated; empty refuses every dynamic database credential target.
+	AllowedDatabaseHosts string `yaml:"allowed_database_hosts"`
+
+	MaxSecretBytes          int `yaml:"max_secret_bytes"`
+	MaxPathLength           int `yaml:"max_path_length"`
+	MaxListLimit            int `yaml:"max_list_limit"`
+	RelayIntervalSeconds    int `yaml:"relay_interval_seconds"`
+	RelayBatchSize          int `yaml:"relay_batch_size"`
+	OutboxRetentionDays     int `yaml:"outbox_retention_days"`
+	DefaultLeaseTTLSeconds  int `yaml:"default_lease_ttl_seconds"`
+	MaxLeaseTTLSeconds      int `yaml:"max_lease_ttl_seconds"`
+	MinLeaseTTLSeconds      int `yaml:"min_lease_ttl_seconds"`
+	IssueTimeoutSeconds     int `yaml:"issue_timeout_seconds"`
+	UpstreamTimeoutSeconds  int `yaml:"upstream_timeout_seconds"`
+	SweepIntervalSeconds    int `yaml:"sweep_interval_seconds"`
+	SweepBatchSize          int `yaml:"sweep_batch_size"`
+	MaxRevokeAttempts       int `yaml:"max_revoke_attempts"`
+	RevokeBackoffSeconds    int `yaml:"revoke_backoff_seconds"`
+	MaxRevokeBackoffSeconds int `yaml:"max_revoke_backoff_seconds"`
+	MaxGrantRoles           int `yaml:"max_grant_roles"`
+	RevokeAmplificationCap  int `yaml:"revoke_amplification_cap"`
+	RevokeJitterPercent     int `yaml:"revoke_backoff_jitter_percent"`
+}
+
+type SourceControlProviderConfig struct {
+	DisplayName            string              `yaml:"display_name"`
+	DefaultBaseURL         string              `yaml:"default_base_url"`
+	CloudHosts             []string            `yaml:"cloud_hosts"`
+	WebHosts               []string            `yaml:"web_hosts"`
+	AuthSchemes            []string            `yaml:"auth_schemes"`
+	AuthCredentialKeys     map[string][]string `yaml:"auth_credential_keys"`
+	WebhookScheme          string              `yaml:"webhook_scheme"`
+	WebhookSignatureHeader string              `yaml:"webhook_signature_header"`
+	WebhookDeliveryHeader  string              `yaml:"webhook_delivery_header"`
+	WebhookEventHeader     string              `yaml:"webhook_event_header"`
+	WebhookBasicUser       string              `yaml:"webhook_basic_user"`
+	APIVersion             string              `yaml:"api_version"`
+	Capabilities           []string            `yaml:"capabilities"`
+	DefaultCapabilities    []string            `yaml:"default_capabilities"`
+	ScopeCapabilities      map[string][]string `yaml:"scope_capabilities"`
+	ScopeHeader            string              `yaml:"scope_header"`
+	CISystems              []string            `yaml:"ci_systems"`
+	Endpoints              map[string]string   `yaml:"endpoints"`
+}
+
+type SourceControlCIConfig struct {
+	Kind                   string            `yaml:"kind"`
+	Provider               string            `yaml:"provider"`
+	Endpoints              map[string]string `yaml:"endpoints"`
+	WebhookScheme          string            `yaml:"webhook_scheme"`
+	WebhookSignatureHeader string            `yaml:"webhook_signature_header"`
+	WebhookDeliveryHeader  string            `yaml:"webhook_delivery_header"`
+	WebhookEventHeader     string            `yaml:"webhook_event_header"`
+}
+
+type SourceControlIntegrationConfig struct {
+	Enabled                      *bool                                  `yaml:"enable_source_control_integration"`
+	VerifyTimeoutSeconds         int                                    `yaml:"verify_timeout_seconds"`
+	CommitTimeoutSeconds         int                                    `yaml:"commit_timeout_seconds"`
+	CITimeoutSeconds             int                                    `yaml:"ci_timeout_seconds"`
+	MaxConnectionsPerTenant      int                                    `yaml:"max_connections_per_tenant"`
+	MaxRepositoriesPerConnection int                                    `yaml:"max_repositories_per_connection"`
+	MaxCIBindingsPerRepository   int                                    `yaml:"max_ci_bindings_per_repository"`
+	MaxListLimit                 int                                    `yaml:"max_list_limit"`
+	WebhookMaxBodyBytes          int                                    `yaml:"webhook_max_body_bytes"`
+	WebhookReplayWindowSeconds   int                                    `yaml:"webhook_replay_window_seconds"`
+	WebhookSecretOverlapSeconds  int                                    `yaml:"webhook_secret_overlap_seconds"`
+	WebhookRatePerMinute         int                                    `yaml:"webhook_rate_per_minute"`
+	WebhookDeadlineSeconds       int                                    `yaml:"webhook_deadline_seconds"`
+	InboxRetentionDays           int                                    `yaml:"inbox_retention_days"`
+	RelayIntervalSeconds         int                                    `yaml:"relay_interval_seconds"`
+	RelayBatchSize               int                                    `yaml:"relay_batch_size"`
+	OutboxRetentionDays          int                                    `yaml:"outbox_retention_days"`
+	CIPollIntervalSeconds        int                                    `yaml:"ci_poll_interval_seconds"`
+	CIPollBatchSize              int                                    `yaml:"ci_poll_batch_size"`
+	RetryMaxAttempts             int                                    `yaml:"retry_max_attempts"`
+	RetryBaseBackoffMillis       int                                    `yaml:"retry_base_backoff_millis"`
+	RetryMaxBackoffSeconds       int                                    `yaml:"retry_max_backoff_seconds"`
+	MaxRetryAfterSeconds         int                                    `yaml:"max_retry_after_seconds"`
+	MaxResponseBytes             int                                    `yaml:"max_response_bytes"`
+	RequestsPerSecond            int                                    `yaml:"requests_per_second"`
+	OutboundKillSwitch           bool                                   `yaml:"outbound_kill_switch"`
+	AllowInsecureLoopback        bool                                   `yaml:"allow_insecure_loopback"`
+	ProtectedBranches            string                                 `yaml:"protected_branches"`
+	ChangeBranchPrefix           string                                 `yaml:"change_branch_prefix"`
+	PublicBaseURL                string                                 `yaml:"public_base_url"`
+	TenantAllowedHosts           string                                 `yaml:"tenant_allowed_hosts"`
+	LegacyImportTenantID         string                                 `yaml:"legacy_import_tenant_id"`
+	LegacyCredentialRef          string                                 `yaml:"legacy_credential_ref"`
+	Providers                    map[string]SourceControlProviderConfig `yaml:"providers"`
+	CISystems                    map[string]SourceControlCIConfig       `yaml:"ci_systems"`
+}
+
+func (c SourceControlIntegrationConfig) FeatureEnabled() bool {
+	return c.Enabled != nil && *c.Enabled
+}
+
+type IncidentManagementConfig struct {
+	WebhookTokens string `yaml:"webhook_tokens"`
+	PagerTargets  string `yaml:"pager_targets"`
+}
+
+type CentralizedObservabilityConfig struct {
+	Enabled                *bool  `yaml:"enable_centralized_observability"`
+	LokiURL                string `yaml:"loki_url"`
+	TempoURL               string `yaml:"tempo_url"`
+	RequestTimeoutSeconds  int    `yaml:"request_timeout_seconds"`
+	MaxResponseBytes       int    `yaml:"max_response_bytes"`
+	DefaultLookbackSeconds int    `yaml:"default_lookback_seconds"`
+	MaxLookbackSeconds     int    `yaml:"max_lookback_seconds"`
+	MaxSearchLength        int    `yaml:"max_search_length"`
+	MaxServiceLength       int    `yaml:"max_service_length"`
+	MaxSpans               int    `yaml:"max_spans"`
+	MaxAttributesPerSpan   int    `yaml:"max_attributes_per_span"`
+	MaxAttributeValueBytes int    `yaml:"max_attribute_value_bytes"`
+	MaxBottlenecks         int    `yaml:"max_bottlenecks"`
+}
+
 type AppConfig struct {
-	Environment           string                      `yaml:"environment"`
-	Server                ServerConfig                `yaml:"server"`
-	Database              DatabaseConfig              `yaml:"database"`
-	Redis                 RedisConfig                 `yaml:"redis"`
-	Auth                  AuthConfig                  `yaml:"auth"`
-	Kubernetes            KubernetesConfig            `yaml:"kubernetes"`
-	ArgoCD                ArgoCDConfig                `yaml:"argocd"`
-	GitRevert             GitRevertConfig             `yaml:"git_revert"`
-	Rollback              RollbackConfig              `yaml:"rollback"`
-	SLOManagement         SLOManagementConfig         `yaml:"slo_management"`
-	IaC                   IaCConfig                   `yaml:"iac"`
-	CostAllocation        CostAllocationConfig        `yaml:"cost_allocation"`
-	GCP                   GCPConfig                   `yaml:"gcp"`
-	RBAC                  RBACConfig                  `yaml:"rbac"`
-	Identity              IdentityConfig              `yaml:"identity_integration"`
-	ImageSecurity         ImageSecurityConfig         `yaml:"image_security"`
-	EnvironmentManagement EnvironmentManagementConfig `yaml:"environment_management"`
-	Observability         ObservabilityConfig         `yaml:"observability"`
-	DRCLI                 DRCLIConfig                 `yaml:"dr_cli"`
-	FeatureFlags          FeatureFlags                `yaml:"feature_flags"`
-	Endpoints             EndpointsConfig             `yaml:"endpoints"`
-	API                   APIConfig                   `yaml:"api"`
-	Temporal              TemporalConfig              `yaml:"temporal"`
-	PlatformAuditTrail    PlatformAuditTrailConfig    `yaml:"platform_audit_trail"`
+	Environment              string                         `yaml:"environment"`
+	Server                   ServerConfig                   `yaml:"server"`
+	Database                 DatabaseConfig                 `yaml:"database"`
+	Redis                    RedisConfig                    `yaml:"redis"`
+	Auth                     AuthConfig                     `yaml:"auth"`
+	Kubernetes               KubernetesConfig               `yaml:"kubernetes"`
+	ArgoCD                   ArgoCDConfig                   `yaml:"argocd"`
+	GitRevert                GitRevertConfig                `yaml:"git_revert"`
+	Rollback                 RollbackConfig                 `yaml:"rollback"`
+	SLOManagement            SLOManagementConfig            `yaml:"slo_management"`
+	IaC                      IaCConfig                      `yaml:"iac"`
+	CostAllocation           CostAllocationConfig           `yaml:"cost_allocation"`
+	GCP                      GCPConfig                      `yaml:"gcp"`
+	RBAC                     RBACConfig                     `yaml:"rbac"`
+	Identity                 IdentityConfig                 `yaml:"identity_integration"`
+	ImageSecurity            ImageSecurityConfig            `yaml:"image_security"`
+	EnvironmentManagement    EnvironmentManagementConfig    `yaml:"environment_management"`
+	Observability            ObservabilityConfig            `yaml:"observability"`
+	DRCLI                    DRCLIConfig                    `yaml:"dr_cli"`
+	FeatureFlags             FeatureFlags                   `yaml:"feature_flags"`
+	Endpoints                EndpointsConfig                `yaml:"endpoints"`
+	API                      APIConfig                      `yaml:"api"`
+	Temporal                 TemporalConfig                 `yaml:"temporal"`
+	PlatformAuditTrail       PlatformAuditTrailConfig       `yaml:"platform_audit_trail"`
+	SecretsManagement        SecretsManagementConfig        `yaml:"secrets_management"`
+	IncidentManagement       IncidentManagementConfig       `yaml:"incident_management"`
+	CentralizedObservability CentralizedObservabilityConfig `yaml:"centralized_observability"`
+	SourceControl            SourceControlIntegrationConfig `yaml:"source_control_integration"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -562,6 +691,7 @@ type boolEnvBinding struct {
 func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyIntEnvOverrides(cfg)
 	applyCoreStringEnvOverrides(cfg)
+	applySecurityEnvOverrides(cfg)
 	applyGitRevertEnvOverrides(cfg)
 	applyRBACAndIntegrationEnvOverrides(cfg)
 	applySLOManagementEnvOverrides(cfg)
@@ -590,6 +720,20 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 	if cfg.Server.MetricsPort <= 0 {
 		cfg.Server.MetricsPort = 9090
 	}
+}
+
+func applySecurityEnvOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
+		{"SECRETS_ALLOWED_DATABASE_HOSTS", &cfg.SecretsManagement.AllowedDatabaseHosts},
+		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
+		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
+		{"LOKI_URL", &cfg.CentralizedObservability.LokiURL},
+		{"TEMPO_URL", &cfg.CentralizedObservability.TempoURL},
+		{"SOURCE_CONTROL_TENANT_ALLOWED_HOSTS", &cfg.SourceControl.TenantAllowedHosts},
+		{"SOURCE_CONTROL_LEGACY_TENANT_ID", &cfg.SourceControl.LegacyImportTenantID},
+		{"SOURCE_CONTROL_PUBLIC_BASE_URL", &cfg.SourceControl.PublicBaseURL},
+	})
 }
 
 func applyCoreStringEnvOverrides(cfg *AppConfig) {
@@ -807,8 +951,11 @@ func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 	if v := os.Getenv("API_PAGE_CURSOR_SECRET"); v != "" {
 		cfg.API.Page.CursorSecret = v
 	}
-	if strings.TrimSpace(cfg.API.Page.CursorSecret) == "" {
-		cfg.API.Page.CursorSecret = d.Page.CursorSecret
+	if v := os.Getenv("API_IDEMPOTENCY_FINGERPRINT_KEY"); v != "" {
+		cfg.API.Idempotency.FingerprintKey = v
+	}
+	if v := os.Getenv("API_IDEMPOTENCY_STORE"); v != "" {
+		cfg.API.Idempotency.Store = v
 	}
 	if cfg.API.Batch.MaxItems <= 0 {
 		cfg.API.Batch.MaxItems = d.Batch.MaxItems
@@ -934,11 +1081,41 @@ func validateConfig(cfg *AppConfig) error {
 	if (envLower == "production" || envLower == "staging") && cfg.Auth.JWTSecret == repoJWTSecret {
 		return fmt.Errorf("auth.jwt_secret must be overridden via JWT_SECRET in %s", envLower)
 	}
-	if (envLower == "production" || envLower == "staging") &&
-		(strings.TrimSpace(cfg.API.Page.CursorSecret) == "" || cfg.API.Page.CursorSecret == defaultPageCursorSecret) {
-		return fmt.Errorf("api.page.cursor_secret must be overridden via API_PAGE_CURSOR_SECRET in %s", envLower)
+	return validateAPISigningConfig(cfg, envLower)
+}
+
+func isDevEnvironment(env string) bool {
+	switch env {
+	case "", "dev", "development", "local", "test":
+		return true
+	}
+	return false
+}
+
+func validateAPISigningConfig(cfg *AppConfig, envLower string) error {
+	if isDevEnvironment(envLower) {
+		warnUnsetAPISigningKeys(cfg)
+		return nil
+	}
+	if strings.TrimSpace(cfg.API.Page.CursorSecret) == "" {
+		return fmt.Errorf("api.page.cursor_secret must be set via API_PAGE_CURSOR_SECRET in %s", envLower)
+	}
+	if strings.TrimSpace(cfg.API.Idempotency.FingerprintKey) == "" {
+		return fmt.Errorf("api.idempotency.fingerprint_key must be set via API_IDEMPOTENCY_FINGERPRINT_KEY in %s", envLower)
+	}
+	if strings.EqualFold(cfg.API.Idempotency.Store, IdempotencyStoreMemory) {
+		return fmt.Errorf("api.idempotency.store %q is only allowed in development", IdempotencyStoreMemory)
 	}
 	return nil
+}
+
+func warnUnsetAPISigningKeys(cfg *AppConfig) {
+	if strings.TrimSpace(cfg.API.Page.CursorSecret) == "" {
+		log.Printf("WARN api.page.cursor_secret is unset: using a generated per-process key, cursors do not survive restarts or span replicas")
+	}
+	if strings.TrimSpace(cfg.API.Idempotency.FingerprintKey) == "" {
+		log.Printf("WARN api.idempotency.fingerprint_key is unset: using a generated per-process key, fingerprints do not span replicas")
+	}
 }
 
 func validatePortConfig(cfg *AppConfig) error {
@@ -988,23 +1165,31 @@ func (c *AppConfig) MetricsBindAddress() string {
 }
 
 type CLISettings struct {
-	ClusterName        string
-	APIURL             string
-	PortalURL          string
-	BootstrapSecret    string
-	OTLPEndpoint       string
-	SupervisorMode     bool
-	PortForwardEnabled bool
-	BindTimeout        time.Duration
-	RetryBaseDelay     time.Duration
-	RetryMaxDelay      time.Duration
-	HealthInterval     time.Duration
-	ProbeTimeout       time.Duration
-	ProbeGrace         time.Duration
-	StopGrace          time.Duration
-	MissedThreshold    int
-	RetryBudgetRatio   float64
-	EventQueueSize     int
+	ClusterName         string
+	APIURL              string
+	PortalURL           string
+	BootstrapSecret     string
+	OTLPEndpoint        string
+	SupervisorMode      bool
+	PortForwardEnabled  bool
+	PortForwardBindAddr string
+	ExcludedTargets     string
+	LocalAPIPort        string
+	LocalAdminPort      string
+	LocalMetricsPort    string
+	LocalPortalPort     string
+	LocalNamespace      string
+	RepoRoot            string
+	BindTimeout         time.Duration
+	RetryBaseDelay      time.Duration
+	RetryMaxDelay       time.Duration
+	HealthInterval      time.Duration
+	ProbeTimeout        time.Duration
+	ProbeGrace          time.Duration
+	StopGrace           time.Duration
+	MissedThreshold     int
+	RetryBudgetRatio    float64
+	EventQueueSize      int
 }
 
 func envSettingOrDefault(key string, fallback string) string {
@@ -1051,22 +1236,30 @@ func envIntOrDefault(key string, fallback int) int {
 
 func LoadCLISettings() CLISettings {
 	return CLISettings{
-		ClusterName:        envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
-		APIURL:             envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
-		PortalURL:          envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret:    envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
-		OTLPEndpoint:       envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
-		SupervisorMode:     envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
-		PortForwardEnabled: envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
-		BindTimeout:        envDurationOrDefault("IDP_PF_BIND_TIMEOUT", 12*time.Second),
-		RetryBaseDelay:     envDurationOrDefault("IDP_PF_RETRY_BASE_DELAY", 1500*time.Millisecond),
-		RetryMaxDelay:      envDurationOrDefault("IDP_PF_RETRY_MAX_DELAY", 15*time.Second),
-		HealthInterval:     envDurationOrDefault("IDP_PF_HEALTH_INTERVAL", 10*time.Second),
-		ProbeTimeout:       envDurationOrDefault("IDP_PF_PROBE_TIMEOUT", 300*time.Millisecond),
-		ProbeGrace:         envDurationOrDefault("IDP_PF_PROBE_GRACE", 4*time.Second),
-		StopGrace:          envDurationOrDefault("IDP_PF_STOP_GRACE", 1200*time.Millisecond),
-		MissedThreshold:    envIntOrDefault("IDP_PF_MISSED_THRESHOLD", 2),
-		RetryBudgetRatio:   0.25,
-		EventQueueSize:     envIntOrDefault("IDP_PF_EVENT_QUEUE_SIZE", 64),
+		ClusterName:         envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
+		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
+		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
+		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+		OTLPEndpoint:        envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
+		SupervisorMode:      envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
+		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
+		PortForwardBindAddr: envSettingOrDefault("IDP_PF_BIND_ADDR", "127.0.0.1"),
+		ExcludedTargets:     envSettingOrDefault("IDP_PF_EXCLUDED_TARGETS", ""),
+		LocalAPIPort:        envSettingOrDefault("LOCAL_API_PORT", "8090"),
+		LocalAdminPort:      envSettingOrDefault("LOCAL_ADMIN_PORT", "8091"),
+		LocalMetricsPort:    envSettingOrDefault("LOCAL_METRICS_PORT", "9091"),
+		LocalPortalPort:     envSettingOrDefault("LOCAL_PORTAL_PORT", "7007"),
+		LocalNamespace:      envSettingOrDefault("DEV_NAMESPACE", "dev"),
+		RepoRoot:            envSettingOrDefault("IDP_REPO_ROOT", ""),
+		BindTimeout:         envDurationOrDefault("IDP_PF_BIND_TIMEOUT", 12*time.Second),
+		RetryBaseDelay:      envDurationOrDefault("IDP_PF_RETRY_BASE_DELAY", 1500*time.Millisecond),
+		RetryMaxDelay:       envDurationOrDefault("IDP_PF_RETRY_MAX_DELAY", 15*time.Second),
+		HealthInterval:      envDurationOrDefault("IDP_PF_HEALTH_INTERVAL", 10*time.Second),
+		ProbeTimeout:        envDurationOrDefault("IDP_PF_PROBE_TIMEOUT", 300*time.Millisecond),
+		ProbeGrace:          envDurationOrDefault("IDP_PF_PROBE_GRACE", 4*time.Second),
+		StopGrace:           envDurationOrDefault("IDP_PF_STOP_GRACE", 1200*time.Millisecond),
+		MissedThreshold:     envIntOrDefault("IDP_PF_MISSED_THRESHOLD", 2),
+		RetryBudgetRatio:    0.25,
+		EventQueueSize:      envIntOrDefault("IDP_PF_EVENT_QUEUE_SIZE", 64),
 	}
 }

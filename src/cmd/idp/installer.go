@@ -61,13 +61,13 @@ type namedInstallStep struct {
 	run  func() error
 }
 
-func installClusterStack(ctx context.Context) error {
+func installClusterStack(ctx context.Context, force bool) error {
 	tmpRoot, err := extractEmbeddedDeployTree()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmpRoot) }()
-	for _, st := range buildInstallSteps(tmpRoot) {
+	for _, st := range buildInstallSteps(tmpRoot, force) {
 		if stepErr := instrument.Span(ctx, "idp-cli.install."+st.name, func(_ context.Context) error { return st.run() }); stepErr != nil {
 			return stepErr
 		}
@@ -76,15 +76,15 @@ func installClusterStack(ctx context.Context) error {
 	return nil
 }
 
-func buildInstallSteps(tmpRoot string) []namedInstallStep {
+func buildInstallSteps(tmpRoot string, force bool) []namedInstallStep {
 	return []namedInstallStep{
 		{name: "ensure_kind", run: ensureKindCluster},
-		{name: "addons", run: installClusterAddons},
+		{name: "addons", run: func() error { return installClusterAddons(force) }},
 		{name: "load_images", run: pullAndLoadPlatformImages},
 		{name: "manifests", run: func() error { return applyPlatformManifests(tmpRoot) }},
 		{name: "postgres_health", run: func() error { return ensurePostgresHealthy(tmpRoot) }},
 		{name: "migrations", run: applyDatabaseMigrations},
-		{name: "restart_workloads", run: restartPlatformWorkloads},
+		{name: "restart_workloads", run: func() error { return restartPlatformWorkloads(force) }},
 		{name: "wait_services", run: waitForPlatformServices},
 		{name: "verify_integrations", run: verifyPlatformIntegrations},
 		{name: "port_forwards", run: startPortForwards},
@@ -124,7 +124,7 @@ func ensureKindCluster() error {
 	} else if err := createKindCluster(name); err != nil {
 		return err
 	}
-	_ = runStreamed("kubectl", "cluster-info", "--context", "kind-"+name)
+	_ = runKubectlStreamed("cluster-info")
 	patchCoreDNSForwarder()
 	return nil
 }
@@ -156,45 +156,69 @@ func createKindCluster(name string) error {
 }
 
 func patchCoreDNSForwarder() {
-	cmOut, err := exec.Command("kubectl", "get", "configmap", "coredns", "-n", "kube-system", "-o", "yaml").Output()
+	cmOut, err := kubectlContextCmd("get", "configmap", "coredns", "-n", "kube-system", "-o", "yaml").Output()
 	if err != nil || !strings.Contains(string(cmOut), "forward . /etc/resolv.conf") {
 		return
 	}
 	patched := strings.ReplaceAll(string(cmOut), "forward . /etc/resolv.conf", "forward . 1.1.1.1 8.8.8.8")
-	applyCmd := exec.Command("kubectl", "apply", "-f", "-")
+	applyCmd := kubectlContextCmd("apply", "-f", "-")
 	applyCmd.Stdin = strings.NewReader(patched)
 	_ = applyCmd.Run()
-	_ = exec.Command("kubectl", "rollout", "restart", "-n", "kube-system", "deployment/coredns").Run()
+	_ = kubectlContextCmd("rollout", "restart", "-n", "kube-system", "deployment/coredns").Run()
 }
 
-func installClusterAddons() error {
-	fmt.Println("[INFO] Installing External Secrets CRDs...")
-	_ = runStreamed("kubectl", "apply", "-f", "https://raw.githubusercontent.com/external-secrets/external-secrets/v0.9.11/deploy/crds/bundle.yaml", "--server-side", "--force-conflicts")
+func installClusterAddons(force bool) error {
+	if force || kubectlContextCmd("get", "crd", "externalsecrets.external-secrets.io").Run() != nil {
+		fmt.Println("[INFO] Installing External Secrets CRDs...")
+		_ = runKubectlStreamed("apply", "-f", "https://raw.githubusercontent.com/external-secrets/external-secrets/v0.9.11/deploy/crds/bundle.yaml", "--server-side", "--force-conflicts")
+	}
+	if err := ensureMetricsServerAddon(force); err != nil {
+		return err
+	}
+	if err := ensureIngressNginxAddon(force); err != nil {
+		return err
+	}
+	return ensureArgoCDAddon(force)
+}
 
+func ensureMetricsServerAddon(force bool) error {
+	if !force && clusterDeploymentReady("kube-system", "metrics-server") {
+		return nil
+	}
 	fmt.Println("[INFO] Installing metrics-server...")
-	if err := runStreamed("kubectl", "apply", "-f", "https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml", "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-f", "https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
-	argsOut, _ := exec.Command("kubectl", "-n", "kube-system", "get", "deployment", "metrics-server", "-o", "jsonpath={.spec.template.spec.containers[0].args}").Output()
+	argsOut, _ := kubectlContextCmd("-n", "kube-system", "get", "deployment", "metrics-server", "-o", "jsonpath={.spec.template.spec.containers[0].args}").Output()
 	if !strings.Contains(string(argsOut), "--kubelet-insecure-tls") {
-		_ = exec.Command("kubectl", "patch", "deployment", "metrics-server", "-n", "kube-system", "--type=json", "-p=[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--kubelet-insecure-tls\"}]").Run()
+		_ = kubectlContextCmd("patch", "deployment", "metrics-server", "-n", "kube-system", "--type=json", "-p=[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--kubelet-insecure-tls\"}]").Run()
 	}
-	_ = runStreamed("kubectl", "wait", "--for=condition=available", "deployment/metrics-server", "-n", "kube-system", "--timeout=120s")
+	return runKubectlStreamed("wait", "--for=condition=available", "deployment/metrics-server", "-n", "kube-system", "--timeout=120s")
+}
 
+func ensureIngressNginxAddon(force bool) error {
+	if !force && clusterDeploymentReady("ingress-nginx", "ingress-nginx-controller") {
+		return nil
+	}
 	fmt.Println("[INFO] Installing ingress-nginx controller...")
-	if err := runStreamed("kubectl", "apply", "-f", "https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml", "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-f", "https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
-	_ = runStreamed("kubectl", "wait", "--namespace", "ingress-nginx", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/component=controller", "--timeout=180s")
+	return runKubectlStreamed("wait", "--namespace", "ingress-nginx", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/component=controller", "--timeout=180s")
+}
 
-	fmt.Println("[INFO] Installing ArgoCD control plane...")
-	if exec.Command("kubectl", "get", "ns", "argocd").Run() != nil {
-		_ = exec.Command("kubectl", "create", "namespace", "argocd").Run()
+func ensureArgoCDAddon(force bool) error {
+	if !force && clusterDeploymentReady("argocd", "argocd-server") {
+		return nil
 	}
-	if err := runStreamed("kubectl", "apply", "-n", "argocd", "-f", "https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml", "--server-side", "--force-conflicts"); err != nil {
+	fmt.Println("[INFO] Installing ArgoCD control plane...")
+	if kubectlContextCmd("get", "ns", "argocd").Run() != nil {
+		_ = kubectlContextCmd("create", "namespace", "argocd").Run()
+	}
+	if err := runKubectlStreamed("apply", "-n", "argocd", "-f", "https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
-	return runStreamed("kubectl", "wait", "--for=condition=available", "deployment/argocd-server", "-n", "argocd", "--timeout=300s")
+	return runKubectlStreamed("wait", "--for=condition=available", "deployment/argocd-server", "-n", "argocd", "--timeout=300s")
 }
 
 func pullAndLoadPlatformImages() error {
@@ -214,51 +238,54 @@ func pullAndLoadPlatformImages() error {
 
 func applyPlatformManifests(root string) error {
 	fmt.Println("[INFO] Applying Kustomize dev overlay...")
-	if err := runStreamed("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", argoCDProjectManifest)); err != nil {
+	if err := runKubectlStreamed("apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", argoCDProjectManifest)); err != nil {
 		return fmt.Errorf("apply Argo CD project: %w", err)
 	}
-	if err := runStreamed("kubectl", "apply", "-f", filepath.Join(root, "deploy", "argocd", "applications", argoCDApplicationManifest)); err != nil {
+	if err := runKubectlStreamed("apply", "-f", filepath.Join(root, "deploy", "argocd", "applications", argoCDApplicationManifest)); err != nil {
 		return fmt.Errorf("apply Argo CD application: %w", err)
 	}
-	if exec.Command("kubectl", "get", "ns", "dev").Run() != nil {
-		_ = exec.Command("kubectl", "create", "namespace", "dev").Run()
+	if kubectlContextCmd("get", "ns", "dev").Run() != nil {
+		_ = kubectlContextCmd("create", "namespace", "dev").Run()
 	}
-	if err := runStreamed("kubectl", "apply", "-k", filepath.Join(root, "deploy", "k8s", "overlays", "dev"), "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-k", filepath.Join(root, "deploy", "k8s", "overlays", "dev"), "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
-	_ = exec.Command("kubectl", "delete", "externalsecret", "platform-credentials", "-n", "dev", "--ignore-not-found=true").Run()
-	_ = exec.Command("kubectl", "delete", "clustersecretstore", "gcp-secret-manager", "--ignore-not-found=true").Run()
+	_ = kubectlContextCmd("delete", "externalsecret", "platform-credentials", "-n", "dev", "--ignore-not-found=true").Run()
+	_ = kubectlContextCmd("delete", "clustersecretstore", "gcp-secret-manager", "--ignore-not-found=true").Run()
 	return nil
 }
 
-func restartPlatformWorkloads() error {
-	_ = exec.Command("kubectl", "rollout", "restart", "deployment/platform-api", "-n", "dev").Run()
-	_ = exec.Command("kubectl", "rollout", "restart", "deployment/developer-portal", "-n", "dev").Run()
+func restartPlatformWorkloads(force bool) error {
+	for _, dep := range []string{"platform-api", "developer-portal"} {
+		if force || !clusterDeploymentReady("dev", dep) {
+			_ = kubectlContextCmd("rollout", "restart", "deployment/"+dep, "-n", "dev").Run()
+		}
+	}
 	return nil
 }
 
 func ensurePostgresHealthy(tmpRoot string) error {
-	phaseOut, err := exec.Command("kubectl", "get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.phase}").Output()
+	phaseOut, err := kubectlContextCmd("get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.phase}").Output()
 	phase := strings.TrimSpace(string(phaseOut))
-	reasonOut, _ := exec.Command("kubectl", "get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.containerStatuses[0].state.waiting.reason}").Output()
+	reasonOut, _ := kubectlContextCmd("get", "pod", "postgres-0", "-n", "dev", "-o", "jsonpath={.status.containerStatuses[0].state.waiting.reason}").Output()
 	reason := strings.TrimSpace(string(reasonOut))
 
 	corrupted := err != nil || phase == "Failed" || phase == "Unknown" || reason == "CrashLoopBackOff" || reason == "Error" || reason == "ImagePullBackOff"
 	if corrupted {
 		fmt.Printf("[WARN] PostgreSQL pod postgres-0 is missing or unhealthy (phase=%q reason=%q); repairing...\n", phase, reason)
-		_ = exec.Command("kubectl", "delete", "pod", "postgres-0", "-n", "dev", "--ignore-not-found=true").Run()
+		_ = kubectlContextCmd("delete", "pod", "postgres-0", "-n", "dev", "--ignore-not-found=true").Run()
 		if applyErr := applyPlatformManifests(tmpRoot); applyErr != nil {
 			return applyErr
 		}
 	}
-	return exec.Command("kubectl", "wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s").Run()
+	return kubectlContextCmd("wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s").Run()
 }
 
 func ensureDatabaseExists() error {
-	out, err := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-tAc", queryDatabaseExists).Output()
+	out, err := kubectlContextCmd("exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-tAc", queryDatabaseExists).Output()
 	if err != nil || strings.TrimSpace(string(out)) != "1" {
 		fmt.Println("[WARN] Database 'idp_db' missing in postgres-0; creating...")
-		if createErr := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-c", queryCreateDatabase).Run(); createErr != nil {
+		if createErr := kubectlContextCmd("exec", "-n", "dev", "postgres-0", "--", "psql", "-U", "postgres", "-c", queryCreateDatabase).Run(); createErr != nil {
 			return fmt.Errorf("failed to create idp_db: %w", createErr)
 		}
 	}
@@ -276,7 +303,7 @@ func waitForPlatformServices() error {
 		{"rollout", "status", "deployment/argocd-server", "-n", "argocd", "--timeout=180s"},
 	}
 	for _, args := range checks {
-		if err := runStreamed("kubectl", args...); err != nil {
+		if err := runKubectlStreamed(args...); err != nil {
 			return err
 		}
 	}
@@ -298,7 +325,7 @@ func embeddedDashboardFiles() ([]string, error) {
 }
 
 func liveConfigMapKeys(namespace, name string) (map[string]bool, error) {
-	out, err := exec.Command("kubectl", "get", "configmap", name, "-n", namespace, "-o", "json").Output()
+	out, err := kubectlContextCmd("get", "configmap", name, "-n", namespace, "-o", "json").Output()
 	if err != nil {
 		return nil, fmt.Errorf("configmap %s/%s not found: %w", namespace, name, err)
 	}
@@ -336,68 +363,15 @@ func verifyPlatformIntegrations() error {
 	if _, err := liveConfigMapKeys(platformNamespace, grafanaDatasourcesConfigMap); err != nil {
 		return err
 	}
-	if exec.Command("kubectl", "get", "application", argoCDApplicationName, "-n", argoCDNamespace).Run() != nil {
+	if kubectlContextCmd("get", "application", argoCDApplicationName, "-n", argoCDNamespace).Run() != nil {
 		return fmt.Errorf("argo cd application %s/%s is missing", argoCDNamespace, argoCDApplicationName)
 	}
 	fmt.Printf("[INFO] Verified %d Grafana dashboards, datasources and the Argo CD application.\n", len(expected))
 	return nil
 }
 
-func applyDatabaseMigrations() error {
-	fmt.Println("[INFO] Applying embedded PostgreSQL roles and per-feature migrations in dev/postgres-0...")
-	if err := ensureDatabaseExists(); err != nil {
-		return err
-	}
-	if rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql"); err == nil {
-		_ = execSQLInPod(string(rolesSQL))
-	}
-	_ = execSQLInPod(queryCreateSchema)
-	for _, file := range collectEmbeddedMigrations() {
-		if err := applySingleMigration(file); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func collectEmbeddedMigrations() []string {
-	var migrations []string
-	_ = fs.WalkDir(idpassets.Assets, "src/features", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".up.sql") {
-			migrations = append(migrations, path)
-		}
-		return nil
-	})
-	sort.Slice(migrations, func(i, j int) bool {
-		return filepath.Base(migrations[i]) < filepath.Base(migrations[j])
-	})
-	return migrations
-}
-
-func isMigrationApplied(file string) bool {
-	query := fmt.Sprintf(queryMigrationCheck, file)
-	checkOut, _ := exec.Command("kubectl", "exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", query, "-U", "postgres", "-d", "idp_db").Output()
-	return strings.TrimSpace(string(checkOut)) == "1"
-}
-
-func applySingleMigration(file string) error {
-	if isMigrationApplied(file) {
-		return nil
-	}
-	fmt.Printf("[MIGRATE] Applying %s...\n", file)
-	sqlBytes, readErr := idpassets.Assets.ReadFile(file)
-	if readErr != nil {
-		return readErr
-	}
-	if err := execSQLInPod(string(sqlBytes)); err != nil {
-		return err
-	}
-	_ = execSQLInPod(fmt.Sprintf(queryMigrationMark, file))
-	return nil
-}
-
 func execSQLInPod(sqlText string) error {
-	cmd := exec.Command("kubectl", "exec", "-i", "-n", "dev", "postgres-0", "--", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "idp_db")
+	cmd := kubectlContextCmd("exec", "-i", "-n", "dev", "postgres-0", "--", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "idp_db")
 	cmd.Stdin = strings.NewReader(sqlText)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -405,6 +379,10 @@ func execSQLInPod(sqlText string) error {
 		return fmt.Errorf("psql error: %v (%s)", err, stderr.String())
 	}
 	return nil
+}
+
+func runKubectlStreamed(args ...string) error {
+	return runStreamed("kubectl", kubectlWithContextArgs(args...)...)
 }
 
 func runStreamed(name string, args ...string) error {

@@ -56,11 +56,11 @@
 
 ---
 
-## Invariant ID Map (`business-logic.md` AS-xx and code/ADR AS-INV-xx)
+## Invariant ID Map (`overview.md` AS-xx and code/ADR AS-INV-xx)
 
-`business-logic.md` numbers invariants `AS-01..AS-20`; the code, tests and ADRs use `AS-INV-01..AS-INV-23`. They agree for 01 to 16 and differ after that.
+`overview.md` numbers invariants `AS-01..AS-20`; the code, tests and ADRs use `AS-INV-01..AS-INV-23`. They agree for 01 to 16 and differ after that.
 
-| business-logic.md | Code / ADR | Meaning |
+| overview.md | Code / ADR | Meaning |
 | --- | --- | --- |
 | AS-01 to AS-15 | AS-INV-01 to AS-INV-15 | Same invariant, same number |
 | AS-16 | AS-INV-16 | Connections within the database budget at max scale |

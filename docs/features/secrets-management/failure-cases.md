@@ -1,8 +1,10 @@
 # Secrets Management: Failure Modes & Recovery Catalog
 
-Catalog of cryptographic, lease lifecycle, node mount, and rotation failure modes derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/adr.md).
+Catalog of cryptographic, lease lifecycle, node mount, and rotation failure modes derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/adr.md).
 
 > [!NOTE]
+> Phase 1 covers `Case 03` and the lease part of `SEC-KILL-01` for Postgres (decisions/ADR-D5): an `issuing` lease left by a crash is dropped after the issue window; failed drops retry with backoff and end `orphaned` for operators, who re-queue them with `leases:revoke`.
+>
 > `src/features/secrets-management` is currently in design/scaffold phase (`context.yml` only; no Go handlers/services implemented yet). The cases below document the target invariants and recovery behaviors.
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
@@ -16,3 +18,12 @@ Catalog of cryptographic, lease lifecycle, node mount, and rotation failure mode
 | `SEC-KILL-01` | Compromised secret stays valid across cached PDPs or running pods | Emergency revocation requested after public GitHub/issue leak fails to flush distributed caches | Attacker retains live credential window after revocation click | Emergency kill-switch synchronously invalidates cluster PDP caches, revokes upstream cloud/DB credential, marks all leases `REVOKED`, triggers rolling restart with placeholder, and emits SIEM critical audit event. | Critical |
 | `SEC-PAYLOAD-413` | Oversized non-secret blob submitted as secret | Developer or CI script uploads multi-megabyte certificate bundle or binary file (`> 64 KB`) | KMS envelope storage bloat and slow CSI pod startup latency | Reject payloads `> 64 KB` with `HTTP 413 Payload Too Large` before invoking KMS; direct large config/artifacts to object storage with short-lived signed URLs. | Low |
 | `PKI-001` | Internal mTLS or Ingress TLS cert expires due to `cert-manager` failure | Broken ACME DNS-01/HTTP-01 challenge or unreachable Vault Private CA issuer blocks `renewBefore: 720h` renewal | Service-to-service mTLS handshakes and external HTTPS fail cluster-wide | Monitor `certmanager_certificate_expiration_timestamp_seconds` with alert at `> 66%` lifetime elapsed (`ADR-002`); trigger manual Issuer health check and force `CertificateRequest` re-issuance. | Critical |
+
+## Sweeper bound, shutdown and retry cases
+| Case | Behaviour | Action |
+|---|---|---|
+| Config with attempts above the cap, a sweep interval below the upstream timeout, or a stop deadline below it | `BuildModule` returns a named error and the process refuses to start | Fix the values |
+| Tick overrun (slow database target) | No new revocation starts once it could not finish before the tick deadline; remaining due leases wait for the next tick | Watch lease age past `expires_at` |
+| Shutdown mid-tick | Cancellation stops the loop between leases; the revocation in flight finishes and commits within `upstream_timeout_seconds`, below the stop deadline | None |
+| Many failures at once | Retry times are spread by jitter instead of aligning on the ceiling | None |
+| Attempts reach `max_revoke_attempts` | Lease is `orphaned` and logged; the upstream is never called more often than the cap | Remove the account by hand, then re-run `RevokeLease` |

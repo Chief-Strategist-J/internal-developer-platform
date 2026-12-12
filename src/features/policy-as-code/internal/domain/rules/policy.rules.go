@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: POLICY-AS-CODE DOMAIN RULES
 
 1. Architecture Role:
-  - Step 04 Domain Rules: Pure domain invariants for exception eligibility and CEL validation (§2 & §6 in business-logic.md).
+  - Step 04 Domain Rules: Pure domain invariants for exception eligibility and CEL validation (§2 & §6 in overview.md).
   - Enforces the strict non-exceptable rule blacklist:
   - POD-01..09 (PSS Restricted Baseline)
   - IMG-01..03 (Provenance & Digest Pinning)

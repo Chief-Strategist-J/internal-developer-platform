@@ -1,0 +1,86 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT SQL QUERIES (V.3 role 12, D-07)
+
+ 1. Role:
+    - The only place SQL text lives. All tables are schema-qualified.
+ 2. Invariants:
+    - No SELECT *. Every tenant query filters by tenant_id on top of RLS.
+    - Zero inline comments below this header.
+*/
+package queries
+
+const incidentColumns = `id, tenant_id, fingerprint, service, cluster, environment, title, severity, state, tier, attempts, version,
+	next_escalation_at, opened_at, last_alert_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by,
+	postmortem_review_due_at, postmortem_actions_due_at`
+
+const (
+	FlowSaveDelivery = `INSERT INTO incident_management.webhook_inbox AS i
+	(tenant_id, id, body, received_at)
+	VALUES ($1, $2, $3, $4)
+	ON CONFLICT (tenant_id, id) DO UPDATE SET received_at = EXCLUDED.received_at, processed_at = NULL, attempts = 0
+	WHERE i.processed_at < $5`
+
+	FlowPendingDeliveries = `SELECT tenant_id, id, body, received_at
+	FROM incident_management.webhook_inbox
+	WHERE processed_at IS NULL AND attempts < $1
+	ORDER BY received_at
+	LIMIT $2`
+
+	FlowLockDelivery = `SELECT tenant_id, id, body, received_at
+	FROM incident_management.webhook_inbox
+	WHERE tenant_id = $1 AND id = $2 AND processed_at IS NULL
+	FOR UPDATE SKIP LOCKED`
+
+	FlowMarkProcessed = `UPDATE incident_management.webhook_inbox
+	SET processed_at = $3
+	WHERE tenant_id = $1 AND id = $2`
+
+	FlowMarkFailed = `UPDATE incident_management.webhook_inbox
+	SET attempts = attempts + 1
+	WHERE tenant_id = $1 AND id = $2`
+
+	FlowLockFingerprint = `SELECT pg_advisory_xact_lock(hashtextextended($1 || chr(31) || $2, 0))`
+
+	FlowFindOpen = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents i
+	WHERE i.tenant_id = $1 AND i.fingerprint = $2 AND i.state <> 'resolved'
+	AND (i.last_alert_at >= $3 OR EXISTS (SELECT 1 FROM incident_management.incident_timeline t
+		WHERE t.tenant_id = i.tenant_id AND t.incident_id = i.id AND t.alert_key = ANY($4)))
+	ORDER BY i.opened_at DESC
+	LIMIT 1
+	FOR UPDATE`
+
+	FlowInsertIncident = `INSERT INTO incident_management.incidents (` + incidentColumns + `)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
+
+	FlowLockIncident = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents
+	WHERE tenant_id = $1 AND id = $2
+	FOR UPDATE`
+
+	FlowUpdateIncident = `UPDATE incident_management.incidents
+	SET severity = $3, state = $4, tier = $5, attempts = $6, version = $7, next_escalation_at = $8, last_alert_at = $9,
+	acknowledged_at = $10, acknowledged_by = $11, resolved_at = $12, resolved_by = $13,
+	postmortem_review_due_at = $14, postmortem_actions_due_at = $15, title = $16
+	WHERE tenant_id = $1 AND id = $2`
+
+	FlowListIncidents = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents
+	WHERE tenant_id = $1 AND id > $2
+	ORDER BY id
+	LIMIT $3`
+
+	FlowAppendTimeline = `INSERT INTO incident_management.incident_timeline
+	(tenant_id, id, incident_id, kind, alert_key, detail, occurred_at)
+	VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+	ON CONFLICT (tenant_id, id) DO NOTHING`
+
+	FlowClaimDue = `UPDATE incident_management.incidents
+	SET next_escalation_at = $2
+	WHERE (tenant_id, id) IN (SELECT tenant_id, id FROM incident_management.incidents
+		WHERE next_escalation_at <= $1
+		ORDER BY next_escalation_at
+		LIMIT $3
+		FOR UPDATE SKIP LOCKED)
+	RETURNING ` + incidentColumns
+)

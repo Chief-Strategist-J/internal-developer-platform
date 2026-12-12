@@ -70,6 +70,21 @@ const (
 	defaultRelayIntervalSeconds = 5
 	defaultRelayBatchSize       = 100
 	defaultOutboxRetentionDays  = 7
+	defaultLeaseTTLSeconds      = 3600
+	defaultMaxLeaseTTLSeconds   = 86400
+	defaultMinLeaseTTLSeconds   = 60
+	defaultIssueTimeoutSeconds  = 60
+	defaultUpstreamSeconds      = 10
+	defaultSweepSeconds         = 30
+	defaultSweepBatchSize       = 50
+	defaultRevokeAmplifyCap     = 9
+	defaultMaxRevokeAttempts    = defaultRevokeAmplifyCap
+	defaultRevokeJitterPercent  = 100
+	percentScale                = 100
+	defaultRevokeBackoffSeconds = 5
+	defaultMaxBackoffSeconds    = 300
+	defaultMaxGrantRoles        = 10
+	issueWindowFactor           = 3
 )
 
 type Config struct {
@@ -79,26 +94,85 @@ type Config struct {
 	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
 	RelayBatchSize       int `yaml:"relay_batch_size"`
 	OutboxRetentionDays  int `yaml:"outbox_retention_days"`
+
+	DefaultLeaseTTLSeconds  int      `yaml:"default_lease_ttl_seconds"`
+	MaxLeaseTTLSeconds      int      `yaml:"max_lease_ttl_seconds"`
+	MinLeaseTTLSeconds      int      `yaml:"min_lease_ttl_seconds"`
+	IssueTimeoutSeconds     int      `yaml:"issue_timeout_seconds"`
+	UpstreamTimeoutSeconds  int      `yaml:"upstream_timeout_seconds"`
+	SweepIntervalSeconds    int      `yaml:"sweep_interval_seconds"`
+	SweepBatchSize          int      `yaml:"sweep_batch_size"`
+	MaxRevokeAttempts       int      `yaml:"max_revoke_attempts"`
+	RevokeBackoffSeconds    int      `yaml:"revoke_backoff_seconds"`
+	MaxRevokeBackoffSeconds int      `yaml:"max_revoke_backoff_seconds"`
+	MaxGrantRoles           int      `yaml:"max_grant_roles"`
+	RevokeAmplificationCap  int      `yaml:"revoke_amplification_cap"`
+	RevokeJitterPercent     int      `yaml:"revoke_backoff_jitter_percent"`
+	ShutdownDeadlineSeconds int      `yaml:"-"`
+	AllowedDatabaseHosts    []string `yaml:"allowed_database_hosts"`
+}
+
+type intDefault struct {
+	dst *int
+	def int
+}
+
+func fillDefaults(list []intDefault) {
+	for _, d := range list {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+}
+
+func (c *Config) leaseDefaults() {
+	fillDefaults([]intDefault{
+		{&c.DefaultLeaseTTLSeconds, defaultLeaseTTLSeconds},
+		{&c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds},
+		{&c.MinLeaseTTLSeconds, defaultMinLeaseTTLSeconds},
+		{&c.IssueTimeoutSeconds, defaultIssueTimeoutSeconds},
+		{&c.UpstreamTimeoutSeconds, defaultUpstreamSeconds},
+		{&c.SweepIntervalSeconds, defaultSweepSeconds},
+		{&c.SweepBatchSize, defaultSweepBatchSize},
+		{&c.MaxRevokeAttempts, defaultMaxRevokeAttempts},
+		{&c.RevokeBackoffSeconds, defaultRevokeBackoffSeconds},
+		{&c.MaxRevokeBackoffSeconds, defaultMaxBackoffSeconds},
+		{&c.MaxGrantRoles, defaultMaxGrantRoles},
+		{&c.RevokeAmplificationCap, defaultRevokeAmplifyCap},
+		{&c.RevokeJitterPercent, defaultRevokeJitterPercent},
+	})
+	c.MaxLeaseTTLSeconds = min(c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds)
+	c.IssueTimeoutSeconds = max(c.IssueTimeoutSeconds, c.UpstreamTimeoutSeconds*issueWindowFactor)
 }
 
 func (c Config) WithDefaults() Config {
-	for _, d := range []struct {
-		dst *int
-		def int
-	}{
+	fillDefaults([]intDefault{
 		{&c.MaxSecretBytes, defaultMaxSecretBytes},
 		{&c.MaxPathLength, defaultMaxPathLength},
 		{&c.MaxListLimit, defaultMaxListLimit},
 		{&c.RelayIntervalSeconds, defaultRelayIntervalSeconds},
 		{&c.RelayBatchSize, defaultRelayBatchSize},
 		{&c.OutboxRetentionDays, defaultOutboxRetentionDays},
-	} {
-		if *d.dst <= 0 {
-			*d.dst = d.def
-		}
-	}
+	})
 	c.MaxPathLength = min(c.MaxPathLength, defaultMaxPathLength)
+	c.leaseDefaults()
 	return c
+}
+
+func (c Config) Validate() error {
+	switch {
+	case c.MaxRevokeAttempts > c.RevokeAmplificationCap:
+		return fmt.Errorf("secrets-management: max_revoke_attempts %d exceeds revoke_amplification_cap %d (M-50)", c.MaxRevokeAttempts, c.RevokeAmplificationCap)
+	case c.SweepIntervalSeconds < c.UpstreamTimeoutSeconds:
+		return fmt.Errorf("secrets-management: sweep_interval_seconds %d is shorter than one upstream call (upstream_timeout_seconds %d); no revocation could finish inside a tick", c.SweepIntervalSeconds, c.UpstreamTimeoutSeconds)
+	case c.ShutdownDeadlineSeconds > 0 && c.ShutdownDeadlineSeconds < c.UpstreamTimeoutSeconds:
+		return fmt.Errorf("secrets-management: shutdown deadline %ds is shorter than the longest uninterruptible unit, upstream_timeout_seconds %d (M-157)", c.ShutdownDeadlineSeconds, c.UpstreamTimeoutSeconds)
+	case c.RevokeBackoffSeconds > c.MaxRevokeBackoffSeconds:
+		return fmt.Errorf("secrets-management: revoke_backoff_seconds %d exceeds max_revoke_backoff_seconds %d", c.RevokeBackoffSeconds, c.MaxRevokeBackoffSeconds)
+	case c.RevokeJitterPercent > percentScale:
+		return fmt.Errorf("secrets-management: revoke_backoff_jitter_percent %d is above %d", c.RevokeJitterPercent, percentScale)
+	}
+	return nil
 }
 
 func Days(n int) time.Duration { return time.Duration(n) * hoursPerDay * time.Hour }
@@ -134,9 +208,11 @@ func (v SecretValue) MarshalText() ([]byte, error) { return []byte(RedactedMarke
 func (v SecretValue) LogValue() slog.Value { return slog.StringValue(RedactedMarker) }
 
 type SecretRef struct {
-	TenantID string
-	Path     string
-	Actor    string
+	TenantID        string
+	Path            string
+	Actor           string
+	PublicID        string
+	ExpectedVersion int
 }
 
 type WriteCommand struct {
@@ -176,6 +252,7 @@ type TenantKey struct {
 
 type Secret struct {
 	ID             string
+	PublicID       string
 	TenantID       string
 	Path           string
 	Type           string
@@ -217,6 +294,8 @@ type AuditPayload struct {
 	Actor       string `json:"actor"`
 	Path        string `json:"path,omitempty"`
 	Version     int    `json:"version,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Username    string `json:"username,omitempty"`
 	Outcome     string `json:"outcome"`
 	Reason      string `json:"reason,omitempty"`
 	SubjectKind string `json:"subject_kind,omitempty"`
@@ -293,6 +372,23 @@ var (
 	ErrKeyUnavailable  = domainError("SECRET_KMS_UNAVAILABLE", kernel.PortErrorUnavailable, "key management service unavailable")
 	ErrTampered        = domainError("SECRET_TAMPERED", kernel.PortErrorInvalid, "secret envelope failed authentication")
 )
+
+func asDomainError(err error) (*DomainError, bool) {
+	var de *DomainError
+	ok := errors.As(err, &de)
+	return de, ok
+}
+
+func ErrorType(err error) string {
+	de, ok := asDomainError(err)
+	if !ok {
+		return string(kernel.PortErrorInternal)
+	}
+	if de.Kind == kernel.PortErrorInvalid {
+		return "validation"
+	}
+	return string(de.Kind)
+}
 
 func ToPortError(err error) error {
 	if err == nil {

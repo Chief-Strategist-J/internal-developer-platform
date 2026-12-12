@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs) — `automated-rollback`
 
-> **Revision Scope (`2026-12-09`):** Records the three decisions that were open in `business-logic.md` (`D-RB-QUARANTINE`, `D-RB-EXTERNAL`, `D-RB-FLAGS`), taken by the core developer, and the behaviour that now implements them. Other open items (`D-RB-MIGRATE`, `D-RB-AUTO`, `D-RB-SIGNALS`, `D-RB-REVERT`, `D-RB-POSTPROMO`, `D-RB-FREEZE`, `B-2`) keep their provisional defaults and are not decided here.
+> **Revision Scope (`2026-12-09`):** Records the three decisions that were open in `overview.md` (`D-RB-QUARANTINE`, `D-RB-EXTERNAL`, `D-RB-FLAGS`), taken by the core developer, and the behaviour that now implements them. Other open items (`D-RB-MIGRATE`, `D-RB-AUTO`, `D-RB-SIGNALS`, `D-RB-REVERT`, `D-RB-POSTPROMO`, `D-RB-FREEZE`, `B-2`) keep their provisional defaults and are not decided here.
 
 | ADR | Title | Decision register | Status | Reversibility |
 |---|---|---|---|---|

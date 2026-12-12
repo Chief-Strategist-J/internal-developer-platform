@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP TUNNEL PORT, ADAPTER & BOUNDED TELEMETRY
  1. Role:
     - Isolates the kubectl port-forward boundary behind TunnelPort (I-03).
     - Uses src/infra/observability/instrument exclusively for spans, code location,
-      error-at-origin capture, and bounded-cardinality integration telemetry (OB-03, OB-20).
+    error-at-origin capture, and bounded-cardinality integration telemetry (OB-03, OB-20).
     - Enforces backoff with crypto/rand jitter, retry budget, and kill switch (I-14, I-15).
  2. Invariants:
     - Zero direct tracing SDK imports; all spans originate from instrument.*.
@@ -184,7 +184,11 @@ func (a *kubectlTunnelAdapter) RunTunnel(ctx context.Context, target forwardTarg
 
 func (a *kubectlTunnelAdapter) execPortForward(spanCtx context.Context, target forwardTarget, logWriter io.Writer, started time.Time) error {
 	tail := &tailCaptureWriter{max: 512}
-	cmd := exec.CommandContext(spanCtx, "kubectl", "port-forward", target.Resource, "-n", target.Namespace, "--address", "0.0.0.0", target.LocalPort+":"+target.RemotePort)
+	bindAddr := a.settings.PortForwardBindAddr
+	if bindAddr == "" {
+		bindAddr = "127.0.0.1"
+	}
+	cmd := exec.CommandContext(spanCtx, "kubectl", "--context", "kind-"+a.settings.ClusterName, "port-forward", target.Resource, "-n", target.Namespace, "--address", bindAddr, target.LocalPort+":"+target.RemotePort)
 	cmd.Stdout = logWriter
 	cmd.Stderr = io.MultiWriter(logWriter, tail)
 	cmd.WaitDelay = a.settings.StopGrace

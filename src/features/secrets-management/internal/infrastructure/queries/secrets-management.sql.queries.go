@@ -19,12 +19,16 @@ const (
 	WHERE tenant_id = $1 AND state = 'active'`
 
 	FlowInsertSecret = `INSERT INTO secrets_management.secrets
-	(id, tenant_id, path, secret_type, state, current_version, created_at, updated_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	(id, public_id, tenant_id, path, secret_type, state, current_version, created_at, updated_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 
-	FlowSelectSecret = `SELECT id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
+	FlowSelectSecret = `SELECT id, public_id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
 	FROM secrets_management.secrets
 	WHERE tenant_id = $1 AND path = $2`
+
+	FlowSelectSecretByPublicID = `SELECT id, public_id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
+	FROM secrets_management.secrets
+	WHERE tenant_id = $1 AND public_id = $2`
 
 	FlowLockSecret = FlowSelectSecret + ` FOR UPDATE`
 
@@ -32,7 +36,7 @@ const (
 	SET state = $3, current_version = $4, updated_at = $5, revoked_at = $6
 	WHERE tenant_id = $1 AND id = $2`
 
-	FlowListSecrets = `SELECT id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
+	FlowListSecrets = `SELECT id, public_id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
 	FROM secrets_management.secrets
 	WHERE tenant_id = $1 AND path > $2
 	ORDER BY path

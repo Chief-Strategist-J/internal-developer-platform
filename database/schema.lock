@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261212110400",
+  "last_migration": "20261212130000",
   "checksums": {
     "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
     "automated-rollback/20261208120000_create_automated_rollback_schema.up.sql": "86d4880ae63d98530731cd843d6e7d097f4cf24fae11efc2fe7bf66783efbbc3",
@@ -78,6 +78,8 @@
     "image-security/20261130163000_upgrade_image_security_v2.up.sql": "746c1221e0a425bd5fcda2d530bf39474a3be2f1d30ad0b1bea052748ad20888",
     "image-security/20261202140000_add_vex_and_quarantine.down.sql": "ebd0b2c061faaefdccb1dc172cef9ad73d71d8d5d5829204b57beb7c36b2de76",
     "image-security/20261202140000_add_vex_and_quarantine.up.sql": "cb8e88308615d664a9b5613c814562b19cf7a5b1e8b9a4b1a04e30f14e454298",
+    "incident-management/20261212130000_create_incident_management_schema.down.sql": "bead19f6b56cdc5e9bea9b916ca6a5f462f1cbf5d7e199ad0560c642fa3259ca",
+    "incident-management/20261212130000_create_incident_management_schema.up.sql": "56aac19d725dea5d0813656d8b028dd7bbce5c21001d65649aae9e8e99fa3c54",
     "infrastructure-as-code/20261209090000_create_infrastructure_as_code_schema.down.sql": "eb93112fba2cb0451d001e2ff476d629637c34faae8c7c5c8dbb19c6ed3935f0",
     "infrastructure-as-code/20261209090000_create_infrastructure_as_code_schema.up.sql": "84f0f03e909134f20f2050cd27959b68f64768fd90e6f40dbba8db629cf21f4b",
     "infrastructure-as-code/20261209170000_add_iac_outbox_trace_context.down.sql": "8ba19c91a4d3e22c68dd7cfc5f625c25774362f073ca96129576d7a7c7f67c54",
@@ -156,6 +158,10 @@
     "secrets-management/20261212110300_create_secret_bindings.up.sql": "bcbc64179fd4b828f1528d324d8d55ed794042f322a0c0c973d210fab721170e",
     "secrets-management/20261212110400_create_secrets_outbox.down.sql": "0485dcd2d5197420a4f4437e70175835ffcff954d08c53396f5409feb81883c3",
     "secrets-management/20261212110400_create_secrets_outbox.up.sql": "2bfa8e73d137588320e0d29fea1e42e1e63b0d43f855d20d6cc8ab40e6560aab",
+    "secrets-management/20261212110500_add_secrets_public_id.down.sql": "e4fc99ea1d7177fad2dfe29e8e0bc5a8c309ddbe769970385054dd985bcd9752",
+    "secrets-management/20261212110500_add_secrets_public_id.up.sql": "bcd2106e4f7fcdcb736cb18b9c1117f0c4095281ff41a02070e90d0146c50ec6",
+    "secrets-management/20261212120000_create_database_roles_and_leases.down.sql": "cdf21490552e64437a972ab7af65ae4a1d87605e79373d1c8dad1a37e96121fb",
+    "secrets-management/20261212120000_create_database_roles_and_leases.up.sql": "1ab98e7b93812d3b7f712394363c680cc8bd2586410a39a32bc5a4ed73d7500d",
     "self-service-provisioning/20261127163000_create-self-service-provisioning-schema.down.sql": "9a0d0e34980ea2d236fe2aaad089c9b8fb841b7d4629909bd130fbd151dd30bd",
     "self-service-provisioning/20261127163000_create-self-service-provisioning-schema.up.sql": "fa735ed41c62db40e333e32e1dcf2506e5b93a881c9e51cd481affa61ee2e079",
     "self-service-provisioning/20261127164000_harden-self-service-provisioning-contract.down.sql": "874ee654850c902c001caf8a0ae4f3706ded4bd52aa72490ec37c9e4dd15207e",

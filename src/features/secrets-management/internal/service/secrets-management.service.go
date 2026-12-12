@@ -15,7 +15,6 @@ import (
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
@@ -23,6 +22,7 @@ type Deps struct {
 	Repo      ports.Repository
 	Keys      ports.KeyWrap
 	Publisher ports.EventPublisher
+	Databases ports.DatabaseProvisioner
 	Runtime   contracts.Runtime
 	Config    contracts.Config
 }
@@ -31,16 +31,20 @@ type SecretsService struct {
 	repo      ports.Repository
 	keys      ports.KeyWrap
 	publisher ports.EventPublisher
+	databases ports.DatabaseProvisioner
 	rt        contracts.Runtime
 	cfg       contracts.Config
 }
 
 func NewSecretsService(d Deps) *SecretsService {
-	return &SecretsService{repo: d.Repo, keys: d.Keys, publisher: d.Publisher, rt: d.Runtime, cfg: d.Config.WithDefaults()}
+	return &SecretsService{repo: d.Repo, keys: d.Keys, publisher: d.Publisher, databases: d.Databases, rt: d.Runtime, cfg: d.Config.WithDefaults()}
 }
 
 func (s *SecretsService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
-	return contracts.ToPortError(observability.WithSpan(ctx, contracts.SpanServicePrefix+op, fn))
+	return contracts.ToPortError(instrument.HelperSpan(ctx, contracts.SpanServicePrefix+op, func(ctx context.Context) error {
+		err := fn(ctx)
+		return instrument.Originate(contracts.ErrorType(err), err)
+	}))
 }
 
 type auditRecord struct {

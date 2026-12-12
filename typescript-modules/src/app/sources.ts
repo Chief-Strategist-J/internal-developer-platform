@@ -11,6 +11,7 @@ export const FEATURE_SOURCES: Readonly<Record<string, readonly DataSource[]>> = 
   "infrastructure-as-code": [s("Modules", "/api/v1/iac/modules"), s("Runs", "/api/v1/iac/runs"), s("Resources", "/api/v1/iac/resources"), s("Cost", "/api/v1/iac/cost"), s("Savings", "/api/v1/iac/savings")],
   "self-service-provisioning": [s("Clusters", "/api/v1/clusters")],
   "deployment-strategies": [s("Rollouts", "/api/v1/deployment-strategies/rollouts")],
+  "source-control-integration": [s("Providers", "/api/v1/source-control/providers"), s("Connections", "/api/v1/source-control/connections"), s("Repositories", "/api/v1/source-control/repositories")],
   "service-catalog": [s("Services", "/api/v1/services")],
   "cost-allocation": [s("Your published statement lines", "/api/v1/cost-allocation/runs")],
   "disaster-recovery": [s("Recovery plans", "/api/v1/dr/plans")],
@@ -19,5 +20,7 @@ export const FEATURE_SOURCES: Readonly<Record<string, readonly DataSource[]>> = 
   "role-based-access-control": [s("You", "/api/v1/auth/me"), s("Temporary grants", "/api/v1/auth/jit/grants")],
   "identity-integration": [s("Providers", "/api/v1/identity/providers"), s("Issuers", "/api/v1/identity/issuers"), s("Sessions", "/api/v1/identity/sessions"), s("Audit log", "/api/v1/identity/audit-logs")],
   "platform-regime": [s("Active regime", "/api/v1/regimes/active")],
+  "platform-audit-trail": [s("Audit events", "/api/v1/audit/events")],
+  "slo-management": [s("SLOs", "/api/v1/slo-management/slos"), s("Scorecards", "/api/v1/slo-management/scorecards")],
   "health-checks": [s("Liveness", "/healthz"), s("Readiness", "/readyz")]
 };

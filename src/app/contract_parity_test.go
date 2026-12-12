@@ -2,14 +2,15 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: OPENAPI, ARAZZO & PROBLEM CATALOG PARITY TEST
 
 1. Purpose:
-   - Enforces contract-parity invariants (API-INV-01, AP-31, AP-91, AG-01, AG-08):
-     * Unified OpenAPI v1.yaml and all 16 per-feature OpenAPI v1 specs validate cleanly.
-     * Every 4xx/5xx error response uses application/problem+json and ProblemDetails schema.
-     * Every operation carries operationId, summary, and description.
-     * Problem types in problem-types.yaml align with runtime ApplicationError catalog entries.
-     * Arazzo workflow files under contracts/openapi/<feature>/v1/workflows/ parse cleanly.
+  - Enforces contract-parity invariants (API-INV-01, AP-31, AP-91, AG-01, AG-08):
+  - Unified OpenAPI v1.yaml and all 16 per-feature OpenAPI v1 specs validate cleanly.
+  - Every 4xx/5xx error response uses application/problem+json and ProblemDetails schema.
+  - Every operation carries operationId, summary, and description.
+  - Problem types in problem-types.yaml align with runtime ApplicationError catalog entries.
+  - Arazzo workflow files under contracts/openapi/<feature>/v1/workflows/ parse cleanly.
+
 2. Invariants:
-   - Every function <= 30 lines and <= 5 parameters; zero inline comments inside function bodies (C-01).
+  - Every function <= 30 lines and <= 5 parameters; zero inline comments inside function bodies (C-01).
 */
 package app
 
@@ -38,7 +39,7 @@ type openAPIOperation struct {
 }
 
 type openAPIDoc struct {
-	OpenAPI    string                         `yaml:"openapi"`
+	OpenAPI    string                                 `yaml:"openapi"`
 	Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
 	Components struct {
 		Schemas map[string]yaml.Node `yaml:"schemas"`
@@ -49,10 +50,10 @@ func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	root := filepath.Join("..", "..")
 	validateOpenAPIFile(t, filepath.Join(root, "contracts", "openapi", "v1.yaml"))
 	features := []string{
-		"automated-rollback", "autoscaling", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
+		"automated-rollback", "autoscaling", "centralized-observability", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
 		"disaster-recovery", "environment-management", "gitops-reconciliation", "health-checks",
-		"identity-integration", "image-security", "kubernetes-workload-provisioning", "platform-regime",
-		"policy-as-code", "role-based-access-control", "self-service-provisioning", "service-catalog",
+		"identity-integration", "image-security", "incident-management", "kubernetes-workload-provisioning", "platform-audit-trail", "platform-regime",
+		"policy-as-code", "role-based-access-control", "secrets-management", "self-service-provisioning", "service-catalog",
 		"slo-management",
 	}
 	for _, feat := range features {

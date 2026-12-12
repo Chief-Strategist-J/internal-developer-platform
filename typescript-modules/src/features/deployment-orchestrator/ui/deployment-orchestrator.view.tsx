@@ -68,24 +68,28 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token }
             <Badge variant="light">{word(state.activeRun.status)}</Badge>
           </Group>
           {state.activeRun.endpoint_url && <Anchor size="sm" href={state.activeRun.endpoint_url} target="_blank" rel="noreferrer">{state.activeRun.endpoint_url}</Anchor>}
-          <Table>
-            <Table.Thead><Table.Tr><Table.Th>Stage</Table.Th><Table.Th>Status</Table.Th><Table.Th>Time (ms)</Table.Th><Table.Th>Message</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {state.activeRun.stages.map((s, idx) => <Table.Tr key={idx}><Table.Td>{s.stage}</Table.Td><Table.Td>{s.status}</Table.Td><Table.Td>{s.duration_ms}</Table.Td><Table.Td>{s.message}</Table.Td></Table.Tr>)}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table>
+              <Table.Thead><Table.Tr><Table.Th>Stage</Table.Th><Table.Th>Status</Table.Th><Table.Th>Time (ms)</Table.Th><Table.Th>Message</Table.Th></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {state.activeRun.stages.map((s, idx) => <Table.Tr key={idx}><Table.Td>{s.stage}</Table.Td><Table.Td>{s.status}</Table.Td><Table.Td>{s.duration_ms}</Table.Td><Table.Td>{s.message}</Table.Td></Table.Tr>)}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Paper>
       )}
 
       {state.runs.length > 0 && (
         <Paper withBorder p="md">
           <Title order={5} mb="xs">Recent runs ({state.runs.length})</Title>
-          <Table>
-            <Table.Thead><Table.Tr><Table.Th>Service</Table.Th><Table.Th>Environment</Table.Th><Table.Th>Status</Table.Th><Table.Th>Run</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {state.runs.map((run) => <Table.Tr key={run.id}><Table.Td>{run.service_name}</Table.Td><Table.Td>{run.environment}</Table.Td><Table.Td>{run.status}</Table.Td><Table.Td>{run.id}</Table.Td></Table.Tr>)}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table>
+              <Table.Thead><Table.Tr><Table.Th>Service</Table.Th><Table.Th>Environment</Table.Th><Table.Th>Status</Table.Th><Table.Th>Run</Table.Th></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {state.runs.map((run) => <Table.Tr key={run.id}><Table.Td>{run.service_name}</Table.Td><Table.Td>{run.environment}</Table.Td><Table.Td>{run.status}</Table.Td><Table.Td>{run.id}</Table.Td></Table.Tr>)}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Paper>
       )}
     </Stack>

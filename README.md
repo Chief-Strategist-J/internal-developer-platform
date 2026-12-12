@@ -76,9 +76,7 @@ flowchart TD
     subgraph L4["Layer 4: Day-2, Observability & Governance"]
         auto["autoscaling [DONE]"]
         cost["cost-allocation [DONE]"]
-        logs["centralized-logs [PENDING]"]
-        metrics["centralized-metrics [PENDING]"]
-        trace["distributed-tracing [PENDING]"]
+        obs["centralized-observability [PENDING]"]
         slo["slo-management [PENDING]"]
         inc["incident-management [PENDING]"]
         audit["platform-audit-trail [PENDING]"]
@@ -98,7 +96,7 @@ flowchart TD
     classDef partial fill:#1e3a8a,stroke:#60a5fa,color:#eff6ff
     class Portal,Orch,rbac,regime,id_int,imgsec,pac,dr,hc,k8s,ssp,kwp,gitops,depstrat,auto,cost done
     class envm,arb partial
-    class tmpl,sec,iac,logs,metrics,trace,slo,inc,audit pending
+    class tmpl,sec,iac,obs,slo,inc,audit pending
 ```
 
 ---
@@ -144,7 +142,7 @@ The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployme
    - Reconciles the Kubernetes `Namespace`, `Deployment`, and `Service` via `LiveKubernetesRolloutAdapter` (`k8s.io/client-go`).
    - Runs governance hooks across `environment-management`, `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, and `deployment-strategies` (`infrastructure-as-code` pending). `automated-rollback` is wired and serves its own API; the orchestrator bridge consumes only its release freeze gate (`CheckReleaseAllowed`), not an automatic abort trigger.
 4. **Day-2 & Observability**:
-   - Evaluates `autoscaling` and `cost-allocation` hooks and records all stage results back to `GET /api/v1/deployments/{id}` and the portal UI (`centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` pending).
+   - Evaluates `autoscaling` and `cost-allocation` hooks and records all stage results back to `GET /api/v1/deployments/{id}` and the portal UI (`centralized-observability`, `slo-management`, `incident-management`, `platform-audit-trail` pending).
 
 ---
 
@@ -156,7 +154,7 @@ The orchestrator persists a `drun_*` record in `deployment_orchestrator.deployme
 | **Auth & Context** | `role-based-access-control`, `platform-regime`, `identity-integration` | — |
 | **Pre-Deploy Gates** | `image-security`, `policy-as-code`, `disaster-recovery`, `health-checks` | `service-templates`, `secrets-management` |
 | **Provision & Rollout** | `environment-management` (PARTIAL), `self-service-provisioning`, `kubernetes-workload-provisioning`, `gitops-reconciliation`, `deployment-strategies`, `automated-rollback` (PARTIAL) | `infrastructure-as-code` |
-| **Day-2 & Observability** | `autoscaling`, `cost-allocation` | `centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`, `platform-audit-trail` |
+| **Day-2 & Observability** | `autoscaling`, `cost-allocation` | `centralized-observability`, `slo-management`, `incident-management`, `platform-audit-trail` |
 
 ### Status of `automated-rollback` and `environment-management` (verified against code, `2026-12-09`)
 
@@ -169,7 +167,7 @@ Full gap lists: [`docs/features/automated-rollback/failure-cases.md`](docs/featu
 
 ### `automated-rollback`
 
-Docs: [business-logic](docs/features/automated-rollback/business-logic.md) · [adr](docs/features/automated-rollback/adr.md) · [diagrams](docs/features/automated-rollback/diagrams.md) · [failure-cases](docs/features/automated-rollback/failure-cases.md) · OpenAPI `src/api/contracts/openapi/automated-rollback/v1/openapi.yaml`
+Docs: [business-logic](docs/features/automated-rollback/overview.md) · [adr](docs/features/automated-rollback/adr.md) · [diagrams](docs/features/automated-rollback/diagrams.md) · [failure-cases](docs/features/automated-rollback/failure-cases.md) · OpenAPI `src/api/contracts/openapi/automated-rollback/v1/openapi.yaml`
 
 | Method | Endpoint | RBAC (resource `infrastructure`) | Purpose |
 |---|---|---|---|
@@ -202,7 +200,7 @@ Needs PostgreSQL and Redis reachable (`DATABASE_URL`, `REDIS_ADDR` have local de
 
 ### `environment-management`
 
-Docs: [business-logic](docs/features/environment-management/business-logic.md) · [adr](docs/features/environment-management/adr.md) · [diagrams](docs/features/environment-management/diagrams.md) · [failure-cases](docs/features/environment-management/failure-cases.md) · OpenAPI `src/api/contracts/openapi/environment-management/v1/openapi.yaml`
+Docs: [business-logic](docs/features/environment-management/overview.md) · [adr](docs/features/environment-management/adr.md) · [diagrams](docs/features/environment-management/diagrams.md) · [failure-cases](docs/features/environment-management/failure-cases.md) · OpenAPI `src/api/contracts/openapi/environment-management/v1/openapi.yaml`
 
 | Area | Endpoints |
 |---|---|

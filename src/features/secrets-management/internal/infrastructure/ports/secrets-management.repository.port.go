@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT STORE PORTS (V.3 role 10, D-03)
 
  1. Role:
-    - SecretStore and EventAppender work inside a tenant unit of work; OutboxRelay works inside a relay unit of work.
+    - SecretStore, LeaseStore and EventAppender work inside a tenant unit of work; OutboxRelay and LeaseDueQueue inside a relay unit of work.
  2. Invariants:
     - Every method fails outside a unit of work, so a state change and its audit event commit together (DM-102).
     - Zero inline comments below this header.
@@ -26,6 +26,7 @@ type SecretStore interface {
 	ActiveTenantKey(ctx context.Context, tenantID string) (contracts.TenantKey, error)
 	InsertSecret(ctx context.Context, secret contracts.Secret) error
 	GetSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error)
+	SecretByPublicID(ctx context.Context, tenantID, publicID string) (contracts.Secret, error)
 	LockSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error)
 	UpdateSecret(ctx context.Context, secret contracts.Secret) error
 	ListSecrets(ctx context.Context, q contracts.ListQuery) ([]contracts.Secret, error)
@@ -50,8 +51,24 @@ type EventPublisher interface {
 	Publish(ctx context.Context, ev contracts.OutboxEvent) error
 }
 
+type LeaseStore interface {
+	InsertDatabaseRole(ctx context.Context, role contracts.DatabaseRole) error
+	DatabaseRoleByName(ctx context.Context, tenantID, name string) (contracts.DatabaseRole, error)
+	InsertLease(ctx context.Context, lease contracts.Lease) error
+	LockLease(ctx context.Context, tenantID, publicID string) (contracts.Lease, error)
+	UpdateLease(ctx context.Context, lease contracts.Lease) error
+	ListLeases(ctx context.Context, q contracts.LeaseQuery) ([]contracts.Lease, error)
+	LiveLeasesByConnection(ctx context.Context, tenantID, path string) ([]contracts.Lease, error)
+}
+
+type LeaseDueQueue interface {
+	DueLeases(ctx context.Context, now time.Time, limit int) ([]contracts.LeaseKey, error)
+}
+
 type Repository interface {
 	UnitOfWork
+	LeaseStore
+	LeaseDueQueue
 	SecretStore
 	EventAppender
 	OutboxRelay

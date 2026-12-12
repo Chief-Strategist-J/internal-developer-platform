@@ -26,6 +26,40 @@ routes:
     breakglass_activate: "/api/v1/dr/breakglass:activate"
   autoscaling:
     evaluate_plan: "/api/v1/autoscaling/plans:evaluate"
+  platform_audit_trail:
+    events: "/api/v1/audit/events"
+  secrets_management:
+    secrets: "/api/v1/secrets"
+    put_version: "/api/v1/secrets:put-version"
+    revoke: "/api/v1/secrets:revoke"
+    tenant_key: "/api/v1/secrets/tenant-key"
+    database_roles: "/api/v1/secrets/database-roles"
+    leases: "/api/v1/secrets/leases"
+    lease_renew: "/api/v1/secrets/leases:renew"
+    lease_revoke: "/api/v1/secrets/leases:revoke"
+  source_control:
+    providers: "/api/v1/source-control/providers"
+    detect: "/api/v1/source-control/detect"
+    connections: "/api/v1/source-control/connections"
+    connection: "/api/v1/source-control/connections/{id}"
+    connection_verify: "/api/v1/source-control/connections/{id}/verify"
+    connection_suspend: "/api/v1/source-control/connections/{id}/suspend"
+    connection_resume: "/api/v1/source-control/connections/{id}/resume"
+    repositories: "/api/v1/source-control/repositories"
+    repository: "/api/v1/source-control/repositories/{id}"
+    repository_rotate: "/api/v1/source-control/repositories/{id}/webhook-secret/rotate"
+    ci_bindings: "/api/v1/source-control/repositories/{id}/ci-bindings"
+    ci_binding_runs: "/api/v1/source-control/ci-bindings/{id}/runs"
+    ci_run: "/api/v1/source-control/ci-runs/{id}"
+    webhook: "/api/v1/webhooks/source-control/{provider}/{connectionId}"
+  incident_management:
+    alertmanager_webhook: "/webhooks/alertmanager/v1"
+    incidents: "/api/v1/incidents"
+    acknowledge: "/api/v1/incidents:acknowledge"
+    resolve: "/api/v1/incidents:resolve"
+  centralized_observability:
+    logs: "/api/v1/observability/logs"
+    trace: "/api/v1/observability/traces/{traceId}"
   cost_allocation:
     runs: "/api/v1/cost-allocation/runs"
     run: "/api/v1/cost-allocation/runs/{id}"

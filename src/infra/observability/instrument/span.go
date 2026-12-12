@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OB v4.0 INSTRUMENTATION LIBRARY (OB-03, OB-2
     - Single entry-point for all spans, events, snapshots and error records across the platform.
     - Feature code NEVER imports the tracing SDK directly; every span goes through this package.
     - Captures code.function.name, code.file.path, code.line.number via runtime.Caller at span
-      start so a trace reader can go from a span directly to the source line without opening files.
+    start so a trace reader can go from a span directly to the source line without opening files.
  2. Invariants:
     - Every exported Span/ClientSpan/ServerSpan wrapper calls runtime.Caller(1) to stamp location.
     - recordAtOriginOrFlag records exception + stack once; ancestors only set status + origin_span_id.
@@ -35,8 +35,8 @@ type markedError struct {
 	originSpanID string
 }
 
-func (m *markedError) Error() string  { return m.wrapped.Error() }
-func (m *markedError) Unwrap() error  { return m.wrapped }
+func (m *markedError) Error() string { return m.wrapped.Error() }
+func (m *markedError) Unwrap() error { return m.wrapped }
 
 func repoRelative(abs string) string {
 	const marker = "internal-developer-platform/"
@@ -136,6 +136,14 @@ func markError(err error, spanID string) error {
 }
 
 func errorType(err error) string {
+	var origin *OriginError
+	if asOriginError(err, &origin) && origin.Type != "" {
+		return origin.Type
+	}
+	var marked *markedError
+	if isMarked(err, &marked) {
+		err = marked.wrapped
+	}
 	return fmt.Sprintf("%T", err)
 }
 
