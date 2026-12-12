@@ -265,9 +265,18 @@ func (s *SecretsService) RevokeSecret(ctx context.Context, ref contracts.SecretR
 		if ref, err = contracts.NormalizeRef(ref, s.cfg); err != nil {
 			return err
 		}
-		return s.repo.RunTenant(ctx, ref.TenantID, func(ctx context.Context) error {
-			return s.revokeLocked(ctx, ref)
+		var queued []contracts.Lease
+		err = s.repo.RunTenant(ctx, ref.TenantID, func(ctx context.Context) (e error) {
+			if e = s.revokeLocked(ctx, ref); e != nil {
+				return e
+			}
+			queued, e = s.queueLeasesOf(ctx, ref)
+			return e
 		})
+		if err == nil {
+			s.revokeNow(context.WithoutCancel(ctx), queued)
+		}
+		return err
 	})
 }
 

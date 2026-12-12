@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT REST HANDLER (V.3 role 02
  1. Role:
     - Management endpoints: list, create, add a version, revoke, register the tenant key.
  2. Invariants:
-    - No response ever carries a secret value; there is no read-value route.
+    - No response ever carries a stored secret value; there is no read-value route. Only lease issuing returns a generated password.
     - Secrets are addressed by publicId; changes require If-Match with the current version (AP-07).
     - Errors use platform problem codes only; each route has a handler span and a schema span.
     - Tenant and actor come from the verified token, never from the body.
@@ -34,10 +34,13 @@ const (
 	spanPrefix     = contracts.FeatureName + ".api."
 	spanSchema     = contracts.FeatureName + ".schema.from_api"
 	ruleTenantKey  = "SEC-TENANT-KEY"
+	ruleTarget     = "SEC-LEASE-TARGET"
+	ruleGrant      = "SEC-LEASE-GRANT"
 	listFilterName = "secrets"
 )
 
 type SecretsPort interface {
+	LeasesPort
 	RegisterTenantKey(ctx context.Context, cmd contracts.KeyCommand) error
 	CreateSecret(ctx context.Context, cmd contracts.WriteCommand) (contracts.Secret, error)
 	PutVersion(ctx context.Context, cmd contracts.WriteCommand) (contracts.Secret, error)
@@ -152,7 +155,7 @@ func problem(err error) *sharedErrors.ApplicationError {
 	case stderrors.Is(err, contracts.ErrKeyUnavailable):
 		return sharedErrors.NewDownstreamUnavailableError("key management service unavailable")
 	}
-	return sharedErrors.NewInternalError("internal server error")
+	return leaseProblem(err)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) error {

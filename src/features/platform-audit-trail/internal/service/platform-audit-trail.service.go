@@ -193,11 +193,11 @@ func (s *AuditService) PruneOutbox(ctx context.Context, retention contracts.Rete
 	return removed, err
 }
 
-func (s *AuditService) ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+func (s *AuditService) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
 	var out []contracts.AuditEvent
 	err := s.observe(ctx, contracts.OpListByTenant, func(ctx context.Context) error {
 		var listErr error
-		out, listErr = s.store.ListByTenant(ctx, tenantID, limit)
+		out, listErr = s.store.ListByTenant(ctx, tenantID, afterID, limit)
 		return portErr(listErr)
 	})
 	return out, err

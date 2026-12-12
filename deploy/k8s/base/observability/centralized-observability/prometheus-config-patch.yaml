@@ -1,0 +1,113 @@
+# Replaces prometheus.yml: the three existing jobs plus annotation pod discovery and node metrics.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      scrape_timeout: 10s
+      evaluation_interval: 30s
+    rule_files:
+      - "/etc/prometheus/rules/*.yaml"
+    scrape_configs:
+      - job_name: "prometheus"
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: "otel-collector"
+        static_configs:
+          - targets: ["otel-collector:8889"]
+        sample_limit: 50000
+        label_limit: 64
+        label_value_length_limit: 1024
+        body_size_limit: 10MB
+        metric_relabel_configs:
+          - action: labeldrop
+            regex: user_id|request_id|ip_address|email
+      - job_name: "platform-api"
+        static_configs:
+          - targets: ["platform-api.dev.svc:9090"]
+        sample_limit: 10000
+        label_limit: 64
+        label_value_length_limit: 1024
+        body_size_limit: 10MB
+        metric_relabel_configs:
+          - action: labeldrop
+            regex: user_id|request_id|ip_address|email
+      - job_name: "kubernetes-pods"
+        follow_redirects: false
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            regex: (.+)
+            target_label: __metrics_path__
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: service
+        sample_limit: 10000
+        label_limit: 64
+        label_value_length_limit: 1024
+        body_size_limit: 10MB
+        metric_relabel_configs:
+          - action: labeldrop
+            regex: user_id|request_id|ip_address|email
+      - job_name: "kubernetes-nodes"
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+        sample_limit: 50000
+        label_limit: 64
+        label_value_length_limit: 1024
+        body_size_limit: 10MB
+        metric_relabel_configs:
+          - action: labeldrop
+            regex: user_id|request_id|ip_address|email
+      - job_name: "kubernetes-cadvisor"
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+        sample_limit: 50000
+        label_limit: 64
+        label_value_length_limit: 1024
+        body_size_limit: 10MB
+        metric_relabel_configs:
+          - action: labeldrop
+            regex: user_id|request_id|ip_address|email

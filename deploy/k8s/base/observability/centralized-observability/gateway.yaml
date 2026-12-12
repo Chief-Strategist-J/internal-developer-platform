@@ -1,0 +1,68 @@
+# Merged over the existing gateway config. OTLP sent straight to the gateway is redacted too.
+# RED and service-graph metrics are computed from every span, before tail sampling drops any.
+# Tail sampling needs every span of a trace on one replica: route by trace ID before scaling out.
+connectors:
+  forward: {}
+  spanmetrics:
+    namespace: traces.spanmetrics
+    # Span names carry raw URL paths, which would be unbounded series.
+    exclude_dimensions: [span.name]
+  servicegraph: {}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  tail_sampling:
+    decision_wait: 30s
+    num_traces: 50000
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: http-5xx
+        type: numeric_attribute
+        numeric_attribute:
+          key: http.status_code
+          min_value: 500
+          max_value: 599
+      - name: http-5xx-semconv
+        type: numeric_attribute
+        numeric_attribute:
+          key: http.response.status_code
+          min_value: 500
+          max_value: 599
+      - name: error-type
+        type: string_attribute
+        string_attribute:
+          key: error.type
+          values: [".+"]
+          enabled_regex_matching: true
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000
+      - name: baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 5
+  batch/traces:
+    send_batch_size: 1000
+    timeout: 5s
+
+service:
+  pipelines:
+    traces:
+      processors: [memory_limiter, transform/redact]
+      exporters: [forward, spanmetrics, servicegraph]
+    traces/sampled:
+      receivers: [forward]
+      processors: [tail_sampling, batch/traces]
+      exporters: [otlp/tempo]
+    metrics/spans:
+      receivers: [spanmetrics, servicegraph]
+      exporters: [prometheus]
+    logs:
+      processors: [memory_limiter, transform/redact, batch]

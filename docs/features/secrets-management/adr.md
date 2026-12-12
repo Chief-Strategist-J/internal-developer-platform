@@ -33,4 +33,5 @@
 | [**ADR-D1**](decisions/ADR-D1-envelope-ciphertext-in-postgres.md) | Envelope ciphertext in Postgres as separate `bytea` columns (resolves `DC-130` tension, clarifies ADR-001 envelope format) | Q1, Q6, `P0-01`, `P0-02` | Accepted | Costly |
 | [**ADR-D2**](decisions/ADR-D2-own-outbox-audit-events.md) | Audit via own outbox event `secrets-management.audit.<verb_past>.v1` and own relay | Q3, `X-09`, `G-08`, `H-85` | Accepted | Reversible |
 | [**ADR-D3**](decisions/ADR-D3-phase-0a-scope.md) | Phase 0a: static secrets and kill-switch; dynamic secrets and leases are Phase 1 | Q7, Q12 | Accepted | Reversible |
+| [**ADR-D5**](decisions/ADR-D5-phase-1-dynamic-leases.md) | Phase 1: dynamic Postgres credentials, leases, sweeper | `Case 03`, `SEC-KILL-01`, `P0-01` | Accepted | Costly |
 | [**ADR-D4**](decisions/ADR-D4-tenant-guc-name.md) | Tenant GUC `app.current_tenant_id` varchar; open against `DC-73` | Q13, `DC-73` | Accepted, cross-feature item open | Costly |

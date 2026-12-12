@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "secrets-management.audit.database_role_created.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actor",
+    "outcome"
+  ],
+  "properties": {
+    "actor": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "username": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    }
+  }
+}

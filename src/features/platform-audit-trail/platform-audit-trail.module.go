@@ -11,8 +11,10 @@ package platformaudittrail
 
 import (
 	"database/sql"
+	"net/http"
 	"time"
 
+	restv1 "internal-developer-platform/src/features/platform-audit-trail/internal/api/rest/v1"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/adapters"
@@ -20,18 +22,21 @@ import (
 	"internal-developer-platform/src/features/platform-audit-trail/internal/service"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 const hoursPerDay = 24
 
 type ModuleDeps struct {
-	DB     *sql.DB
-	Config config.PlatformAuditTrailConfig
+	DB             *sql.DB
+	Config         config.PlatformAuditTrailConfig
+	RBACMiddleware *middleware.RBACMiddleware
 }
 
 type PlatformAuditTrailModule struct {
 	recorder   Recorder
+	router     *restv1.AuditRouter
 	lifecycles []kernel.Lifecycle
 }
 
@@ -44,7 +49,8 @@ func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
 	retention := time.Duration(c.OutboxRetentionDays) * hoursPerDay * time.Hour
 	relay := lifecycle.NewOutboxRelayLifecycle(svc, relayInterval(c), relayBatchSize(c), retention)
 	relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
-	return &PlatformAuditTrailModule{recorder: svc, lifecycles: []kernel.Lifecycle{relay}}
+	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware)
+	return &PlatformAuditTrailModule{recorder: svc, router: router, lifecycles: []kernel.Lifecycle{relay}}
 }
 
 func relayInterval(c config.PlatformAuditTrailConfig) time.Duration {
@@ -63,7 +69,9 @@ func relayBatchSize(c config.PlatformAuditTrailConfig) int {
 
 func (m *PlatformAuditTrailModule) Name() string { return "platform-audit-trail" }
 
-func (m *PlatformAuditTrailModule) Routes() []kernel.Route { return nil }
+func (m *PlatformAuditTrailModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
+
+func (m *PlatformAuditTrailModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *PlatformAuditTrailModule) EventHandlers() []kernel.EventHandler { return nil }
 

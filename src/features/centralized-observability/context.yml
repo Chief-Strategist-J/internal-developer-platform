@@ -1,0 +1,83 @@
+feature: centralized-observability
+mode: stateless_hexagonal
+status: in-development
+
+ingress:
+  rest: src/api/contracts/openapi/centralized-observability/v1/openapi.yaml
+
+ports:
+  - name: LogStore
+    adapter: loki
+  - name: TraceStore
+    adapter: tempo
+
+persistence: none   # telemetry is stored by Loki, Tempo and Prometheus
+events: []
+lifecycles: []
+
+telemetry_plane:
+  deploy: deploy/k8s/base/observability/centralized-observability
+
+deviations:
+  - "No database, outbox or memory adapter: the feature only reads external telemetry stores."
+  - "Node collection uses the OpenTelemetry Collector DaemonSet instead of FluentBit/Vector (reuses the deployed image)."
+  - "Pod discovery uses annotations instead of the Prometheus Operator and ServiceMonitor CRDs."
+# Not declared here on purpose: rules register and criticality tier need owner approval (CV-35, CV-53).
+
+entities:
+  - entity: log_query
+    owner_feature: centralized-observability
+    nature: value
+    schema: none
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: log_query
+    fields:
+      - name: tenant_id
+        type: string
+        null: no
+        default: none
+        normalize: trim
+        constraints: [centralized_observability_tenant_required]
+        mutability: immutable
+        data_class: internal
+      - name: trace_id
+        type: string
+        null: yes
+        default: none
+        normalize: lower
+        constraints: [centralized_observability_trace_hex_32]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Log queries always enforce the verified caller tenant and lowercase 32-char hex trace IDs"
+        enforced_by: QueryLogs
+  - entity: trace_view
+    owner_feature: centralized-observability
+    nature: value
+    schema: none
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: trace_view
+    fields:
+      - name: trace_id
+        type: string
+        null: no
+        default: none
+        normalize: lower
+        constraints: [centralized_observability_trace_hex_32]
+        mutability: immutable
+        data_class: internal
+      - name: spans
+        type: Span[]
+        null: no
+        default: none
+        normalize: none
+        constraints: [centralized_observability_tenant_span_isolation]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Trace retrieval filters spans strictly to the verified caller tenant and computes bounded critical-path bottlenecks"
+        enforced_by: OwnSpans

@@ -44,6 +44,8 @@ const (
 	OpRecord               = "record"
 	OpRelayPending         = "relay_pending"
 	OpListByTenant         = "list_by_tenant"
+	MaxListLimit           = 100
+	SpanAPIList            = FeatureName + ".api.list.handler"
 	OpPruneOutbox          = "prune_outbox"
 	SpanServicePrefix      = FeatureName + ".service."
 	SpanRelayEvent         = FeatureName + ".service.relay_event"

@@ -26,7 +26,9 @@ DECLARE
         'svc_deployment_orchestrator',
         'svc_slo_management',
         'svc_platform_audit_trail',
-        'svc_platform_audit_trail_relay'
+        'svc_platform_audit_trail_relay',
+        'svc_incident_management',
+        'svc_incident_management_worker'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP

@@ -1,0 +1,250 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT POSTGRES DATABASE PROVISIONER (V.3 role 11, P0-01, Case 03)
+
+ 1. Role:
+    - Creates, extends and drops ephemeral login roles on a tenant's target Postgres.
+ 2. Invariants:
+    - Only generated usernames are ever altered or dropped. The server receives a SCRAM verifier, never the password.
+    - Grant roles that are privileged, or can become privileged, are refused.
+    - Driver errors are reduced to their SQLSTATE so no connection string or statement can leak.
+    - Objects owned by a dropped role are reassigned to the admin account, not destroyed.
+    - Cleartext sslmode in target DSN is rejected except on loopback addresses.
+    - Zero inline comments below this header.
+*/
+package adapters
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lib/pq"
+
+	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+const (
+	defaultPostgresPort = 5432
+	scramIterations     = 4096
+	scramSaltBytes      = 16
+)
+
+var (
+	generatedUser = regexp.MustCompile(`^` + contracts.UsernamePrefix + `[0-9a-f]{32}$`)
+	dsnOptions    = map[string]bool{"sslmode": true, "connect_timeout": true}
+	weakSSLModes  = map[string]bool{"disable": true, "allow": true, "prefer": true}
+)
+
+type PostgresProvisioner struct {
+	timeout time.Duration
+}
+
+func NewPostgresProvisioner(timeoutSeconds int) *PostgresProvisioner {
+	return &PostgresProvisioner{timeout: contracts.Seconds(timeoutSeconds)}
+}
+
+func parseDSN(dsn contracts.SecretValue) (*url.URL, error) {
+	u, err := url.Parse(string(dsn.Reveal()))
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.Fragment != "" {
+		return nil, contracts.ErrTargetRejected
+	}
+	if password, _ := u.User.Password(); password == "" {
+		return nil, contracts.ErrTargetRejected
+	}
+	for option := range u.Query() {
+		if !dsnOptions[option] {
+			return nil, contracts.ErrTargetRejected
+		}
+	}
+	if ip := net.ParseIP(u.Hostname()); weakSSLModes[u.Query().Get("sslmode")] && (ip == nil || !ip.IsLoopback()) {
+		return nil, contracts.ErrTargetRejected
+	}
+	return u, nil
+}
+
+func (p *PostgresProvisioner) Target(dsn contracts.SecretValue) (contracts.DatabaseTarget, error) {
+	u, err := parseDSN(dsn)
+	if err != nil {
+		return contracts.DatabaseTarget{}, err
+	}
+	target := contracts.DatabaseTarget{Host: u.Hostname(), Port: defaultPostgresPort, Database: strings.TrimPrefix(u.Path, "/")}
+	if u.Port() != "" {
+		if target.Port, err = strconv.Atoi(u.Port()); err != nil {
+			return target, contracts.ErrTargetRejected
+		}
+	}
+	if target.Host == "" || target.Database == "" || strings.Contains(u.Host, ",") {
+		return target, contracts.ErrTargetRejected
+	}
+	return target, nil
+}
+
+func sanitize(err error) error {
+	var de *contracts.DomainError
+	if err == nil || errors.As(err, &de) {
+		return err
+	}
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) {
+		return fmt.Errorf("%w: sqlstate %s", contracts.ErrUpstream, pqErr.Code)
+	}
+	return contracts.ErrUpstream
+}
+
+func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contracts.SecretValue, fn func(context.Context, *sql.DB) error) error {
+	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
+		if _, err := p.Target(dsn); err != nil {
+			return originate(err)
+		}
+		ctx, cancel := context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+		pool, err := sql.Open("postgres", string(dsn.Reveal()))
+		if err != nil {
+			return originate(contracts.ErrUpstream)
+		}
+		defer func() { _ = pool.Close() }()
+		return originate(sanitize(fn(ctx, pool)))
+	})
+}
+
+func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkGrant(ctx context.Context, tx *sql.Tx, role string) error {
+	var exists, privileged bool
+	if err := tx.QueryRowContext(ctx, queries.TargetRoleExists, role).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return contracts.ErrGrantRejected
+	}
+	if err := tx.QueryRowContext(ctx, queries.TargetRolePrivileged, role).Scan(&privileged); err != nil {
+		return err
+	}
+	if privileged {
+		return contracts.ErrGrantRejected
+	}
+	return nil
+}
+
+func scramVerifier(password []byte) (string, error) {
+	salt := make([]byte, scramSaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	salted, err := pbkdf2.Key(sha256.New, string(password), salt, scramIterations, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	mac := func(label string) []byte {
+		h := hmac.New(sha256.New, salted)
+		h.Write([]byte(label))
+		return h.Sum(nil)
+	}
+	stored := sha256.Sum256(mac("Client Key"))
+	encode := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", scramIterations, encode(salt), encode(stored[:]), encode(mac("Server Key"))), nil
+}
+
+func validUntil(t time.Time) string { return pq.QuoteLiteral(t.UTC().Format(time.RFC3339)) }
+
+func createStatement(account ports.DatabaseAccount) (string, error) {
+	verifier, err := scramVerifier(account.Password.Reveal())
+	if err != nil {
+		return "", err
+	}
+	grants := make([]string, 0, len(account.GrantRoles))
+	for _, g := range account.GrantRoles {
+		grants = append(grants, pq.QuoteIdentifier(g))
+	}
+	return fmt.Sprintf(queries.TargetCreateRole, pq.QuoteIdentifier(account.Username), pq.QuoteLiteral(verifier),
+		validUntil(account.ValidUntil), strings.Join(grants, ", ")), nil
+}
+
+func (p *PostgresProvisioner) Create(ctx context.Context, dsn contracts.SecretValue, account ports.DatabaseAccount) error {
+	if !generatedUser.MatchString(account.Username) {
+		return contracts.ErrInvalid
+	}
+	statement, err := createStatement(account)
+	if err != nil {
+		return err
+	}
+	return p.with(ctx, "db.target create_role", dsn, func(ctx context.Context, pool *sql.DB) error {
+		return inTx(ctx, pool, func(tx *sql.Tx) error {
+			for _, g := range account.GrantRoles {
+				if err := checkGrant(ctx, tx, g); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ExecContext(ctx, statement)
+			return err
+		})
+	})
+}
+
+func (p *PostgresProvisioner) Extend(ctx context.Context, dsn contracts.SecretValue, username string, until time.Time) error {
+	if !generatedUser.MatchString(username) {
+		return contracts.ErrInvalid
+	}
+	return p.with(ctx, "db.target extend_role", dsn, func(ctx context.Context, pool *sql.DB) error {
+		_, err := pool.ExecContext(ctx, fmt.Sprintf(queries.TargetExtendRole, pq.QuoteIdentifier(username), validUntil(until)))
+		return err
+	})
+}
+
+func dropRole(ctx context.Context, pool *sql.DB, username string) error {
+	quoted := pq.QuoteIdentifier(username)
+	for _, statement := range []string{queries.TargetAdoptRole, queries.TargetDisableRole} {
+		if _, err := pool.ExecContext(ctx, fmt.Sprintf(statement, quoted)); err != nil {
+			return err
+		}
+	}
+	if _, err := pool.ExecContext(ctx, queries.TargetTerminateSessions, username); err != nil {
+		return err
+	}
+	return inTx(ctx, pool, func(tx *sql.Tx) error {
+		for _, statement := range []string{queries.TargetReassignOwned, queries.TargetDropOwned, queries.TargetDropRole} {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(statement, quoted)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (p *PostgresProvisioner) Revoke(ctx context.Context, dsn contracts.SecretValue, username string) error {
+	if !generatedUser.MatchString(username) {
+		return contracts.ErrInvalid
+	}
+	return p.with(ctx, "db.target drop_role", dsn, func(ctx context.Context, pool *sql.DB) error {
+		var exists bool
+		if err := pool.QueryRowContext(ctx, queries.TargetRoleExists, username).Scan(&exists); err != nil || !exists {
+			return err
+		}
+		return dropRole(ctx, pool, username)
+	})
+}

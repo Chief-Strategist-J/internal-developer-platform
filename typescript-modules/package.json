@@ -8,7 +8,7 @@
     "dev": "next dev -H localhost -p 7007",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/features/automated-rollback/tests/*.ts src/features/service-catalog/tests/*.ts src/features/role-based-access-control/tests/*.ts src/features/secrets-management/tests/*.ts",
+    "test": "tsx --test src/features/*/tests/*.ts",
     "start": "next start -p 7007"
   },
   "dependencies": {

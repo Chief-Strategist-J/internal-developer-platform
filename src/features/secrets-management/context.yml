@@ -35,6 +35,24 @@ events:
     - type: secrets-management.audit.secret_revoked.v1
       visibility: integration
       retention: 7d
+    - type: secrets-management.audit.database_role_created.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.lease_issued.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.lease_renewed.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.lease_revocation_requested.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.lease_revoked.v1
+      visibility: integration
+      retention: 7d
+    - type: secrets-management.audit.lease_orphaned.v1
+      visibility: integration
+      retention: 7d
   consumes: []
 
 projections: []
@@ -46,7 +64,19 @@ tunables:
   relay_interval: 5s
   relay_batch_size: 100
   outbox_retention_days: 7
-  source: "max_secret_bytes: decision docs/features/secrets-management/business-logic.md tier 1; others provisional, owner confirmation pending; defaults live in internal/contracts types"
+  default_lease_ttl: 3600s
+  max_lease_ttl: 86400s
+  min_lease_ttl: 60s
+  issue_timeout: 60s
+  upstream_timeout: 10s
+  sweep_interval: 30s
+  sweep_batch_size: 50
+  max_revoke_attempts: 10
+  revoke_backoff: 5s
+  max_revoke_backoff: 300s
+  max_grant_roles: 10
+  allowed_database_hosts: []
+  source: "max_secret_bytes: decision docs/features/secrets-management/business-logic.md tier 1; others provisional, owner confirmation pending (default and max lease TTL follow business-logic.md tiers 2 and 4); defaults live in internal/contracts types"
 
 persistence:
   schema: secrets_management
@@ -68,11 +98,16 @@ ports:
     adapters: [postgres, memory]
   - name: keywrap
     adapters: [kms]
+  - name: database-provisioner
+    adapters: [postgres]
   - name: event-publisher
     adapters: []
 
 lifecycles:
   - name: outbox-relay
+    roles: [worker]
+    lease: true
+  - name: lease-sweeper
     roles: [worker]
     lease: true
 
@@ -85,7 +120,7 @@ deviations:
     note: "Tenant GUC app.current_tenant_id varchar (decisions/ADR-D4-tenant-guc-name.md)"
 waivers: []
 
-integrations: [secrets-management-postgres, secrets-management-gcp-kms]
+integrations: [secrets-management-postgres, secrets-management-gcp-kms, secrets-management-target-postgres]
 
 entities:
   - entity: tenant_keys
@@ -517,3 +552,277 @@ entities:
         enforced_by: secrets_outbox_guard_update
       - text: "Only published rows can be pruned"
         enforced_by: secrets_outbox_guard_delete
+  - entity: database_roles
+    owner_feature: secrets-management
+    criticality: critical
+    nature: reference
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: database_roles
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_pk, database_roles_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_pk, database_roles_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [database_roles_tenant_name_uk, database_roles_name_ck]
+        mutability: immutable
+        data_class: internal
+      - name: engine
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_engine_ck]
+        mutability: immutable
+        data_class: internal
+      - name: connection_path
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [database_roles_secret_fk]
+        mutability: immutable
+        data_class: internal
+      - name: grant_roles
+        type: text[]
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_grants_ck]
+        mutability: immutable
+        data_class: internal
+      - name: default_ttl_seconds
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_ttl_ck]
+        mutability: immutable
+        data_class: internal
+      - name: max_ttl_seconds
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [database_roles_ttl_ck]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "One definition per name and tenant"
+        enforced_by: database_roles_tenant_name_uk
+      - text: "Definitions are never deleted"
+        enforced_by: database_roles_no_delete
+  - entity: leases
+    owner_feature: secrets-management
+    criticality: critical
+    nature: ledger
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: leases
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_pk, leases_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_pk, leases_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: role_name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_role_fk]
+        mutability: immutable
+        data_class: internal
+      - name: connection_path
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_guard_update]
+        mutability: immutable
+        data_class: internal
+      - name: username
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_username_uk, leases_username_ck]
+        mutability: immutable
+        data_class: internal
+      - name: target
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_guard_update]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_state_ck, leases_guard_update]
+        mutability: mutable
+        data_class: internal
+      - name: reason
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: request_key
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_request_uk]
+        mutability: immutable
+        data_class: internal
+      - name: issued_by
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_request_uk]
+        mutability: immutable
+        data_class: internal
+      - name: last_error_code
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_version_ck, leases_guard_update]
+        mutability: mutable
+        data_class: internal
+      - name: attempts
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_version_ck]
+        mutability: mutable
+        data_class: internal
+      - name: ttl_seconds
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [leases_version_ck]
+        mutability: immutable
+        data_class: internal
+      - name: issued_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [leases_expiry_ck]
+        mutability: immutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [leases_expiry_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [leases_expiry_ck]
+        mutability: immutable
+        data_class: internal
+      - name: due_at
+        type: timestamptz
+        null: yes: "nothing pending once revoked or orphaned"
+        default: none
+        normalize: utc
+        constraints: [leases_due_ck]
+        mutability: mutable
+        data_class: internal
+      - name: revoked_at
+        type: timestamptz
+        null: yes: "set only when revoked"
+        default: none
+        normalize: utc
+        constraints: [leases_revoked_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Only forward state transitions and a growing version; identity is immutable"
+        enforced_by: leases_guard_update
+      - text: "Leases are never deleted"
+        enforced_by: leases_no_delete
+      - text: "One lease per tenant, issuer and request key; no password is stored"
+        enforced_by: leases_request_uk
+      - text: "A lease never outlives 24 hours"
+        enforced_by: leases_expiry_ck

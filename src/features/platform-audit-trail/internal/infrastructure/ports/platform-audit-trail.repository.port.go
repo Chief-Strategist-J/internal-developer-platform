@@ -29,7 +29,7 @@ type AuditOutboxPort interface {
 
 type AuditEventStorePort interface {
 	Insert(ctx context.Context, ev contracts.AuditEvent) (bool, error)
-	ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error)
+	ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error)
 }
 
 type UnitOfWork interface {

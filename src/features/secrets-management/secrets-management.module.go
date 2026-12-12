@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT MODULE (V.3 role 15, G-11, X-05)
 
  1. Role:
-    - Assembles adapters, service and the outbox relay lifecycle; returns the kernel.Module surface.
+    - Assembles adapters, service, the outbox relay and the lease sweeper lifecycles; returns the kernel.Module surface.
  2. Invariants:
     - No business logic; lifecycles are returned, never started here (G-11).
     - Without a Publisher no relay runs, so audit events stay unpublished in the outbox instead of being dropped.
@@ -47,6 +47,7 @@ func BuildModule(deps ModuleDeps) *SecretsManagementModule {
 		Repo:      adapters.NewPostgresAdapter(deps.DB),
 		Keys:      adapters.NewKMSKeyWrap(deps.KMS),
 		Publisher: deps.Publisher,
+		Databases: adapters.NewPostgresProvisioner(cfg.UpstreamTimeoutSeconds),
 		Runtime:   contracts.DefaultRuntime(),
 		Config:    cfg,
 	})
@@ -56,6 +57,11 @@ func BuildModule(deps ModuleDeps) *SecretsManagementModule {
 		relay := lifecycle.NewOutboxRelayLifecycle(svc, cfg)
 		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 		module.lifecycles = []kernel.Lifecycle{relay}
+	}
+	if deps.DB != nil {
+		sweeper := lifecycle.NewLeaseSweeperLifecycle(svc, cfg)
+		sweeper.SetExclusive(db.NewExclusive(deps.DB, sweeper.Name()))
+		module.lifecycles = append(module.lifecycles, sweeper)
 	}
 	return module
 }

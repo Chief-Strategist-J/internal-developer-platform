@@ -1,0 +1,62 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT MODULE (V.3 role 15, G-11, X-05)
+
+ 1. Role:
+    - Assembles adapters, service, router and the worker lifecycle.
+ 2. Invariants:
+    - No business logic; lifecycles are returned, never started here (G-11).
+    - Zero inline comments below this header.
+*/
+package incidentmanagement
+
+import (
+	"database/sql"
+	"net/http"
+
+	"internal-developer-platform/src/features/incident-management/internal/api/rest/v1"
+	"internal-developer-platform/src/features/incident-management/internal/contracts"
+	"internal-developer-platform/src/features/incident-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/incident-management/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/incident-management/internal/service"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+type ModuleDeps struct {
+	DB     *sql.DB
+	Config Config
+
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+}
+
+type IncidentManagementModule struct {
+	lifecycles []kernel.Lifecycle
+	router     *restv1.IncidentRouter
+}
+
+func BuildModule(deps ModuleDeps) *IncidentManagementModule {
+	cfg := deps.Config.WithDefaults()
+	svc := service.NewIncidentService(service.Deps{
+		Repo:    adapters.NewPostgresAdapter(deps.DB),
+		Pager:   adapters.NewHTTPPager(cfg, nil),
+		Runtime: contracts.DefaultRuntime(),
+		Config:  cfg,
+	})
+	router := restv1.NewIncidentRouter(restv1.NewIncidentHandler(svc, cfg), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	worker := lifecycle.NewWorkerLifecycle(svc, cfg.WorkerInterval, db.NewExclusive(deps.DB, contracts.FeatureName+".worker"))
+	return &IncidentManagementModule{router: router, lifecycles: []kernel.Lifecycle{worker}}
+}
+
+func (m *IncidentManagementModule) Name() string { return contracts.FeatureName }
+
+func (m *IncidentManagementModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
+
+func (m *IncidentManagementModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
+
+func (m *IncidentManagementModule) EventHandlers() []kernel.EventHandler { return nil }
+
+func (m *IncidentManagementModule) Lifecycles() []kernel.Lifecycle { return m.lifecycles }
+
+func (m *IncidentManagementModule) Provides() []string { return nil }

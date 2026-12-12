@@ -1,5 +1,13 @@
 # Architecture & Operational Diagrams: Secrets Management & Cryptography
 
+## Lease states (Phase 1)
+
+```text
+issuing ──► active ──► revoking ──► revoked
+   │                    ▲    │
+   └────────────────────┘    └──► orphaned ──► revoking
+```
+
 This document details the runtime architecture of application-layer Customer-Managed Encryption Key (CMEK) envelope encryption and declarative PKI certificate lifecycles via `cert-manager.io/v1`.
 
 ---

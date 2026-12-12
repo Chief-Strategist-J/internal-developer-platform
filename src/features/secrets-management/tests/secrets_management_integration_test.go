@@ -66,7 +66,7 @@ func TestP001_PostgresStoresNoPlaintextAndRejectsMutation(t *testing.T) {
 	f := smtNewFixture(t, adapters.NewPostgresAdapter(pool))
 	_, err := f.svc.CreateSecret(context.Background(), f.write("dump/check", smtPlain))
 	smtMust(t, err)
-	for _, table := range []string{"secrets", "secret_versions", "secrets_outbox", "tenant_keys", "secret_bindings"} {
+	for _, table := range []string{"secrets", "secret_versions", "secrets_outbox", "tenant_keys", "secret_bindings", "database_roles", "leases"} {
 		var dump string
 		smtMust(t, pool.QueryRow("SELECT COALESCE(string_agg(r::text, ''), '') FROM secrets_management."+table+" r WHERE tenant_id = $1", f.tenant).Scan(&dump))
 		if strings.Contains(dump, smtPlain) || strings.Contains(dump, "68756e74657232") {

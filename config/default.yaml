@@ -532,3 +532,23 @@ platform_audit_trail:
   hot_retention_days: 90
   request_timeout_seconds: 2 # integrations.yml platform-audit-trail-postgres timeout.request
   enable_platform_audit_trail_store: true # kill switch: false rejects audit writes and pauses the relay (restart to apply)
+
+secrets_management:
+  # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
+  max_secret_bytes: 65536
+  max_path_length: 255
+  max_list_limit: 100
+  relay_interval_seconds: 5
+  relay_batch_size: 100
+  outbox_retention_days: 7
+  default_lease_ttl_seconds: 3600
+  max_lease_ttl_seconds: 86400
+  min_lease_ttl_seconds: 60
+  issue_timeout_seconds: 60
+  upstream_timeout_seconds: 10
+  sweep_interval_seconds: 30
+  sweep_batch_size: 50
+  max_revoke_attempts: 10
+  revoke_backoff_seconds: 5
+  max_revoke_backoff_seconds: 300
+  max_grant_roles: 10

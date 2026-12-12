@@ -1,0 +1,264 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
+import {
+  BackendStatusReport,
+  ImageAdmissionVerdict,
+  ImageSecurityHttpAdapter,
+  PodContainerSlot,
+  RuntimeDigestInventoryEntry,
+  ScanAssessMode,
+  WorkloadExposure
+} from "../adapter/image-security.adapter";
+
+export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+  const api = useMemo(() => new ImageSecurityHttpAdapter(baseUrl), [baseUrl]);
+  const [backends, setBackends] = useState<BackendStatusReport | null>(null);
+  const [inventory, setInventory] = useState<readonly RuntimeDigestInventoryEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState("");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [imageRepo, setImageRepo] = useState("gcr.io/platform/api");
+  const [imageDigest, setImageDigest] = useState("sha256:0000000000000000000000000000000000000000000000000000000000000000");
+  const [namespace, setNamespace] = useState("payments-prod");
+  const [exposure, setExposure] = useState<WorkloadExposure>("INTERNAL_ONLY");
+  const [assessMode, setAssessMode] = useState<ScanAssessMode>("default");
+  const [verdict, setVerdict] = useState<ImageAdmissionVerdict | null>(null);
+
+  const [waiverDigest, setWaiverDigest] = useState("");
+  const [waiverCve, setWaiverCve] = useState("CVE-2025-0001");
+  const [waiverApprover, setWaiverApprover] = useState("sec-lead");
+  const [waiverReason, setWaiverReason] = useState("");
+  const [waiverControls, setWaiverControls] = useState("NetworkPolicy egress deny + non-root");
+
+  const [invCluster, setInvCluster] = useState("prod-us-1");
+  const [invWorkload, setInvWorkload] = useState("checkout-api");
+  const [invSlot, setInvSlot] = useState<PodContainerSlot>("CONTAINER");
+  const [digestFilter, setDigestFilter] = useState("");
+
+  const load = useCallback(async (cursor = "") => {
+    if (!token) {
+      setBackends(null);
+      setInventory([]);
+      setNextCursor("");
+      return;
+    }
+    const [bRes, iRes] = await Promise.all([
+      api.getBackends(token),
+      api.listInventory(token, "", cursor)
+    ]);
+    if (bRes.success) setBackends(bRes.data);
+    if (iRes.success) {
+      setInventory((current) => (cursor ? [...current, ...iRes.data.items] : iRes.data.items));
+      setNextCursor(iRes.data.nextCursor);
+    } else {
+      setNotice({ ok: false, text: iRes.error.message });
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleAssess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.assessScan(token, {
+      imageRepository: imageRepo,
+      imageDigest,
+      namespace,
+      exposure,
+      vulnerabilities: []
+    }, assessMode);
+    setBusy(false);
+    if (!res.success) {
+      setVerdict(null);
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setVerdict(res.data);
+    setNotice({ ok: true, text: `Scan verdict: ${res.data.scanStatus}` });
+  };
+
+  const handleWaiver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.createWaiver(token, waiverDigest, {
+      exceptionId: `waiv_${crypto.randomUUID()}`,
+      cveId: waiverCve,
+      approvedBy: waiverApprover,
+      reason: waiverReason,
+      compensatingControls: waiverControls,
+      expiresAt: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()
+    });
+    setBusy(false);
+    setNotice(res.success ? { ok: true, text: "Security waiver created." } : { ok: false, text: res.error.message });
+    if (res.success) setWaiverReason("");
+  };
+
+  const handleRecordInventory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.recordInventory(token, {
+      tenantId: "",
+      clusterId: invCluster,
+      namespace,
+      workloadName: invWorkload,
+      slot: invSlot,
+      imageDigest
+    });
+    setBusy(false);
+    setNotice(res.success ? { ok: true, text: "Runtime digest recorded." } : { ok: false, text: res.error.message });
+    if (res.success) await load();
+  };
+
+  const handleQuarantine = async (digest: string) => {
+    setBusy(true);
+    const res = await api.quarantineDigest(token, {
+      imageDigest: digest,
+      reason: "Quarantined from console",
+      playbookRef: "PB-IMG-01",
+      revokedBy: "security-operator"
+    });
+    setBusy(false);
+    setNotice(res.success
+      ? { ok: true, text: `Quarantined ${digest} (${res.data.affectedWorkloads.length} workloads affected).` }
+      : { ok: false, text: res.error.message });
+    if (res.success) await load();
+  };
+
+  const handleLookupDigest = async () => {
+    if (!digestFilter.trim()) {
+      await load();
+      return;
+    }
+    setBusy(true);
+    const res = await api.findWorkloadsByDigest(token, digestFilter.trim());
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setInventory(res.data.workloads);
+    setNextCursor("");
+  };
+
+  const handleRescan = async () => {
+    setBusy(true);
+    const res = await api.triggerRescan(token);
+    setBusy(false);
+    setNotice(res.success ? { ok: true, text: `Triggered stale rescan (${res.data.rescannedCount} rescanned).` } : { ok: false, text: res.error.message });
+    if (res.success) await load();
+  };
+
+  if (!token) return <Alert title="Sign in to manage image security"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+
+  return (
+    <Stack>
+      {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+
+      <Group justify="space-between">
+        <Group gap="xs">
+          <Text fw={700}>Scanner backends</Text>
+          {backends && (
+            <>
+              <Badge variant="dot" color="blue">Mode: {backends.activeMode}</Badge>
+              <Badge variant="light" color={backends.selfHostedConfigured ? "green" : "gray"}>Self-hosted: {backends.selfHostedConfigured ? "Ready" : "Off"}</Badge>
+              <Badge variant="light" color={backends.cloudGcpConfigured ? "green" : "gray"}>Cloud GCP: {backends.cloudGcpConfigured ? "Ready" : "Off"}</Badge>
+            </>
+          )}
+        </Group>
+        <Group gap="xs">
+          <Button variant="default" size="xs" loading={busy} onClick={() => void handleRescan()}>Trigger stale rescan</Button>
+          <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
+        </Group>
+      </Group>
+
+      <Fieldset legend="Assess image admission">
+        <form onSubmit={(e) => void handleAssess(e)}>
+          <Stack gap="sm">
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              <TextInput label="Image repository" required value={imageRepo} onChange={(e) => setImageRepo(e.currentTarget.value)} />
+              <TextInput label="Image digest" required value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
+            </SimpleGrid>
+            <SimpleGrid cols={{ base: 1, sm: 3 }}>
+              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <Select label="Exposure" data={["INTERNAL_ONLY", "INTERNET_FACING", "PRIVILEGED"]} value={exposure} onChange={(v) => setExposure((v as WorkloadExposure) ?? "INTERNAL_ONLY")} />
+              <Select label="Scanner mode" data={[{ value: "default", label: "Default" }, { value: "self-hosted", label: "Self-hosted" }, { value: "cloud-gcp", label: "Cloud GCP" }]} value={assessMode} onChange={(v) => setAssessMode((v as ScanAssessMode) ?? "default")} />
+            </SimpleGrid>
+            <Group justify="end">
+              <Button type="submit" loading={busy}>Assess image</Button>
+            </Group>
+          </Stack>
+        </form>
+        {verdict && (
+          <Alert mt="sm" color={verdict.admitted ? "green" : "red"} title={`Verdict: ${verdict.scanStatus}`}>
+            <Text size="sm">Admitted: {verdict.admitted ? "Yes" : "No"} · Critical CVEs: {verdict.criticalCveCount} · High CVEs: {verdict.highCveCount} · Secrets: {verdict.secretsCount} · SBOM: {verdict.hasValidSbom ? "Valid" : "Missing"}</Text>
+            {verdict.blockReason && <Text size="sm" fw={600}>{verdict.blockReason}</Text>}
+          </Alert>
+        )}
+      </Fieldset>
+
+      <Fieldset legend="Runtime digest inventory">
+        <Stack gap="sm">
+          <Group align="end">
+            <TextInput label="Filter by digest" placeholder="sha256:..." flex={1} value={digestFilter} onChange={(e) => setDigestFilter(e.currentTarget.value)} />
+            <Button variant="default" onClick={() => void handleLookupDigest()}>Search digest</Button>
+          </Group>
+          <Table striped>
+            <Table.Thead>
+              <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Cluster</Table.Th><Table.Th>Slot</Table.Th><Table.Th>Digest</Table.Th><Table.Th>Scanned</Table.Th><Table.Th /></Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {inventory.map((entry) => (
+                <Table.Tr key={entry.id}>
+                  <Table.Td>{entry.workloadName}</Table.Td>
+                  <Table.Td>{entry.namespace}</Table.Td>
+                  <Table.Td>{entry.clusterId}</Table.Td>
+                  <Table.Td><Badge variant="outline">{entry.slot}</Badge></Table.Td>
+                  <Table.Td>{entry.imageDigest.slice(0, 20)}…</Table.Td>
+                  <Table.Td>{new Date(entry.lastScannedAt).toLocaleString()}</Table.Td>
+                  <Table.Td>
+                    <Button size="compact-xs" color="red" variant="light" loading={busy} onClick={() => void handleQuarantine(entry.imageDigest)}>Quarantine</Button>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          {!inventory.length && <Text size="sm" c="dimmed">No runtime image digests recorded yet.</Text>}
+          {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+        </Stack>
+      </Fieldset>
+
+      <SimpleGrid cols={{ base: 1, md: 2 }}>
+        <Fieldset legend="Record runtime inventory entry">
+          <form onSubmit={(e) => void handleRecordInventory(e)}>
+            <Stack gap="xs">
+              <TextInput label="Cluster ID" required value={invCluster} onChange={(e) => setInvCluster(e.currentTarget.value)} />
+              <TextInput label="Workload name" required value={invWorkload} onChange={(e) => setInvWorkload(e.currentTarget.value)} />
+              <Select label="Pod slot" data={["CONTAINER", "INIT_CONTAINER", "NATIVE_SIDECAR", "IMAGE_VOLUME", "EPHEMERAL_DEBUG"]} value={invSlot} onChange={(v) => setInvSlot((v as PodContainerSlot) ?? "CONTAINER")} />
+              <Group justify="end"><Button type="submit" variant="default" loading={busy}>Record entry</Button></Group>
+            </Stack>
+          </form>
+        </Fieldset>
+
+        <Fieldset legend="Create CVE waiver">
+          <form onSubmit={(e) => void handleWaiver(e)}>
+            <Stack gap="xs">
+              <TextInput label="Image digest" placeholder="sha256:..." required value={waiverDigest} onChange={(e) => setWaiverDigest(e.currentTarget.value)} />
+              <SimpleGrid cols={2}>
+                <TextInput label="CVE ID" required value={waiverCve} onChange={(e) => setWaiverCve(e.currentTarget.value)} />
+                <TextInput label="Approved by" required value={waiverApprover} onChange={(e) => setWaiverApprover(e.currentTarget.value)} />
+              </SimpleGrid>
+              <TextInput label="Reason" required value={waiverReason} onChange={(e) => setWaiverReason(e.currentTarget.value)} />
+              <TextInput label="Compensating controls" required value={waiverControls} onChange={(e) => setWaiverControls(e.currentTarget.value)} />
+              <Group justify="end"><Button type="submit" loading={busy}>Create waiver</Button></Group>
+            </Stack>
+          </form>
+        </Fieldset>
+      </SimpleGrid>
+    </Stack>
+  );
+}

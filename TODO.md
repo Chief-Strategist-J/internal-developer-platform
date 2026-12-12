@@ -83,7 +83,7 @@ Every WP has an **AC**. Not done until demonstrated.
 - [ ] Policies in audit mode first, then enforce with exemptions process
 - [ ] **AC:** leaked-secret game day: rotate, find blast radius from audit logs in < 1 h
 
-### WP-9 Observability + SLOs + incidents (`centralized-logs`, `centralized-metrics`, `distributed-tracing`, `slo-management`, `incident-management`)
+### WP-9 Observability + SLOs + incidents (`centralized-observability`, `slo-management`, `incident-management`)
 - [ ] OpenTelemetry collector pipeline; sampling strategy (head vs tail); metric cardinality budgets; log retention tiers
 - [ ] SLO as code (OpenSLO/Sloth); multi-window multi-burn-rate alerts (e.g. 2% budget/1h and 5%/6h); alert on symptoms not causes
 - [ ] Incident process: severity matrix, IC role, comms template, timeline, blameless postmortem template with action-item tracking

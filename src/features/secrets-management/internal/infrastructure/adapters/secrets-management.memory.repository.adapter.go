@@ -34,6 +34,8 @@ type memoryState struct {
 	versions map[string]contracts.SecretVersion
 	bindings map[string]contracts.Binding
 	outbox   map[string]memoryEvent
+	roles    map[string]contracts.DatabaseRole
+	leases   map[string]contracts.Lease
 }
 
 type memoryTx struct {
@@ -54,11 +56,16 @@ func NewMemoryAdapter() *MemoryAdapter {
 		versions: map[string]contracts.SecretVersion{},
 		bindings: map[string]contracts.Binding{},
 		outbox:   map[string]memoryEvent{},
+		roles:    map[string]contracts.DatabaseRole{},
+		leases:   map[string]contracts.Lease{},
 	}}
 }
 
 func (s memoryState) clone() memoryState {
-	return memoryState{maps.Clone(s.keys), maps.Clone(s.secrets), maps.Clone(s.versions), maps.Clone(s.bindings), maps.Clone(s.outbox)}
+	return memoryState{
+		maps.Clone(s.keys), maps.Clone(s.secrets), maps.Clone(s.versions), maps.Clone(s.bindings), maps.Clone(s.outbox),
+		maps.Clone(s.roles), maps.Clone(s.leases),
+	}
 }
 
 func (a *MemoryAdapter) run(ctx context.Context, tx *memoryTx, fn func(context.Context) error) error {
