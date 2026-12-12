@@ -36,8 +36,11 @@ type IncidentManagementModule struct {
 	router     *restv1.IncidentRouter
 }
 
-func BuildModule(deps ModuleDeps) *IncidentManagementModule {
+func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 	cfg := deps.Config.WithDefaults()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	svc := service.NewIncidentService(service.Deps{
 		Repo:    adapters.NewPostgresAdapter(deps.DB),
 		Pager:   adapters.NewHTTPPager(cfg, nil),
@@ -46,7 +49,7 @@ func BuildModule(deps ModuleDeps) *IncidentManagementModule {
 	})
 	router := restv1.NewIncidentRouter(restv1.NewIncidentHandler(svc, cfg), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	worker := lifecycle.NewWorkerLifecycle(svc, cfg.WorkerInterval, db.NewExclusive(deps.DB, contracts.FeatureName+".worker"))
-	return &IncidentManagementModule{router: router, lifecycles: []kernel.Lifecycle{worker}}
+	return &IncidentManagementModule{router: router, lifecycles: []kernel.Lifecycle{worker}}, nil
 }
 
 func (m *IncidentManagementModule) Name() string { return contracts.FeatureName }

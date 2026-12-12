@@ -1,39 +1,96 @@
-# Pending work (stopped 2026-12-12, usage limit)
+# Pending work — checkpoint 2026-12-12 (agents stopped on purpose)
 
-Branch `feat/secrets-management-api-local-dev`. PR #200 holds commit `db7aba9` (open).
-Everything below is **uncommitted** and **not confirmed to compile or pass tests**.
+Branch `feat/secrets-management-api-local-dev`, PR #200 (open, `CHANGES_REQUESTED` by CodeRabbit, 40+ inline comments, none from a human).
+This checkpoint was committed **without a build, vet, test or contract run**, on the owner's instruction ("do not build, commit and push all"). Treat every item below as **unverified** unless it says "tested".
 
-## Written, needs verification
-- incident-management Phase 0 (webhook, dedup, PagerDuty/Opsgenie, list/ack/resolve)
-- secrets-management Phase 1 (Postgres dynamic credentials and leases; migrations applied in a scratch DB only)
-- platform-audit-trail `GET /api/v1/audit/events` (closed schema, cursor-not-found, error mapping and OpenAPI parity tests added; Postgres variants skip without DATABASE_URL and have not been run against a DB)
-- `scripts/check/dev-api-smoke.sh` (written by the checking agent, never run against a backend)
+**The pre-commit hook was skipped (`--no-verify`) on the owner's explicit instruction.** The hook ran `go mod verify` (passed) and the contract gate, which **failed with 14 violations** (full list in section 4). The partly written files that cause them are committed as they were left: `src/features/source-control-integration/**` (no `context.yml`), `src/cmd/migrate/**`, `src/cmd/idp/installer_migrate.go`, `src/infra/db/db.migration-runner.go`, `src/features/centralized-observability/centralized-observability.module.go`. Do not push further work on top of this commit without fixing the gate first; CI will fail on it.
 
-The checking agent was stopped mid `go test -race`; it may have edited files without reporting.
+## 0. First thing to do when you resume
 
-## Partly written
-- centralized-observability: Go feature (Loki/Tempo query stores, no Postgres tables), OpenAPI, tests, `deploy/k8s/base/observability/centralized-observability/`.
-  Incomplete and **not wired** into `src/app/compose.go`, config, constants, authz, `endpoints.yaml`, `integrations.yml`.
+1. `git status` / `git log --oneline -5`. Nothing is running: all five fix/feature agents were stopped mid-edit, so **some files may be half written**.
+2. Run **one** build at a time (owner rule): `go build ./... && go vet ./...`. At the last report the build was red: `src/infra/middleware/rbac.middleware.go` used an undefined `requestIDPattern` (the middleware agent was mid-change).
+3. `gofmt -l` on changed files, then `go test -vet=all -race` on the changed packages, then `bash scripts/check/check-all-contracts.sh` (last run: 14 violations, listed in section 4).
+4. `cd typescript-modules && npm run typecheck && npm test`.
+5. Install hooks once: `bash scripts/git-hooks/install.sh` (they were NOT installed when this checkpoint was committed; the pre-push hook runs go test and npm ci/typecheck/test).
+6. Only then continue with section 3.
 
-## Done
-- Merged centralized-logs, centralized-metrics, distributed-tracing into `centralized-observability` (docs, README, TODO, portal `flows.ts`)
-- Removed empty `.gitkeep` scaffold folders
-- `developer-portal` folders are deleted in the tree (not by the agents; confirm before commit)
-- Untracked `typescript-modules/src/features/*` folders: origin unknown, check before commit
+## 1. What is verified (tested at the time) vs not
 
-## Next, in order
-1. `gofmt`, `go vet`, `go test -race`, `bash scripts/check/check-all-contracts.sh`, typescript typecheck and tests
-2. `scripts/run/backend-dev.sh` (needs `SECRETS_ALLOWED_DATABASE_HOSTS=127.0.0.1` for leases), then `secrets-smoke.sh` and `dev-api-smoke.sh`; check rows in Postgres, restart, re-check
-3. Contract review of the three items above (checklists were written for observability only and lived in a temporary folder)
-4. Finish and wire centralized-observability
-5. incident-management Phases 1-3, secrets Phases 2-3 (MySQL/Mongo need drivers), rest of audit trail
+Tested and passing when written:
+- platform-audit-trail `GET /api/v1/audit/events` (closed query schema, no silent limit cap, error mapping 400/500/503/504, cursor-not-found -> 400, OpenAPI rewrite, ADR-007). `go test -race ./src/features/platform-audit-trail/...`: 77 passed. Postgres variants **skip without `DATABASE_URL`**, never run against a real DB. After that run, `KernelRoutes()` was changed to use the RBAC-wrapped handler (**untested**).
+- secrets-management: sslmode rule for tenant admin DSNs (weak modes only on loopback IP literals) with tests; lease tunables exposed in `config/default.yaml` -> `config.go` -> `compose.go` (`secretsConfig`); `.env.example` has `SECRETS_DEV_KMS_KEY`, `SECRETS_ALLOWED_DATABASE_HOSTS`.
+- Measurement-bug fixes (agent reported its packages passing): incident lease/tick bounds and fencing, secrets sweeper tick deadline, startup inequality checks (`Config.Validate()`), revoke jitter, attempts cap 9 from `integration-policy.yml`. `BuildModule` for incident and secrets now returns `(module, error)`.
+- Portal "Dev tools" menu (`typescript-modules/src/shared/ui/dev-tools.tsx`, `src/app/dev-tools/route.ts`, `scripts/run/portal-dev.sh`): `tsc --noEmit` passed; **never opened in a browser**.
 
-## Needs an owner decision
-- Approve a rule register for centralized-observability (agents may not write it)
-- Raw metric retention: docs say both 48h and 15d
-- Confirm defaults: incident dedup 300s, escalation 5m (sev1) / 15m (sev2); lease TTL 1h default, 24h max
+Untested edits made after the last test runs:
+- `src/app/compose.go`: added `s.IncidentModule.RegisterRoutes(mux)` (the incident API and webhook were never mounted before).
+- `context.yml` of incident-management, secrets-management, platform-audit-trail: 18 lines `null: yes: "text"` -> `null: yes # text` (they were invalid YAML; `check-all-contracts.sh` does not parse YAML, so it never noticed).
 
-## Known gaps
-- Post-mortem tracking stores due dates only; no incident audit events; provider-side ack does not stop escalation
-- Any `secrets:write` holder can issue database leases (no workload identity binding)
-- The checker may have left a scratch database or temporary roles on the dev Postgres
+## 2. Contract review (the five reports are in `docs/processes/contract-reviews-2026-12-12/`)
+
+One review per contract, each read in full: `review-<contract>.md` (findings with rule id, file:line, fix) and `rules-<contract>.md` (rule list). Severity labels S1/S2/S3 are the reviewers' own mapping; the contracts define no scale. Each report ends with what it did **not** read; read those sections before trusting a "compliant" claim.
+
+| Contract | Rules | Findings |
+|---|---|---|
+| integration v1.0 | 143 | 3 S1, 24 S2, 9 S3 + 14 source-control design findings |
+| data v2.0 | 157 | 5 S1, 31 S2, 4 S3 |
+| api v2.0 | 155 | 6 S1, 21 S2, 8 S3 |
+| measurement v1.0 | ~149 | 8 S1, 13 S2 |
+| harmonization v1.0 | 68 H + XC/INV/HE | 4 S1 groups, 15 S2, 5 S3 + 14 source-control findings |
+
+Important consequence: the measurement contract (M-R2) does **not** accept "provisional, owner confirmation pending" as a source. Many values in `config/default.yaml`, `integrations.yml` and `context.yml` are labelled that way and therefore still violate the contract. Making a value configurable is not the same as making it compliant; each needs an owner-sourced input or a measured one.
+
+## 3. Work plan (priority order; ids refer to the review files)
+
+A. **Platform middleware security** (agent stopped mid-way; check `src/infra/middleware/**`, `authz`, `api_defaults.go`). api F4, F5, F6, F7, F18, F23, F24, F35:
+   - client headers (`X-Tenant-Id`, `X-Environment`, `X-Change-Freeze`, ...) must never steer authorization; `X-Tenant-Id` is only checked against the principal;
+   - never put authorizer/port error text in problem `detail`;
+   - idempotency must fail closed (no silent Redis/memory fallback; 503 when the store is down; HMAC fingerprint, never raw bodies with secrets);
+   - precedence 401 -> 403 -> 405; map `DeadlineExceeded` -> 504;
+   - cursor HMAC secret has no committed default (`api_defaults.go:29`, `config/default.yaml`);
+   - `KernelRoutes()` of secrets/incident/observability return unguarded handlers.
+B. **Database platform** (agent stopped mid-way; check `database/roles.sql`, `database/config/rls.sql`, `src/infra/db/db.migration-runner.go`, `scripts/migrate/*`, `src/cmd/migrate`, `src/cmd/idp/installer_migrate.go`). data F-04, F-05, F-06, F-07, F-36, DC-173:
+   - split the single `idp_app` login that holds every `svc_*` role; remove `GRANT CREATE` from app roles;
+   - tenant GUC shape (`app.tenant_id`, uuid cast, raise on missing) instead of `app.current_tenant_id` varchar with `missing_ok`;
+   - sanctioned pattern replacing cross-tenant `USING (true)` policies (relay/worker/sweeper);
+   - migration runner: advisory lock, `.check.sql`, `.meta.yaml`, no interpolated filenames, out-of-order refusal;
+   - FORCE RLS on the RBAC tables.
+   The feature agents below were **blocked on the conventions this agent was defining**; its partial output is in the tree and unreviewed.
+C. **incident-management** (largest). integration S1-1 (webhook signature + signed timestamp, I-51 non-waivable), I-143 (unique constraint for dedup), I-150 (fencing on pager calls), I-83 (token rotation), I-85 (outbox + audit events), harmonization H-81 (idempotency key template, ledger), H-40/H-30..32 (retries only in adapter; map to the nine PortError kinds; credential errors never retried), data F-01 (timeline append-only trigger), F-17 (`incident_transition` table), F-10/F-11 (public_id, uuid), F-31/F-32 (erasure/retention), registry entries invalid enums (`class: webhook|saas`, `channel: notify`, `degradation: retry-then-escalate`), kill switch (I-15), missing test tiers (H-78), runbook/exit plan.
+D. **secrets-management**. integration S1-2 (I-152: orphaned revocation needs a manual-resolution item + alert), S1-3 (I-84/I-56: host check by name only; add DNS + private-range check + IP pinning), api F9 (lease issue returns a plaintext password and bypasses idempotency; needs a **waiver or redesign**), F20 (grant-role allowlist per connection secret, separate `leases:issue` permission), data F-08 (forbidden DDL forms), F-02 (leases sweeper policy), H-81, H-40 (revoke re-drive above the retry cap; partly fixed), outbox relay never starts (`compose.go` passes no Publisher), 13 events without schemas, asyncapi not registered, test gaps (service issue/renew/revoke/sweep, rules, RLS, authz matrix, concurrency).
+E. **platform-audit-trail** (REST list done). data F-23 (hash chain/Merkle roots are schema-only: no code writes `chain_seq`, `prev_hash`, `event_hash`, `audit_chain_roots`), F-31 (retention/erasure; plaintext `actor_subject_id`), F-02 (relay `USING (true)`), integration I-141/142 (`occurred_at_ns` integer above 2^53 in `audit.recorded.json`), I-85 (nothing calls `AuditTrailModule.Recorder()`), WORM anchor is memory-only. Issues #195, #196, #197 track parts of this.
+F. **centralized-observability** (agent stopped mid-rewrite; module partly wired through `src/app/compose_observability.go`; check what exists). Remaining per api F2/F13, integration (no registry entries, unauthenticated Loki/Tempo/OTLP hostPort, no NetworkPolicies, tag-only images), measurement V6 (16 MiB cap vs policy 4 MiB; add a test that the configured default equals the policy value), harmonization V-12. `context.yml` rule register still needs owner approval (agents may not write it). Component kustomization must be referenced from `deploy/k8s/base/observability/kustomization.yaml`; validate with `kubectl kustomize` on `base/observability`, `base/apps`, `overlays/dev`.
+G. **source-control-integration** (new feature; docs written, backend and portal frontend **stopped partway**). Design docs: `docs/features/source-control-integration/`. The harmonization and integration reviews found design violations in those docs (SC-01..SC-14 in `review-harmonization.md`, SCI-1..SCI-14 in `review-integration.md`): idempotency key must follow `<parent>:v:<integration-id>:<ordinal>` + operation ledger, no custom error codes (401/403 are credential kind, not 422), no "rebase once" retry outside the adapter, webhook under `/v1` and the webhooks role with signature + timestamp (GitLab's shared token cannot satisfy I-51), key must include tenant, saga deadline for PR merge + polling fallback, ID-mapping table, offboarding must deregister webhooks, expand/contract for moving environment-management's git client, ASK justification. A correction message was sent to the backend agent before it was stopped; **check whether it applied them**. Its `context.yml` was missing at the last contract run (DC-10).
+H. Also from reviews: shared outbox naming H-112 (see decisions), `waivers:` records instead of `deviations:` (H-03), operation_ledger table (H-80), test tiers per H-78, `.package-meta.yaml` structure_contract pin, CODEOWNERS file, runbooks and exit plans (I-123/I-48/I-02/I-189), `check-all-contracts.sh` is too shallow (does not parse YAML, does not check measurement records, `integration-policy.yml`, config, or entries without parameters).
+I. Known unfixed measurement items needing owner values: R5 (incident page retry fixed 30s, no jitter), R6/R7 (policy retry arithmetic), R9/R10 (audit relay capacity and timeout), R11/R12 (audit SLO 0.9999 on a 0.9999 Postgres cannot be met), R13 (incident lock/statement timeouts), no `measurements/` directory (V1, M-S1/S2), `integration-policy.yml` entries have no formulas (V2).
+
+## 4. Last known gate state
+
+- `go vet ./...`: clean earlier in the session (before the agents' later edits).
+- `bash scripts/check/check-all-contracts.sh` at the last agent report: 14 violations (none in the incident/secrets feature code): missing `src/features/source-control-integration/context.yml`; rule violations in `src/cmd/migrate`, `src/cmd/idp/installer_migrate.go`, `src/infra/db/db.migration-runner.go`, `source-control-integration/.../ci.service.go`; `centralized-observability.module.go` builds a direct `&http.Client` (I-146). Re-run to get the current list.
+- Build error at the same time: `requestIDPattern` undefined in `rbac.middleware.go`.
+
+## 5. Owner decisions needed (nothing below was invented by agents)
+
+1. **H-112 outbox naming**: contract wants the shared role `svc_outbox_relay` and table `outbox`; secrets and audit use `svc_secrets_management_relay`/`secrets_outbox` and `svc_platform_audit_trail_relay`/`audit_outbox`. Follow the contract, or keep and record a waiver.
+2. **Incident webhook signature scheme**: Alertmanager has no native HMAC; PagerDuty/Opsgenie do. Choose a verifying proxy, or a recorded waiver (I-51 is non-waivable per the integration contract).
+3. **Plaintext lease password response** (`POST` issue lease): the API contract has no exception. Needs a redesign or a `waivers:` record with real approvers. Mitigations to apply either way: `Cache-Control: no-store`, nothing logged or fingerprinted, one-time delivery.
+4. Source-owned values for every `provisional` parameter (retry budgets, SLO targets, outage durations, relay peak rates, timeouts, TTLs, dedup 300s, escalation 5m/15m, lease TTL 1h/24h). Without them features should fail closed at startup rather than carry an invented default.
+5. Rule register approval for centralized-observability; raw metric retention (docs conflict: 48h vs 15d).
+6. Which providers are in scope for source-control-integration v1 (GitHub and GitLab were planned first; Bitbucket, Gitea, Azure DevOps after).
+7. Whether to deploy Temporal to the cluster: the manifests exist but nothing runs (no pod/service in any namespace), `temporal.host_port` is empty so the legacy in-process pipeline runs, and the server image (1.26.2) and SDK (v1.53.0) pins were not verified against upstream.
+
+## 6. Open GitHub items (nothing was closed)
+
+- PR #200: CodeRabbit `CHANGES_REQUESTED`, ~40 inline comments (secrets-management handler/router/service, `src/cmd/idp/*`, `scripts/run/*`, portal secrets view, `instrument/helper.go`, compose.go lines ~101/102/120). Not triaged.
+- The owner mentioned adding review comments themselves; none were found on PR #200 under the owner's login or as markers in the diff. Ask where they are.
+- Issues possibly related to this work, **unverified, not closed**: #195, #196, #197 (platform-audit-trail), #198 (secrets Phase 0b), #193 (registry vs code), #192 (API definitions), #191/#190/#189/#188 (API deadlines, pagination, If-Match, idempotency), #184/#183 (RLS, superuser), #182 (secrets in config), #181/#180 (authz and tenant isolation), #170 (outbox delivery), #187 (outbound HTTP).
+
+## 7. Other state worth knowing
+
+- Git provider: there is no API to register a repo or a GitHub/GitLab connection per tenant or service; static config only (`git_provider`, `github_*`, `gitlab_project_id`, `git_host_token`, all empty by default). `gitops-reconciliation` talks to Argo CD, not to a Git host; its webhook verifies GitHub's `X-Hub-Signature-256` only. That gap is what source-control-integration addresses.
+- Argo CD default endpoint/token in `config/default.yaml` are placeholders (`argocd.internal:443`, empty token).
+- Portal Dev tools reads credentials from the server env set by `scripts/run/portal-dev.sh` (Grafana user/password from the grafana deployment env, Argo CD from `argocd-initial-admin-secret`; Temporal has no login and no web UI). Route returns 404 in production builds.
+- One build/test at a time on this machine (owner rule). A separate Gemini tool (`agy`) also builds in `typescript-modules`; do not kill it.
+- A stopped agent could have left a scratch database or temporary roles on the dev Postgres (the database-platform agent was told to use a scratch DB and drop it; unconfirmed). Check `\l` and `\du`.
+- Recommended order on resume: B (DB conventions) -> A (middleware) -> C/D/E (features, using B's conventions) -> F -> G, re-running the gates in section 0 after each.

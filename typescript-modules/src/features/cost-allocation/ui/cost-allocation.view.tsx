@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from "@mantine/core";
 import {
@@ -15,8 +16,8 @@ import {
 
 const STATE_COLOR: Record<StatementState, string> = {
   DRAFT: "gray",
-  RECONCILED: "blue",
-  PROVISIONAL: "cyan",
+  RECONCILED: "olive",
+  PROVISIONAL: "yellow",
   BLOCKED: "red",
   PUBLISHED: "green"
 };
@@ -151,7 +152,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
     await load();
   };
 
-  if (!token) return <Alert title="Sign in to view cost allocation"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to view cost allocation" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -162,24 +163,26 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
         <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
       </Group>
 
-      <Table striped>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th>Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {lines.map((line, idx) => (
-            <Table.Tr key={`${line.serviceId}-${line.costType}-${idx}`}>
-              <Table.Td><Badge variant="light">{line.kind}</Badge></Table.Td>
-              <Table.Td>{line.serviceId || "—"}</Table.Td>
-              <Table.Td>{line.costCenter}</Table.Td>
-              <Table.Td>{line.invoiceMonth}</Table.Td>
-              <Table.Td>{line.costType}</Table.Td>
-              <Table.Td>{line.netMinor}</Table.Td>
-              <Table.Td>{line.currency}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th>Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {lines.map((line, idx) => (
+              <Table.Tr key={`${line.serviceId}-${line.costType}-${idx}`}>
+                <Table.Td><Badge variant="light">{line.kind}</Badge></Table.Td>
+                <Table.Td>{line.serviceId || "—"}</Table.Td>
+                <Table.Td>{line.costCenter}</Table.Td>
+                <Table.Td>{line.invoiceMonth}</Table.Td>
+                <Table.Td>{line.costType}</Table.Td>
+                <Table.Td>{line.netMinor}</Table.Td>
+                <Table.Td>{line.currency}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!lines.length && <Text size="sm" c="dimmed">No published statement lines for your tenant yet.</Text>}
 
       <Fieldset legend="Inspect, replay, or publish a run (operator)">

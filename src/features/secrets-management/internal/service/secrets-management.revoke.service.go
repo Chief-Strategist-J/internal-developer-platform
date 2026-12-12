@@ -7,6 +7,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT REVOCATION AND SWEEP (V.3
     - The intent to revoke commits before the target database is touched, so a crash is resumed by the sweeper.
     - A lease still being issued is only dropped after the issue window, when creation can no longer be in flight.
     - Every upstream failure counts an attempt; after the limit the lease is orphaned for operators.
+    - A sweep never starts a revocation that cannot finish before its context deadline; a started revocation is uninterruptible and bounded by the upstream timeout (M-157).
+    - Retry delay is jittered from the runtime id source, so tests are deterministic (M-54).
     - Zero inline comments below this header.
 */
 package service
@@ -64,12 +66,28 @@ func (s *SecretsService) outcome(lease contracts.Lease, failure error) (contract
 	}
 	lease.Attempts++
 	lease.LastErrorCode = contracts.ErrorCode(failure)
-	next := now.Add(contracts.Seconds(rules.RevokeBackoffSeconds(lease.Attempts, s.cfg)))
+	next := now.Add(contracts.Seconds(rules.RevokeBackoffSeconds(lease.Attempts, s.cfg, s.jitterUnit())))
 	lease.DueAt = &next
 	if lease.Attempts >= s.cfg.MaxRevokeAttempts {
 		lease.State, lease.DueAt, event = contracts.LeaseOrphaned, nil, contracts.EventLeaseOrphaned
 	}
 	return lease, event
+}
+
+func (s *SecretsService) jitterUnit() float64 {
+	id, err := s.rt.IDs.NewID()
+	if err != nil {
+		return rules.JitterUnit("")
+	}
+	return rules.JitterUnit(id)
+}
+
+func (s *SecretsService) mayStartUnit(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	deadline, bounded := ctx.Deadline()
+	return !bounded || !s.rt.Clock.Now().Add(contracts.Seconds(s.cfg.UpstreamTimeoutSeconds)).After(deadline)
 }
 
 func (s *SecretsService) settle(ctx context.Context, key contracts.LeaseKey, failure error) (contracts.Lease, error) {
@@ -192,7 +210,7 @@ func (s *SecretsService) sweepOne(ctx context.Context, key contracts.LeaseKey) e
 	if err != nil || !claimed {
 		return err
 	}
-	_, err = s.finishRevocation(ctx, lease)
+	_, err = s.finishRevocation(context.WithoutCancel(ctx), lease)
 	return err
 }
 
@@ -205,6 +223,9 @@ func (s *SecretsService) SweepLeases(ctx context.Context, limit int) (int, error
 			return e
 		})
 		for _, key := range due {
+			if !s.mayStartUnit(ctx) {
+				break
+			}
 			if oneErr := s.sweepOne(ctx, key); oneErr != nil {
 				err = errors.Join(err, oneErr)
 				continue

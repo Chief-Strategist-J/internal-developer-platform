@@ -260,7 +260,7 @@ entities:
         data_class: internal
       - name: revoked_at
         type: timestamptz
-        null: yes: "set only when revoked"
+        null: yes # set only when revoked
         default: none
         normalize: utc
         constraints: [secrets_revoked_ck]
@@ -373,7 +373,7 @@ entities:
         data_class: internal
       - name: revoked_at
         type: timestamptz
-        null: yes: "set only when revoked"
+        null: yes # set only when revoked
         default: none
         normalize: utc
         constraints: [secret_versions_revoked_ck]
@@ -539,7 +539,7 @@ entities:
         data_class: internal
       - name: published_at
         type: timestamptz
-        null: yes: "unset until relayed"
+        null: yes # unset until relayed
         default: none
         normalize: utc
         constraints: [secrets_outbox_guard_update]
@@ -803,7 +803,7 @@ entities:
         data_class: internal
       - name: due_at
         type: timestamptz
-        null: yes: "nothing pending once revoked or orphaned"
+        null: yes # nothing pending once revoked or orphaned
         default: none
         normalize: utc
         constraints: [leases_due_ck]
@@ -811,7 +811,7 @@ entities:
         data_class: internal
       - name: revoked_at
         type: timestamptz
-        null: yes: "set only when revoked"
+        null: yes # set only when revoked
         default: none
         normalize: utc
         constraints: [leases_revoked_ck]

@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED HTTP API CONTRACT V2 ENFORCEMENT (AP-
 
  1. Role (Layer 1, G-05):
     - Provides shared RFC 9457 Problem Details error writer (with cataloged type/title/retryable
-      and multi-field pointer sorting), AP-30 non-null success envelope writer + Cache-Control,
-      AP-06/AP-86 strict closed-schema JSON decoder (depth, array length, MaxBytes, trailing tokens),
-      AP-02/AP-20 full verified principal header guard, and AP-31 MethodNotAllowed writer.
+    and multi-field pointer sorting), AP-30 non-null success envelope writer + Cache-Control,
+    AP-06/AP-86 strict closed-schema JSON decoder (depth, array length, MaxBytes, trailing tokens),
+    AP-02/AP-20 full verified principal header guard, and AP-31 MethodNotAllowed writer.
  2. Invariants:
     - Zero src/app/ or src/features/ imports; <= 30 lines per function; zero inline comments.
 */
@@ -13,6 +13,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	stdErrors "errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"sync/atomic"
 
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -143,24 +145,59 @@ func WriteMethodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...st
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
 	}
-	WriteProblem(w, r, http.StatusMethodNotAllowed, constants.ErrCodeMethodNotAllowed, "method not allowed on this resource")
+	WriteProblem(w, r, http.StatusMethodNotAllowed, constants.ErrCodeMethodNotAllowed, "This HTTP method is not supported on this resource. Use one of the methods listed in the Allow response header.")
 }
 
-func WriteDomainError(w http.ResponseWriter, r *http.Request, err error, fallbackStatus int) {
+const (
+	msgPortRejected = "A dependency rejected the request. Change the input to satisfy the rule named in errors[].rule and resend."
+	msgPortInvalid  = "A dependency considered the request invalid. Review the request fields against the OpenAPI schema and resend."
+	msgPortConflict = "The request conflicts with the current state of the resource. Re-read the resource, re-apply your change and resend."
+	msgPortNotFound = "The requested resource was not found for this tenant. Check the identifier and resend."
+	msgDownstream   = "A required dependency is temporarily unavailable. Wait for the Retry-After interval, then resend the same request unchanged."
+	msgOverloaded   = "The service is temporarily overloaded. Back off, wait for the Retry-After interval, then resend the same request unchanged."
+	msgDeadline     = "The request deadline passed before the operation finished. Resend the same request unchanged with the same Idempotency-Key."
+	msgInternal     = "An unexpected error occurred. Retry later; if it persists, report the traceId to support."
+)
+
+func MapErrorToApplicationError(err error) *sharedErrors.ApplicationError {
+	if stdErrors.Is(err, context.DeadlineExceeded) {
+		return sharedErrors.NewDeadlineExceededError(msgDeadline)
+	}
 	if appErr, ok := sharedErrors.AsApplicationError(err); ok {
-		WriteApplicationProblem(w, r, appErr)
-		return
+		return appErr
 	}
 	var portErr *kernel.PortError
 	if stdErrors.As(err, &portErr) {
-		WriteApplicationProblem(w, r, mapPortErrorToApplicationError(portErr))
+		return mapPortErrorToApplicationError(portErr)
+	}
+	return sharedErrors.NewInternalError(msgInternal)
+}
+
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	appErr := MapErrorToApplicationError(err)
+	if appErr.StatusCode >= http.StatusInternalServerError {
+		logUnmappedCause(r, err)
+	}
+	WriteApplicationProblem(w, r, appErr)
+}
+
+func logUnmappedCause(r *http.Request, err error) {
+	if err != nil {
+		observability.GetLogger().Error(r.Context(), "request failed", observability.String("error", err.Error()))
+	}
+}
+
+func WriteDomainError(w http.ResponseWriter, r *http.Request, err error, fallbackStatus int) {
+	if _, isApp := sharedErrors.AsApplicationError(err); isApp || stdErrors.Is(err, context.DeadlineExceeded) || isPortError(err) {
+		WriteError(w, r, err)
 		return
 	}
+	logUnmappedCause(r, err)
 	code := constants.ErrCodeRuleViolated
 	msg := http.StatusText(fallbackStatus)
 	if fallbackStatus >= http.StatusInternalServerError {
 		code = constants.ErrCodeInternalError
-		msg = "internal server error"
+		msg = msgInternal
 	} else if fallbackStatus == http.StatusBadRequest {
 		code = constants.ErrCodeValidationFailed
 	} else if fallbackStatus == http.StatusNotFound {
@@ -169,18 +206,27 @@ func WriteDomainError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	WriteProblem(w, r, fallbackStatus, code, msg)
 }
 
+func isPortError(err error) bool {
+	var portErr *kernel.PortError
+	return stdErrors.As(err, &portErr)
+}
+
 func mapPortErrorToApplicationError(portErr *kernel.PortError) *sharedErrors.ApplicationError {
 	switch portErr.Kind {
-	case kernel.PortErrorUnavailable:
-		return sharedErrors.NewDownstreamUnavailableError("downstream dependency unavailable")
+	case kernel.PortErrorUnavailable, kernel.PortErrorCredential:
+		return sharedErrors.NewDownstreamUnavailableError(msgDownstream)
+	case kernel.PortErrorThrottled:
+		return sharedErrors.NewOverloadedError(msgOverloaded)
 	case kernel.PortErrorRejected:
-		return sharedErrors.NewRuleViolationError("PORT_REJECTED", portErr.Message)
+		return sharedErrors.NewRuleViolationError("PORT_REJECTED", msgPortRejected)
+	case kernel.PortErrorInvalid:
+		return sharedErrors.NewRuleViolationError("PORT_INVALID", msgPortInvalid)
 	case kernel.PortErrorNotFound:
-		return sharedErrors.NewNotFoundError("requested resource was not found")
+		return sharedErrors.NewNotFoundError(msgPortNotFound)
 	case kernel.PortErrorConflict:
-		return sharedErrors.NewConflictError(portErr.Message)
+		return sharedErrors.NewConflictError(msgPortConflict)
 	default:
-		return sharedErrors.NewInternalError("internal server error")
+		return sharedErrors.NewInternalError(msgInternal)
 	}
 }
 
@@ -259,22 +305,22 @@ func advanceJSONBoundsStack(stack []int, tok any, maxDepth, maxItems int) ([]int
 func VerifyPrincipalMatch(r *http.Request, bodyTenant string) error {
 	sub := GetSubjectFromContext(r.Context())
 	if sub == nil {
-		return sharedErrors.NewUnauthorizedError("authenticated principal is required")
+		return sharedErrors.NewUnauthorizedError(msgAuthenticationFailed)
 	}
 	if hdrTenant := strings.TrimSpace(r.Header.Get(constants.HeaderXTenantID)); hdrTenant != "" && sub.TenantID != "" && hdrTenant != sub.TenantID {
-		return sharedErrors.NewTenantMismatchError("x-tenant-id does not match verified credential")
+		return sharedErrors.NewTenantMismatchError("X-Tenant-Id names a different tenant than the verified credential. The tenant is always taken from the credential: remove the header or send your own tenant id.")
 	}
 	if bodyTenant != "" && sub.TenantID != "" && bodyTenant != sub.TenantID {
-		return sharedErrors.NewTenantMismatchError("tenant does not match verified credential")
+		return sharedErrors.NewTenantMismatchError("The tenant in the request body differs from the verified credential. Omit the tenant field or use your own tenant id.")
 	}
 	if hdrUser := strings.TrimSpace(r.Header.Get(constants.HeaderXUserID)); hdrUser != "" && sub.ID != "" && hdrUser != sub.ID {
-		return sharedErrors.NewTenantMismatchError("x-user-id does not match verified credential")
+		return sharedErrors.NewTenantMismatchError("X-User-Id differs from the verified credential. The user is always taken from the credential: remove the header.")
 	}
 	if hdrActor := strings.TrimSpace(r.Header.Get(constants.HeaderXAuditActorID)); hdrActor != "" && sub.ID != "" && hdrActor != sub.ID {
-		return sharedErrors.NewTenantMismatchError("x-audit-actor-id does not match verified credential")
+		return sharedErrors.NewTenantMismatchError("X-Audit-Actor-Id differs from the verified credential. The actor is always taken from the credential: remove the header.")
 	}
 	if hdrClient := strings.TrimSpace(r.Header.Get(constants.HeaderXClientID)); hdrClient != "" && sub.ID != "" && !strings.EqualFold(hdrClient, sub.ID) && sub.ClientType == "service" {
-		return sharedErrors.NewTenantMismatchError("x-client-id does not match verified credential")
+		return sharedErrors.NewTenantMismatchError("X-Client-Id differs from the verified credential. The client is always taken from the credential: remove the header.")
 	}
 	return nil
 }

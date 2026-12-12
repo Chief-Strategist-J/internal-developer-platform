@@ -17,11 +17,11 @@ import {
 } from "../adapter/environment-management.adapter";
 
 const ENV_COLORS: Record<EnvironmentState, string> = {
-  REQUESTED: "blue",
+  REQUESTED: "olive",
   PENDING_APPROVAL: "yellow",
-  ADOPTING: "cyan",
+  ADOPTING: "yellow",
   ADOPTION_BLOCKED: "red",
-  PROVISIONING: "blue",
+  PROVISIONING: "olive",
   READY: "green",
   FAILED_NEEDS_HUMAN: "red",
   TEARING_DOWN: "orange",
@@ -256,7 +256,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
         </Fieldset>
       </SimpleGrid>
       {planResult && (
-        <Alert color="blue" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
+        <Alert color="olive" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
           <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
         </Alert>
       )}
@@ -264,38 +264,40 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
         <Text fw={700}>Environments ({envs.length})</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Env UID</Table.Th>
-            <Table.Th>App</Table.Th>
-            <Table.Th>Type</Table.Th>
-            <Table.Th>Regions</Table.Th>
-            <Table.Th>State</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {envs.map((env) => (
-            <Table.Tr key={env.env_uid}>
-              <Table.Td>{env.env_uid}</Table.Td>
-              <Table.Td>{env.app_ref}</Table.Td>
-              <Table.Td>{env.type_ref}</Table.Td>
-              <Table.Td>{env.regions.join(", ")}</Table.Td>
-              <Table.Td>
-                <Badge variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
-              </Table.Td>
-              <Table.Td>
-                <Group gap="xs" justify="end">
-                  <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</Button>
-                  <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</Button>
-                  <Button size="compact-xs" variant="light" color="red" onClick={() => void handleEnvAction(env.env_uid, "retire")}>Retire</Button>
-                </Group>
-              </Table.Td>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Env UID</Table.Th>
+              <Table.Th>App</Table.Th>
+              <Table.Th>Type</Table.Th>
+              <Table.Th>Regions</Table.Th>
+              <Table.Th>State</Table.Th>
+              <Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {envs.map((env) => (
+              <Table.Tr key={env.env_uid}>
+                <Table.Td>{env.env_uid}</Table.Td>
+                <Table.Td>{env.app_ref}</Table.Td>
+                <Table.Td>{env.type_ref}</Table.Td>
+                <Table.Td>{env.regions.join(", ")}</Table.Td>
+                <Table.Td>
+                  <Badge variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="end">
+                    <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</Button>
+                    <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</Button>
+                    <Button size="compact-xs" variant="light" color="red" onClick={() => void handleEnvAction(env.env_uid, "retire")}>Retire</Button>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!envs.length && <Text size="sm" c="dimmed">No environments registered yet.</Text>}
       <Fieldset legend="Request cross-environment flow">
         <form onSubmit={(e) => void handleCreateFlow(e)}>
@@ -314,24 +316,26 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
         </form>
       </Fieldset>
       {flows.length > 0 && (
-        <Table striped>
-          <Table.Thead>
-            <Table.Tr><Table.Th>Flow ID</Table.Th><Table.Th>Source → Target</Table.Th><Table.Th>Kind</Table.Th><Table.Th>State</Table.Th><Table.Th /></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {flows.map((fl) => (
-              <Table.Tr key={fl.id}>
-                <Table.Td>{fl.id}</Table.Td>
-                <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
-                <Table.Td>{fl.kind}</Table.Td>
-                <Table.Td><Badge variant="light">{fl.state}</Badge></Table.Td>
-                <Table.Td>
-                  <Button size="compact-xs" variant="light" color="red" onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}>Revoke</Button>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead>
+              <Table.Tr><Table.Th>Flow ID</Table.Th><Table.Th>Source → Target</Table.Th><Table.Th>Kind</Table.Th><Table.Th>State</Table.Th><Table.Th /></Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {flows.map((fl) => (
+                <Table.Tr key={fl.id}>
+                  <Table.Td>{fl.id}</Table.Td>
+                  <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
+                  <Table.Td>{fl.kind}</Table.Td>
+                  <Table.Td><Badge variant="light">{fl.state}</Badge></Table.Td>
+                  <Table.Td>
+                    <Button size="compact-xs" variant="light" color="red" onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}>Revoke</Button>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       {projects.length > 0 && (
         <Text size="xs" c="dimmed">Onboarded GCP projects: {projects.map((p) => `${p.gcpProjectId} (${p.status})`).join(", ")}</Text>

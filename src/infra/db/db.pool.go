@@ -111,8 +111,10 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 
 func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) error {
 	if scope.TenantID != "" {
-		if _, err := tx.ExecContext(ctx, queries.SetCurrentTenantSessionSQL, scope.TenantID); err != nil {
-			return err
+		for _, setting := range []string{queries.SetTenantIDSessionSQL, queries.SetCurrentTenantSessionSQL} {
+			if _, err := tx.ExecContext(ctx, setting, scope.TenantID); err != nil {
+				return err
+			}
 		}
 	}
 	if scope.Platform {

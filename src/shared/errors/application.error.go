@@ -130,8 +130,8 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 	}
 	fieldErrs, truncated := buildSortedFieldErrors(e, maxItems)
 	detail := e.Message
-	if status >= 500 && code == "INTERNAL_ERROR" {
-		detail = "internal server error"
+	if status >= 500 {
+		detail = maskedServerDetail(code, spec)
 	}
 	return ProblemDetails{
 		Type:  strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
@@ -139,6 +139,20 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 		Retryable: spec.Retryable || e.Retryable, TraceID: traceID, RequestID: requestID,
 		Existing: e.ExistingID, Truncated: truncated, Errors: fieldErrs,
 	}
+}
+
+var serverClientActions = map[string]string{
+	"INTERNAL_ERROR":         "An unexpected error occurred and nothing is revealed about its cause. Retry later; if it persists, report the traceId to support.",
+	"DEPENDENCY_UNAVAILABLE": "A required dependency is temporarily unavailable. Wait for the Retry-After interval, then resend the same request unchanged with the same Idempotency-Key.",
+	"OVERLOADED":             "The service is temporarily overloaded. Back off, wait for the Retry-After interval, then resend the same request unchanged.",
+	"DEADLINE_EXCEEDED":      "The request deadline passed before the operation finished. Resend the same request unchanged with the same Idempotency-Key.",
+}
+
+func maskedServerDetail(code string, spec ProblemSpec) string {
+	if action, ok := serverClientActions[code]; ok {
+		return action
+	}
+	return spec.Title + ". Retry later; if it persists, report the traceId to support."
 }
 
 func buildSortedFieldErrors(e *ApplicationError, maxItems int) ([]ProblemFieldError, bool) {

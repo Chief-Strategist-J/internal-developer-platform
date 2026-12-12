@@ -225,41 +225,45 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
             <Badge color={latest.allowed ? "green" : "red"} variant="filled">{latest.allowed ? "ALLOWED" : "DENIED"}</Badge>
           </Group>
           {latest.violations.length > 0 && (
-            <Table striped>
-              <Table.Thead>
-                <Table.Tr><Table.Th>Invariant</Table.Th><Table.Th>Code</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Message</Table.Th></Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {latest.violations.map((v) => (
-                  <Table.Tr key={`${v.invariant}-${v.code}`}>
-                    <Table.Td>{v.invariant}</Table.Td>
-                    <Table.Td>{v.code}</Table.Td>
-                    <Table.Td><Badge color={v.severity === "PAGE" ? "red" : "orange"} variant="light">{v.severity}</Badge></Table.Td>
-                    <Table.Td>{v.message}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+                <Table.Thead>
+                  <Table.Tr><Table.Th>Invariant</Table.Th><Table.Th>Code</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Message</Table.Th></Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {latest.violations.map((v) => (
+                    <Table.Tr key={`${v.invariant}-${v.code}`}>
+                      <Table.Td>{v.invariant}</Table.Td>
+                      <Table.Td>{v.code}</Table.Td>
+                      <Table.Td><Badge color={v.severity === "PAGE" ? "red" : "orange"} variant="light">{v.severity}</Badge></Table.Td>
+                      <Table.Td>{v.message}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
           )}
         </Stack>
       )}
       {history.length > 0 && (
-        <Table striped>
-          <Table.Thead>
-            <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Env</Table.Th><Table.Th>Replicas</Table.Th><Table.Th>Verdict</Table.Th><Table.Th>Violations</Table.Th></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {history.map((item) => (
-              <Table.Tr key={item.id}>
-                <Table.Td>{item.workload}</Table.Td>
-                <Table.Td>{item.environment}</Table.Td>
-                <Table.Td>{item.minReplicas}..{item.maxReplicas}</Table.Td>
-                <Table.Td><Badge color={item.evaluation.allowed ? "green" : "red"} variant="dot">{item.evaluation.allowed ? "ALLOWED" : "DENIED"}</Badge></Table.Td>
-                <Table.Td>{item.evaluation.violations.length}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead>
+              <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Env</Table.Th><Table.Th>Replicas</Table.Th><Table.Th>Verdict</Table.Th><Table.Th>Violations</Table.Th></Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {history.map((item) => (
+                <Table.Tr key={item.id}>
+                  <Table.Td>{item.workload}</Table.Td>
+                  <Table.Td>{item.environment}</Table.Td>
+                  <Table.Td>{item.minReplicas}..{item.maxReplicas}</Table.Td>
+                  <Table.Td><Badge color={item.evaluation.allowed ? "green" : "red"} variant="dot">{item.evaluation.allowed ? "ALLOWED" : "DENIED"}</Badge></Table.Td>
+                  <Table.Td>{item.evaluation.violations.length}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
     </Stack>
   );

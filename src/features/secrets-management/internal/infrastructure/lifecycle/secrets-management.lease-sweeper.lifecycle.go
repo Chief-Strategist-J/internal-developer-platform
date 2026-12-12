@@ -83,6 +83,8 @@ func (l *LeaseSweeperLifecycle) run(ctx context.Context) {
 }
 
 func (l *LeaseSweeperLifecycle) tick(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, l.interval)
+	defer cancel()
 	err := instrument.LinkedRootSpan(ctx, contracts.SpanSweepRun, nil, func(ctx context.Context) error {
 		_, sweepErr := l.sweeper.SweepLeases(ctx, l.batchSize)
 		return sweepErr

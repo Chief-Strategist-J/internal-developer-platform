@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
 import {
@@ -17,8 +18,8 @@ import {
 
 const LIFECYCLE_COLOR: Record<PolicyLifecycleState, string> = {
   DRAFT: "gray",
-  CI_ONLY: "blue",
-  AUDIT: "cyan",
+  CI_ONLY: "olive",
+  AUDIT: "orange",
   WARN: "yellow",
   DENY: "green",
   ROLLED_BACK: "orange",
@@ -183,7 +184,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
     }
   };
 
-  if (!token) return <Alert title="Sign in to manage policies"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage policies" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -224,73 +225,77 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
         </Group>
       </Group>
 
-      <Table striped>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Policy</Table.Th>
-            <Table.Th>External ID</Table.Th>
-            <Table.Th>Point</Table.Th>
-            <Table.Th>Severity</Table.Th>
-            <Table.Th>Lifecycle</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {policies.map((p) => {
-            const next = NEXT_EVENT[p.LifecycleState];
-            return (
-              <Table.Tr key={p.ID}>
-                <Table.Td>{p.Name}</Table.Td>
-                <Table.Td>{p.ExternalID}</Table.Td>
-                <Table.Td>{p.EnforcementPoint}</Table.Td>
-                <Table.Td><Badge variant="light" color={p.Severity === "CRITICAL" ? "red" : p.Severity === "HIGH" ? "orange" : "blue"}>{p.Severity}</Badge></Table.Td>
-                <Table.Td><Badge variant="dot" color={LIFECYCLE_COLOR[p.LifecycleState]}>{p.LifecycleState}</Badge></Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="end">
-                    {next && (
-                      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, next.event, 0), `${p.Name} transitioned.`)}>
-                        {next.label}
-                      </Button>
-                    )}
-                    {p.LifecycleState !== "ROLLED_BACK" && p.LifecycleState !== "RETIRED" && (
-                      <Button size="compact-xs" variant="light" color="orange" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, "ROLLBACK", 0), `${p.Name} rolled back.`)}>
-                        Rollback
-                      </Button>
-                    )}
-                    <Button size="compact-xs" variant="subtle" onClick={() => void loadViolations(p)}>Violations / Exception</Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Policy</Table.Th>
+              <Table.Th>External ID</Table.Th>
+              <Table.Th>Point</Table.Th>
+              <Table.Th>Severity</Table.Th>
+              <Table.Th>Lifecycle</Table.Th>
+              <Table.Th />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {policies.map((p) => {
+              const next = NEXT_EVENT[p.LifecycleState];
+              return (
+                <Table.Tr key={p.ID}>
+                  <Table.Td>{p.Name}</Table.Td>
+                  <Table.Td>{p.ExternalID}</Table.Td>
+                  <Table.Td>{p.EnforcementPoint}</Table.Td>
+                  <Table.Td><Badge variant="light" color={p.Severity === "CRITICAL" ? "red" : p.Severity === "HIGH" ? "orange" : "olive"}>{p.Severity}</Badge></Table.Td>
+                  <Table.Td><Badge variant="dot" color={LIFECYCLE_COLOR[p.LifecycleState]}>{p.LifecycleState}</Badge></Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="end">
+                      {next && (
+                        <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, next.event, 0), `${p.Name} transitioned.`)}>
+                          {next.label}
+                        </Button>
+                      )}
+                      {p.LifecycleState !== "ROLLED_BACK" && p.LifecycleState !== "RETIRED" && (
+                        <Button size="compact-xs" variant="light" color="orange" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, "ROLLBACK", 0), `${p.Name} rolled back.`)}>
+                          Rollback
+                        </Button>
+                      )}
+                      <Button size="compact-xs" variant="subtle" onClick={() => void loadViolations(p)}>Violations / Exception</Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!policies.length && <Text size="sm" c="dimmed">No policies registered for this tenant.</Text>}
       {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
 
       {selectedPolicy && (
         <Fieldset legend={`Violations & Exceptions for ${selectedPolicy.Name}`}>
           <Stack gap="sm">
-            <Table striped>
-              <Table.Thead><Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th>Message</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-              <Table.Tbody>
-                {violations.map((v) => (
-                  <Table.Tr key={v.id}>
-                    <Table.Td>{v.workloadId}</Table.Td>
-                    <Table.Td>{v.namespace}</Table.Td>
-                    <Table.Td><Badge color={v.status === "RESOLVED" ? "green" : "red"}>{v.status}</Badge></Table.Td>
-                    <Table.Td>{v.message}</Table.Td>
-                    <Table.Td>
-                      {v.status === "ACTIVE" && (
-                        <Button size="compact-xs" variant="light" onClick={() => void runAction(() => api.resolveViolation(token, selectedPolicy.ID, v.id, v.version), "Violation resolved.")}>
-                          Resolve
-                        </Button>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+                <Table.Thead><Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th>Message</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+                <Table.Tbody>
+                  {violations.map((v) => (
+                    <Table.Tr key={v.id}>
+                      <Table.Td>{v.workloadId}</Table.Td>
+                      <Table.Td>{v.namespace}</Table.Td>
+                      <Table.Td><Badge color={v.status === "RESOLVED" ? "green" : "red"}>{v.status}</Badge></Table.Td>
+                      <Table.Td>{v.message}</Table.Td>
+                      <Table.Td>
+                        {v.status === "ACTIVE" && (
+                          <Button size="compact-xs" variant="light" onClick={() => void runAction(() => api.resolveViolation(token, selectedPolicy.ID, v.id, v.version), "Violation resolved.")}>
+                            Resolve
+                          </Button>
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
             {!violations.length && <Text size="sm" c="dimmed">No active violations for this policy.</Text>}
             <form onSubmit={(e) => void handleRequestException(e)}>
               <SimpleGrid cols={{ base: 1, sm: 4 }}>
@@ -329,7 +334,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
           </Alert>
         )}
         {scanReport && (
-          <Alert mt="sm" color="blue" title="Audit scan report">
+          <Alert mt="sm" color="olive" title="Audit scan report">
             <Text size="sm">Scanned {scanReport.totalWorkloadsScanned} workloads against {scanReport.totalPoliciesEvaluated} policies in {scanReport.durationMs}ms · Findings: {scanReport.findings.length}</Text>
             {scanReport.findings.length > 0 && <Code block mt="xs">{JSON.stringify(scanReport.findings, null, 2)}</Code>}
           </Alert>

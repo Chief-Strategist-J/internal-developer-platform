@@ -14,10 +14,10 @@ import {
 } from "../adapter/kubernetes-workload-provisioning.adapter";
 
 const STATUS_COLORS: Record<WorkloadStatus, string> = {
-  SUBMITTED: "blue",
-  VALIDATED: "cyan",
-  ADMITTED: "teal",
-  PROVISIONING: "blue",
+  SUBMITTED: "olive",
+  VALIDATED: "olive",
+  ADMITTED: "olive",
+  PROVISIONING: "olive",
   ACTIVE: "green",
   OBSERVED_READY: "green",
   DEGRADED: "orange",
@@ -204,7 +204,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         <Fieldset legend="Inspect workload by ID">
           <form onSubmit={(e) => void handleLookup(e)}>
             <Group align="end">
-              <TextInput label="Workload ID" placeholder="wl-..." required value={lookupId} onChange={(e) => setLookupId(e.currentTarget.value)} style={{ flex: 1 }} />
+              <TextInput label="Workload ID" placeholder="wl-..." required value={lookupId} onChange={(e) => setLookupId(e.currentTarget.value)} flex={1} />
               <Button type="submit" variant="default" loading={busy}>Fetch</Button>
             </Group>
           </form>
@@ -214,14 +214,14 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
             <Group align="end">
               <TextInput label="Workload ID" required value={eventWorkloadId} onChange={(e) => setEventWorkloadId(e.currentTarget.value)} />
               <TextInput label="Type" required value={eventType} onChange={(e) => setEventType(e.currentTarget.value)} w={120} />
-              <TextInput label="Description" required value={eventDescription} onChange={(e) => setEventDescription(e.currentTarget.value)} style={{ flex: 1 }} />
+              <TextInput label="Description" required value={eventDescription} onChange={(e) => setEventDescription(e.currentTarget.value)} flex={1} />
               <Button type="submit" variant="default" loading={busy}>Record</Button>
             </Group>
           </form>
         </Fieldset>
       </SimpleGrid>
       {inspected && (
-        <Alert color="blue" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
+        <Alert color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
           <Group>
             <Badge variant="dot" color={STATUS_COLORS[inspected.status]}>{inspected.status}</Badge>
             <Text size="sm">Namespace: {inspected.namespace} · Strategy: {inspected.strategy} · Replicas: {inspected.replicas}</Text>
@@ -237,22 +237,24 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         <Text fw={700}>Incident timeline events ({timeline.length})</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void loadTimeline()}>Refresh</Button>
       </Group>
-      <Table striped>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Event</Table.Th><Table.Th>Description</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Time</Table.Th></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {timeline.map((ev) => (
-            <Table.Tr key={ev.id}>
-              <Table.Td>{ev.workloadId}</Table.Td>
-              <Table.Td><Badge variant="light">{ev.eventType}</Badge></Table.Td>
-              <Table.Td>{ev.description}</Table.Td>
-              <Table.Td>{ev.actor}</Table.Td>
-              <Table.Td>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Event</Table.Th><Table.Th>Description</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Time</Table.Th></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {timeline.map((ev) => (
+              <Table.Tr key={ev.id}>
+                <Table.Td>{ev.workloadId}</Table.Td>
+                <Table.Td><Badge variant="light">{ev.eventType}</Badge></Table.Td>
+                <Table.Td>{ev.description}</Table.Td>
+                <Table.Td>{ev.actor}</Table.Td>
+                <Table.Td>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!timeline.length && <Text size="sm" c="dimmed">No timeline events recorded yet.</Text>}
     </Stack>
   );

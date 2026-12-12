@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -190,7 +191,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
     if (res.success) await load();
   };
 
-  if (!token) return <Alert title="Sign in to manage SLOs"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage SLOs" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -226,37 +227,39 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
         <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
       </Group>
 
-      <Table striped>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Service</Table.Th><Table.Th>Kind</Table.Th><Table.Th>Target (ppm)</Table.Th><Table.Th>Freeze</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {slos.map((s) => (
-            <Table.Tr key={s.id}>
-              <Table.Td>{s.name}</Table.Td>
-              <Table.Td>{s.serviceName}</Table.Td>
-              <Table.Td>{s.sliKind}</Table.Td>
-              <Table.Td>{s.targetPpm}</Table.Td>
-              <Table.Td>{s.freezeMode}</Table.Td>
-              <Table.Td><Badge variant="dot" color={STATUS_COLOR[s.status]}>{s.status}</Badge></Table.Td>
-              <Table.Td>
-                <Group gap="xs" justify="end">
-                  {s.status === "DRAFT" && (
-                    <Button size="compact-xs" variant="default" loading={busy} onClick={() => void handleTransition(s, "ACTIVE")}>Activate</Button>
-                  )}
-                  {s.status === "ACTIVE" && (
-                    <Button size="compact-xs" variant="default" loading={busy} onClick={() => void handleEvaluate(s)}>Evaluate</Button>
-                  )}
-                  <Button size="compact-xs" variant="subtle" onClick={() => void handleExportCRD(s)}>CRD</Button>
-                  {s.status !== "RETIRED" && (
-                    <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void handleTransition(s, "RETIRED")}>Retire</Button>
-                  )}
-                </Group>
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Service</Table.Th><Table.Th>Kind</Table.Th><Table.Th>Target (ppm)</Table.Th><Table.Th>Freeze</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {slos.map((s) => (
+              <Table.Tr key={s.id}>
+                <Table.Td>{s.name}</Table.Td>
+                <Table.Td>{s.serviceName}</Table.Td>
+                <Table.Td>{s.sliKind}</Table.Td>
+                <Table.Td>{s.targetPpm}</Table.Td>
+                <Table.Td>{s.freezeMode}</Table.Td>
+                <Table.Td><Badge variant="dot" color={STATUS_COLOR[s.status]}>{s.status}</Badge></Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="end">
+                    {s.status === "DRAFT" && (
+                      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void handleTransition(s, "ACTIVE")}>Activate</Button>
+                    )}
+                    {s.status === "ACTIVE" && (
+                      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void handleEvaluate(s)}>Evaluate</Button>
+                    )}
+                    <Button size="compact-xs" variant="subtle" onClick={() => void handleExportCRD(s)}>CRD</Button>
+                    {s.status !== "RETIRED" && (
+                      <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void handleTransition(s, "RETIRED")}>Retire</Button>
+                    )}
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!slos.length && <Text size="sm" c="dimmed">No SLO definitions registered yet.</Text>}
       {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
 
@@ -316,20 +319,22 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
               <Button type="submit" variant="default" loading={busy}>Generate scorecard</Button>
             </Group>
           </form>
-          <Table striped>
-            <Table.Thead><Table.Tr><Table.Th>Month</Table.Th><Table.Th>Services</Table.Th><Table.Th>Met</Table.Th><Table.Th>Breached</Table.Th><Table.Th>Generated</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {scorecards.map((sc) => (
-                <Table.Tr key={sc.id}>
-                  <Table.Td>{sc.periodMonth}</Table.Td>
-                  <Table.Td>{sc.serviceCount}</Table.Td>
-                  <Table.Td><Badge color="green">{sc.metCount}</Badge></Table.Td>
-                  <Table.Td><Badge color={sc.breachedCount > 0 ? "red" : "gray"}>{sc.breachedCount}</Badge></Table.Td>
-                  <Table.Td>{new Date(sc.generatedAt).toLocaleString()}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+              <Table.Thead><Table.Tr><Table.Th>Month</Table.Th><Table.Th>Services</Table.Th><Table.Th>Met</Table.Th><Table.Th>Breached</Table.Th><Table.Th>Generated</Table.Th></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {scorecards.map((sc) => (
+                  <Table.Tr key={sc.id}>
+                    <Table.Td>{sc.periodMonth}</Table.Td>
+                    <Table.Td>{sc.serviceCount}</Table.Td>
+                    <Table.Td><Badge color="green">{sc.metCount}</Badge></Table.Td>
+                    <Table.Td><Badge color={sc.breachedCount > 0 ? "red" : "gray"}>{sc.breachedCount}</Badge></Table.Td>
+                    <Table.Td>{new Date(sc.generatedAt).toLocaleString()}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {!scorecards.length && <Text size="sm" c="dimmed">No monthly scorecards generated yet.</Text>}
         </Stack>
       </Fieldset>

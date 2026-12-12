@@ -134,3 +134,6 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 - **Consequences**:
   - *Positive*: Prevents PII and credential leaks inside trace visualization UIs while automatically computing RED service dependency maps.
   - *Negative*: Developers lose literal parameter values in Slow SQL traces unless explicitly reproduced with structured sanitized identifiers.
+
+## Response cap source (I-147, A.1)
+The decoded response cap is read from `Config.MaxResponseBytes`, not a code constant. The source value is `transport.max_response_bytes` (4194304) in `integration-policy.yml`; code previously held 16 MiB, four times the policy. The module rewrite in progress validates that the configured value is positive; wiring the policy value into the deployed configuration, and a test that compares the config default with the policy file, remain with that rewrite.

@@ -11,9 +11,17 @@ package rules
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+)
+
+const (
+	jitterHexDigits           = 8
+	jitterSpan                = 1 << 32
+	percentScale              = 100
+	backoffGranularitySeconds = 1
 )
 
 func DecideChange(secret contracts.Secret) error {
@@ -78,10 +86,27 @@ func RenewedExpiry(lease contracts.Lease, now contracts.Instant, ttlSeconds int)
 	return next, nil
 }
 
-func RevokeBackoffSeconds(attempts int, cfg contracts.Config) int {
+func RevokeBackoffCeiling(attempts int, cfg contracts.Config) int {
 	delay := cfg.RevokeBackoffSeconds
 	for i := 1; i < attempts && delay < cfg.MaxRevokeBackoffSeconds; i++ {
 		delay *= 2
 	}
 	return min(delay, cfg.MaxRevokeBackoffSeconds)
+}
+
+func JitterUnit(id string) float64 {
+	if len(id) < jitterHexDigits {
+		return 1 - 1/float64(jitterSpan)
+	}
+	n, err := strconv.ParseUint(id[:jitterHexDigits], 16, 32)
+	if err != nil {
+		return 1 - 1/float64(jitterSpan)
+	}
+	return float64(n) / float64(jitterSpan)
+}
+
+func RevokeBackoffSeconds(attempts int, cfg contracts.Config, unit float64) int {
+	ceiling := RevokeBackoffCeiling(attempts, cfg)
+	floor := ceiling * (percentScale - cfg.RevokeJitterPercent) / percentScale
+	return max(backoffGranularitySeconds, floor+int(unit*float64(ceiling-floor)))
 }

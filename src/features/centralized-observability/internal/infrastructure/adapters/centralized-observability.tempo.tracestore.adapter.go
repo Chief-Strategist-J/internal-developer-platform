@@ -6,6 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY TEMPO ADAPTER (V.3
  2. Invariants:
     - The trace id is validated hex before it enters the URL path.
     - Span ids arrive base64 encoded and leave as hex.
+    - Only a Tempo 404 is "trace not found"; a 200 answer carrying an error is a failure (I-145).
     - Zero inline comments below this header.
 */
 package adapters
@@ -13,21 +14,25 @@ package adapters
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+const vendorTempo = "tempo"
 
 type TempoAdapter struct {
 	baseURL string
-	client  *http.Client
+	vendor  vendorClient
 }
 
-func NewTempoAdapter(baseURL string, client *http.Client) *TempoAdapter {
-	return &TempoAdapter{baseURL: strings.TrimRight(baseURL, "/"), client: client}
+func NewTempoAdapter(baseURL string, client *http.Client, opts VendorOptions) *TempoAdapter {
+	return &TempoAdapter{baseURL: strings.TrimRight(baseURL, "/"), vendor: newVendorClient(vendorTempo, client, opts)}
 }
 
 type tempoAttribute struct {
@@ -61,6 +66,8 @@ type tempoBatch struct {
 }
 
 type tempoTrace struct {
+	Error   string       `json:"error"`
+	Message string       `json:"message"`
 	Batches []tempoBatch `json:"batches"`
 }
 
@@ -95,12 +102,30 @@ func batchSpans(batch tempoBatch) []contracts.Span {
 	return out
 }
 
+func (a *TempoAdapter) fetch(ctx context.Context, traceID string) (tempoTrace, error) {
+	var body tempoTrace
+	err := instrument.ClientSpan(ctx, contracts.FeatureName+".adapter.tempo.trace", func(ctx context.Context) error {
+		raw, err := a.vendor.get(ctx, a.baseURL+"/api/traces/"+traceID)
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal(raw, &body) != nil {
+			return portError(kernel.PortErrorUnknown, "tempo response is not readable", nil)
+		}
+		if body.Error != "" || body.Message != "" {
+			return portError(kernel.PortErrorInternal, "tempo answered an error body", nil)
+		}
+		return nil
+	})
+	return body, err
+}
+
 func (a *TempoAdapter) FetchSpans(ctx context.Context, traceID string) ([]contracts.Span, error) {
 	if !contracts.ValidTraceID(traceID) {
-		return nil, instrument.NewError("invalid", "malformed trace id", contracts.ErrInvalid)
+		return nil, portError(kernel.PortErrorInvalid, "malformed trace id", nil)
 	}
-	var body tempoTrace
-	if err := get(ctx, a.client, a.baseURL+"/api/traces/"+traceID, &body); err != nil {
+	body, err := a.fetch(ctx, traceID)
+	if err != nil {
 		return nil, err
 	}
 	var out []contracts.Span

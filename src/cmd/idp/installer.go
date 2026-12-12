@@ -370,59 +370,6 @@ func verifyPlatformIntegrations() error {
 	return nil
 }
 
-func applyDatabaseMigrations() error {
-	fmt.Println("[INFO] Applying embedded PostgreSQL roles and per-feature migrations in dev/postgres-0...")
-	if err := ensureDatabaseExists(); err != nil {
-		return err
-	}
-	if rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql"); err == nil {
-		_ = execSQLInPod(string(rolesSQL))
-	}
-	_ = execSQLInPod(queryCreateSchema)
-	for _, file := range collectEmbeddedMigrations() {
-		if err := applySingleMigration(file); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func collectEmbeddedMigrations() []string {
-	var migrations []string
-	_ = fs.WalkDir(idpassets.Assets, "src/features", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".up.sql") {
-			migrations = append(migrations, path)
-		}
-		return nil
-	})
-	sort.Slice(migrations, func(i, j int) bool {
-		return filepath.Base(migrations[i]) < filepath.Base(migrations[j])
-	})
-	return migrations
-}
-
-func isMigrationApplied(file string) bool {
-	query := fmt.Sprintf(queryMigrationCheck, file)
-	checkOut, _ := kubectlContextCmd("exec", "-n", "dev", "postgres-0", "--", "psql", "-tAc", query, "-U", "postgres", "-d", "idp_db").Output()
-	return strings.TrimSpace(string(checkOut)) == "1"
-}
-
-func applySingleMigration(file string) error {
-	if isMigrationApplied(file) {
-		return nil
-	}
-	fmt.Printf("[MIGRATE] Applying %s...\n", file)
-	sqlBytes, readErr := idpassets.Assets.ReadFile(file)
-	if readErr != nil {
-		return readErr
-	}
-	if err := execSQLInPod(string(sqlBytes)); err != nil {
-		return err
-	}
-	_ = execSQLInPod(fmt.Sprintf(queryMigrationMark, file))
-	return nil
-}
-
 func execSQLInPod(sqlText string) error {
 	cmd := kubectlContextCmd("exec", "-i", "-n", "dev", "postgres-0", "--", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "idp_db")
 	cmd.Stdin = strings.NewReader(sqlText)

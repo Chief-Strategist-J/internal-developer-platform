@@ -31,6 +31,8 @@ type smtDatabase struct {
 	accounts   map[string]string
 	failCreate bool
 	failRevoke bool
+	revokes    int
+	onRevoke   func()
 }
 
 func (d *smtDatabase) Create(_ context.Context, _ contracts.SecretValue, a ports.DatabaseAccount) error {
@@ -46,6 +48,10 @@ func (d *smtDatabase) Extend(context.Context, contracts.SecretValue, string, con
 }
 
 func (d *smtDatabase) Revoke(_ context.Context, _ contracts.SecretValue, username string) error {
+	d.revokes++
+	if d.onRevoke != nil {
+		d.onRevoke()
+	}
 	if d.failRevoke {
 		return contracts.ErrUpstream
 	}

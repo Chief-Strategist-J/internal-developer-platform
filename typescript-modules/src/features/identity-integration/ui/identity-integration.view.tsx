@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -116,7 +117,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       : { ok: false, text: res.error.message });
   };
 
-  if (!token) return <Alert title="Sign in to manage identity integration"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage identity integration" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -124,10 +125,10 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
 
       <Group justify="space-between">
         <Group gap="xs">
-          <Badge variant="dot" color="blue">Issuers: {issuers.length}</Badge>
+          <Badge variant="dot" color="olive">Issuers: {issuers.length}</Badge>
           <Badge variant="dot" color="green">Users: {users.length}</Badge>
-          <Badge variant="dot" color="teal">Sessions: {sessions.length}</Badge>
-          <Badge variant="dot" color="violet">Mappings: {mappings.length}</Badge>
+          <Badge variant="dot" color="green">Sessions: {sessions.length}</Badge>
+          <Badge variant="dot" color="gray">Mappings: {mappings.length}</Badge>
         </Group>
         <Group gap="xs">
           <Button variant="default" size="xs" loading={busy} onClick={() => void runAction(() => api.triggerReconciliation(token), "Directory reconciliation completed.")}>Trigger reconciliation</Button>
@@ -166,88 +167,96 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       </SimpleGrid>
 
       <Fieldset legend="OIDC issuers">
-        <Table striped>
-          <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algs</Table.Th><Table.Th>Prod MFA</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {issuers.map((iss) => (
-              <Table.Tr key={iss.id}>
-                <Table.Td>{iss.issuerUrl}</Table.Td>
-                <Table.Td>{iss.clientId}</Table.Td>
-                <Table.Td>{iss.allowedAlgs.join(", ")}</Table.Td>
-                <Table.Td><Badge color={iss.mfaRequiredProd ? "green" : "gray"}>{iss.mfaRequiredProd ? "Required" : "Optional"}</Badge></Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algs</Table.Th><Table.Th>Prod MFA</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {issuers.map((iss) => (
+                <Table.Tr key={iss.id}>
+                  <Table.Td>{iss.issuerUrl}</Table.Td>
+                  <Table.Td>{iss.clientId}</Table.Td>
+                  <Table.Td>{iss.allowedAlgs.join(", ")}</Table.Td>
+                  <Table.Td><Badge color={iss.mfaRequiredProd ? "green" : "gray"}>{iss.mfaRequiredProd ? "Required" : "Optional"}</Badge></Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {!issuers.length && <Text size="sm" c="dimmed">No OIDC issuers configured yet.</Text>}
       </Fieldset>
 
       <Fieldset legend="Group role mappings">
-        <Table striped>
-          <Table.Thead><Table.Tr><Table.Th>Group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Scope</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {mappings.map((m) => (
-              <Table.Tr key={m.id}>
-                <Table.Td>{m.groupId}</Table.Td>
-                <Table.Td>{m.roleName}</Table.Td>
-                <Table.Td>{m.scope}</Table.Td>
-                <Table.Td><Badge color={m.status === "APPROVED" || m.status === "ACTIVE" ? "green" : "yellow"}>{m.status}</Badge></Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="end">
-                    <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveGroupMapping(token, m.id, m.version), "Mapping approved.")}>Approve</Button>
-                    <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeGroupMapping(token, m.id, m.version), "Mapping revoked.")}>Revoke</Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead><Table.Tr><Table.Th>Group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Scope</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {mappings.map((m) => (
+                <Table.Tr key={m.id}>
+                  <Table.Td>{m.groupId}</Table.Td>
+                  <Table.Td>{m.roleName}</Table.Td>
+                  <Table.Td>{m.scope}</Table.Td>
+                  <Table.Td><Badge color={m.status === "APPROVED" || m.status === "ACTIVE" ? "green" : "yellow"}>{m.status}</Badge></Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="end">
+                      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveGroupMapping(token, m.id, m.version), "Mapping approved.")}>Approve</Button>
+                      <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeGroupMapping(token, m.id, m.version), "Mapping revoked.")}>Revoke</Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {!mappings.length && <Text size="sm" c="dimmed">No group mappings yet.</Text>}
       </Fieldset>
 
       <Fieldset legend="SCIM users & active sessions">
         <Stack gap="sm">
-          <Table striped>
-            <Table.Thead><Table.Tr><Table.Th>User</Table.Th><Table.Th>Email</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {users.map((u) => (
-                <Table.Tr key={u.id}>
-                  <Table.Td>{u.displayName || u.subject}</Table.Td>
-                  <Table.Td>{u.email}</Table.Td>
-                  <Table.Td><Badge color={u.status === "ACTIVE" ? "green" : u.status === "SUSPENDED" ? "red" : "yellow"}>{u.status}</Badge></Table.Td>
-                  <Table.Td>{u.roles.join(", ")}</Table.Td>
-                  <Table.Td>
-                    {u.status === "PENDING_APPROVAL" && (
-                      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</Button>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+              <Table.Thead><Table.Tr><Table.Th>User</Table.Th><Table.Th>Email</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {users.map((u) => (
+                  <Table.Tr key={u.id}>
+                    <Table.Td>{u.displayName || u.subject}</Table.Td>
+                    <Table.Td>{u.email}</Table.Td>
+                    <Table.Td><Badge color={u.status === "ACTIVE" ? "green" : u.status === "SUSPENDED" ? "red" : "yellow"}>{u.status}</Badge></Table.Td>
+                    <Table.Td>{u.roles.join(", ")}</Table.Td>
+                    <Table.Td>
+                      {u.status === "PENDING_APPROVAL" && (
+                        <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</Button>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {!users.length && <Text size="sm" c="dimmed">No SCIM users provisioned yet.</Text>}
 
-          <Table striped>
-            <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>ACR</Table.Th><Table.Th>Expires</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {sessions.map((s) => (
-                <Table.Tr key={s.id}>
-                  <Table.Td>{s.id}</Table.Td>
-                  <Table.Td>{s.subject}</Table.Td>
-                  <Table.Td>{s.acr}</Table.Td>
-                  <Table.Td>{new Date(s.expiresAt).toLocaleString()}</Table.Td>
-                  <Table.Td>
-                    {!s.revokedAt && (
-                      <Group gap="xs" justify="end">
-                        <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.stepUpMfa(token, s.id, ["hwk", "mfa"]), "MFA step-up recorded.")}>Step-up MFA</Button>
-                        <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeSession(token, s.id), "Session revoked.")}>Revoke</Button>
-                      </Group>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+              <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>ACR</Table.Th><Table.Th>Expires</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {sessions.map((s) => (
+                  <Table.Tr key={s.id}>
+                    <Table.Td>{s.id}</Table.Td>
+                    <Table.Td>{s.subject}</Table.Td>
+                    <Table.Td>{s.acr}</Table.Td>
+                    <Table.Td>{new Date(s.expiresAt).toLocaleString()}</Table.Td>
+                    <Table.Td>
+                      {!s.revokedAt && (
+                        <Group gap="xs" justify="end">
+                          <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.stepUpMfa(token, s.id, ["hwk", "mfa"]), "MFA step-up recorded.")}>Step-up MFA</Button>
+                          <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeSession(token, s.id), "Session revoked.")}>Revoke</Button>
+                        </Group>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {!sessions.length && <Text size="sm" c="dimmed">No active identity sessions.</Text>}
         </Stack>
       </Fieldset>
@@ -266,20 +275,22 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       </Fieldset>
 
       <Fieldset legend={`Recent identity audit events (${auditLogs.length})`}>
-        <Table striped>
-          <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {auditLogs.slice(0, 10).map((ev) => (
-              <Table.Tr key={ev.id}>
-                <Table.Td><Badge variant="light">{ev.eventType}</Badge></Table.Td>
-                <Table.Td>{ev.actorId}</Table.Td>
-                <Table.Td>{ev.targetRef}</Table.Td>
-                <Table.Td>{ev.detail}</Table.Td>
-                <Table.Td>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {auditLogs.slice(0, 10).map((ev) => (
+                <Table.Tr key={ev.id}>
+                  <Table.Td><Badge variant="light">{ev.eventType}</Badge></Table.Td>
+                  <Table.Td>{ev.actorId}</Table.Td>
+                  <Table.Td>{ev.targetRef}</Table.Td>
+                  <Table.Td>{ev.detail}</Table.Td>
+                  <Table.Td>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
         {!auditLogs.length && <Text size="sm" c="dimmed">No identity audit events recorded yet.</Text>}
       </Fieldset>
     </Stack>
