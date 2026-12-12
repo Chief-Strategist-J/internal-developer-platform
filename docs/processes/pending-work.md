@@ -6,7 +6,7 @@ Everything below is **uncommitted** and **not confirmed to compile or pass tests
 ## Written, needs verification
 - incident-management Phase 0 (webhook, dedup, PagerDuty/Opsgenie, list/ack/resolve)
 - secrets-management Phase 1 (Postgres dynamic credentials and leases; migrations applied in a scratch DB only)
-- platform-audit-trail `GET /api/v1/audit/events` (check whether tests exist)
+- platform-audit-trail `GET /api/v1/audit/events` (closed schema, cursor-not-found, error mapping and OpenAPI parity tests added; Postgres variants skip without DATABASE_URL and have not been run against a DB)
 - `scripts/check/dev-api-smoke.sh` (written by the checking agent, never run against a backend)
 
 The checking agent was stopped mid `go test -race`; it may have edited files without reporting.

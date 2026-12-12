@@ -30,7 +30,7 @@ argocd:
   token: ""
 
 # Automated rollback policy (cfg.rb.*). Every value below is a recorded decision with its source in
-# integrations.yml (entries automated-rollback-*) and docs/features/automated-rollback/business-logic.md.
+# integrations.yml (entries automated-rollback-*) and docs/features/automated-rollback/overview.md.
 # inconclusive_max_seconds is intentionally absent: no source value exists yet (EC-R04); the rule fails closed.
 rollback:
   err_delta: 0.01
@@ -311,7 +311,7 @@ api:
     min_support_window_days: 90
     zero_usage_period_days: 14
 
-# Infrastructure as Code (cfg.iac.*): defaults are the provisional defaults of docs/features/infrastructure-as-code/business-logic.md (Q-C01..Q-C14, D-IAC-*, D-COST-*).
+# Infrastructure as Code (cfg.iac.*): defaults are the provisional defaults of docs/features/infrastructure-as-code/overview.md (Q-C01..Q-C14, D-IAC-*, D-COST-*).
 iac:
   engine: opentofu
   kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false }

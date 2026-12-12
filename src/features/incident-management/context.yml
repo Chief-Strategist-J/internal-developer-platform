@@ -34,7 +34,7 @@ tunables:
   min_token_length: 32
   postmortem_review: 72h
   postmortem_actions: 168h
-  source: "dedup_window, ack deadlines, postmortem SLAs: docs/features/incident-management/business-logic.md; others provisional, owner confirmation pending; defaults live in internal/contracts types"
+  source: "dedup_window, ack deadlines, postmortem SLAs: docs/features/incident-management/overview.md; others provisional, owner confirmation pending; defaults live in internal/contracts types"
 
 persistence:
   schema: incident_management

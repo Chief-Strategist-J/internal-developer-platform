@@ -1,6 +1,6 @@
 # Secrets Management: Failure Modes & Recovery Catalog
 
-Catalog of cryptographic, lease lifecycle, node mount, and rotation failure modes derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/adr.md).
+Catalog of cryptographic, lease lifecycle, node mount, and rotation failure modes derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/secrets-management/adr.md).
 
 > [!NOTE]
 > Phase 1 covers `Case 03` and the lease part of `SEC-KILL-01` for Postgres (decisions/ADR-D5): an `issuing` lease left by a crash is dropped after the issue window; failed drops retry with backoff and end `orphaned` for operators, who re-queue them with `leases:revoke`.

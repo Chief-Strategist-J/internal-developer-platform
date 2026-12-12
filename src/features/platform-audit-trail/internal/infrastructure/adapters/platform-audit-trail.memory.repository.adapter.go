@@ -13,6 +13,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -141,14 +142,11 @@ func (m *MemoryAdapter) ListByTenant(_ context.Context, tenantID, afterID string
 	}
 	sortEvents(out)
 	if afterID != "" {
-		start := len(out)
-		for i, ev := range out {
-			if ev.ID == afterID {
-				start = i + 1
-				break
-			}
+		at := slices.IndexFunc(out, func(ev contracts.AuditEvent) bool { return ev.ID == afterID })
+		if at < 0 {
+			return nil, contracts.ErrCursorNotFound
 		}
-		out = out[start:]
+		out = out[at+1:]
 	}
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]

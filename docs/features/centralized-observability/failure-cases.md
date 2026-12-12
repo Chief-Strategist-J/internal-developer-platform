@@ -6,7 +6,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 
 ## Logs
 
-Catalog of ingestion, security redaction, multi-tenant isolation, and node stability failures derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Catalog of ingestion, security redaction, multi-tenant isolation, and node stability failures derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|
@@ -21,7 +21,7 @@ Catalog of ingestion, security redaction, multi-tenant isolation, and node stabi
 
 ## Metrics
 
-Catalog of cardinality bombs, scrape timeouts, alert flapping, and TSDB storage failures derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Catalog of cardinality bombs, scrape timeouts, alert flapping, and TSDB storage failures derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Catalog of cardinality bombs, scrape timeouts, alert flapping, and TSDB storage 
 
 ## Tracing
 
-Catalog of trace context fragmentation, tail-sampling loss, clock skew, and PII leakage failures derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Catalog of trace context fragmentation, tail-sampling loss, clock skew, and PII leakage failures derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|

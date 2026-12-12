@@ -7,7 +7,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 ## Logs
 
 > [!NOTE]
-> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ### ADR-001: Mandatory Stream-Time DLP Secret & PII Redaction Before Indexing
 - **Status**: Proposed
@@ -53,7 +53,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 ## Metrics
 
 > [!NOTE]
-> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ### ADR-001: Bounded High-Cardinality Label Drop & Per-Tenant Active Series Quotas
 - **Status**: Proposed
@@ -64,7 +64,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
   2. Cap active time series per tenant/service at quota ceiling (e.g., `10,000` active series). Reject excess writes with `TSDB_QUOTA_EXCEEDED` alerts to the service owner.
 - **Consequences**:
   - *Positive*: Protects shared TSDB clusters against OOM failures from single-service misconfigurations.
-  - *Negative*: Per-user/per-request debugging must use [centralized-observability](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md) or [centralized-observability](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md) rather than metric labels.
+  - *Negative*: Per-user/per-request debugging must use [centralized-observability](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md) or [centralized-observability](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md) rather than metric labels.
 
 ---
 
@@ -95,7 +95,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 ## Tracing
 
 > [!NOTE]
-> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+> `src/features/centralized-observability` currently contains `context.yml` (`mode: stateless_hexagonal`). The ADRs below capture the proposed target architecture derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ### ADR-001: Standardized W3C Trace Context Propagation Across Sync & Async Boundaries
 - **Status**: Proposed

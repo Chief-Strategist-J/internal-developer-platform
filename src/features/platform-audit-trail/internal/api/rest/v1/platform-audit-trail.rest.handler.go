@@ -6,23 +6,30 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL REST HANDLER (V.3 role 
  2. Invariants:
     - Tenant comes from the verified token, never from the request.
     - Events are redacted before storage, so data is returned as stored.
+    - The query is a closed schema: unknown or repeated parameters are 400 (AP-06); an over-max limit is 400, never capped (API-EC-28).
+    - Non-application errors are 500; only dependency failures are 503 and a request deadline is 504.
     - Zero inline comments below this header.
 */
 package restv1
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
+	"net/url"
+	"slices"
 	"time"
 
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/types"
 )
 
-const listFilterName = "audit_events"
+const ListFilterName = "audit_events"
 
 type AuditPort interface {
 	ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error)
@@ -59,11 +66,10 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) error {
 	if subject == nil {
 		return fail(w, r, instrument.Originate("rejected", sharedErrors.NewUnauthorizedError("missing subject")))
 	}
-	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(listFilterName))
+	req, err := pageRequest(r)
 	if err != nil {
 		return fail(w, r, instrument.Originate("validation", err))
 	}
-	req.Limit = min(req.Limit, contracts.MaxListLimit)
 	found, err := h.svc.ListByTenant(r.Context(), subject.TenantID, req.LastID, req.Limit+1)
 	if err != nil {
 		return fail(w, r, err)
@@ -71,7 +77,7 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) error {
 	page := &types.PageMeta{HasMore: len(found) > req.Limit}
 	if page.HasMore {
 		found = found[:req.Limit]
-		page.NextCursor = middleware.EncodeCursor(req.Tenant, req.FilterHash, req.SortKey, found[len(found)-1].ID)
+		page.NextCursor = middleware.EncodeCursor(req.Tenant, req.FilterHash, contracts.ListSortKey, found[len(found)-1].ID)
 	}
 	views := make([]eventView, 0, len(found))
 	for _, ev := range found {
@@ -85,11 +91,54 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func fail(w http.ResponseWriter, r *http.Request, err error) error {
-	appErr, ok := sharedErrors.AsApplicationError(err)
-	if !ok {
-		appErr = sharedErrors.NewDownstreamUnavailableError("audit store unavailable")
+func queryError(name, detail string) error {
+	return sharedErrors.NewValidationError(contracts.MsgInvalidQuery,
+		sharedErrors.ProblemFieldError{Pointer: contracts.QueryPointerPrefix + name, Detail: detail, Rule: contracts.RuleClosedSchema})
+}
+
+func closedQuery(values url.Values) error {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if !slices.Contains(contracts.ListQueryParams, name) {
+			return queryError(name, contracts.MsgUnknownParam)
+		}
+		if len(values[name]) != 1 {
+			return queryError(name, contracts.MsgRepeatedParam)
+		}
 	}
-	middleware.WriteProblem(w, r, appErr.StatusCode, appErr.CanonicalCode, appErr.Message)
+	return nil
+}
+
+func pageRequest(r *http.Request) (middleware.PageRequest, error) {
+	if err := closedQuery(r.URL.Query()); err != nil {
+		return middleware.PageRequest{}, err
+	}
+	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(ListFilterName))
+	if err != nil {
+		return req, err
+	}
+	if req.LastID != "" && req.SortKey != contracts.ListSortKey {
+		return req, sharedErrors.NewCursorInvalidError(contracts.MsgCursorSortKey)
+	}
+	return req, nil
+}
+
+func problem(r *http.Request, err error) *sharedErrors.ApplicationError {
+	if appErr, ok := sharedErrors.AsApplicationError(err); ok {
+		return appErr
+	}
+	var port *kernel.PortError
+	switch {
+	case errors.Is(err, contracts.ErrCursorNotFound):
+		return sharedErrors.NewCursorInvalidError(contracts.MsgCursorNotFound)
+	case errors.Is(r.Context().Err(), context.DeadlineExceeded):
+		return sharedErrors.NewDeadlineExceededError(contracts.MsgDeadline)
+	case errors.As(err, &port) && port.Kind == kernel.PortErrorUnavailable:
+		return sharedErrors.NewDownstreamUnavailableError(contracts.MsgStoreUnavailable)
+	}
+	return sharedErrors.NewInternalError(contracts.MsgInternal)
+}
+
+func fail(w http.ResponseWriter, r *http.Request, err error) error {
+	middleware.WriteApplicationProblem(w, r, problem(r, err))
 	return err
 }

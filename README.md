@@ -167,7 +167,7 @@ Full gap lists: [`docs/features/automated-rollback/failure-cases.md`](docs/featu
 
 ### `automated-rollback`
 
-Docs: [business-logic](docs/features/automated-rollback/business-logic.md) · [adr](docs/features/automated-rollback/adr.md) · [diagrams](docs/features/automated-rollback/diagrams.md) · [failure-cases](docs/features/automated-rollback/failure-cases.md) · OpenAPI `src/api/contracts/openapi/automated-rollback/v1/openapi.yaml`
+Docs: [business-logic](docs/features/automated-rollback/overview.md) · [adr](docs/features/automated-rollback/adr.md) · [diagrams](docs/features/automated-rollback/diagrams.md) · [failure-cases](docs/features/automated-rollback/failure-cases.md) · OpenAPI `src/api/contracts/openapi/automated-rollback/v1/openapi.yaml`
 
 | Method | Endpoint | RBAC (resource `infrastructure`) | Purpose |
 |---|---|---|---|
@@ -200,7 +200,7 @@ Needs PostgreSQL and Redis reachable (`DATABASE_URL`, `REDIS_ADDR` have local de
 
 ### `environment-management`
 
-Docs: [business-logic](docs/features/environment-management/business-logic.md) · [adr](docs/features/environment-management/adr.md) · [diagrams](docs/features/environment-management/diagrams.md) · [failure-cases](docs/features/environment-management/failure-cases.md) · OpenAPI `src/api/contracts/openapi/environment-management/v1/openapi.yaml`
+Docs: [business-logic](docs/features/environment-management/overview.md) · [adr](docs/features/environment-management/adr.md) · [diagrams](docs/features/environment-management/diagrams.md) · [failure-cases](docs/features/environment-management/failure-cases.md) · OpenAPI `src/api/contracts/openapi/environment-management/v1/openapi.yaml`
 
 | Area | Endpoints |
 |---|---|

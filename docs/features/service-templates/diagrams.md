@@ -1,6 +1,6 @@
 # Service Templates: Architectural & Runtime Diagrams
 
-Target architecture diagrams for `service-templates` grounded in [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
+Target architecture diagrams for `service-templates` grounded in [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
 
 > [!NOTE]
 > `src/features/service-templates` currently contains `context.yml` only (not yet implemented in Go). These diagrams reflect the approved ADRs (`ADR-001`..`ADR-004`) and Golden Path contract.

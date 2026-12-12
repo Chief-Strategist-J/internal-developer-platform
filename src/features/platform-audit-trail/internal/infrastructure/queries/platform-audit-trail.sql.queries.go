@@ -50,5 +50,7 @@ const (
 	ORDER BY occurred_at, id
 	LIMIT $3`
 
+	FlowAuditEventExists = `SELECT 1 FROM platform_audit_trail.audit_events WHERE tenant_id = $1 AND id = $2`
+
 	FlowPruneAuditOutbox = `SELECT platform_audit_trail.audit_outbox_prune($1::interval)`
 )
