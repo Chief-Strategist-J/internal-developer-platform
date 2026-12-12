@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP TERMINAL GCP SA/IAM API BOOTSTRAPPER
 
  1. Role:
     - Executes GCP Service Account, Folder/Org IAM, and serviceAccountTokenCreator provisioning
-      from the user's terminal with explicit interactive confirmation, ADC OAuth2 token, and
-      the IDP /v1/environments/bootstrap:gcp HTTP API (zero gcloud shell execution).
+    from the user's terminal with explicit interactive confirmation, ADC OAuth2 token, and
+    the IDP /v1/environments/bootstrap:gcp HTTP API (zero gcloud shell execution).
  2. Invariants:
     - Strictly typed request/response payloads; <= 30 lines per function; zero inline comments below header.
 */
@@ -63,12 +63,16 @@ type gcpBootstrapAPIResponse struct {
 }
 
 func runInstallWithArgs(ctx context.Context, args []string) error {
+	force := false
 	for _, a := range args {
 		if a == "--bootstrap-gcp" || strings.HasPrefix(a, "--bootstrap-gcp=") {
 			return runGCPBootstrapCLI(ctx, args)
 		}
+		if a == "--force" {
+			force = true
+		}
 	}
-	return runInstall(ctx)
+	return runInstallWithForce(ctx, force)
 }
 
 func parseGCPBootstrapFlags(args []string) (gcpBootstrapFlags, error) {

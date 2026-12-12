@@ -43,6 +43,27 @@ func (s *SecretsService) RegisterTenantKey(ctx context.Context, cmd contracts.Ke
 	})
 }
 
+const publicIDPrefix = "sec_"
+
+func (s *SecretsService) resolveRef(ctx context.Context, ref contracts.SecretRef) (contracts.SecretRef, error) {
+	if ref.PublicID == "" {
+		return ref, nil
+	}
+	err := s.repo.RunTenant(ctx, ref.TenantID, func(ctx context.Context) error {
+		secret, err := s.repo.SecretByPublicID(ctx, ref.TenantID, ref.PublicID)
+		ref.Path = secret.Path
+		return err
+	})
+	return ref, err
+}
+
+func checkVersion(secret contracts.Secret, expected int) error {
+	if expected != 0 && secret.CurrentVersion != expected {
+		return contracts.ErrVersionConflict
+	}
+	return nil
+}
+
 func (s *SecretsService) tenantKey(ctx context.Context, tenantID string) (contracts.TenantKey, error) {
 	key, err := s.repo.ActiveTenantKey(ctx, tenantID)
 	if errors.Is(err, contracts.ErrNotFound) {
@@ -68,12 +89,13 @@ func (s *SecretsService) seal(ctx context.Context, key contracts.TenantKey, cmd 
 }
 
 func (s *SecretsService) newSecret(ref contracts.SecretRef) (contracts.Secret, error) {
-	id, err := s.rt.IDs.NewID()
+	id, idErr := s.rt.IDs.NewID()
+	publicID, publicErr := s.rt.IDs.NewID()
 	now := s.rt.Clock.Now()
 	return contracts.Secret{
-		ID: id, TenantID: ref.TenantID, Path: ref.Path, Type: contracts.SecretTypeStatic,
+		ID: id, TenantID: ref.TenantID, PublicID: publicIDPrefix + publicID, Path: ref.Path, Type: contracts.SecretTypeStatic,
 		State: contracts.StateActive, CurrentVersion: 1, CreatedAt: now, UpdatedAt: now,
-	}, err
+	}, errors.Join(idErr, publicErr)
 }
 
 func (s *SecretsService) CreateSecret(ctx context.Context, cmd contracts.WriteCommand) (contracts.Secret, error) {
@@ -120,6 +142,9 @@ func (s *SecretsService) nextVersion(ctx context.Context, ref contracts.SecretRe
 		if secret, e = s.repo.GetSecret(ctx, ref.TenantID, ref.Path); e != nil {
 			return e
 		}
+		if e = checkVersion(secret, ref.ExpectedVersion); e != nil {
+			return e
+		}
 		if e = rules.DecideChange(secret); e != nil {
 			return e
 		}
@@ -133,8 +158,12 @@ func (s *SecretsService) nextVersion(ctx context.Context, ref contracts.SecretRe
 func (s *SecretsService) PutVersion(ctx context.Context, cmd contracts.WriteCommand) (contracts.Secret, error) {
 	var secret contracts.Secret
 	err := s.observe(ctx, contracts.OpPutVersion, func(ctx context.Context) error {
-		cmd, err := contracts.NormalizeWrite(cmd, s.cfg)
+		ref, err := s.resolveRef(ctx, cmd.SecretRef)
 		if err != nil {
+			return err
+		}
+		cmd.SecretRef = ref
+		if cmd, err = contracts.NormalizeWrite(cmd, s.cfg); err != nil {
 			return err
 		}
 		var key contracts.TenantKey
@@ -229,27 +258,37 @@ func (s *SecretsService) BindSubject(ctx context.Context, cmd contracts.AccessCo
 
 func (s *SecretsService) RevokeSecret(ctx context.Context, ref contracts.SecretRef) error {
 	return s.observe(ctx, contracts.OpRevokeSecret, func(ctx context.Context) error {
-		ref, err := contracts.NormalizeRef(ref, s.cfg)
+		ref, err := s.resolveRef(ctx, ref)
 		if err != nil {
 			return err
 		}
+		if ref, err = contracts.NormalizeRef(ref, s.cfg); err != nil {
+			return err
+		}
 		return s.repo.RunTenant(ctx, ref.TenantID, func(ctx context.Context) error {
-			secret, err := s.repo.LockSecret(ctx, ref.TenantID, ref.Path)
-			if err != nil {
-				return err
-			}
-			if err = rules.DecideChange(secret); err != nil {
-				return err
-			}
-			if err = s.moveVersions(ctx, secret, machines.VersionRevoked); err != nil {
-				return err
-			}
-			now := s.rt.Clock.Now()
-			secret.State, secret.UpdatedAt, secret.RevokedAt = contracts.StateRevoked, now, &now
-			if err = s.repo.UpdateSecret(ctx, secret); err != nil {
-				return err
-			}
-			return s.audit(ctx, secretRecord(contracts.EventSecretRevoked, secret, ref.Actor))
+			return s.revokeLocked(ctx, ref)
 		})
 	})
+}
+
+func (s *SecretsService) revokeLocked(ctx context.Context, ref contracts.SecretRef) error {
+	secret, err := s.repo.LockSecret(ctx, ref.TenantID, ref.Path)
+	if err != nil {
+		return err
+	}
+	if err = checkVersion(secret, ref.ExpectedVersion); err != nil {
+		return err
+	}
+	if err = rules.DecideChange(secret); err != nil {
+		return err
+	}
+	if err = s.moveVersions(ctx, secret, machines.VersionRevoked); err != nil {
+		return err
+	}
+	now := s.rt.Clock.Now()
+	secret.State, secret.UpdatedAt, secret.RevokedAt = contracts.StateRevoked, now, &now
+	if err = s.repo.UpdateSecret(ctx, secret); err != nil {
+		return err
+	}
+	return s.audit(ctx, secretRecord(contracts.EventSecretRevoked, secret, ref.Actor))
 }

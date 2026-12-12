@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "last_migration": "20261212110400",
+  "last_migration": "20261212110500",
   "checksums": {
     "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
     "automated-rollback/20261208120000_create_automated_rollback_schema.up.sql": "86d4880ae63d98530731cd843d6e7d097f4cf24fae11efc2fe7bf66783efbbc3",
@@ -156,6 +156,8 @@
     "secrets-management/20261212110300_create_secret_bindings.up.sql": "bcbc64179fd4b828f1528d324d8d55ed794042f322a0c0c973d210fab721170e",
     "secrets-management/20261212110400_create_secrets_outbox.down.sql": "0485dcd2d5197420a4f4437e70175835ffcff954d08c53396f5409feb81883c3",
     "secrets-management/20261212110400_create_secrets_outbox.up.sql": "2bfa8e73d137588320e0d29fea1e42e1e63b0d43f855d20d6cc8ab40e6560aab",
+    "secrets-management/20261212110500_add_secrets_public_id.down.sql": "e4fc99ea1d7177fad2dfe29e8e0bc5a8c309ddbe769970385054dd985bcd9752",
+    "secrets-management/20261212110500_add_secrets_public_id.up.sql": "bcd2106e4f7fcdcb736cb18b9c1117f0c4095281ff41a02070e90d0146c50ec6",
     "self-service-provisioning/20261127163000_create-self-service-provisioning-schema.down.sql": "9a0d0e34980ea2d236fe2aaad089c9b8fb841b7d4629909bd130fbd151dd30bd",
     "self-service-provisioning/20261127163000_create-self-service-provisioning-schema.up.sql": "fa735ed41c62db40e333e32e1dcf2506e5b93a881c9e51cd481affa61ee2e079",
     "self-service-provisioning/20261127164000_harden-self-service-provisioning-contract.down.sql": "874ee654850c902c001caf8a0ae4f3706ded4bd52aa72490ec37c9e4dd15207e",

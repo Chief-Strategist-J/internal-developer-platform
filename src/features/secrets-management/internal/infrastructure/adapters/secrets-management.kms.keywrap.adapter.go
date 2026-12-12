@@ -13,12 +13,13 @@ package adapters
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"strconv"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/kms"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	apperrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -39,19 +40,26 @@ func additionalData(b ports.Binding) (string, error) {
 
 func (a *KMSKeyWrap) Seal(ctx context.Context, keyURI string, value contracts.SecretValue, binding ports.Binding) (contracts.Envelope, error) {
 	var out contracts.Envelope
-	err := observability.WithSpan(ctx, contracts.FeatureName+".keywrap.seal", func(ctx context.Context) error {
+	err := instrument.HelperSpan(ctx, contracts.FeatureName+".keywrap.seal", func(ctx context.Context) error {
 		aad, err := additionalData(binding)
 		if err != nil || a.engine == nil {
-			return contracts.ErrKeyUnavailable
+			return keyFailure(contracts.ErrKeyUnavailable, err)
 		}
 		env, err := a.engine.EncryptSecret(ctx, keyURI, value.Reveal(), aad)
 		if err != nil {
-			return contracts.ErrKeyUnavailable
+			return keyFailure(contracts.ErrKeyUnavailable, err)
 		}
 		out, err = decodeEnvelope(env)
 		return err
 	})
 	return out, err
+}
+
+func keyFailure(kind, cause error) error {
+	if cause != nil {
+		kind = fmt.Errorf("%w: %T", kind, cause)
+	}
+	return instrument.Originate(contracts.ErrorType(kind), kind)
 }
 
 func decodeEnvelope(env *kms.EncryptedEnvelope) (contracts.Envelope, error) {
@@ -77,17 +85,17 @@ func engineEnvelope(e contracts.Envelope, aad string) *kms.EncryptedEnvelope {
 
 func (a *KMSKeyWrap) Open(ctx context.Context, envelope contracts.Envelope, binding ports.Binding) (contracts.SecretValue, error) {
 	var out contracts.SecretValue
-	err := observability.WithSpan(ctx, contracts.FeatureName+".keywrap.open", func(ctx context.Context) error {
+	err := instrument.HelperSpan(ctx, contracts.FeatureName+".keywrap.open", func(ctx context.Context) error {
 		aad, err := additionalData(binding)
 		if err != nil || a.engine == nil {
-			return contracts.ErrKeyUnavailable
+			return keyFailure(contracts.ErrKeyUnavailable, err)
 		}
 		payload, err := a.engine.DecryptSecretBound(ctx, engineEnvelope(envelope, aad), aad)
 		if apperrors.IsDownstreamUnavailableError(err) {
-			return contracts.ErrKeyUnavailable
+			return keyFailure(contracts.ErrKeyUnavailable, err)
 		}
 		if err != nil {
-			return contracts.ErrTampered
+			return keyFailure(contracts.ErrTampered, err)
 		}
 		defer payload.Zeroize()
 		out = contracts.NewSecretValue(payload.Plaintext)

@@ -15,7 +15,6 @@ import (
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
@@ -40,7 +39,10 @@ func NewSecretsService(d Deps) *SecretsService {
 }
 
 func (s *SecretsService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
-	return contracts.ToPortError(observability.WithSpan(ctx, contracts.SpanServicePrefix+op, fn))
+	return contracts.ToPortError(instrument.HelperSpan(ctx, contracts.SpanServicePrefix+op, func(ctx context.Context) error {
+		err := fn(ctx)
+		return instrument.Originate(contracts.ErrorType(err), err)
+	}))
 }
 
 type auditRecord struct {

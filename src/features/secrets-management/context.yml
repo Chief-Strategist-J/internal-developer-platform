@@ -159,6 +159,14 @@ entities:
         constraints: [secrets_pk, secrets_id_ck]
         mutability: immutable
         data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [secrets_public_id_ck, secrets_public_id_uk]
+        mutability: immutable
+        data_class: internal
       - name: tenant_id
         type: varchar(128)
         null: no
