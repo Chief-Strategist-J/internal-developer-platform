@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP DURABLE PORT-FORWARD SUPERVISOR
 
  1. Role:
     - Composes and supervises kubectl port-forward tunnels behind TunnelPort and
-      tunnelTelemetryPipeline via instrument.* wrappers and CLISettings parameters.
+    tunnelTelemetryPipeline via instrument.* wrappers and CLISettings parameters.
  2. Invariants:
     - Zero direct tracing SDK imports; spans execute via instrument.Span (OB-03).
     - All background goroutines launch via instrument.Launch (OB-50).
@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,9 +34,11 @@ import (
 )
 
 const (
-	supervisorEnvKey  = "IDP_INTERNAL_SUPERVISOR"
-	supervisorPIDFile = "supervisor.pid"
-	supervisorLogFile = "supervisor.log"
+	supervisorEnvKey      = "IDP_INTERNAL_SUPERVISOR"
+	supervisorExcludedKey = "IDP_PF_EXCLUDED_TARGETS"
+	supervisorPIDFile     = "supervisor.pid"
+	supervisorExclFile    = "supervisor.excl"
+	supervisorLogFile     = "supervisor.log"
 )
 
 type composedSupervisor struct {
@@ -48,8 +51,16 @@ type composedSupervisor struct {
 }
 
 func startPortForwards() error {
+	return startPortForwardsWithExclusions(nil)
+}
+
+func startPortForwardsWithExclusions(excluded map[string]bool) error {
 	settings := config.LoadCLISettings()
 	if !settings.PortForwardEnabled {
+		return nil
+	}
+	exclCSV := formatExcludedTargets(excluded)
+	if supervisorAlreadyHealthy(settings, excluded, exclCSV) {
 		return nil
 	}
 	stopPortForwards()
@@ -57,14 +68,71 @@ func startPortForwards() error {
 	if err != nil {
 		return err
 	}
-	pid, err := spawnSupervisorProcess(filepath.Join(logsDir, supervisorLogFile))
+	pid, err := spawnSupervisorProcess(filepath.Join(logsDir, supervisorLogFile), exclCSV)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(pidsDir, supervisorPIDFile), []byte(strconv.Itoa(pid)), 0o644); err != nil {
+	pidPath := filepath.Join(pidsDir, supervisorPIDFile)
+	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(pid)), 0o644); err != nil {
+		_ = syscall.Kill(-pid, syscall.SIGTERM)
 		return err
 	}
-	return verifyBoundForwardTargets(settings)
+	_ = os.WriteFile(filepath.Join(pidsDir, supervisorExclFile), []byte(exclCSV), 0o644)
+	if verifyErr := verifyBoundForwardTargets(settings, excluded); verifyErr != nil {
+		terminatePIDFile(pidPath, settings.StopGrace)
+		return verifyErr
+	}
+	return nil
+}
+
+func supervisorAlreadyHealthy(settings config.CLISettings, excluded map[string]bool, exclCSV string) bool {
+	pidsDir := filepath.Join(runDir(), "pids")
+	raw, err := os.ReadFile(filepath.Join(pidsDir, supervisorPIDFile))
+	if err != nil {
+		return false
+	}
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if convErr != nil || !processAlive(pid) || !processMatchesAllowedNames(pid) {
+		return false
+	}
+	prevExcl, _ := os.ReadFile(filepath.Join(pidsDir, supervisorExclFile))
+	if strings.TrimSpace(string(prevExcl)) != exclCSV {
+		return false
+	}
+	for _, target := range clusterForwardTargets {
+		if excluded[target.Name] || !isCriticalForwardTarget(target.Name) {
+			continue
+		}
+		if !portOpen(target.LocalPort) {
+			return false
+		}
+	}
+	return true
+}
+
+func formatExcludedTargets(excluded map[string]bool) string {
+	if len(excluded) == 0 {
+		return ""
+	}
+	var names []string
+	for name, skip := range excluded {
+		if skip {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
+func parseExcludedTargets(raw string) map[string]bool {
+	out := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			out[trimmed] = true
+		}
+	}
+	return out
 }
 
 func ensureRunDirectories() (string, string, error) {
@@ -79,7 +147,7 @@ func ensureRunDirectories() (string, string, error) {
 	return pidsDir, logsDir, nil
 }
 
-func spawnSupervisorProcess(logPath string) (int, error) {
+func spawnSupervisorProcess(logPath string, excludedCSV string) (int, error) {
 	exePath, err := os.Executable()
 	if err != nil {
 		return 0, err
@@ -89,7 +157,7 @@ func spawnSupervisorProcess(logPath string) (int, error) {
 		return 0, err
 	}
 	cmd := exec.Command(exePath)
-	cmd.Env = append(os.Environ(), supervisorEnvKey+"=1")
+	cmd.Env = append(os.Environ(), supervisorEnvKey+"=1", supervisorExcludedKey+"="+excludedCSV)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -101,8 +169,11 @@ func spawnSupervisorProcess(logPath string) (int, error) {
 	return cmd.Process.Pid, nil
 }
 
-func verifyBoundForwardTargets(settings config.CLISettings) error {
+func verifyBoundForwardTargets(settings config.CLISettings, excluded map[string]bool) error {
 	for _, target := range clusterForwardTargets {
+		if excluded[target.Name] {
+			continue
+		}
 		if waitForPortOpen(target.LocalPort, settings.BindTimeout) {
 			continue
 		}
@@ -155,10 +226,14 @@ func composeSupervisor(settings config.CLISettings) (*composedSupervisor, error)
 }
 
 func runLongLivedSupervisor(rootCtx context.Context, app *composedSupervisor) {
+	excluded := parseExcludedTargets(app.settings.ExcludedTargets)
 	_ = instrument.Span(rootCtx, "idp-cli.lifecycle.supervisor.run", func(ctx context.Context) error {
 		app.telemetry.Start(ctx)
 		var wg sync.WaitGroup
 		for _, target := range clusterForwardTargets {
+			if excluded[target.Name] {
+				continue
+			}
 			wg.Add(1)
 			t := target
 			instrument.Launch(ctx, func(targetCtx context.Context) {
@@ -284,23 +359,19 @@ func stopPortForwards() {
 	settings := config.LoadCLISettings()
 	pidsDir := filepath.Join(runDir(), "pids")
 	terminatePIDFile(filepath.Join(pidsDir, supervisorPIDFile), settings.StopGrace)
-	entries, err := os.ReadDir(pidsDir)
-	if err == nil {
-		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".pid") {
-				terminatePIDFile(filepath.Join(pidsDir, entry.Name()), settings.StopGrace)
-			}
-		}
-	}
-	_ = exec.Command("pkill", "-f", "kubectl port-forward").Run()
+	_ = os.Remove(filepath.Join(pidsDir, supervisorExclFile))
 }
 
 func terminatePIDFile(pidPath string, stopGrace time.Duration) {
 	pidBytes, err := os.ReadFile(pidPath)
 	if err == nil {
 		if pid, convErr := strconv.Atoi(strings.TrimSpace(string(pidBytes))); convErr == nil && pid > 0 && pid != os.Getpid() {
-			_ = syscall.Kill(pid, syscall.SIGTERM)
-			waitForPIDExit(pid, stopGrace)
+			if processMatchesAllowedNames(pid) {
+				if killErr := syscall.Kill(-pid, syscall.SIGTERM); killErr != nil {
+					_ = syscall.Kill(pid, syscall.SIGTERM)
+				}
+				waitForPIDExit(pid, stopGrace)
+			}
 		}
 	}
 	_ = os.Remove(pidPath)
@@ -314,5 +385,7 @@ func waitForPIDExit(pid int, timeout time.Duration) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	if killErr := syscall.Kill(-pid, syscall.SIGKILL); killErr != nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
 }

@@ -467,6 +467,10 @@ func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
 	return c.StoreEnabled == nil || *c.StoreEnabled
 }
 
+type SecretsManagementConfig struct {
+	DevKMSKey string `yaml:"dev_kms_key"`
+}
+
 type AppConfig struct {
 	Environment           string                      `yaml:"environment"`
 	Server                ServerConfig                `yaml:"server"`
@@ -492,6 +496,7 @@ type AppConfig struct {
 	API                   APIConfig                   `yaml:"api"`
 	Temporal              TemporalConfig              `yaml:"temporal"`
 	PlatformAuditTrail    PlatformAuditTrailConfig    `yaml:"platform_audit_trail"`
+	SecretsManagement     SecretsManagementConfig     `yaml:"secrets_management"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -597,6 +602,7 @@ func applyCoreStringEnvOverrides(cfg *AppConfig) {
 		{"DATABASE_URL", &cfg.Database.URL},
 		{"REDIS_ADDR", &cfg.Redis.Address},
 		{"JWT_SECRET", &cfg.Auth.JWTSecret},
+		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
 		{"AUTH_ISSUER", &cfg.Auth.Issuer},
 		{"KUBERNETES_API_URL", &cfg.Kubernetes.Endpoint},
 		{"KUBECONFIG", &cfg.Kubernetes.KubeconfigPath},
@@ -988,23 +994,31 @@ func (c *AppConfig) MetricsBindAddress() string {
 }
 
 type CLISettings struct {
-	ClusterName        string
-	APIURL             string
-	PortalURL          string
-	BootstrapSecret    string
-	OTLPEndpoint       string
-	SupervisorMode     bool
-	PortForwardEnabled bool
-	BindTimeout        time.Duration
-	RetryBaseDelay     time.Duration
-	RetryMaxDelay      time.Duration
-	HealthInterval     time.Duration
-	ProbeTimeout       time.Duration
-	ProbeGrace         time.Duration
-	StopGrace          time.Duration
-	MissedThreshold    int
-	RetryBudgetRatio   float64
-	EventQueueSize     int
+	ClusterName         string
+	APIURL              string
+	PortalURL           string
+	BootstrapSecret     string
+	OTLPEndpoint        string
+	SupervisorMode      bool
+	PortForwardEnabled  bool
+	PortForwardBindAddr string
+	ExcludedTargets     string
+	LocalAPIPort        string
+	LocalAdminPort      string
+	LocalMetricsPort    string
+	LocalPortalPort     string
+	LocalNamespace      string
+	RepoRoot            string
+	BindTimeout         time.Duration
+	RetryBaseDelay      time.Duration
+	RetryMaxDelay       time.Duration
+	HealthInterval      time.Duration
+	ProbeTimeout        time.Duration
+	ProbeGrace          time.Duration
+	StopGrace           time.Duration
+	MissedThreshold     int
+	RetryBudgetRatio    float64
+	EventQueueSize      int
 }
 
 func envSettingOrDefault(key string, fallback string) string {
@@ -1051,22 +1065,30 @@ func envIntOrDefault(key string, fallback int) int {
 
 func LoadCLISettings() CLISettings {
 	return CLISettings{
-		ClusterName:        envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
-		APIURL:             envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
-		PortalURL:          envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret:    envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
-		OTLPEndpoint:       envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
-		SupervisorMode:     envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
-		PortForwardEnabled: envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
-		BindTimeout:        envDurationOrDefault("IDP_PF_BIND_TIMEOUT", 12*time.Second),
-		RetryBaseDelay:     envDurationOrDefault("IDP_PF_RETRY_BASE_DELAY", 1500*time.Millisecond),
-		RetryMaxDelay:      envDurationOrDefault("IDP_PF_RETRY_MAX_DELAY", 15*time.Second),
-		HealthInterval:     envDurationOrDefault("IDP_PF_HEALTH_INTERVAL", 10*time.Second),
-		ProbeTimeout:       envDurationOrDefault("IDP_PF_PROBE_TIMEOUT", 300*time.Millisecond),
-		ProbeGrace:         envDurationOrDefault("IDP_PF_PROBE_GRACE", 4*time.Second),
-		StopGrace:          envDurationOrDefault("IDP_PF_STOP_GRACE", 1200*time.Millisecond),
-		MissedThreshold:    envIntOrDefault("IDP_PF_MISSED_THRESHOLD", 2),
-		RetryBudgetRatio:   0.25,
-		EventQueueSize:     envIntOrDefault("IDP_PF_EVENT_QUEUE_SIZE", 64),
+		ClusterName:         envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
+		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
+		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
+		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+		OTLPEndpoint:        envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
+		SupervisorMode:      envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
+		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
+		PortForwardBindAddr: envSettingOrDefault("IDP_PF_BIND_ADDR", "127.0.0.1"),
+		ExcludedTargets:     envSettingOrDefault("IDP_PF_EXCLUDED_TARGETS", ""),
+		LocalAPIPort:        envSettingOrDefault("LOCAL_API_PORT", "8090"),
+		LocalAdminPort:      envSettingOrDefault("LOCAL_ADMIN_PORT", "8091"),
+		LocalMetricsPort:    envSettingOrDefault("LOCAL_METRICS_PORT", "9091"),
+		LocalPortalPort:     envSettingOrDefault("LOCAL_PORTAL_PORT", "7007"),
+		LocalNamespace:      envSettingOrDefault("DEV_NAMESPACE", "dev"),
+		RepoRoot:            envSettingOrDefault("IDP_REPO_ROOT", ""),
+		BindTimeout:         envDurationOrDefault("IDP_PF_BIND_TIMEOUT", 12*time.Second),
+		RetryBaseDelay:      envDurationOrDefault("IDP_PF_RETRY_BASE_DELAY", 1500*time.Millisecond),
+		RetryMaxDelay:       envDurationOrDefault("IDP_PF_RETRY_MAX_DELAY", 15*time.Second),
+		HealthInterval:      envDurationOrDefault("IDP_PF_HEALTH_INTERVAL", 10*time.Second),
+		ProbeTimeout:        envDurationOrDefault("IDP_PF_PROBE_TIMEOUT", 300*time.Millisecond),
+		ProbeGrace:          envDurationOrDefault("IDP_PF_PROBE_GRACE", 4*time.Second),
+		StopGrace:           envDurationOrDefault("IDP_PF_STOP_GRACE", 1200*time.Millisecond),
+		MissedThreshold:     envIntOrDefault("IDP_PF_MISSED_THRESHOLD", 2),
+		RetryBudgetRatio:    0.25,
+		EventQueueSize:      envIntOrDefault("IDP_PF_EVENT_QUEUE_SIZE", 64),
 	}
 }

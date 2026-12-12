@@ -134,9 +134,11 @@ func (v SecretValue) MarshalText() ([]byte, error) { return []byte(RedactedMarke
 func (v SecretValue) LogValue() slog.Value { return slog.StringValue(RedactedMarker) }
 
 type SecretRef struct {
-	TenantID string
-	Path     string
-	Actor    string
+	TenantID        string
+	Path            string
+	Actor           string
+	PublicID        string
+	ExpectedVersion int
 }
 
 type WriteCommand struct {
@@ -176,6 +178,7 @@ type TenantKey struct {
 
 type Secret struct {
 	ID             string
+	PublicID       string
 	TenantID       string
 	Path           string
 	Type           string
@@ -293,6 +296,17 @@ var (
 	ErrKeyUnavailable  = domainError("SECRET_KMS_UNAVAILABLE", kernel.PortErrorUnavailable, "key management service unavailable")
 	ErrTampered        = domainError("SECRET_TAMPERED", kernel.PortErrorInvalid, "secret envelope failed authentication")
 )
+
+func ErrorType(err error) string {
+	var de *DomainError
+	if !errors.As(err, &de) {
+		return string(kernel.PortErrorInternal)
+	}
+	if de.Kind == kernel.PortErrorInvalid {
+		return "validation"
+	}
+	return string(de.Kind)
+}
 
 func ToPortError(err error) error {
 	if err == nil {

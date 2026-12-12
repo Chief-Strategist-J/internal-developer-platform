@@ -152,6 +152,10 @@ const (
 
 	EndpointAutoscalingEvaluatePlan = "/api/v1/autoscaling/plans:evaluate"
 
+	EndpointSecrets                  = "/api/v1/secrets"
+	EndpointSecretsPutVersion        = "/api/v1/secrets:put-version"
+	EndpointSecretsRevoke            = "/api/v1/secrets:revoke"
+	EndpointSecretsTenantKey         = "/api/v1/secrets/tenant-key"
 	EndpointCostAllocationRuns       = "/api/v1/cost-allocation/runs"
 	EndpointCostAllocationRunsPrefix = "/api/v1/cost-allocation/runs/"
 

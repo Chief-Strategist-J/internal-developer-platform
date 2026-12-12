@@ -8,6 +8,7 @@ import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapte
 import { RoleBasedAccessControlState, RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { DeploymentOrchestratorState, DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
+import { SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
@@ -149,7 +150,8 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
+    "secrets-management": <SecretsManagementViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />
   };
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));

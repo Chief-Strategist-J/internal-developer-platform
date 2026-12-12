@@ -26,6 +26,11 @@ routes:
     breakglass_activate: "/api/v1/dr/breakglass:activate"
   autoscaling:
     evaluate_plan: "/api/v1/autoscaling/plans:evaluate"
+  secrets_management:
+    secrets: "/api/v1/secrets"
+    put_version: "/api/v1/secrets:put-version"
+    revoke: "/api/v1/secrets:revoke"
+    tenant_key: "/api/v1/secrets/tenant-key"
   cost_allocation:
     runs: "/api/v1/cost-allocation/runs"
     run: "/api/v1/cost-allocation/runs/{id}"

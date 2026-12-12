@@ -127,8 +127,15 @@ func runCLI(args []string) int {
 		}
 		return 0
 	}
-	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" {
 		printUsage()
+		return 0
+	}
+	if args[0] == "help" {
+		if err := runHelpCommand(args[1:]); err != nil {
+			fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
+			return 1
+		}
 		return 0
 	}
 	return executeTracedCLI(args[0], args[1:], settings)
@@ -153,20 +160,25 @@ func executeTracedCLI(sub string, subArgs []string, settings config.CLISettings)
 }
 
 func dispatchCommand(ctx context.Context, sub string, args []string) error {
+	if hasHelpFlag(args) {
+		return printCommandHelp(sub)
+	}
 	switch sub {
 	case "install":
 		return runInstallWithArgs(ctx, args)
 	case "start":
-		return runStart(ctx)
+		return runStartWithArgs(ctx, args)
 	case "stop":
-		return runStop()
+		return runStopWithArgs(args)
 	case "deploy":
 		return runDeploy(ctx, args)
 	case "view":
-		return runView()
+		return runViewWithArgs(args)
 	case "ai":
 		fmt.Println("idp ai is reserved for future terminal chat integration.")
 		return nil
+	case "help":
+		return runHelpCommand(args)
 	default:
 		printUsage()
 		return fmt.Errorf("unknown command: %s", sub)
@@ -174,16 +186,7 @@ func dispatchCommand(ctx context.Context, sub string, args []string) error {
 }
 
 func printUsage() {
-	fmt.Print(`Usage: idp <command> [args]
-
-Commands:
-  install                     Install dependencies, cluster, platform stack, and port-forwards
-  start                       Start the Kubernetes cluster and port-forwards
-  stop                        Stop port-forwards and the Kubernetes cluster
-  deploy <dir-or-image>       Build/load Dockerfile or image and deploy via orchestrator
-  view                        Open the Developer Portal frontend in your browser
-  ai                          Reserved for future terminal chat integration
-`)
+	fmt.Print(usageOverview)
 }
 
 func clusterName() string {
@@ -231,8 +234,15 @@ func ensureBinaryInstalled(bin string, downloadURL string) error {
 }
 
 func runInstall(ctx context.Context) error {
+	return runInstallWithForce(ctx, false)
+}
+
+func runInstallWithForce(ctx context.Context, force bool) error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return instrument.NewError("dependency_missing", "docker is required but not installed")
+	}
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		return instrument.NewError("unavailable", "docker daemon is not running; start Docker and retry")
 	}
 	arch := "amd64"
 	if runtime.GOARCH == "arm64" {
@@ -244,7 +254,7 @@ func runInstall(ctx context.Context) error {
 	if err := ensureBinaryInstalled("kind", fmt.Sprintf("https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-%s", arch)); err != nil {
 		return err
 	}
-	return installClusterStack(ctx)
+	return installClusterStack(ctx, force)
 }
 
 func waitForClusterControlPlane(ctxName string) bool {
@@ -257,15 +267,32 @@ func waitForClusterControlPlane(ctxName string) bool {
 	return false
 }
 
-func runStart(ctx context.Context) error {
-	container := clusterName() + "-control-plane"
-	fmt.Printf("[INFO] Starting %s...\n", container)
-	_ = exec.Command("docker", "start", container).Run()
-	_ = exec.Command("kind", "export", "kubeconfig", "--name", clusterName()).Run()
-	if !waitForClusterControlPlane("kind-" + clusterName()) {
-		return instrument.NewError("unavailable", "kubernetes cluster did not become ready")
+func runStartWithArgs(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] == "stack" {
+		return runStart(ctx)
 	}
-	if err := instrument.Span(ctx, "idp-cli.start.wait_services", func(_ context.Context) error { return waitForPlatformServices() }); err != nil {
+	if args[0] == "local" {
+		return runStartLocal(args[1:])
+	}
+	return fmt.Errorf("unknown start subcommand %q (expected: stack, local)", args[0])
+}
+
+func runStart(ctx context.Context) error {
+	if err := ensureDockerAndClusterContainer(clusterName()); err != nil {
+		return err
+	}
+	if kubectlContextCmd("cluster-info").Run() != nil {
+		container := clusterName() + "-control-plane"
+		fmt.Printf("[INFO] Starting %s...\n", container)
+		if err := exec.Command("docker", "start", container).Run(); err != nil {
+			return err
+		}
+		_ = exec.Command("kind", "export", "kubeconfig", "--name", clusterName()).Run()
+		if !waitForClusterControlPlane("kind-" + clusterName()) {
+			return instrument.NewError("unavailable", "kubernetes cluster did not become ready")
+		}
+	}
+	if err := instrument.Span(ctx, "idp-cli.start.wait_services", func(_ context.Context) error { return waitForPlatformServicesIfNeeded() }); err != nil {
 		return err
 	}
 	if err := instrument.Span(ctx, "idp-cli.start.port_forwards", func(_ context.Context) error { return startPortForwards() }); err != nil {
@@ -275,11 +302,32 @@ func runStart(ctx context.Context) error {
 	return nil
 }
 
+func waitForPlatformServicesIfNeeded() error {
+	if httpHealthy(apiURL()+"/healthz", 700*time.Millisecond) && portOpen("5432") && portOpen("6379") {
+		fmt.Println("[OK] Platform cluster services and tunnels already running and healthy.")
+		return nil
+	}
+	return waitForPlatformServices()
+}
+
+func runStopWithArgs(args []string) error {
+	if len(args) == 0 || args[0] == "stack" {
+		return runStop()
+	}
+	if args[0] == "local" {
+		return runStopLocal(args[1:])
+	}
+	return fmt.Errorf("unknown stop subcommand %q (expected: stack, local)", args[0])
+}
+
 func runStop() error {
+	_ = runStopLocal(nil)
 	stopPortForwards()
 	container := clusterName() + "-control-plane"
-	fmt.Printf("[INFO] Stopping %s...\n", container)
-	_ = exec.Command("docker", "stop", container).Run()
+	if isDockerContainerRunning(container) {
+		fmt.Printf("[INFO] Stopping %s...\n", container)
+		_ = exec.Command("docker", "stop", container).Run()
+	}
 	fmt.Println("[SUCCESS] IDP stopped.")
 	return nil
 }
@@ -698,15 +746,52 @@ func executeDeployHTTP(client *http.Client, req *http.Request) (deployRun, error
 }
 
 func runView() error {
-	if err := startPortForwards(); err != nil {
+	return runViewWithArgs(nil)
+}
+
+func runViewWithArgs(args []string) error {
+	forceLocal := false
+	if len(args) > 0 {
+		if args[0] != "local" {
+			return fmt.Errorf("unknown view target %q (expected: local)", args[0])
+		}
+		forceLocal = true
+	}
+	settings := config.LoadCLISettings()
+	targetURL := portalURL()
+	if !forceLocal && httpHealthy(targetURL+"/healthcheck", 700*time.Millisecond) {
+		fmt.Printf("[OK] Developer Portal already healthy: %s\n", targetURL)
+		return openBrowserOrPrint(targetURL)
+	}
+	if !forceLocal && tryClusterPortal(targetURL) {
+		return openBrowserOrPrint(targetURL)
+	}
+	fmt.Println("[INFO] Cluster portal unavailable or local mode requested; ensuring local frontend...")
+	if err := runStartLocal([]string{localRoleFrontend}); err != nil {
 		return err
 	}
-	url := portalURL()
-	fmt.Printf("[SUCCESS] Developer Portal: %s\n", url)
-	if _, err := exec.LookPath("xdg-open"); err == nil {
-		_ = exec.Command("xdg-open", url).Start()
-	} else if _, err := exec.LookPath("open"); err == nil {
-		_ = exec.Command("open", url).Start()
+	localURL := localFrontendBaseURL(settings)
+	fmt.Printf("[SUCCESS] Developer Portal: %s\n", localURL)
+	return openBrowserOrPrint(localURL)
+}
+
+func tryClusterPortal(targetURL string) bool {
+	if ensureDockerAndClusterContainer(clusterName()) != nil {
+		return false
 	}
-	return nil
+	if !clusterDeploymentReady(config.LoadCLISettings().LocalNamespace, "developer-portal") {
+		return false
+	}
+	if err := startPortForwards(); err != nil {
+		return false
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		if httpHealthy(targetURL+"/healthcheck", 700*time.Millisecond) {
+			fmt.Printf("[SUCCESS] Developer Portal: %s\n", targetURL)
+			return true
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
 }

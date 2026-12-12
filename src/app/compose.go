@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/app/bridges"
@@ -39,9 +40,11 @@ import (
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
+	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	slomanagement "internal-developer-platform/src/features/slo-management"
+	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
@@ -57,6 +60,7 @@ type PlatformServices struct {
 	GitOpsModule               *gitopsreconciliation.GitOpsModule
 	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
 	AuditTrailModule           *platformaudittrail.PlatformAuditTrailModule
+	SecretsModule              *secretsmanagement.SecretsManagementModule
 	RegimeModule               *platformregime.PlatformRegimeModule
 	PolicyModule               *policyascode.PolicyAsCodeModule
 	CatalogModule              *servicecatalog.ServiceCatalogModule
@@ -93,6 +97,9 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
 	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail})
+	out.SecretsModule = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
+		DB: db, KMS: devKMS(cfg), RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+	})
 	buildCoreDomainModules(db, cfg, mw, out)
 	buildDeliveryModules(db, cfg, mw, out)
 	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
@@ -106,6 +113,14 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
 	out.Registry.BindOrchestration(out.WorkerManager)
 	return out, nil
+}
+
+// Without a key service secrets fail closed; the local key is never used in production.
+func devKMS(cfg *config.AppConfig) kms.KMSClientPort {
+	if cfg.SecretsManagement.DevKMSKey == "" || strings.EqualFold(strings.TrimSpace(cfg.Environment), "production") {
+		return nil
+	}
+	return kms.NewDevKMSClient(cfg.SecretsManagement.DevKMSKey)
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -180,7 +195,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.AuditTrailModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule,
@@ -204,6 +219,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.GitOpsModule.RegisterRoutes(mux)
 	s.WorkloadModule.RegisterRoutes(mux)
 	s.CatalogModule.RegisterRoutes(mux)
+	s.SecretsModule.RegisterRoutes(mux)
 	s.RegimeModule.RegisterRoutes(mux)
 	s.PolicyModule.RegisterRoutes(mux)
 	s.DRModule.RegisterRoutes(mux)

@@ -12,13 +12,16 @@ package secretsmanagement
 
 import (
 	"database/sql"
+	"net/http"
 
+	"internal-developer-platform/src/features/secrets-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/secrets-management/internal/service"
 	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -27,11 +30,15 @@ type ModuleDeps struct {
 	Config    Config
 	KMS       kms.KMSClientPort
 	Publisher EventPublisher
+
+	RBACMiddleware        *middleware.RBACMiddleware
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type SecretsManagementModule struct {
 	secrets    Secrets
 	lifecycles []kernel.Lifecycle
+	router     *restv1.SecretsRouter
 }
 
 func BuildModule(deps ModuleDeps) *SecretsManagementModule {
@@ -43,7 +50,8 @@ func BuildModule(deps ModuleDeps) *SecretsManagementModule {
 		Runtime:   contracts.DefaultRuntime(),
 		Config:    cfg,
 	})
-	module := &SecretsManagementModule{secrets: svc}
+	router := restv1.NewSecretsRouter(restv1.NewSecretsHandler(svc, cfg.MaxListLimit), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	module := &SecretsManagementModule{secrets: svc, router: router}
 	if deps.Publisher != nil {
 		relay := lifecycle.NewOutboxRelayLifecycle(svc, cfg)
 		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
@@ -54,7 +62,9 @@ func BuildModule(deps ModuleDeps) *SecretsManagementModule {
 
 func (m *SecretsManagementModule) Name() string { return contracts.FeatureName }
 
-func (m *SecretsManagementModule) Routes() []kernel.Route { return nil }
+func (m *SecretsManagementModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
+
+func (m *SecretsManagementModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *SecretsManagementModule) EventHandlers() []kernel.EventHandler { return nil }
 

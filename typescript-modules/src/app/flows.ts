@@ -93,7 +93,7 @@ export const FEATURES: readonly FeatureDef[] = [
     ]
   },
   {
-    id: "secrets-management", name: "Secrets", category: "Security", planned: true, summary: "Store, deliver and rotate secrets.",
+    id: "secrets-management", name: "Secrets", category: "Security", summary: "Store, deliver and rotate secrets.",
     settings: [["Rotation", "rotation_days", "Rotate every (days)", "", ""]]
   },
   {

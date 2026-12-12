@@ -146,6 +146,19 @@ func (a *MemoryAdapter) GetSecret(ctx context.Context, tenantID, path string) (c
 	return s, nil
 }
 
+func (a *MemoryAdapter) SecretByPublicID(ctx context.Context, tenantID, publicID string) (contracts.Secret, error) {
+	st, err := tenantState(ctx, tenantID)
+	if err != nil {
+		return contracts.Secret{}, err
+	}
+	for _, s := range st.secrets {
+		if s.TenantID == tenantID && s.PublicID == publicID {
+			return s, nil
+		}
+	}
+	return contracts.Secret{}, contracts.ErrNotFound
+}
+
 func (a *MemoryAdapter) LockSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error) {
 	return a.GetSecret(ctx, tenantID, path)
 }

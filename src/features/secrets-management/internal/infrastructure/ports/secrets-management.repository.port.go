@@ -26,6 +26,7 @@ type SecretStore interface {
 	ActiveTenantKey(ctx context.Context, tenantID string) (contracts.TenantKey, error)
 	InsertSecret(ctx context.Context, secret contracts.Secret) error
 	GetSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error)
+	SecretByPublicID(ctx context.Context, tenantID, publicID string) (contracts.Secret, error)
 	LockSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error)
 	UpdateSecret(ctx context.Context, secret contracts.Secret) error
 	ListSecrets(ctx context.Context, q contracts.ListQuery) ([]contracts.Secret, error)

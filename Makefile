@@ -1,4 +1,4 @@
-.PHONY: all build test clean docker-build help k8s-render k8s-cluster k8s-load k8s-up k8s-status k8s-down k8s-destroy
+.PHONY: run all build test clean docker-build help k8s-render k8s-cluster k8s-load k8s-up k8s-status k8s-down k8s-destroy
 
 all: build test
 
@@ -15,6 +15,10 @@ build-ts:
 build-rust:
 	@echo "==> Compiling Rust modules..."
 	if command -v cargo >/dev/null 2>&1; then cd rust-modules && cargo build --release; else echo "cargo not found on host, build via Docker"; fi
+
+run:
+	idp start
+	./scripts/run/dev.sh
 
 test:
 	@echo "==> Executing Go unit tests..."

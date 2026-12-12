@@ -1,0 +1,974 @@
+openapi: 3.1.0
+info:
+  title: Secrets Management API
+  version: 1.0.0
+  description: Management of static secrets. Reading a value is a workload operation and is not exposed here. Requires the
+    secrets permission.
+paths:
+  /api/v1/secrets:
+    get:
+      operationId: listSecrets
+      summary: List secrets
+      description: Lists secret metadata of the caller tenant ordered by path. Values are never returned. Use publicId and
+        version from the result for putSecretVersion or revokeSecret.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        description: Page size, up to the configured api.page.max_limit.
+        schema:
+          type: integer
+          minimum: 1
+        example: 50
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page.
+        schema:
+          type: string
+        example: eyJ0Ijoi...
+      responses:
+        '200':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Secret'
+                  meta:
+                    allOf:
+                    - $ref: '#/components/schemas/ResponseMeta'
+                    - type: object
+                      properties:
+                        page:
+                          $ref: '#/components/schemas/PageMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED or CURSOR_INVALID
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+    post:
+      operationId: createSecret
+      summary: Create a secret
+      description: Stores version 1 of a new secret. Requires a registered tenant key (registerTenantKey).
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique per intended operation.
+        schema:
+          type: string
+        example: 3f0c8e1a-create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretCreate'
+      responses:
+        '201':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Secret'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            ETag:
+              description: Quoted current version.
+              schema:
+                type: string
+            Location:
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '409':
+          description: DUPLICATE_RESOURCE or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '413':
+          description: PAYLOAD_TOO_LARGE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+  /api/v1/secrets:put-version:
+    post:
+      operationId: putSecretVersion
+      summary: Add a version
+      description: Stores a new value and deprecates the previous version. The secret must be active.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique per intended operation.
+        schema:
+          type: string
+        example: 3f0c8e1a-create
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted version last seen.
+        schema:
+          type: string
+        example: '"1"'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretNewVersion'
+      responses:
+        '200':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Secret'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            ETag:
+              description: Quoted current version.
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '413':
+          description: PAYLOAD_TOO_LARGE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+  /api/v1/secrets:revoke:
+    post:
+      operationId: revokeSecret
+      summary: Revoke a secret
+      description: Permanently disables the secret and all its versions. This cannot be undone.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique per intended operation.
+        schema:
+          type: string
+        example: 3f0c8e1a-create
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted version last seen.
+        schema:
+          type: string
+        example: '"1"'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretRevoke'
+      responses:
+        '200':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/RevokedSecret'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '413':
+          description: PAYLOAD_TOO_LARGE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+  /api/v1/secrets/tenant-key:
+    post:
+      operationId: registerTenantKey
+      summary: Register the tenant key
+      description: Sets the encryption key of the tenant. Call once before createSecret.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique per intended operation.
+        schema:
+          type: string
+        example: 3f0c8e1a-create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantKeyWrite'
+      responses:
+        '201':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/TenantKey'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Location:
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '409':
+          description: DUPLICATE_RESOURCE or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '413':
+          description: PAYLOAD_TOO_LARGE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+          x-untrusted-content: true
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        retryAfter:
+          type: integer
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              pointer:
+                type: string
+              detail:
+                type: string
+              issue:
+                type: string
+              rule:
+                type: string
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+    SecretCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: Lower-case path, unique per tenant.
+          example: db/password
+          maxLength: 255
+        value:
+          type: string
+          description: 'Secret value. Write-only: never returned, logged or traced.'
+          example: correct-horse
+          writeOnly: true
+          maxLength: 65536
+    SecretNewVersion:
+      type: object
+      additionalProperties: false
+      required:
+      - publicId
+      - value
+      properties:
+        publicId:
+          type: string
+          description: Public identifier of the secret, returned by createSecret and listSecrets.
+          example: sec_01JZ8Q4N7M
+        value:
+          type: string
+          description: 'Secret value. Write-only: never returned, logged or traced.'
+          example: correct-horse
+          writeOnly: true
+          maxLength: 65536
+    SecretRevoke:
+      type: object
+      additionalProperties: false
+      required:
+      - publicId
+      properties:
+        publicId:
+          type: string
+          description: Public identifier of the secret, returned by createSecret and listSecrets.
+          example: sec_01JZ8Q4N7M
+    TenantKeyWrite:
+      type: object
+      additionalProperties: false
+      required:
+      - keyUri
+      properties:
+        keyUri:
+          type: string
+          description: Key management service URI that wraps this tenant's data keys.
+          example: dev://tenant-a
+    Secret:
+      type: object
+      additionalProperties: false
+      required:
+      - publicId
+      - path
+      - version
+      - state
+      - updatedAt
+      properties:
+        publicId:
+          type: string
+          description: Public identifier of the secret, returned by createSecret and listSecrets.
+          example: sec_01JZ8Q4N7M
+        path:
+          type: string
+          description: Lower-case path, unique per tenant.
+          example: db/password
+          maxLength: 255
+        version:
+          type: integer
+          description: Current value version. Send it back quoted in If-Match to change the secret.
+          example: 1
+          minimum: 1
+        state:
+          type: string
+          description: 'active: usable. revoked: permanently disabled.'
+          example: active
+          enum:
+          - active
+          - revoked
+        updatedAt:
+          type: string
+          description: Last change, RFC 3339 UTC.
+          example: '2026-12-12T11:00:00Z'
+          format: date-time
+    RevokedSecret:
+      type: object
+      additionalProperties: false
+      required:
+      - publicId
+      - state
+      properties:
+        publicId:
+          type: string
+          description: Public identifier of the secret, returned by createSecret and listSecrets.
+          example: sec_01JZ8Q4N7M
+        state:
+          type: string
+          description: Always revoked.
+          example: revoked
+          enum:
+          - revoked
+    TenantKey:
+      type: object
+      additionalProperties: false
+      required:
+      - keyUri
+      properties:
+        keyUri:
+          type: string
+          description: Key management service URI that wraps this tenant's data keys.
+          example: dev://tenant-a
