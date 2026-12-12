@@ -5,7 +5,7 @@
 - **Reversibility:** Reversible
 
 - **Context:**
-  A flood of unauthenticated requests filled the audit queue, exhausted memory and crashed the API gateway. Priority must decide what survives pressure. The repo has no broker, so the Kafka ring buffer in `business-logic.md` cannot be built yet.
+  A flood of unauthenticated requests filled the audit queue, exhausted memory and crashed the API gateway. Priority must decide what survives pressure. The repo has no broker, so the Kafka ring buffer in `overview.md` cannot be built yet.
 - **Alternatives Considered:**
   1. One queue for all events — **Rejected:** noise starves privileged actions.
   2. Drop everything above a threshold — **Rejected:** loses Tier-0.

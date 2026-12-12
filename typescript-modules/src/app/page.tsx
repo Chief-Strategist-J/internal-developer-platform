@@ -14,6 +14,7 @@ import { SecretsManagementViewComponent } from "../features/secrets-management/i
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
+import { DevTools } from "../shared/ui/dev-tools";
 import { settingSpecs, FeatureDef, FEATURES } from "./flows";
 import { FEATURE_SOURCES } from "./sources";
 import { MasterDataPage } from "./master-data";
@@ -35,7 +36,7 @@ const NAV = [
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
-const LINKS: ReadonlyArray<[string, string]> = [["Grafana", "http://localhost:3000"], ["Argo CD", "https://127.0.0.1:8085"], ["API health", "http://localhost:8080/healthz"]];
+const LINKS: ReadonlyArray<[string, string]> = [["API health", "http://localhost:8080/healthz"]];
 
 const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Delivery": IconRocket, "Environments": IconStack2, "Infrastructure": IconCloud, "Compute & Scaling": IconCpu, "Resilience": IconServer,
@@ -171,7 +172,7 @@ export default function DeveloperPortalPage() {
             <Text fw={700} size="sm">Platform Portal</Text>
           </Group>
           <Group wrap="nowrap">
-            <Group visibleFrom="md">{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+            <Group visibleFrom="md"><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
             {token
               ? <Button variant="default" onClick={signOut}>Sign out</Button>
               : <Button onClick={() => void signIn()}>Sign in</Button>}

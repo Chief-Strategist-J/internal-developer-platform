@@ -279,6 +279,9 @@ func eventArgs(ev contracts.AuditEvent, row contracts.Row) []any {
 func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
 	return traced(ctx, a.timeout, "db.select audit_events", func(ctx context.Context) (out []contracts.AuditEvent, err error) {
 		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			if cErr := requireCursorRow(ctx, tx, tenantID, afterID); cErr != nil {
+				return cErr
+			}
 			rows, qErr := tx.QueryContext(ctx, queries.FlowListAuditEventsByTenant, tenantID, afterID, limit)
 			if qErr != nil {
 				return mapError(qErr)
@@ -288,4 +291,19 @@ func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID, afterID st
 		})
 		return out, err
 	})
+}
+
+func requireCursorRow(ctx context.Context, tx *sql.Tx, tenantID, afterID string) error {
+	if afterID == "" {
+		return nil
+	}
+	var found int
+	err := tx.QueryRowContext(ctx, queries.FlowAuditEventExists, tenantID, afterID).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return contracts.ErrCursorNotFound
+	}
+	if err != nil {
+		return mapError(err)
+	}
+	return nil
 }

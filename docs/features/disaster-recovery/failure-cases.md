@@ -1,6 +1,6 @@
 # Disaster Recovery: Critical Failure Points (CFP-01 to CFP-20) & Edge Cases
 
-This document details the exact mitigation, detection, and enforcement mechanisms for the 20 Critical Failure Points and Edge Cases defined in `business-logic.md`.
+This document details the exact mitigation, detection, and enforcement mechanisms for the 20 Critical Failure Points and Edge Cases defined in `overview.md`.
 
 ---
 

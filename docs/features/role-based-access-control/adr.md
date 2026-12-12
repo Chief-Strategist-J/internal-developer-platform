@@ -110,7 +110,7 @@ Adopt **Option 3**: Build a hexagonal RBAC Policy Decision Point inside `src/fea
 
 ## ADR-006: Phase 3 Distributed Sidecar PDPs (OPA/Cedar), eBPF Hook Enforcement & Least-Privilege Pruning
 - **Status**: Accepted
-- **Context**: Phase 3 of `business-logic.md` requires local sidecar Policy Decision Points (OPA / Cedar), eBPF syscall/path enforcement, and automated least-privilege analysis with unused permission pruning.
+- **Context**: Phase 3 of `overview.md` requires local sidecar Policy Decision Points (OPA / Cedar), eBPF syscall/path enforcement, and automated least-privilege analysis with unused permission pruning.
 - **Decision**:
   1. Add `SidecarPDPPort` in `role-based-access-control.repository.port.go` and `HTTPSidecarPDPAdapter` in `role-based-access-control.sidecar.adapter.go` supporting OPA (`/v1/data/rbac/allow`) and Cedar (`/v1/is_authorized`) with strict HTTP timeouts.
   2. Implement pure domain rules `EvaluateSidecarPDPFallback`, `EvaluateEBPFHookEnforcement`, `AnalyzeLeastPrivilege`, and `PruneUnusedPermissions` in `role-based-access-control.rules.go`.

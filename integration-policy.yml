@@ -56,7 +56,7 @@ parameters:
     source: "decision: docs/desison/platform-decision-register.md (quarterly operational review)"
   gameday.interval:
     value: "90d"
-    source: "decision: docs/features/disaster-recovery/business-logic.md (quarterly DR drill cadence)"
+    source: "decision: docs/features/disaster-recovery/overview.md (quarterly DR drill cadence)"
   retry.max_attempts_cap:
     value: 3
     source: "decision: docs/desison/adr-temporal-orchestration.md"

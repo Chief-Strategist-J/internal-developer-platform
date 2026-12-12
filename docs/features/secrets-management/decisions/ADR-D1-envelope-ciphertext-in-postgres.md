@@ -5,7 +5,7 @@
 - **Reversibility:** Costly
 
 - **Context:**
-  `DATA XIII.1` (`DC-130`) says secrets are never stored in the model; credentials are references to a secret manager (`I-83`). `adr.md` ADR-001 and `business-logic.md` tier 1 say this feature **is** the secret store and persists ciphertext, wrapped DEK, nonce and tag. `DC-175` and `I-173` explicitly allow envelope encryption with per-tenant keys. `adr.md` also draws a binary "CMEK" header envelope, while the existing `EnvelopeEncryptionEngine` in `src/infra/clients/kms/` uses a JSON struct with base64 fields.
+  `DATA XIII.1` (`DC-130`) says secrets are never stored in the model; credentials are references to a secret manager (`I-83`). `adr.md` ADR-001 and `overview.md` tier 1 say this feature **is** the secret store and persists ciphertext, wrapped DEK, nonce and tag. `DC-175` and `I-173` explicitly allow envelope encryption with per-tenant keys. `adr.md` also draws a binary "CMEK" header envelope, while the existing `EnvelopeEncryptionEngine` in `src/infra/clients/kms/` uses a JSON struct with base64 fields.
 - **Alternatives Considered:**
   1. Reference-only: the database keeps metadata and GCP Secret Manager version references, values live in GCP Secret Manager — **Rejected:** simpler, but contradicts ADR-001, drops per-tenant KEK crypto-shredding and moves custody out of the feature.
   2. Binary CMEK header envelope as in `adr.md` — **Rejected:** a second format next to the engine's struct, with no gain.

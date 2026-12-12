@@ -1,6 +1,6 @@
 # Automated Rollback: Failure Modes & Recovery Catalog
 
-Catalog of failure modes, safety invariants (`RB-01`..`RB-14`), edge cases (`EC-R01`..`EC-R15`), and operator recovery procedures derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/automated-rollback/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/automated-rollback/adr.md).
+Catalog of failure modes, safety invariants (`RB-01`..`RB-14`), edge cases (`EC-R01`..`EC-R15`), and operator recovery procedures derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/automated-rollback/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/automated-rollback/adr.md).
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|

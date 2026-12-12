@@ -48,5 +48,5 @@ func (r *AuditRouter) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (r *AuditRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{{Method: http.MethodGet, Pattern: constants.EndpointAuditEvents, Handler: http.HandlerFunc(r.handler.HandleList)}}
+	return []kernel.Route{{Method: http.MethodGet, Pattern: constants.EndpointAuditEvents, Handler: r.list()}}
 }

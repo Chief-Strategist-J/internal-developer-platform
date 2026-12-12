@@ -6,7 +6,7 @@ Logs, metrics and tracing are one feature: `centralized-observability`.
 
 ## Logs
 
-Target pipeline diagrams for `centralized-observability` (logs) grounded in [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Target pipeline diagrams for `centralized-observability` (logs) grounded in [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ---
 
@@ -64,7 +64,7 @@ flowchart TD
 
 ## Metrics
 
-Target architecture diagrams for `centralized-observability` (metrics) grounded in [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Target architecture diagrams for `centralized-observability` (metrics) grounded in [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ---
 
@@ -121,7 +121,7 @@ flowchart TD
 
 ## Tracing
 
-Target pipeline diagrams for `centralized-observability` (tracing) grounded in [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/business-logic.md).
+Target pipeline diagrams for `centralized-observability` (tracing) grounded in [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/centralized-observability/overview.md).
 
 ---
 

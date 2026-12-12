@@ -1,0 +1,15 @@
+feature: source-control-integration
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/source-control/providers
+  - /api/v1/source-control/detect
+  - /api/v1/source-control/connections
+  - /api/v1/source-control/repositories
+tiers: []
+deviations: []
+waivers: []

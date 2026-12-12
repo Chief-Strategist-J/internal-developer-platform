@@ -76,7 +76,7 @@ tunables:
   max_revoke_backoff: 300s
   max_grant_roles: 10
   allowed_database_hosts: []
-  source: "max_secret_bytes: decision docs/features/secrets-management/business-logic.md tier 1; others provisional, owner confirmation pending (default and max lease TTL follow business-logic.md tiers 2 and 4); defaults live in internal/contracts types"
+  source: "max_secret_bytes: decision docs/features/secrets-management/overview.md tier 1; others provisional, owner confirmation pending (default and max lease TTL follow overview.md tiers 2 and 4); defaults live in internal/contracts types"
 
 persistence:
   schema: secrets_management
