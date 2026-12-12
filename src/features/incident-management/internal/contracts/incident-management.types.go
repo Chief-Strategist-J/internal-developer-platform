@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -123,6 +124,7 @@ type Config struct {
 	Severities        map[string]string
 	WebhookTokens     string
 	PagerTargets      string
+	ShutdownDeadline  time.Duration
 }
 
 func orDefault[T comparable](dst *T, def T) {
@@ -180,6 +182,34 @@ func (c Config) WithDefaults() Config {
 		c.Severities = DefaultSeverities()
 	}
 	return c
+}
+
+func (c Config) MaxTierTargets() int {
+	most := 0
+	for _, tiers := range c.Policy {
+		for _, tier := range tiers {
+			most = max(most, len(tier.Targets))
+		}
+	}
+	return most
+}
+
+func (c Config) ItemBudget() time.Duration {
+	return time.Duration(c.MaxTierTargets()) * c.PagerTimeout
+}
+
+func (c Config) Validate() error {
+	budget := c.ItemBudget()
+	if c.PageLease < budget {
+		return fmt.Errorf("incident-management: page_lease %s is shorter than the worst-case escalation of one incident (%d targets x pager_timeout %s = %s); a second worker could re-page it", c.PageLease, c.MaxTierTargets(), c.PagerTimeout, budget)
+	}
+	if c.ShutdownDeadline > 0 && c.ShutdownDeadline < budget {
+		return fmt.Errorf("incident-management: shutdown deadline %s is shorter than the longest uninterruptible unit (%s, M-157)", c.ShutdownDeadline, budget)
+	}
+	if c.PageMaxAttempts < 1 || c.WorkerBatch < 1 {
+		return fmt.Errorf("incident-management: page_max_attempts and worker_batch must be at least 1")
+	}
+	return nil
 }
 
 type WebhookToken struct {

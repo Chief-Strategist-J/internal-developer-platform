@@ -43,3 +43,12 @@ reminders are not built. They belong to the post-mortem phase.
 
 ## Not decided here
 Events/outbox to the audit trail, provider acknowledgement webhooks, inbox retention, Slack war rooms.
+
+## Paging lease and tick bound (M-157, M-158, I-150)
+Decision: the lease is the fencing token, and a tick never starts an incident it cannot finish inside the lease.
+- Derived, not chosen: one incident costs at most `max targets per tier x pager_timeout` (default policy: 2 x 5 s = 10 s). `Config.Validate` refuses startup when `page_lease` is below that, and when the stop deadline (`server.shutdown_deadline_seconds`) is below it (the longest uninterruptible unit, M-157). Batch size no longer enters the inequality because the tick stops early instead.
+- Each tick claims up to `worker_batch` incidents with `next_escalation_at = now + page_lease`, then starts an incident only while `now + item budget <= lease end`. Unstarted incidents keep their lease and become due again when it lapses (delay up to `page_lease`, not lost).
+- Fencing: `recordStep` and `exhaust` re-read the row under lock and act only if `next_escalation_at` still equals the lease value this worker wrote. A reclaim writes a different value, so a worker that lost its lease records nothing. The lease value is compared as a timestamp, no schema change.
+- A shutdown cancels the context; the loop stops between incidents and the one in flight ends within its item budget.
+- Remaining double-page window: a worker pages, stalls past the lease, and another worker reclaims before the first records. Both pages carry the same dedup key, so PagerDuty and Opsgenie collapse them. Not eliminated, only bounded to this case.
+- Needs owner input: the real worst-case provider latency (`pager_timeout` is provisional), and whether unstarted incidents should be released early instead of waiting for lease expiry.

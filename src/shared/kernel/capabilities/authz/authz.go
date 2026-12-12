@@ -33,6 +33,7 @@ const (
 	ResourceSecrets        Resource = "secrets"
 	ResourceAudit          Resource = "audit"
 	ResourceIncidents      Resource = "incidents"
+	ResourceObservability  Resource = "observability"
 	ResourceAuditLogs      Resource = "audit-logs"
 	ResourceCustomerPII    Resource = "customer-pii"
 

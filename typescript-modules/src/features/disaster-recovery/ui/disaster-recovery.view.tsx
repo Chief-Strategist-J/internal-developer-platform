@@ -18,7 +18,7 @@ function statusColor(status: string): string {
   if (status === "READY" || status === "NORMAL") return "green";
   if (status === "NOT_READY" || status === "DEGRADED" || status === "ABORTED") return "red";
   if (status === "FAILED_OVER" || status === "DECLARED") return "orange";
-  return "blue";
+  return "olive";
 }
 
 export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
@@ -236,7 +236,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
             </form>
             <form onSubmit={(e) => void handleInitiateFailover(e)}>
               <Group align="end">
-                <TextInput label="Incident ID" placeholder="inc-..." required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} style={{ flex: 1 }} />
+                <TextInput label="Incident ID" placeholder="inc-..." required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} flex={1} />
                 <Select label="Mode" value={failoverMode} onChange={(v) => setFailoverMode((v as FailoverMode) || "SWITCHOVER")} data={["SWITCHOVER", "FAILOVER"]} w={150} />
                 <Button type="submit" color="orange" loading={busy}>Initiate failover</Button>
               </Group>
@@ -249,32 +249,34 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
         <Text fw={700}>DR plans ({plans.length})</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Plan</Table.Th><Table.Th>Tier</Table.Th><Table.Th>Regions</Table.Th><Table.Th>RTO / RPO</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {plans.map((p) => {
-            const id = p.id || p.publicId;
-            return (
-              <Table.Tr key={id}>
-                <Table.Td>{p.planName}</Table.Td>
-                <Table.Td>{p.incidentTier}</Table.Td>
-                <Table.Td>{p.primaryRegion} → {p.drRegion}</Table.Td>
-                <Table.Td>{p.targetRtoSeconds}s / {p.targetRpoSeconds}s</Table.Td>
-                <Table.Td><Badge variant="dot" color={statusColor(p.status)}>{p.status}</Badge></Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="end">
-                    <Button size="compact-xs" variant="default" onClick={() => void handleReadiness(id)}>Readiness</Button>
-                    <Button size="compact-xs" variant="default" onClick={() => void handleRpo(id)}>Live RPO</Button>
-                    <Button size="compact-xs" variant="light" onClick={() => void handleRunDrill(id)}>Run drill</Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Plan</Table.Th><Table.Th>Tier</Table.Th><Table.Th>Regions</Table.Th><Table.Th>RTO / RPO</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {plans.map((p) => {
+              const id = p.id || p.publicId;
+              return (
+                <Table.Tr key={id}>
+                  <Table.Td>{p.planName}</Table.Td>
+                  <Table.Td>{p.incidentTier}</Table.Td>
+                  <Table.Td>{p.primaryRegion} → {p.drRegion}</Table.Td>
+                  <Table.Td>{p.targetRtoSeconds}s / {p.targetRpoSeconds}s</Table.Td>
+                  <Table.Td><Badge variant="dot" color={statusColor(p.status)}>{p.status}</Badge></Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="end">
+                      <Button size="compact-xs" variant="default" onClick={() => void handleReadiness(id)}>Readiness</Button>
+                      <Button size="compact-xs" variant="default" onClick={() => void handleRpo(id)}>Live RPO</Button>
+                      <Button size="compact-xs" variant="light" onClick={() => void handleRunDrill(id)}>Run drill</Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!plans.length && <Text size="sm" c="dimmed">No DR plans configured yet.</Text>}
       {readiness && (
         <Alert color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, PasswordInput, Stack, Table, Text, TextInput } from "@mantine/core";
 import { SecretModel, SecretsManagementHttpAdapter } from "../adapter/secrets-management.adapter";
@@ -38,7 +39,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
     await load();
   };
 
-  if (!token) return <Alert title="Sign in to manage secrets"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage secrets" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -52,27 +53,29 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
           </Group>
         </form>
       </Fieldset>
-      <Table striped>
-        <Table.Thead><Table.Tr><Table.Th>Name</Table.Th><Table.Th>Version</Table.Th><Table.Th>State</Table.Th><Table.Th>Changed</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-        <Table.Tbody>
-          {items.map((s) => (
-            <Table.Tr key={s.publicId}>
-              <Table.Td>{s.path}</Table.Td>
-              <Table.Td>{s.version}</Table.Td>
-              <Table.Td><Badge variant="dot" color={s.state === "active" ? "green" : "gray"}>{s.state === "active" ? "Active" : "Revoked"}</Badge></Table.Td>
-              <Table.Td>{new Date(s.updatedAt).toLocaleString()}</Table.Td>
-              <Table.Td>
-                {s.state === "active" && (
-                  <Group gap="xs" justify="end">
-                    <Button size="compact-xs" variant="default" onClick={() => { setReplacement(""); setEditing({ secret: s, action: "version" }); }}>New value</Button>
-                    <Button size="compact-xs" variant="light" color="red" onClick={() => setEditing({ secret: s, action: "revoke" })}>Revoke</Button>
-                  </Group>
-                )}
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+          <Table.Thead><Table.Tr><Table.Th>Name</Table.Th><Table.Th>Version</Table.Th><Table.Th>State</Table.Th><Table.Th>Changed</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+          <Table.Tbody>
+            {items.map((s) => (
+              <Table.Tr key={s.publicId}>
+                <Table.Td>{s.path}</Table.Td>
+                <Table.Td>{s.version}</Table.Td>
+                <Table.Td><Badge variant="dot" color={s.state === "active" ? "green" : "gray"}>{s.state === "active" ? "Active" : "Revoked"}</Badge></Table.Td>
+                <Table.Td>{new Date(s.updatedAt).toLocaleString()}</Table.Td>
+                <Table.Td>
+                  {s.state === "active" && (
+                    <Group gap="xs" justify="end">
+                      <Button size="compact-xs" variant="default" onClick={() => { setReplacement(""); setEditing({ secret: s, action: "version" }); }}>New value</Button>
+                      <Button size="compact-xs" variant="light" color="red" onClick={() => setEditing({ secret: s, action: "revoke" })}>Revoke</Button>
+                    </Group>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!items.length && <Text size="sm" c="dimmed">No secrets yet.</Text>}
       {next && <Button variant="default" w="fit-content" onClick={() => void load(next)}>Load more</Button>}
       {editing?.action === "version" && (

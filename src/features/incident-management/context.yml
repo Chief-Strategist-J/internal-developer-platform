@@ -114,7 +114,7 @@ entities:
         data_class: internal
       - name: processed_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [none]
@@ -239,7 +239,7 @@ entities:
         data_class: internal
       - name: next_escalation_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [none]
@@ -263,7 +263,7 @@ entities:
         data_class: internal
       - name: acknowledged_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [none]
@@ -279,7 +279,7 @@ entities:
         data_class: personal
       - name: resolved_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [incidents_resolved_ck]
@@ -295,7 +295,7 @@ entities:
         data_class: personal
       - name: postmortem_review_due_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [incidents_postmortem_ck]
@@ -303,7 +303,7 @@ entities:
         data_class: internal
       - name: postmortem_actions_due_at
         type: timestamptz
-        null: yes: "set only in that state"
+        null: yes # set only in that state
         default: none
         normalize: utc
         constraints: [incidents_postmortem_ck]

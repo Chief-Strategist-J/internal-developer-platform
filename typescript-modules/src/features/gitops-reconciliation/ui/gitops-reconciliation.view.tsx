@@ -14,7 +14,7 @@ import {
 
 const PHASE_COLORS: Record<SyncPhase, string> = {
   PENDING: "gray",
-  SYNCING: "blue",
+  SYNCING: "olive",
   SYNCED: "green",
   FAILED: "red",
   DRIFT_DETECTED: "orange",
@@ -23,7 +23,7 @@ const PHASE_COLORS: Record<SyncPhase, string> = {
 
 const HEALTH_COLORS: Record<HealthStatus, string> = {
   HEALTHY: "green",
-  PROGRESSING: "blue",
+  PROGRESSING: "olive",
   DEGRADED: "red",
   MISSING: "orange",
   UNKNOWN: "gray"
@@ -179,38 +179,40 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
         <Text fw={700}>Reconciliations</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Application</Table.Th>
-            <Table.Th>Service</Table.Th>
-            <Table.Th>Target revision</Table.Th>
-            <Table.Th>Sync phase</Table.Th>
-            <Table.Th>Health</Table.Th>
-            <Table.Th>Updated</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {items.map((rec) => (
-            <Table.Tr key={rec.id}>
-              <Table.Td>{rec.appName}</Table.Td>
-              <Table.Td>{rec.serviceId}</Table.Td>
-              <Table.Td>{rec.targetRevision}</Table.Td>
-              <Table.Td>
-                <Badge variant="dot" color={PHASE_COLORS[rec.syncPhase]}>{rec.syncPhase}</Badge>
-              </Table.Td>
-              <Table.Td>
-                <Badge variant="light" color={HEALTH_COLORS[rec.healthStatus]}>{rec.healthStatus}</Badge>
-              </Table.Td>
-              <Table.Td>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
-              <Table.Td>
-                <Button size="compact-xs" variant="default" onClick={() => void inspectDrift(rec.id)}>Drift diff</Button>
-              </Table.Td>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Application</Table.Th>
+              <Table.Th>Service</Table.Th>
+              <Table.Th>Target revision</Table.Th>
+              <Table.Th>Sync phase</Table.Th>
+              <Table.Th>Health</Table.Th>
+              <Table.Th>Updated</Table.Th>
+              <Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {items.map((rec) => (
+              <Table.Tr key={rec.id}>
+                <Table.Td>{rec.appName}</Table.Td>
+                <Table.Td>{rec.serviceId}</Table.Td>
+                <Table.Td>{rec.targetRevision}</Table.Td>
+                <Table.Td>
+                  <Badge variant="dot" color={PHASE_COLORS[rec.syncPhase]}>{rec.syncPhase}</Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Badge variant="light" color={HEALTH_COLORS[rec.healthStatus]}>{rec.healthStatus}</Badge>
+                </Table.Td>
+                <Table.Td>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
+                <Table.Td>
+                  <Button size="compact-xs" variant="default" onClick={() => void inspectDrift(rec.id)}>Drift diff</Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!items.length && <Text size="sm" c="dimmed">No reconciliations yet.</Text>}
       {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
       {driftReport && (

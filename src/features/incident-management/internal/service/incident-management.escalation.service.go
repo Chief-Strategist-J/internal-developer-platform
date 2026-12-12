@@ -5,7 +5,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT ESCALATION SERVICE (V.3 
     - Claims due incidents, pages the current tier, then schedules the next step.
  2. Invariants:
     - Providers are called outside database transactions; a claim is a lease, so a crash re-pages with the same dedup key.
-    - A step is recorded only if tier, severity and pageable state are unchanged since the claim.
+    - A step is recorded only if tier, severity and pageable state are unchanged since the claim and the lease value (the fencing token) is still the one this worker wrote.
+    - No incident is started unless its worst-case paging time (targets x pager_timeout) still fits in the lease; the rest wait for lease expiry.
     - Zero inline comments below this header.
 */
 package service
@@ -32,7 +33,11 @@ func (s *IncidentService) Escalate(ctx context.Context) error {
 			return err
 		}
 		var failed []error
+		leaseUntil, budget := now.Add(s.cfg.PageLease), s.cfg.ItemBudget()
 		for _, inc := range due {
+			if ctx.Err() != nil || s.rt.Clock.Now().Add(budget).After(leaseUntil) {
+				break
+			}
 			failed = append(failed, s.escalateOne(ctx, inc))
 		}
 		return stderrors.Join(failed...)
@@ -71,7 +76,11 @@ func (s *IncidentService) stillDue(ctx context.Context, claimed contracts.Incide
 		return inc, false, err
 	}
 	_, stateErr := machines.Transition(inc.State, contracts.CommandPage)
-	return inc, stateErr == nil && inc.Tier == claimed.Tier && inc.Severity == claimed.Severity, nil
+	return inc, stateErr == nil && inc.Tier == claimed.Tier && inc.Severity == claimed.Severity && holdsLease(inc, claimed), nil
+}
+
+func holdsLease(current, claimed contracts.Incident) bool {
+	return current.NextEscalationAt != nil && claimed.NextEscalationAt != nil && current.NextEscalationAt.Equal(*claimed.NextEscalationAt)
 }
 
 func (s *IncidentService) recordStep(ctx context.Context, claimed contracts.Incident, paged bool) error {

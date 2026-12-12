@@ -4,7 +4,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP CONTRACT CHAIN MIDDLEWARE (AP-20, AP-35
  1. Role (Layer 1, G-05):
     - Enforces outer-edge transport guardrails in strict III-A.3 precedence order:
     Recover -> Deadline (504) -> Header/Body limits (431/413) -> CORS (AP-87) ->
-    Pre-auth client rate limit (429) -> Accept/Format/API-Version checks (406/400).
+    Pre-auth client rate limit (429) -> correlation header format (400).
+    Accept/Content-Type/API-Version checks (406/415/400) run after authentication and
+    authorization inside RBACMiddleware so 401/403 win (III-A.3 steps 4-7 before step 9).
     - Also enforces PostAuthRateLimit for principal/agent rate limiting after RBAC auth.
  2. Invariants:
     - Zero src/app/ or src/features/ imports; <= 30 lines per function; zero inline comments.
@@ -20,6 +22,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -57,6 +60,8 @@ func (rl *rateLimiter) evictRefilled(now time.Time) {
 		}
 	}
 }
+
+var requestIDRegexp atomic.Pointer[regexp.Regexp]
 
 var (
 	postAuthMu           sync.Mutex
@@ -128,6 +133,7 @@ func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	ConfigureAPIContract(cfg)
 	configurePostAuthLimiters(cfg.RateLimit)
 	reqPattern := compileRequestIDPattern(cfg.RequestID.Format)
+	requestIDRegexp.Store(reqPattern)
 	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
 	return recoverMiddleware(corsMiddleware(cfg.CORS, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rejectChainViolations(w, r, cfg, preAuthLimiter, reqPattern) {
@@ -148,41 +154,53 @@ func isHealthProbePath(path string) bool {
 func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter, pattern *regexp.Regexp) bool {
 	if r.Context().Err() == context.DeadlineExceeded {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeDeadlineExceeded))
-		WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("request deadline exceeded before processing"))
+		WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("The request deadline had already passed on arrival. Resend the request with a longer deadline."))
 		return true
 	}
 	if exceedsHeaderBytes(r.Header, cfg.Limits.MaxHeaderBytes) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeHeadersTooLarge))
-		WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "request headers exceed declared limit")
+		WriteProblem(w, r, http.StatusRequestHeaderFieldsTooLarge, constants.ErrCodeHeadersTooLarge, "The request headers exceed the allowed size. Remove unneeded headers or cookies and resend.")
 		return true
 	}
 	if !isHealthProbePath(r.URL.Path) && !limiter.allow(rateLimitKey(r, cfg.RateLimit.TrustForwardedFor)) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeRateLimited))
-		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "client rate limit exceeded")
+		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "The client rate limit was exceeded. Slow down, wait for the Retry-After interval, then resend.")
 		return true
 	}
-	return rejectNegotiationAndMedia(w, r, pattern)
+	if !validDiagnosticHeaders(r, pattern) {
+		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeValidationFailed))
+		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "X-Request-Id, X-Correlation-Id or X-Causation-Id has an invalid format. Use 1 to 128 characters from A-Z a-z 0-9 . _ : - (see api.request_id.format) or omit the header.")
+		return true
+	}
+	return false
+}
+
+func requestIDPattern() *regexp.Regexp {
+	if p := requestIDRegexp.Load(); p != nil {
+		return p
+	}
+	return compileRequestIDPattern(CurrentAPIConfig().RequestID.Format)
 }
 
 func rejectNegotiationAndMedia(w http.ResponseWriter, r *http.Request, pattern *regexp.Regexp) bool {
 	if !acceptsJSON(r.Header.Get(constants.HeaderAccept)) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeNotAcceptable))
-		WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "only application/json is supported")
+		WriteProblem(w, r, http.StatusNotAcceptable, constants.ErrCodeNotAcceptable, "Only application/json responses are available. Send Accept: application/json (or omit Accept) and resend.")
 		return true
 	}
 	if !hasValidMutationContentType(r) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeUnsupportedMediaType))
-		WriteProblem(w, r, http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, "Content-Type must be application/json")
+		WriteProblem(w, r, http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, "The request Content-Type is not supported. Send Content-Type: application/json (application/merge-patch+json for PATCH) and resend.")
 		return true
 	}
 	if !validDiagnosticHeaders(r, pattern) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeValidationFailed))
-		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "invalid request correlation header format")
+		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "X-Request-Id, X-Correlation-Id or X-Causation-Id has an invalid format. Use 1 to 128 characters from A-Z a-z 0-9 . _ : - (see api.request_id.format) or omit the header.")
 		return true
 	}
 	if !matchesPathAPIVersion(r) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeAPIVersionMismatch))
-		WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("x-api-version header conflicts with path version"))
+		WriteApplicationProblem(w, r, sharedErrors.NewAPIVersionMismatchError("The X-Api-Version header differs from the version in the URL path. Remove the header or set it to the version in the path."))
 		return true
 	}
 	return false

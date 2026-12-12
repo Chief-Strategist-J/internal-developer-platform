@@ -2,11 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY LOKI ADAPTER (V.3 role 11)
 
  1. Role:
-    - Reads log records from Loki query_range, newest first, and owns the bounded GET shared by the store adapters.
+    - Reads log records from Loki query_range, newest first, and gives every row a stable key so equal timestamps keep a total order.
  2. Invariants:
-    - No tenant, no request. Upstream status and body never reach the caller; failures are ErrUnavailable.
-    - Response size is bounded; the client carries the timeout.
-    - Records with an identical nanosecond across a page boundary are skipped by the time cursor.
+    - No tenant, no request. Rows whose stream is not the caller tenant are dropped even if Loki returned them.
+    - A 200 answer with status "error" or an unexpected result type is a failure, never an empty page (I-145).
+    - A continuation asks Loki for the rows already delivered at the last timestamp on top of the page size and drops them by key.
     - Zero inline comments below this header.
 */
 package adapters
@@ -14,9 +14,9 @@ package adapters
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,15 +27,22 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	vendorLoki  = "loki"
+	lokiOK      = "success"
+	lokiStreams = "streams"
 )
 
 type LokiAdapter struct {
 	baseURL string
-	client  *http.Client
+	vendor  vendorClient
 }
 
-func NewLokiAdapter(baseURL string, client *http.Client) *LokiAdapter {
-	return &LokiAdapter{baseURL: strings.TrimRight(baseURL, "/"), client: client}
+func NewLokiAdapter(baseURL string, client *http.Client, opts VendorOptions) *LokiAdapter {
+	return &LokiAdapter{baseURL: strings.TrimRight(baseURL, "/"), vendor: newVendorClient(vendorLoki, client, opts)}
 }
 
 type lokiStream struct {
@@ -44,8 +51,11 @@ type lokiStream struct {
 }
 
 type lokiResponse struct {
-	Data struct {
-		Result []lokiStream `json:"result"`
+	Status    string `json:"status"`
+	ErrorType string `json:"errorType"`
+	Data      struct {
+		ResultType string       `json:"resultType"`
+		Result     []lokiStream `json:"result"`
 	} `json:"data"`
 }
 
@@ -55,32 +65,27 @@ type lokiLine struct {
 	SpanID  string          `json:"spanid"`
 }
 
-func get(ctx context.Context, client *http.Client, target string, out any) error {
-	return instrument.ClientSpan(ctx, contracts.FeatureName+".adapter.get", func(ctx context.Context) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil || req.URL.Host == "" {
-			return instrument.NewError("unavailable", "telemetry store is not configured", contracts.ErrUnavailable)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return instrument.NewError("unavailable", "telemetry store request failed", contracts.ErrUnavailable, err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		return decodeResponse(resp, out)
-	})
+func lokiFailure(body lokiResponse) error {
+	if body.Status == lokiOK && body.Data.ResultType == lokiStreams {
+		return nil
+	}
+	switch body.ErrorType {
+	case "timeout", "canceled", "unavailable":
+		return portError(kernel.PortErrorUnavailable, "loki reported "+body.ErrorType, nil)
+	case "bad_data", "execution", "internal":
+		return portError(kernel.PortErrorInternal, "loki reported "+body.ErrorType, nil)
+	}
+	return portError(kernel.PortErrorUnknown, "loki answered an unexpected result", nil)
 }
 
-func decodeResponse(resp *http.Response, out any) error {
-	if resp.StatusCode == http.StatusNotFound {
-		return instrument.NewError("not_found", "telemetry record not found", contracts.ErrNotFound)
+func recordKey(stream map[string]string, nanos int64, line string) string {
+	labels := make([]string, 0, len(stream))
+	for name, value := range stream {
+		labels = append(labels, name+"="+value)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return instrument.NewError("unknown", fmt.Sprintf("telemetry store answered %d", resp.StatusCode), contracts.ErrUnavailable)
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, contracts.MaxResponseBytes)).Decode(out); err != nil {
-		return instrument.NewError("unknown", "telemetry store response is not readable", contracts.ErrUnavailable, err)
-	}
-	return nil
+	slices.Sort(labels)
+	sum := sha256.Sum256([]byte(strings.Join(labels, ",") + "\x00" + strconv.FormatInt(nanos, 10) + "\x00" + line))
+	return hex.EncodeToString(sum[:contracts.RecordKeyLength/2])
 }
 
 func record(stream map[string]string, value []string) (contracts.LogRecord, bool) {
@@ -88,16 +93,22 @@ func record(stream map[string]string, value []string) (contracts.LogRecord, bool
 		return contracts.LogRecord{}, false
 	}
 	nanos, err := strconv.ParseInt(value[0], 10, 64)
-	if err != nil {
+	if err != nil || nanos < 0 {
 		return contracts.LogRecord{}, false
 	}
 	out := contracts.LogRecord{
-		Time: time.Unix(0, nanos), UnixNanos: nanos,
-		Service: stream["service_name"], Level: strings.ToUpper(stream["level"]), Line: value[1],
+		Time: time.Unix(0, nanos), UnixNanos: nanos, Key: recordKey(stream, nanos, value[1]),
+		Service: stream["service_name"], Level: contracts.NormalizeLevel(stream["level"]), Line: value[1],
 	}
 	var line lokiLine
 	if json.Unmarshal([]byte(value[1]), &line) == nil && len(line.Body) > 0 {
-		out.TraceID, out.SpanID, out.Line = line.TraceID, line.SpanID, bodyText(line.Body)
+		out.Line = bodyText(line.Body)
+		if contracts.ValidTraceID(line.TraceID) {
+			out.TraceID = line.TraceID
+		}
+		if contracts.ValidSpanID(line.SpanID) {
+			out.SpanID = line.SpanID
+		}
 	}
 	return out, true
 }
@@ -110,30 +121,53 @@ func bodyText(body json.RawMessage) string {
 	return string(body)
 }
 
-func (a *LokiAdapter) SearchLogs(ctx context.Context, q contracts.LogQuery) ([]contracts.LogRecord, error) {
-	if q.TenantID == "" {
-		return nil, instrument.NewError("invalid", "log search without a tenant", contracts.ErrInvalid)
+func (a *LokiAdapter) params(q contracts.LogQuery) url.Values {
+	limit, end := q.Limit, q.To.UnixNano()
+	if q.After != nil {
+		limit, end = limit+q.After.Skip, q.After.LastNanos+1
 	}
-	params := url.Values{
-		"query": {queries.FlowSelectLogsByTenant(q)}, "direction": {"backward"}, "limit": {strconv.Itoa(q.Limit)},
-		"start": {strconv.FormatInt(q.From.UnixNano(), 10)}, "end": {strconv.FormatInt(q.To.UnixNano(), 10)},
+	return url.Values{
+		"query": {queries.FlowSelectLogsByTenant(q)}, "direction": {"backward"}, "limit": {strconv.Itoa(limit)},
+		"start": {strconv.FormatInt(q.From.UnixNano(), 10)}, "end": {strconv.FormatInt(end, 10)},
 	}
-	var body lokiResponse
-	if err := get(ctx, a.client, a.baseURL+"/loki/api/v1/query_range?"+params.Encode(), &body); err != nil {
-		return nil, err
-	}
-	return newestFirst(body.Data.Result, q.Limit), nil
 }
 
-func newestFirst(streams []lokiStream, limit int) []contracts.LogRecord {
+func (a *LokiAdapter) SearchLogs(ctx context.Context, q contracts.LogQuery) ([]contracts.LogRecord, error) {
+	if q.TenantID == "" {
+		return nil, portError(kernel.PortErrorInvalid, "log search without a tenant", nil)
+	}
+	var body lokiResponse
+	err := instrument.ClientSpan(ctx, contracts.FeatureName+".adapter.loki.query_range", func(ctx context.Context) error {
+		raw, err := a.vendor.get(ctx, a.baseURL+"/loki/api/v1/query_range?"+a.params(q).Encode())
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal(raw, &body) != nil {
+			return portError(kernel.PortErrorUnknown, "loki response is not readable", nil)
+		}
+		return lokiFailure(body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return selectRows(body.Data.Result, q), nil
+}
+
+func selectRows(streams []lokiStream, q contracts.LogQuery) []contracts.LogRecord {
 	var out []contracts.LogRecord
 	for _, s := range streams {
+		if s.Stream["tenant_id"] != q.TenantID {
+			continue
+		}
 		for _, value := range s.Values {
-			if r, ok := record(s.Stream, value); ok {
+			r, ok := record(s.Stream, value)
+			if ok && r.UnixNanos >= q.From.UnixNano() && r.UnixNanos < q.To.UnixNano() && (q.After == nil || q.After.Before(r.UnixNanos, r.Key)) {
 				out = append(out, r)
 			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b contracts.LogRecord) int { return cmp.Compare(b.UnixNanos, a.UnixNanos) })
-	return out[:min(limit, len(out))]
+	slices.SortStableFunc(out, func(a, b contracts.LogRecord) int {
+		return cmp.Or(cmp.Compare(b.UnixNanos, a.UnixNanos), cmp.Compare(b.Key, a.Key))
+	})
+	return out[:min(q.Limit, len(out))]
 }

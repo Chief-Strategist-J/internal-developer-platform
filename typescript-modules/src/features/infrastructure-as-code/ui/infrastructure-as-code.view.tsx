@@ -19,7 +19,7 @@ function runBadgeColor(status: string): string {
   if (status === "FAILED" || status === "BLOCKED") return "red";
   if (status === "AWAITING_APPROVAL") return "yellow";
   if (status === "CANCELLED") return "gray";
-  return "blue";
+  return "olive";
 }
 
 export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
@@ -156,7 +156,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Alert>
       )}
       {cost && (
-        <Alert color={cost.warning ? "orange" : "blue"} title="Tenant IaC cost posture">
+        <Alert color={cost.warning ? "orange" : "olive"} title="Tenant IaC cost posture">
           <Group>
             <Text size="sm">Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
             <Text size="sm">Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
@@ -210,7 +210,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Fieldset>
       </SimpleGrid>
       {preview && (
-        <Alert color={preview.policy.pass ? "blue" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
+        <Alert color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
           <Text size="sm">Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
         </Alert>
       )}
@@ -218,55 +218,59 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         <Text fw={700}>IaC runs ({runs.length})</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Run ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Target</Table.Th><Table.Th>Status</Table.Th><Table.Th>Delta</Table.Th><Table.Th /></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {runs.map((r) => (
-            <Table.Tr key={r.id}>
-              <Table.Td>{r.id}</Table.Td>
-              <Table.Td>{r.module}@{r.moduleVersion}</Table.Td>
-              <Table.Td>{r.cloud} / {r.env}</Table.Td>
-              <Table.Td><Badge variant="dot" color={runBadgeColor(r.status)}>{r.status}</Badge></Table.Td>
-              <Table.Td>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
-              <Table.Td>
-                <Group gap="xs" justify="end">
-                  {r.status === "AWAITING_APPROVAL" && r.planHash && (
-                    <Button size="compact-xs" color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</Button>
-                  )}
-                  {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                    <Button size="compact-xs" variant="light" color="red" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</Button>
-                  )}
-                </Group>
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-      {!runs.length && <Text size="sm" c="dimmed">No IaC runs yet.</Text>}
-      {resources.length > 0 && (
-        <Table striped>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
           <Table.Thead>
-            <Table.Tr><Table.Th>Resource ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Cloud / Env</Table.Th><Table.Th>Monthly</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
+            <Table.Tr><Table.Th>Run ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Target</Table.Th><Table.Th>Status</Table.Th><Table.Th>Delta</Table.Th><Table.Th /></Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {resources.map((res) => (
-              <Table.Tr key={res.id}>
-                <Table.Td>{res.id}</Table.Td>
-                <Table.Td>{res.module}</Table.Td>
-                <Table.Td>{res.cloud} / {res.env}</Table.Td>
-                <Table.Td>${res.monthlyUsd.toFixed(2)}</Table.Td>
-                <Table.Td><Badge variant="light" color={res.status === "ACTIVE" ? "green" : "gray"}>{res.status}</Badge></Table.Td>
+            {runs.map((r) => (
+              <Table.Tr key={r.id}>
+                <Table.Td>{r.id}</Table.Td>
+                <Table.Td>{r.module}@{r.moduleVersion}</Table.Td>
+                <Table.Td>{r.cloud} / {r.env}</Table.Td>
+                <Table.Td><Badge variant="dot" color={runBadgeColor(r.status)}>{r.status}</Badge></Table.Td>
+                <Table.Td>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="end">
+                    {r.status === "AWAITING_APPROVAL" && r.planHash && (
+                      <Button size="compact-xs" color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</Button>
+                    )}
+                    {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
+                      <Button size="compact-xs" variant="light" color="red" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</Button>
+                    )}
+                  </Group>
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
         </Table>
+      </Table.ScrollContainer>
+      {!runs.length && <Text size="sm" c="dimmed">No IaC runs yet.</Text>}
+      {resources.length > 0 && (
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead>
+              <Table.Tr><Table.Th>Resource ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Cloud / Env</Table.Th><Table.Th>Monthly</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {resources.map((res) => (
+                <Table.Tr key={res.id}>
+                  <Table.Td>{res.id}</Table.Td>
+                  <Table.Td>{res.module}</Table.Td>
+                  <Table.Td>{res.cloud} / {res.env}</Table.Td>
+                  <Table.Td>${res.monthlyUsd.toFixed(2)}</Table.Td>
+                  <Table.Td><Badge variant="light" color={res.status === "ACTIVE" ? "green" : "gray"}>{res.status}</Badge></Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       {savings.length > 0 && (
         <Group>
           {savings.map((s) => (
-            <Alert key={s.id} color="teal" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
+            <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
               <Button size="compact-xs" onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</Button>
             </Alert>
           ))}

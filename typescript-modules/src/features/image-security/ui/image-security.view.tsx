@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -153,7 +154,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
     if (res.success) await load();
   };
 
-  if (!token) return <Alert title="Sign in to manage image security"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage image security" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -164,7 +165,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
           <Text fw={700}>Scanner backends</Text>
           {backends && (
             <>
-              <Badge variant="dot" color="blue">Mode: {backends.activeMode}</Badge>
+              <Badge variant="dot" color="olive">Mode: {backends.activeMode}</Badge>
               <Badge variant="light" color={backends.selfHostedConfigured ? "green" : "gray"}>Self-hosted: {backends.selfHostedConfigured ? "Ready" : "Off"}</Badge>
               <Badge variant="light" color={backends.cloudGcpConfigured ? "green" : "gray"}>Cloud GCP: {backends.cloudGcpConfigured ? "Ready" : "Off"}</Badge>
             </>
@@ -207,26 +208,28 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             <TextInput label="Filter by digest" placeholder="sha256:..." flex={1} value={digestFilter} onChange={(e) => setDigestFilter(e.currentTarget.value)} />
             <Button variant="default" onClick={() => void handleLookupDigest()}>Search digest</Button>
           </Group>
-          <Table striped>
-            <Table.Thead>
-              <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Cluster</Table.Th><Table.Th>Slot</Table.Th><Table.Th>Digest</Table.Th><Table.Th>Scanned</Table.Th><Table.Th /></Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {inventory.map((entry) => (
-                <Table.Tr key={entry.id}>
-                  <Table.Td>{entry.workloadName}</Table.Td>
-                  <Table.Td>{entry.namespace}</Table.Td>
-                  <Table.Td>{entry.clusterId}</Table.Td>
-                  <Table.Td><Badge variant="outline">{entry.slot}</Badge></Table.Td>
-                  <Table.Td>{entry.imageDigest.slice(0, 20)}…</Table.Td>
-                  <Table.Td>{new Date(entry.lastScannedAt).toLocaleString()}</Table.Td>
-                  <Table.Td>
-                    <Button size="compact-xs" color="red" variant="light" loading={busy} onClick={() => void handleQuarantine(entry.imageDigest)}>Quarantine</Button>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+              <Table.Thead>
+                <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Cluster</Table.Th><Table.Th>Slot</Table.Th><Table.Th>Digest</Table.Th><Table.Th>Scanned</Table.Th><Table.Th /></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {inventory.map((entry) => (
+                  <Table.Tr key={entry.id}>
+                    <Table.Td>{entry.workloadName}</Table.Td>
+                    <Table.Td>{entry.namespace}</Table.Td>
+                    <Table.Td>{entry.clusterId}</Table.Td>
+                    <Table.Td><Badge variant="outline">{entry.slot}</Badge></Table.Td>
+                    <Table.Td>{entry.imageDigest.slice(0, 20)}…</Table.Td>
+                    <Table.Td>{new Date(entry.lastScannedAt).toLocaleString()}</Table.Td>
+                    <Table.Td>
+                      <Button size="compact-xs" color="red" variant="light" loading={busy} onClick={() => void handleQuarantine(entry.imageDigest)}>Quarantine</Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {!inventory.length && <Text size="sm" c="dimmed">No runtime image digests recorded yet.</Text>}
           {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
         </Stack>

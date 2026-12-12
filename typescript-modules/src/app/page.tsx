@@ -11,6 +11,7 @@ import { AutomatedRollbackViewComponent } from "../features/automated-rollback/i
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { SecretsManagementViewComponent } from "../features/secrets-management/index";
+import { SourceControlIntegrationViewComponent } from "../features/source-control-integration/index";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
@@ -156,6 +157,7 @@ export default function DeveloperPortalPage() {
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
     "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
+    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} />,
     ...buildDeliveryInfraConsoles(consoleProps),
     ...buildSecurityOpsConsoles(consoleProps)
   };

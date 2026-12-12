@@ -2,13 +2,14 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SIGNED OPAQUE CURSOR PAGINATION (AP-50)
 
 1. Purpose:
-   - Parses and strictly validates ?limit and ?cursor query parameters across collection GET endpoints.
-   - Issues and verifies HMAC-SHA256 signed base64url opaque cursors using configured api.page.cursor_secret.
-   - Emits OB v4.0 span events when pagination limits or cursors fail validation.
+  - Parses and strictly validates ?limit and ?cursor query parameters across collection GET endpoints.
+  - Issues and verifies HMAC-SHA256 signed base64url opaque cursors using configured api.page.cursor_secret.
+  - Emits OB v4.0 span events when pagination limits or cursors fail validation.
+
 2. Invariants:
-   - Every function <= 30 lines and <= 5 parameters; zero hardcoded defaults outside src/infra/config.
-   - Always returns a non-nil slice when paginating so JSON serialization never emits null data.
-   - Zero inline comments inside function bodies (C-01).
+  - Every function <= 30 lines and <= 5 parameters; zero hardcoded defaults outside src/infra/config.
+  - Always returns a non-nil slice when paginating so JSON serialization never emits null data.
+  - Zero inline comments inside function bodies (C-01).
 */
 package middleware
 
@@ -28,7 +29,6 @@ import (
 
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
-	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
@@ -131,22 +131,22 @@ func EncodeCursor(tenant, filterHash, sortKey, lastID string) string {
 func DecodeCursor(token, expectedTenant, expectedFilterHash string) (opaqueCursor, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("malformed pagination cursor")
+		return opaqueCursor{}, appErrors.NewCursorInvalidError("The pagination cursor is malformed. Restart the listing without a cursor and use the nextCursor value from the latest response unchanged.")
 	}
 	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("invalid pagination cursor encoding")
+		return opaqueCursor{}, appErrors.NewCursorInvalidError("The pagination cursor could not be decoded. Restart the listing without a cursor and use the nextCursor value from the latest response unchanged.")
 	}
 	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(sigBytes, computeCursorMAC(payloadBytes)) {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("pagination cursor signature verification failed")
+		return opaqueCursor{}, appErrors.NewCursorInvalidError("The pagination cursor is not valid for this service. Restart the listing without a cursor and use only the nextCursor value returned by the API.")
 	}
 	var cur opaqueCursor
 	if uErr := json.Unmarshal(payloadBytes, &cur); uErr != nil || cur.LastID == "" {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("invalid pagination cursor payload")
+		return opaqueCursor{}, appErrors.NewCursorInvalidError("The pagination cursor is not valid. Restart the listing without a cursor and use only the nextCursor value returned by the API.")
 	}
 	if cur.Tenant != expectedTenant || cur.FilterHash != expectedFilterHash {
-		return opaqueCursor{}, appErrors.NewCursorInvalidError("pagination cursor does not match request tenant or filters")
+		return opaqueCursor{}, appErrors.NewCursorInvalidError("The pagination cursor was issued for different filters or another tenant. Restart the listing without a cursor and keep the filters unchanged between pages.")
 	}
 	return cur, nil
 }
@@ -184,18 +184,14 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 }
 
 func computeCursorMAC(payload []byte) []byte {
-	secret := CurrentAPIConfig().Page.CursorSecret
-	if secret == "" {
-		secret = config.DefaultAPIConfig().Page.CursorSecret
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(sha256.New, cursorSigningKey())
 	mac.Write(payload)
 	return mac.Sum(nil)
 }
 
 func resolvePaginationTenant(r *http.Request) string {
-	if sub := GetSubjectFromContext(r.Context()); sub != nil && sub.TenantID != "" {
+	if sub := GetSubjectFromContext(r.Context()); sub != nil {
 		return sub.TenantID
 	}
-	return strings.TrimSpace(r.Header.Get(constants.HeaderXTenantID))
+	return ""
 }

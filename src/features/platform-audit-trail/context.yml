@@ -314,7 +314,7 @@ entities:
         data_class: internal
       - name: subject
         type: varchar(255)
-        null: yes: "optional CloudEvents subject; absent when the event has no subject"
+        null: yes # optional CloudEvents subject; absent when the event has no subject
         default: none
         normalize: trim
         constraints: [audit_events_subject_ck]
@@ -322,7 +322,7 @@ entities:
         data_class: internal
       - name: correlation_id
         type: varchar(128)
-        null: yes: "optional; absent when the request carried no correlation id"
+        null: yes # optional; absent when the request carried no correlation id
         default: none
         normalize: trim
         constraints: [audit_events_correlation_ck]
@@ -330,7 +330,7 @@ entities:
         data_class: internal
       - name: causation_id
         type: varchar(128)
-        null: yes: "optional; absent when the event has no causing event"
+        null: yes # optional; absent when the event has no causing event
         default: none
         normalize: trim
         constraints: [audit_events_causation_ck]
@@ -346,7 +346,7 @@ entities:
         data_class: internal
       - name: chain_seq
         type: bigint
-        null: yes: "unset until the relay chains the row (Phase 1)"
+        null: yes # unset until the relay chains the row (Phase 1)
         default: none
         normalize: none
         constraints: [audit_events_chain_seq_ck, audit_events_tenant_chain_seq_uq]
@@ -354,7 +354,7 @@ entities:
         data_class: internal
       - name: prev_hash
         type: bytea
-        null: yes: "unset until chained; genesis rows have no predecessor"
+        null: yes # unset until chained; genesis rows have no predecessor
         default: none
         normalize: none
         constraints: [audit_events_prev_hash_ck]
@@ -362,7 +362,7 @@ entities:
         data_class: internal
       - name: event_hash
         type: bytea
-        null: yes: "unset until chained"
+        null: yes # unset until chained
         default: none
         normalize: none
         constraints: [audit_events_event_hash_ck]
@@ -370,7 +370,7 @@ entities:
         data_class: internal
       - name: chain_nonce
         type: bytea
-        null: yes: "unset until chained"
+        null: yes # unset until chained
         default: none
         normalize: none
         constraints: [audit_events_chain_ck]

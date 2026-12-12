@@ -1,6 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import {
-  API_BASE, BindingDraft, CiBinding, CiRun, Connection, ConnectionAction, ConnectionDraft, Detection, ErrorKind,
+  API_BASE, BindingDraft, Branch, CommitPage, CiBinding, CiRun, Connection, ConnectionAction, ConnectionDraft, Detection, ErrorKind,
   FieldProblem, PROBLEM_TEXT, Provider, Repository, RepositoryDraft, ScmError, TriggerDraft
 } from "../models/source-control-integration.model";
 
@@ -84,6 +84,17 @@ export class SourceControlHttpAdapter {
 
   public deleteRepository(token: string, r: Repository): Promise<Result<null, ScmError>> {
     return this.send<null>(token, "DELETE", `${API_BASE}/repositories/${enc(r.publicId)}`, undefined, r.version);
+  }
+
+  public branches(token: string, repositoryId: string): Promise<Result<Branch[], ScmError>> {
+    return this.listAll<Branch>(token, `${API_BASE}/repositories/${enc(repositoryId)}/branches`);
+  }
+
+  /** History can be long, so it is read one page at a time rather than followed to the end. */
+  public async commits(token: string, repositoryId: string, branch: string, cursor = ""): Promise<Result<CommitPage, ScmError>> {
+    const res = await this.call<CommitPage["items"]>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/commits${query({ branch, cursor })}`);
+    if (!res.success) return res;
+    return ok({ items: res.data.data ?? [], nextCursor: res.data.meta?.page?.nextCursor ?? "" });
   }
 
   public ciBindings(token: string, repositoryId: string): Promise<Result<CiBinding[], ScmError>> {

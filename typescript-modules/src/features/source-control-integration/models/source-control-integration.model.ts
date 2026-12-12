@@ -31,7 +31,7 @@ export const STATE_GLYPH: Readonly<Record<ConnectionState | RunState, string>> =
 };
 export const STATE_COLOR: Readonly<Record<ConnectionState | RunState, string>> = {
   ACTIVE: "green", DEGRADED: "yellow", SUSPENDED: "gray", REVOKED: "red",
-  QUEUED: "gray", RUNNING: "blue", SUCCEEDED: "green", FAILED: "red", CANCELLED: "gray"
+  QUEUED: "gray", RUNNING: "olive", SUCCEEDED: "green", FAILED: "red", CANCELLED: "gray"
 };
 
 export const ACTION_LABEL: Readonly<Record<ConnectionAction, string>> = {
@@ -90,6 +90,13 @@ export interface CiBinding {
   pipelineRef: string;
   version: string;
 }
+
+export interface Branch { name: string; headSha: string; protected: boolean; isDefault: boolean }
+
+/** One commit of a repository branch; deployedTo lists environments currently running it (rollback targets). */
+export interface Commit { sha: string; message: string; author: string; committedAt: string; deployedTo: readonly string[] }
+
+export interface CommitPage { items: readonly Commit[]; nextCursor: string }
 
 export interface RunStep { state: RunState; at: string }
 
@@ -157,5 +164,25 @@ export const PROBLEM_TEXT: Readonly<Record<string, string>> = {
   REPOSITORY_NOT_ACCESSIBLE: "The provider says this repository does not exist or the credential cannot read it.",
   INSUFFICIENT_SCOPE: "The credential lacks a capability you asked for.",
   PRECONDITION_FAILED: "Someone else changed this. Reload and try again.",
-  THROTTLED: "The provider is rate limiting requests."
+  THROTTLED: "The provider is rate limiting requests.",
+  SCI_UNSUPPORTED_PROVIDER: "That provider is not available on this platform.",
+  SCI_UNSUPPORTED_AUTH: "That provider does not support the chosen sign-in method.",
+  SCI_UNSUPPORTED_CI: "That CI system is not available for this provider.",
+  SCI_HOST_NOT_ALLOWED: "That host is not on your team's allowed list.",
+  SCI_SECRET_UNRESOLVED: "The chosen secret could not be found. Pick another or create it in Secrets.",
+  SCI_CREDENTIAL_REJECTED: "The provider rejected the stored credential.",
+  SCI_PROVIDER_UNAVAILABLE: "The provider did not answer. Try again shortly.",
+  SCI_THROTTLED: "The provider is rate limiting requests.",
+  SCI_REPOSITORY_NOT_ACCESSIBLE: "The provider says this repository does not exist or the credential cannot read it.",
+  SCI_INSUFFICIENT_SCOPE: "The credential lacks a capability you asked for.",
+  SCI_STALE_BASE: "The branch moved while the change was being made. Try again.",
+  SCI_PROTECTED_BRANCH: "That branch is protected; changes go through a pull request.",
+  SCI_LIMIT_REACHED: "A limit for your team has been reached.",
+  SCI_CONNECTION_INACTIVE: "This connection is not active.",
+  SCI_REPOSITORY_NOT_REGISTERED: "Register the repository first.",
+  SCI_PIPELINE_NOT_FOUND: "The provider has no such pipeline or workflow.",
+  SCI_KILL_SWITCH: "Calls to providers are switched off right now.",
+  SCI_OUTCOME_UNKNOWN: "The provider may have accepted the request. Check before retrying.",
+  SCI_VERSION_CONFLICT: "Someone else changed this. Reload and try again.",
+  SCI_ILLEGAL_TRANSITION: "That action is not allowed in the current state."
 };

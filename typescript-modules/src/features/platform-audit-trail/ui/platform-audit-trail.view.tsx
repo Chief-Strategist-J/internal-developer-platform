@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, Select, Stack, Table, Text, TextInput } from "@mantine/core";
 import { AuditEventView, PlatformAuditTrailHttpAdapter } from "../adapter/platform-audit-trail.adapter";
@@ -40,7 +41,7 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
     void load();
   }, [load]);
 
-  if (!token) return <Alert title="Sign in to inspect the audit trail"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to inspect the audit trail" onSignIn={onSignIn} />;
 
   const normalized = filter.trim().toLowerCase();
   const visible = events.filter((ev) => {
@@ -57,7 +58,7 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
       <Group justify="space-between">
         <Group gap="xs">
           <Badge variant="dot" color="green">Append-only ledger</Badge>
-          <Badge variant="dot" color="blue">Events loaded: {events.length}</Badge>
+          <Badge variant="dot" color="olive">Events loaded: {events.length}</Badge>
         </Group>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
@@ -69,34 +70,36 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
             <Select label="Tier" data={[{ value: "ALL", label: "All tiers" }, { value: "0", label: "Tier 0" }, { value: "1", label: "Tier 1" }]} value={tierFilter} onChange={(v) => setTierFilter(v ?? "ALL")} w={140} />
           </Group>
 
-          <Table striped>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Type</Table.Th>
-                <Table.Th>Tier</Table.Th>
-                <Table.Th>Actor</Table.Th>
-                <Table.Th>Action</Table.Th>
-                <Table.Th>Target</Table.Th>
-                <Table.Th>Outcome</Table.Th>
-                <Table.Th>PII Redacted</Table.Th>
-                <Table.Th>Time</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {visible.map((ev) => (
-                <Table.Tr key={ev.id}>
-                  <Table.Td>{ev.type}</Table.Td>
-                  <Table.Td><Badge variant="outline" color={ev.tier === 0 ? "violet" : "gray"}>Tier {ev.tier}</Badge></Table.Td>
-                  <Table.Td>{ev.data.actor.subject_id}</Table.Td>
-                  <Table.Td>{ev.data.action.verb}{ev.data.action.service ? ` (${ev.data.action.service})` : ""}</Table.Td>
-                  <Table.Td>{ev.data.target.type}/{ev.data.target.resource_id}</Table.Td>
-                  <Table.Td><Badge variant="light" color={OUTCOME_COLOR[ev.data.outcome.status] ?? "gray"}>{ev.data.outcome.status}</Badge></Table.Td>
-                  <Table.Td><Badge variant="light" color={ev.redacted ? "yellow" : "gray"}>{ev.redacted ? "Redacted" : "Clean"}</Badge></Table.Td>
-                  <Table.Td>{new Date(ev.time).toLocaleString()}</Table.Td>
+          <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Type</Table.Th>
+                  <Table.Th>Tier</Table.Th>
+                  <Table.Th>Actor</Table.Th>
+                  <Table.Th>Action</Table.Th>
+                  <Table.Th>Target</Table.Th>
+                  <Table.Th>Outcome</Table.Th>
+                  <Table.Th>PII Redacted</Table.Th>
+                  <Table.Th>Time</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {visible.map((ev) => (
+                  <Table.Tr key={ev.id}>
+                    <Table.Td>{ev.type}</Table.Td>
+                    <Table.Td><Badge variant="outline" color={ev.tier === 0 ? "olive" : "gray"}>Tier {ev.tier}</Badge></Table.Td>
+                    <Table.Td>{ev.data.actor.subject_id}</Table.Td>
+                    <Table.Td>{ev.data.action.verb}{ev.data.action.service ? ` (${ev.data.action.service})` : ""}</Table.Td>
+                    <Table.Td>{ev.data.target.type}/{ev.data.target.resource_id}</Table.Td>
+                    <Table.Td><Badge variant="light" color={OUTCOME_COLOR[ev.data.outcome.status] ?? "gray"}>{ev.data.outcome.status}</Badge></Table.Td>
+                    <Table.Td><Badge variant="light" color={ev.redacted ? "yellow" : "gray"}>{ev.redacted ? "Redacted" : "Clean"}</Badge></Table.Td>
+                    <Table.Td>{new Date(ev.time).toLocaleString()}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {!visible.length && <Text size="sm" c="dimmed">No audit events recorded for your tenant yet.</Text>}
           {nextCursor && <Button variant="default" w="fit-content" loading={busy} onClick={() => void load(nextCursor)}>Load more</Button>}
         </Stack>

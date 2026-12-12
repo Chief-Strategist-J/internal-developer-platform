@@ -97,6 +97,10 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Rotation", "rotation_days", "Rotate every (days)", "", ""]]
   },
   {
+    id: "source-control-integration", name: "Source control", category: "Delivery", summary: "Connect Git hosts, register repositories and run CI.",
+    settings: []
+  },
+  {
     id: "self-service-provisioning", name: "Self-service", category: "Developer Experience", summary: "Ask for a resource and get it exactly once.",
     settings: [["Approval", "approval_timeout", "Approval timeout", "How long a request waits.", ""]]
   },

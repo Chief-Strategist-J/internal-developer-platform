@@ -38,10 +38,13 @@ func (r *SecretsRouter) guard(action authz.Action, next http.HandlerFunc) http.H
 }
 
 func (r *SecretsRouter) unsafe(route string, next http.HandlerFunc) http.HandlerFunc {
-	if r.idemp != nil {
-		next = r.idemp.WrapRequired(route, next)
-	}
-	return r.guard(authz.ActionWrite, next)
+	return r.guard(authz.ActionWrite, r.idemp.WrapRequired(route, next))
+}
+
+func (r *SecretsRouter) methodNotAllowed(w http.ResponseWriter, req *http.Request, allowed ...string) {
+	r.guard(authz.ActionRead, func(w http.ResponseWriter, req *http.Request) {
+		middleware.WriteMethodNotAllowed(w, req, allowed...)
+	})(w, req)
 }
 
 func (r *SecretsRouter) RegisterRoutes(mux *http.ServeMux) {
@@ -54,12 +57,12 @@ func (r *SecretsRouter) RegisterRoutes(mux *http.ServeMux) {
 		case http.MethodPost:
 			create(w, req)
 		default:
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+			r.methodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 	r.registerLeases(mux)
 	for _, route := range r.commandRoutes() {
-		mux.HandleFunc(route.Pattern, postOnly(r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)))
+		mux.HandleFunc(route.Pattern, r.postOnly(r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)))
 	}
 }
 
@@ -73,15 +76,15 @@ func (r *SecretsRouter) registerLeases(mux *http.ServeMux) {
 		case http.MethodPost:
 			issue(w, req)
 		default:
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+			r.methodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
 }
 
-func postOnly(next http.HandlerFunc) http.HandlerFunc {
+func (r *SecretsRouter) postOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
-			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+			r.methodNotAllowed(w, req, http.MethodPost)
 			return
 		}
 		next(w, req)
@@ -100,10 +103,15 @@ func (r *SecretsRouter) commandRoutes() []kernel.Route {
 }
 
 func (r *SecretsRouter) KernelRoutes() []kernel.Route {
-	return append([]kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointSecrets, Handler: http.HandlerFunc(r.handler.HandleList)},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecrets, Handler: http.HandlerFunc(r.handler.HandleCreate)},
-		{Method: http.MethodGet, Pattern: constants.EndpointSecretsLeases, Handler: http.HandlerFunc(r.handler.HandleListLeases)},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: http.HandlerFunc(r.handler.HandleIssueLease)},
-	}, r.commandRoutes()...)
+	routes := []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointSecrets, Handler: r.guard(authz.ActionRead, r.handler.HandleList)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecrets, Handler: r.unsafe(constants.EndpointSecrets, r.handler.HandleCreate)},
+		{Method: http.MethodGet, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionRead, r.handler.HandleListLeases)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionWrite, r.handler.HandleIssueLease)},
+	}
+	for _, route := range r.commandRoutes() {
+		route.Handler = r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)
+		routes = append(routes, route)
+	}
+	return routes
 }

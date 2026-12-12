@@ -37,10 +37,7 @@ func (r *IncidentRouter) guard(action authz.Action, next http.HandlerFunc) http.
 }
 
 func (r *IncidentRouter) unsafe(route string, next http.HandlerFunc) http.HandlerFunc {
-	if r.idemp != nil {
-		next = r.idemp.WrapRequired(route, next)
-	}
-	return r.guard(authz.ActionWrite, next)
+	return r.guard(authz.ActionWrite, r.idemp.WrapRequired(route, next))
 }
 
 func only(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -55,16 +52,15 @@ func only(method string, next http.HandlerFunc) http.HandlerFunc {
 
 func (r *IncidentRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointAlertmanagerWebhook, Handler: http.HandlerFunc(r.handler.HandleWebhook)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: http.HandlerFunc(r.handler.HandleList)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsAcknowledge, Handler: http.HandlerFunc(r.handler.HandleAcknowledge)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsResolve, Handler: http.HandlerFunc(r.handler.HandleResolve)},
+		{Method: http.MethodPost, Pattern: constants.EndpointAlertmanagerWebhook, Handler: only(http.MethodPost, r.handler.HandleWebhook)},
+		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleList))},
+		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsAcknowledge, Handler: r.unsafe(constants.EndpointIncidentsAcknowledge, only(http.MethodPost, r.handler.HandleAcknowledge))},
+		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsResolve, Handler: r.unsafe(constants.EndpointIncidentsResolve, only(http.MethodPost, r.handler.HandleResolve))},
 	}
 }
 
 func (r *IncidentRouter) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc(constants.EndpointAlertmanagerWebhook, only(http.MethodPost, r.handler.HandleWebhook))
-	mux.HandleFunc(constants.EndpointIncidents, only(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleList)))
-	mux.HandleFunc(constants.EndpointIncidentsAcknowledge, only(http.MethodPost, r.unsafe(constants.EndpointIncidentsAcknowledge, r.handler.HandleAcknowledge)))
-	mux.HandleFunc(constants.EndpointIncidentsResolve, only(http.MethodPost, r.unsafe(constants.EndpointIncidentsResolve, r.handler.HandleResolve)))
+	for _, route := range r.KernelRoutes() {
+		mux.Handle(route.Pattern, route.Handler.(http.Handler))
+	}
 }

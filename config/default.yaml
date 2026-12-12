@@ -274,6 +274,8 @@ api:
     lease_seconds: 30
     retry_after_seconds: 1
     key_max_length: 128
+    store: "postgres" # "memory" is accepted only in development
+    fingerprint_key: "" # env API_IDEMPOTENCY_FINGERPRINT_KEY; required outside development
   request_id:
     format: "^[A-Za-z0-9_.:-]{1,128}$"
   timestamp:
@@ -295,7 +297,7 @@ api:
   page:
     default_limit: 50
     max_limit: 200
-    cursor_secret: "idp-dev-cursor-hmac-secret-override-in-prod"
+    cursor_secret: "" # env API_PAGE_CURSOR_SECRET; required outside development, dev generates a per-process key
   batch:
     max_items: 100
   cors:
@@ -548,7 +550,202 @@ secrets_management:
   upstream_timeout_seconds: 10
   sweep_interval_seconds: 30
   sweep_batch_size: 50
-  max_revoke_attempts: 10
+  max_revoke_attempts: 9 # must not exceed revoke_amplification_cap (startup check)
   revoke_backoff_seconds: 5
   max_revoke_backoff_seconds: 300
   max_grant_roles: 10
+  revoke_amplification_cap: 9 # integration-policy.yml retry.amplification_cap (decision: docs/desison/adr-temporal-orchestration.md)
+  revoke_backoff_jitter_percent: 100 # M-54 full jitter: delay uniform in (0, ceiling]; lower keeps a fixed floor
+
+source_control_integration:
+  # Tunables have no owner-sourced value yet, so they are deliberately unset (H-06, M-R2). With enable_source_control_integration: true
+  # startup fails closed until the owner supplies every key listed in docs/features/source-control-integration/adr.md D9:
+  # verify_timeout_seconds, commit_timeout_seconds, ci_timeout_seconds, max_connections_per_tenant, max_repositories_per_connection,
+  # max_ci_bindings_per_repository, max_list_limit, webhook_max_body_bytes, webhook_replay_window_seconds, webhook_secret_overlap_seconds,
+  # webhook_rate_per_minute, webhook_deadline_seconds, relay_interval_seconds, relay_batch_size, outbox_retention_days, inbox_retention_days,
+  # ci_poll_interval_seconds, ci_poll_batch_size, retry_max_attempts, retry_base_backoff_millis, retry_max_backoff_seconds,
+  # max_retry_after_seconds, max_response_bytes, requests_per_second, protected_branches, change_branch_prefix.
+  enable_source_control_integration: false # fail-closed default: false answers every route 503; true requires every key above
+  outbound_kill_switch: false # true refuses every outbound provider call while stored records stay readable (restart to apply)
+  allow_insecure_loopback: false # dev only: permits http and loopback hosts; never set in production
+  tenant_allowed_hosts: "" # tenant=host|host;tenant=host (env SOURCE_CONTROL_TENANT_ALLOWED_HOSTS); cloud hosts of the catalogue are allowed for every tenant
+  public_base_url: "" # externally reachable platform URL used in provider webhooks (env SOURCE_CONTROL_PUBLIC_BASE_URL); empty refuses webhook registration
+  legacy_import_tenant_id: "" # tenant that owns the imported platform connection; empty disables the import
+  legacy_credential_ref: "" # secrets-management public id of the legacy git token; empty disables the import
+  providers:
+    github:
+      display_name: GitHub
+      default_base_url: "https://api.github.com"
+      cloud_hosts: ["api.github.com"]
+      web_hosts: ["github.com"]
+      auth_schemes: [token, app]
+      auth_credential_keys: { token: [token], app: [app_id, installation_id, private_key] }
+      webhook_scheme: hmac-sha256-prefixed
+      webhook_signature_header: X-Hub-Signature-256
+      webhook_delivery_header: X-GitHub-Delivery
+      webhook_event_header: X-GitHub-Event
+      capabilities: [verify, repo-access, commit-pr, webhook, ci-trigger, ci-status]
+      default_capabilities: [read, write-branch, open-pr]
+      scope_capabilities: { repo: [read, write-branch, open-pr], "admin:repo_hook": [webhook], "write:repo_hook": [webhook], workflow: [ci-trigger] }
+      scope_header: X-OAuth-Scopes
+      ci_systems: [github-actions]
+      endpoints:
+        verify: "/user"
+        repository: "/repos/{owner}/{repo}"
+        branch: "/repos/{owner}/{repo}/git/ref/heads/{branch}"
+        branches: "/repos/{owner}/{repo}/git/refs"
+        contents: "/repos/{owner}/{repo}/contents/{path}"
+        changes: "/repos/{owner}/{repo}/pulls"
+        hooks: "/repos/{owner}/{repo}/hooks"
+        hook: "/repos/{owner}/{repo}/hooks/{id}"
+        installation_token: "/app/installations/{id}/access_tokens"
+        pipeline: "/repos/{owner}/{repo}/actions/workflows/{workflow}"
+        trigger: "/repos/{owner}/{repo}/actions/workflows/{workflow}/dispatches"
+        run: "/repos/{owner}/{repo}/actions/runs/{id}"
+        runs: "/repos/{owner}/{repo}/actions/runs"
+    gitlab:
+      display_name: GitLab
+      default_base_url: "https://gitlab.com/api/v4"
+      cloud_hosts: ["gitlab.com"]
+      web_hosts: ["gitlab.com"]
+      auth_schemes: [token, oauth]
+      auth_credential_keys: { token: [token], oauth: [token] }
+      webhook_scheme: token-header
+      webhook_signature_header: X-Gitlab-Token
+      webhook_delivery_header: X-Gitlab-Event-UUID
+      webhook_event_header: X-Gitlab-Event
+      capabilities: [verify, repo-access, commit-pr, webhook, ci-trigger, ci-status]
+      default_capabilities: [read, write-branch, open-pr, webhook, ci-trigger]
+      scope_capabilities: { api: [read, write-branch, open-pr, webhook, ci-trigger], read_repository: [read], write_repository: [write-branch] }
+      scope_header: ""
+      ci_systems: [gitlab-ci]
+      endpoints:
+        verify: "/user"
+        scopes: "/personal_access_tokens/self"
+        repository: "/projects/{project}"
+        branches: "/projects/{project}/repository/branches"
+        contents: "/projects/{project}/repository/commits"
+        changes: "/projects/{project}/merge_requests"
+        hooks: "/projects/{project}/hooks"
+        hook: "/projects/{project}/hooks/{id}"
+        trigger: "/projects/{project}/pipeline"
+        run: "/projects/{project}/pipelines/{id}"
+    bitbucket:
+      display_name: Bitbucket Cloud
+      default_base_url: "https://api.bitbucket.org/2.0"
+      cloud_hosts: ["api.bitbucket.org"]
+      web_hosts: ["bitbucket.org"]
+      auth_schemes: [token, oauth]
+      auth_credential_keys: { token: [token], oauth: [token] }
+      webhook_scheme: hmac-sha256-prefixed
+      webhook_signature_header: X-Hub-Signature
+      webhook_delivery_header: X-Request-UUID
+      webhook_event_header: X-Event-Key
+      capabilities: [verify, repo-access, commit-pr, webhook, ci-trigger, ci-status]
+      default_capabilities: [read, write-branch, open-pr]
+      scope_capabilities: { repository: [read], "repository:write": [write-branch], "pullrequest:write": [open-pr], webhook: [webhook], pipeline: [ci-trigger] }
+      scope_header: X-OAuth-Scopes
+      ci_systems: [bitbucket-pipelines]
+      endpoints:
+        verify: "/user"
+        repository: "/repositories/{owner}/{repo}"
+        branch: "/repositories/{owner}/{repo}/refs/branches/{branch}"
+        branches: "/repositories/{owner}/{repo}/refs/branches"
+        contents: "/repositories/{owner}/{repo}/src"
+        changes: "/repositories/{owner}/{repo}/pullrequests"
+        hooks: "/repositories/{owner}/{repo}/hooks"
+        hook: "/repositories/{owner}/{repo}/hooks/{id}"
+        trigger: "/repositories/{owner}/{repo}/pipelines/"
+        run: "/repositories/{owner}/{repo}/pipelines/{id}"
+    gitea:
+      display_name: Gitea
+      default_base_url: ""
+      cloud_hosts: []
+      web_hosts: ["gitea.com"]
+      auth_schemes: [token]
+      auth_credential_keys: { token: [token] }
+      webhook_scheme: hmac-sha256-hex
+      webhook_signature_header: X-Gitea-Signature
+      webhook_delivery_header: X-Gitea-Delivery
+      webhook_event_header: X-Gitea-Event
+      capabilities: [verify, repo-access, commit-pr, webhook, ci-trigger, ci-status]
+      default_capabilities: [read, write-branch, open-pr, webhook]
+      scope_capabilities: {}
+      scope_header: ""
+      ci_systems: [gitea-actions]
+      endpoints:
+        verify: "/user"
+        repository: "/repos/{owner}/{repo}"
+        branches: "/repos/{owner}/{repo}/branches"
+        contents: "/repos/{owner}/{repo}/contents/{path}"
+        changes: "/repos/{owner}/{repo}/pulls"
+        hooks: "/repos/{owner}/{repo}/hooks"
+        hook: "/repos/{owner}/{repo}/hooks/{id}"
+        pipeline: "/repos/{owner}/{repo}/actions/workflows/{workflow}"
+        trigger: "/repos/{owner}/{repo}/actions/workflows/{workflow}/dispatches"
+        run: "/repos/{owner}/{repo}/actions/runs/{id}"
+        runs: "/repos/{owner}/{repo}/actions/runs"
+    azure-devops:
+      display_name: Azure DevOps
+      default_base_url: "https://dev.azure.com"
+      cloud_hosts: ["dev.azure.com"]
+      web_hosts: ["dev.azure.com"]
+      auth_schemes: [token]
+      auth_credential_keys: { token: [token] }
+      webhook_scheme: basic-auth
+      webhook_signature_header: Authorization
+      webhook_delivery_header: ""
+      webhook_event_header: ""
+      webhook_basic_user: idp-webhook
+      api_version: "7.1"
+      capabilities: [verify, repo-access, commit-pr, webhook, ci-trigger, ci-status]
+      default_capabilities: [read, write-branch, open-pr, webhook, ci-trigger]
+      scope_capabilities: {}
+      scope_header: ""
+      ci_systems: [azure-pipelines]
+      endpoints:
+        verify: "/_apis/connectionData"
+        repository: "/{owner}/_apis/git/repositories/{repo}"
+        branch: "/{owner}/_apis/git/repositories/{repo}/refs"
+        contents: "/{owner}/_apis/git/repositories/{repo}/pushes"
+        changes: "/{owner}/_apis/git/repositories/{repo}/pullrequests"
+        project: "/_apis/projects/{owner}"
+        hooks: "/_apis/hooks/subscriptions"
+        hook: "/_apis/hooks/subscriptions/{id}"
+        pipeline: "/{owner}/_apis/pipelines/{workflow}"
+        trigger: "/{owner}/_apis/pipelines/{workflow}/runs"
+        run: "/{owner}/_apis/pipelines/{workflow}/runs/{id}"
+  ci_systems:
+    github-actions: { kind: provider, provider: github }
+    gitlab-ci: { kind: provider, provider: gitlab }
+    bitbucket-pipelines: { kind: provider, provider: bitbucket }
+    gitea-actions: { kind: provider, provider: gitea }
+    azure-pipelines: { kind: provider, provider: azure-devops }
+    jenkins:
+      kind: jenkins
+      provider: ""
+      endpoints: { pipeline: "/job/{workflow}/api/json", trigger: "/job/{workflow}/buildWithParameters", queue: "{queue}api/json", build: "{build}api/json" }
+    generic-webhook:
+      kind: webhook
+      provider: ""
+      webhook_scheme: hmac-sha256-timestamped
+      webhook_signature_header: X-Signature
+      webhook_delivery_header: X-Delivery-Id
+      webhook_event_header: X-Event-Type
+      endpoints: {}
+
+centralized_observability:
+  enable_centralized_observability: false # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
+  loki_url: "" # env LOKI_URL, required when enabled
+  tempo_url: "" # env TEMPO_URL, required when enabled
+  request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s); the caller deadline still wins when shorter
+  max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147, 4 MiB)
+  # needs-owner-input: no owner-sourced value exists for the keys below. Left unset (0) on purpose; the feature refuses to start enabled until they are declared with a source in integrations.yml.
+  default_lookback_seconds: 0
+  max_lookback_seconds: 0
+  max_search_length: 0
+  max_service_length: 0
+  max_spans: 0
+  max_attributes_per_span: 0
+  max_attribute_value_bytes: 0
+  max_bottlenecks: 0

@@ -10,11 +10,11 @@ import {
 } from "../adapter/deployment-strategies.adapter";
 
 const STATUS_COLORS: Record<RolloutStatus, string> = {
-  INITIALIZING: "blue",
-  ROUTING_STEP: "cyan",
-  ANALYZING: "violet",
+  INITIALIZING: "olive",
+  ROUTING_STEP: "olive",
+  ANALYZING: "yellow",
   PAUSED: "yellow",
-  PROMOTING: "teal",
+  PROMOTING: "green",
   COMPLETED: "green",
   ABORTING: "orange",
   ABORTED: "red"
@@ -163,39 +163,41 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn }: 
         <Text fw={700}>Progressive rollouts</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Execution ID</Table.Th>
-            <Table.Th>Workload</Table.Th>
-            <Table.Th>Plan</Table.Th>
-            <Table.Th>Status</Table.Th>
-            <Table.Th>Weight</Table.Th>
-            <Table.Th>Updated</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rollouts.map((r) => (
-            <Table.Tr key={r.publicId || r.id}>
-              <Table.Td>{r.publicId || r.id}</Table.Td>
-              <Table.Td>{r.workloadId}</Table.Td>
-              <Table.Td>{r.planId}</Table.Td>
-              <Table.Td>
-                <Badge variant="dot" color={STATUS_COLORS[r.status]}>{r.status}</Badge>
-              </Table.Td>
-              <Table.Td>{r.currentWeightPct}% (step {r.currentStepIndex})</Table.Td>
-              <Table.Td>{new Date(r.updatedAt).toLocaleString()}</Table.Td>
-              <Table.Td>
-                <Button size="compact-xs" variant="default" onClick={() => void inspectRollout(r.publicId || r.id)}>Inspect</Button>
-              </Table.Td>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Execution ID</Table.Th>
+              <Table.Th>Workload</Table.Th>
+              <Table.Th>Plan</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th>Weight</Table.Th>
+              <Table.Th>Updated</Table.Th>
+              <Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {rollouts.map((r) => (
+              <Table.Tr key={r.publicId || r.id}>
+                <Table.Td>{r.publicId || r.id}</Table.Td>
+                <Table.Td>{r.workloadId}</Table.Td>
+                <Table.Td>{r.planId}</Table.Td>
+                <Table.Td>
+                  <Badge variant="dot" color={STATUS_COLORS[r.status]}>{r.status}</Badge>
+                </Table.Td>
+                <Table.Td>{r.currentWeightPct}% (step {r.currentStepIndex})</Table.Td>
+                <Table.Td>{new Date(r.updatedAt).toLocaleString()}</Table.Td>
+                <Table.Td>
+                  <Button size="compact-xs" variant="default" onClick={() => void inspectRollout(r.publicId || r.id)}>Inspect</Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!rollouts.length && <Text size="sm" c="dimmed">No rollouts recorded yet.</Text>}
       {selected && (
-        <Alert color="blue" title={`Rollout ${selected.publicId || selected.id}`} withCloseButton onClose={() => setSelected(null)}>
+        <Alert color="olive" title={`Rollout ${selected.publicId || selected.id}`} withCloseButton onClose={() => setSelected(null)}>
           <Text size="sm">Workload: {selected.workloadId} · Image: {selected.targetImage} · Status: {selected.status} · Version: {selected.version}</Text>
           {selected.errorMessage && <Text size="sm" c="red">Error: {selected.errorMessage}</Text>}
         </Alert>

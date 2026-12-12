@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -79,7 +80,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
     setNotice({ ok: true, text: `Regime policy ${res.data.publicId} activated.` });
   };
 
-  if (!token) return <Alert title="Sign in to manage regulatory regimes"><Button onClick={onSignIn}>Sign in</Button></Alert>;
+  if (!token) return <SignInRequired title="Sign in to manage regulatory regimes" onSignIn={onSignIn} />;
 
   return (
     <Stack>
@@ -94,22 +95,24 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
       </Group>
 
       {active ? (
-        <Table striped>
-          <Table.Thead><Table.Tr><Table.Th>Attribute</Table.Th><Table.Th>Policy Value</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            <Table.Tr><Table.Td>Public ID</Table.Td><Table.Td>{active.publicId}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Jurisdiction</Table.Td><Table.Td>{active.jurisdiction}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Data residency regions</Table.Td><Table.Td>{active.dataResidencyRegions.join(", ")}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Audit retention (days)</Table.Td><Table.Td>{active.auditRetentionDays}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>KMS key custody</Table.Td><Table.Td><Badge variant="light">{active.kmsKeyCustodyMode}</Badge></Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Cluster mode</Table.Td><Table.Td>{active.clusterMode}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Tenant isolation</Table.Td><Table.Td>{active.tenantIsolationMode}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Tier-0 RTO / RPO (min)</Table.Td><Table.Td>{active.rtoMinutesTier0} / {active.rpoMinutesTier0}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Tier-1 RTO / RPO (min)</Table.Td><Table.Td>{active.rtoMinutesTier1} / {active.rpoMinutesTier1}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Topology (primary / standby regions)</Table.Td><Table.Td>{active.primaryRegionCount} / {active.standbyRegionCount}</Table.Td></Table.Tr>
-            <Table.Tr><Table.Td>Version / Updated</Table.Td><Table.Td>v{active.version} · {new Date(active.updatedAt).toLocaleString()}</Table.Td></Table.Tr>
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={600}>
+  <Table striped>
+            <Table.Thead><Table.Tr><Table.Th>Attribute</Table.Th><Table.Th>Policy Value</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              <Table.Tr><Table.Td>Public ID</Table.Td><Table.Td>{active.publicId}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Jurisdiction</Table.Td><Table.Td>{active.jurisdiction}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Data residency regions</Table.Td><Table.Td>{active.dataResidencyRegions.join(", ")}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Audit retention (days)</Table.Td><Table.Td>{active.auditRetentionDays}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>KMS key custody</Table.Td><Table.Td><Badge variant="light">{active.kmsKeyCustodyMode}</Badge></Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Cluster mode</Table.Td><Table.Td>{active.clusterMode}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Tenant isolation</Table.Td><Table.Td>{active.tenantIsolationMode}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Tier-0 RTO / RPO (min)</Table.Td><Table.Td>{active.rtoMinutesTier0} / {active.rpoMinutesTier0}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Tier-1 RTO / RPO (min)</Table.Td><Table.Td>{active.rtoMinutesTier1} / {active.rpoMinutesTier1}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Topology (primary / standby regions)</Table.Td><Table.Td>{active.primaryRegionCount} / {active.standbyRegionCount}</Table.Td></Table.Tr>
+              <Table.Tr><Table.Td>Version / Updated</Table.Td><Table.Td>v{active.version} · {new Date(active.updatedAt).toLocaleString()}</Table.Td></Table.Tr>
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       ) : (
         <Text size="sm" c="dimmed">No active regime policy registered for this tenant yet.</Text>
       )}

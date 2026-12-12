@@ -8,7 +8,7 @@
     "dev": "next dev -H localhost -p 7007",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/features/*/tests/*.ts",
+    "test": "tsx --test src/features/*/tests/*.ts src/features/*/tests/*.tsx",
     "start": "next start -p 7007"
   },
   "dependencies": {

@@ -2,10 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED API v2.0 CONFIGURATION DEFAULTS
 
 1. Purpose:
-   - Single authoritative Go fallback defaults mirroring config/default.yaml api.* parameters (AP-12).
-   - Eliminates hardcoded threshold, TTL, rate-limit, and pagination literals from middleware packages.
+  - Single authoritative Go fallback defaults mirroring config/default.yaml api.* parameters (AP-12).
+  - Eliminates hardcoded threshold, TTL, rate-limit, and pagination literals from middleware packages.
+
 2. Invariants:
-   - Zero inline comments inside function bodies (C-01).
+  - Zero inline comments inside function bodies (C-01).
 */
 package config
 
@@ -30,7 +31,6 @@ const (
 	defaultRateLimitRetrySec     = 1
 	defaultPageLimit             = 50
 	defaultPageMaxLimit          = 200
-	defaultPageCursorSecret      = "idp-dev-cursor-hmac-secret-override-in-prod"
 	defaultBatchMaxItems         = 100
 	defaultCORSOrigin            = "https://idp.internal"
 	defaultErrorsMaxItems        = 50
@@ -48,7 +48,7 @@ func DefaultAPIConfig() APIConfig {
 		Timestamp:      APITimestampConfig{Precision: defaultTimestampPrecision},
 		Limits:         defaultLimitsConfig(),
 		RateLimit:      defaultRateLimitConfig(),
-		Page:           APIPageConfig{DefaultLimit: defaultPageLimit, MaxLimit: defaultPageMaxLimit, CursorSecret: defaultPageCursorSecret},
+		Page:           APIPageConfig{DefaultLimit: defaultPageLimit, MaxLimit: defaultPageMaxLimit},
 		Batch:          APIBatchConfig{MaxItems: defaultBatchMaxItems},
 		CORS:           APICORSConfig{AllowedOrigins: []string{defaultCORSOrigin}},
 		Errors:         APIErrorsConfig{MaxItems: defaultErrorsMaxItems},

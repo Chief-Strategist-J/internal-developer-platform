@@ -41,8 +41,11 @@ type SecretsManagementModule struct {
 	router     *restv1.SecretsRouter
 }
 
-func BuildModule(deps ModuleDeps) *SecretsManagementModule {
+func BuildModule(deps ModuleDeps) (*SecretsManagementModule, error) {
 	cfg := deps.Config.WithDefaults()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	svc := service.NewSecretsService(service.Deps{
 		Repo:      adapters.NewPostgresAdapter(deps.DB),
 		Keys:      adapters.NewKMSKeyWrap(deps.KMS),
@@ -63,7 +66,7 @@ func BuildModule(deps ModuleDeps) *SecretsManagementModule {
 		sweeper.SetExclusive(db.NewExclusive(deps.DB, sweeper.Name()))
 		module.lifecycles = append(module.lifecycles, sweeper)
 	}
-	return module
+	return module, nil
 }
 
 func (m *SecretsManagementModule) Name() string { return contracts.FeatureName }

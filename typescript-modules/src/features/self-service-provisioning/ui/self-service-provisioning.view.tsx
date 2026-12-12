@@ -13,7 +13,7 @@ import {
 } from "../adapter/self-service-provisioning.adapter";
 
 const STATUS_COLORS: Record<ClusterStatus, string> = {
-  PROVISIONING: "blue",
+  PROVISIONING: "olive",
   READY: "green",
   DEGRADED: "orange",
   NON_COMPLIANT: "red",
@@ -202,25 +202,27 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         <Text fw={700}>Clusters ({clusters.length})</Text>
         <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr><Table.Th>Cluster</Table.Th><Table.Th>Project</Table.Th><Table.Th>Location</Table.Th><Table.Th>Status</Table.Th><Table.Th>Posture</Table.Th><Table.Th /></Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {clusters.map((c) => (
-            <Table.Tr key={c.spec.clusterId}>
-              <Table.Td>{c.spec.clusterId}</Table.Td>
-              <Table.Td>{c.spec.projectId}</Table.Td>
-              <Table.Td>{c.spec.location}</Table.Td>
-              <Table.Td><Badge variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
-              <Table.Td><Badge variant="light" color={c.posture.compliant ? "green" : "red"}>{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
-              <Table.Td>
-                <Button size="compact-xs" variant="default" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</Button>
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={600}>
+  <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr><Table.Th>Cluster</Table.Th><Table.Th>Project</Table.Th><Table.Th>Location</Table.Th><Table.Th>Status</Table.Th><Table.Th>Posture</Table.Th><Table.Th /></Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {clusters.map((c) => (
+              <Table.Tr key={c.spec.clusterId}>
+                <Table.Td>{c.spec.clusterId}</Table.Td>
+                <Table.Td>{c.spec.projectId}</Table.Td>
+                <Table.Td>{c.spec.location}</Table.Td>
+                <Table.Td><Badge variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
+                <Table.Td><Badge variant="light" color={c.posture.compliant ? "green" : "red"}>{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
+                <Table.Td>
+                  <Button size="compact-xs" variant="default" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</Button>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       {!clusters.length && <Text size="sm" c="dimmed">No clusters provisioned yet.</Text>}
       {posture && (
         <Alert color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
@@ -235,7 +237,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
       <Fieldset legend="Reconcile cloud resource ledger">
         <form onSubmit={(e) => void handleReconcile(e)}>
           <Group align="end">
-            <TextInput label="Active workload IDs (comma-separated)" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} style={{ flex: 1 }} />
+            <TextInput label="Active workload IDs (comma-separated)" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} flex={1} />
             <Button type="submit" variant="default" loading={busy}>Reconcile ledger</Button>
           </Group>
         </form>

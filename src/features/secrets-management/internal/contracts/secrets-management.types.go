@@ -77,7 +77,10 @@ const (
 	defaultUpstreamSeconds      = 10
 	defaultSweepSeconds         = 30
 	defaultSweepBatchSize       = 50
-	defaultMaxRevokeAttempts    = 10
+	defaultRevokeAmplifyCap     = 9
+	defaultMaxRevokeAttempts    = defaultRevokeAmplifyCap
+	defaultRevokeJitterPercent  = 100
+	percentScale                = 100
 	defaultRevokeBackoffSeconds = 5
 	defaultMaxBackoffSeconds    = 300
 	defaultMaxGrantRoles        = 10
@@ -103,6 +106,9 @@ type Config struct {
 	RevokeBackoffSeconds    int      `yaml:"revoke_backoff_seconds"`
 	MaxRevokeBackoffSeconds int      `yaml:"max_revoke_backoff_seconds"`
 	MaxGrantRoles           int      `yaml:"max_grant_roles"`
+	RevokeAmplificationCap  int      `yaml:"revoke_amplification_cap"`
+	RevokeJitterPercent     int      `yaml:"revoke_backoff_jitter_percent"`
+	ShutdownDeadlineSeconds int      `yaml:"-"`
 	AllowedDatabaseHosts    []string `yaml:"allowed_database_hosts"`
 }
 
@@ -132,6 +138,8 @@ func (c *Config) leaseDefaults() {
 		{&c.RevokeBackoffSeconds, defaultRevokeBackoffSeconds},
 		{&c.MaxRevokeBackoffSeconds, defaultMaxBackoffSeconds},
 		{&c.MaxGrantRoles, defaultMaxGrantRoles},
+		{&c.RevokeAmplificationCap, defaultRevokeAmplifyCap},
+		{&c.RevokeJitterPercent, defaultRevokeJitterPercent},
 	})
 	c.MaxLeaseTTLSeconds = min(c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds)
 	c.IssueTimeoutSeconds = max(c.IssueTimeoutSeconds, c.UpstreamTimeoutSeconds*issueWindowFactor)
@@ -149,6 +157,22 @@ func (c Config) WithDefaults() Config {
 	c.MaxPathLength = min(c.MaxPathLength, defaultMaxPathLength)
 	c.leaseDefaults()
 	return c
+}
+
+func (c Config) Validate() error {
+	switch {
+	case c.MaxRevokeAttempts > c.RevokeAmplificationCap:
+		return fmt.Errorf("secrets-management: max_revoke_attempts %d exceeds revoke_amplification_cap %d (M-50)", c.MaxRevokeAttempts, c.RevokeAmplificationCap)
+	case c.SweepIntervalSeconds < c.UpstreamTimeoutSeconds:
+		return fmt.Errorf("secrets-management: sweep_interval_seconds %d is shorter than one upstream call (upstream_timeout_seconds %d); no revocation could finish inside a tick", c.SweepIntervalSeconds, c.UpstreamTimeoutSeconds)
+	case c.ShutdownDeadlineSeconds > 0 && c.ShutdownDeadlineSeconds < c.UpstreamTimeoutSeconds:
+		return fmt.Errorf("secrets-management: shutdown deadline %ds is shorter than the longest uninterruptible unit, upstream_timeout_seconds %d (M-157)", c.ShutdownDeadlineSeconds, c.UpstreamTimeoutSeconds)
+	case c.RevokeBackoffSeconds > c.MaxRevokeBackoffSeconds:
+		return fmt.Errorf("secrets-management: revoke_backoff_seconds %d exceeds max_revoke_backoff_seconds %d", c.RevokeBackoffSeconds, c.MaxRevokeBackoffSeconds)
+	case c.RevokeJitterPercent > percentScale:
+		return fmt.Errorf("secrets-management: revoke_backoff_jitter_percent %d is above %d", c.RevokeJitterPercent, percentScale)
+	}
+	return nil
 }
 
 func Days(n int) time.Duration { return time.Duration(n) * hoursPerDay * time.Hour }
