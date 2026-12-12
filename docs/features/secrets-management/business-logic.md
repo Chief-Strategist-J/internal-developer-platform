@@ -167,8 +167,8 @@ SECRETS MANAGEMENT ROADMAP
 │   └── Deliverable: Production-ready encrypted secret storage and K8s Pod injection
 │
 ├── PHASE 1: DYNAMIC SECRETS & SHORT-LIVED LEASES (P1 - WEEKS 4-6)
-│   ├── Ephemeral database credential generation (Postgres, MySQL, Mongo)
-│   ├── Automated lease renewal heartbeat daemon and sweeper
+│   ├── Ephemeral database credential generation (Postgres built; MySQL, Mongo pending)
+│   ├── Lease renewal API and sweeper built; client-side heartbeat daemon pending
 │   └── Deliverable: Zero static database credentials across staging and production
 │
 ├── PHASE 2: AUTOMATED ROTATION WORKFLOWS (P2 - WEEKS 7-9)

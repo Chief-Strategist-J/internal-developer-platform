@@ -1,0 +1,122 @@
+openapi: 3.1.0
+info:
+  title: Centralized Observability API
+  version: 1.0.0
+  description: Tenant-scoped, read-only access to logs (Loki) and traces (Tempo). The tenant comes from the token.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/observability/logs:
+    get:
+      operationId: searchLogs
+      summary: Search the caller's tenant logs, newest first
+      description: Unknown or repeated parameters are rejected. The default window is the hour before `to`.
+      parameters:
+        - {name: service, in: query, schema: {type: string, maxLength: 128}}
+        - {name: level, in: query, schema: {type: string, enum: [DEBUG, INFO, WARN, ERROR, FATAL, UNKNOWN]}}
+        - {name: traceId, in: query, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: q, in: query, description: Literal substring, schema: {type: string, maxLength: 256}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success: {type: boolean}
+                  statusCode: {type: integer}
+                  data: {type: array, items: {$ref: '#/components/schemas/LogRecord'}}
+                  meta: {type: object}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /api/v1/observability/traces/{traceId}:
+    get:
+      operationId: getTrace
+      summary: One trace with its critical-path bottlenecks
+      description: Only spans of the caller's tenant are returned; a trace with none answers 404.
+      parameters:
+        - {name: traceId, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success: {type: boolean}
+                  statusCode: {type: integer}
+                  data: {$ref: '#/components/schemas/Trace'}
+                  meta: {type: object}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  responses:
+    Problem:
+      description: Problem details
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              type: {type: string}
+              title: {type: string}
+              status: {type: integer}
+              detail: {type: string}
+              code: {type: string}
+              traceId: {type: string}
+  schemas:
+    LogRecord:
+      type: object
+      required: [timestamp, service, level, line]
+      properties:
+        timestamp: {type: string, format: date-time}
+        service: {type: string}
+        level: {type: string}
+        traceId: {type: string}
+        spanId: {type: string}
+        line: {type: string, x-untrusted-content: true}
+    Trace:
+      type: object
+      required: [traceId, spans, bottlenecks]
+      properties:
+        traceId: {type: string}
+        spans:
+          type: array
+          items:
+            type: object
+            required: [spanId, service, name, startTime, durationNanos, failed]
+            properties:
+              spanId: {type: string}
+              parentSpanId: {type: string}
+              service: {type: string}
+              name: {type: string, x-untrusted-content: true}
+              startTime: {type: string, format: date-time}
+              durationNanos: {type: string}
+              failed: {type: boolean}
+              attributes: {type: object, additionalProperties: {type: string}, x-untrusted-content: true}
+        bottlenecks:
+          type: array
+          items:
+            type: object
+            required: [spanId, service, name, category, selfTimeNanos]
+            properties:
+              spanId: {type: string}
+              service: {type: string}
+              name: {type: string, x-untrusted-content: true}
+              category: {type: string, enum: [database, lock, service]}
+              selfTimeNanos: {type: string}

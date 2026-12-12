@@ -130,7 +130,7 @@ func (m *MemoryAdapter) Insert(_ context.Context, ev contracts.AuditEvent) (bool
 	return true, nil
 }
 
-func (m *MemoryAdapter) ListByTenant(_ context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+func (m *MemoryAdapter) ListByTenant(_ context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []contracts.AuditEvent
@@ -140,6 +140,16 @@ func (m *MemoryAdapter) ListByTenant(_ context.Context, tenantID string, limit i
 		}
 	}
 	sortEvents(out)
+	if afterID != "" {
+		start := len(out)
+		for i, ev := range out {
+			if ev.ID == afterID {
+				start = i + 1
+				break
+			}
+		}
+		out = out[start:]
+	}
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

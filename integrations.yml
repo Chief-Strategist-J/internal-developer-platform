@@ -2310,6 +2310,88 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
 
+  - id: incident-management-alertmanager
+    class: webhook
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: inbound
+    channel: notify
+    port: "incident-management.webhook"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_received: [internal]
+    secrets: ["incident-management/webhook-tokens"]
+    idempotency: "{tenant_id}:{sha256(body)}"
+    degradation: fail-closed
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: incident-management-pagerduty
+    class: saas
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Pages the on-call target for an unacknowledged incident."
+    port: "incident-management.pager.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    secrets: ["incident-management/pager-targets"]
+    egress_hosts: ["events.pagerduty.com:443"]
+    idempotency: "{sha256(tenant,incident,tier,target)}"
+    degradation: retry-then-escalate
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: incident-management-opsgenie
+    class: saas
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Pages the on-call target for an unacknowledged incident."
+    port: "incident-management.pager.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    secrets: ["incident-management/pager-targets"]
+    egress_hosts: ["api.opsgenie.com:443"]
+    idempotency: "{sha256(tenant,incident,tier,target)}"
+    degradation: retry-then-escalate
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: secrets-management-target-postgres
+    class: data
+    status: active
+    owner_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "secrets-management.database.port"
+    adapters: [postgres]
+    trust_zone: Z2
+    data_classes_sent: [secret]
+    identity: "tenant-supplied admin role read from a connection secret"
+    secrets: ["secrets-management/connection-secrets"]
+    egress_hosts: ["secrets_management.allowed_database_hosts"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "provisional: owner confirmation pending" }
+    idempotency: "username:{lease}"
+    degradation: fail-closed
+    kill_switch: "empty secrets_management.allowed_database_hosts"
+    runbook: "docs/features/secrets-management/failure-cases.md"
+    review_due: "2027-03-12"
+
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active

@@ -9,7 +9,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT RULES (V.3 role 07, P0-02
 */
 package rules
 
-import "internal-developer-platform/src/features/secrets-management/internal/contracts"
+import (
+	"slices"
+	"strings"
+
+	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+)
 
 func DecideChange(secret contracts.Secret) error {
 	if secret.State != contracts.StateActive {
@@ -36,4 +41,47 @@ func CheckTenantKey(tenantID string, key contracts.TenantKey) error {
 		return contracts.ErrNoTenantKey
 	}
 	return nil
+}
+
+func DecideTTL(requested int, role contracts.DatabaseRole, minimum int) (int, error) {
+	if requested == 0 {
+		return role.DefaultTTLSeconds, nil
+	}
+	if requested < minimum || requested > role.MaxTTLSeconds {
+		return 0, contracts.ErrInvalid
+	}
+	return requested, nil
+}
+
+func CheckTargetHost(host string, allowed []string) error {
+	found := slices.ContainsFunc(allowed, func(a string) bool { return strings.EqualFold(strings.TrimSpace(a), host) })
+	if host == "" || !found {
+		return contracts.ErrTargetRejected
+	}
+	return nil
+}
+
+func RenewedExpiry(lease contracts.Lease, now contracts.Instant, ttlSeconds int) (contracts.Instant, error) {
+	if lease.State != contracts.LeaseActive || !now.Before(lease.ExpiresAt) {
+		return lease.ExpiresAt, contracts.ErrLeaseNotActive
+	}
+	if ttlSeconds == 0 {
+		ttlSeconds = lease.TTLSeconds
+	}
+	next := now.Add(contracts.Seconds(ttlSeconds))
+	if next.After(lease.MaxExpiresAt) {
+		next = lease.MaxExpiresAt
+	}
+	if !next.After(lease.ExpiresAt) {
+		return lease.ExpiresAt, contracts.ErrLeaseAtMax
+	}
+	return next, nil
+}
+
+func RevokeBackoffSeconds(attempts int, cfg contracts.Config) int {
+	delay := cfg.RevokeBackoffSeconds
+	for i := 1; i < attempts && delay < cfg.MaxRevokeBackoffSeconds; i++ {
+		delay *= 2
+	}
+	return min(delay, cfg.MaxRevokeBackoffSeconds)
 }

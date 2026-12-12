@@ -52,7 +52,7 @@ func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	features := []string{
 		"automated-rollback", "autoscaling", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
 		"disaster-recovery", "environment-management", "gitops-reconciliation", "health-checks",
-		"identity-integration", "image-security", "kubernetes-workload-provisioning", "platform-regime",
+		"identity-integration", "image-security", "incident-management", "kubernetes-workload-provisioning", "platform-audit-trail", "platform-regime",
 		"policy-as-code", "role-based-access-control", "secrets-management", "self-service-provisioning", "service-catalog",
 		"slo-management",
 	}

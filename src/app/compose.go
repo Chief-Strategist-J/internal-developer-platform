@@ -34,6 +34,7 @@ import (
 	healthchecks "internal-developer-platform/src/features/health-checks"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
 	imagesecurity "internal-developer-platform/src/features/image-security"
+	incidentmanagement "internal-developer-platform/src/features/incident-management"
 	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	platformaudittrail "internal-developer-platform/src/features/platform-audit-trail"
@@ -61,6 +62,7 @@ type PlatformServices struct {
 	WorkloadModule             *kubernetesworkloadprovisioning.WorkloadModule
 	AuditTrailModule           *platformaudittrail.PlatformAuditTrailModule
 	SecretsModule              *secretsmanagement.SecretsManagementModule
+	IncidentModule             *incidentmanagement.IncidentManagementModule
 	RegimeModule               *platformregime.PlatformRegimeModule
 	PolicyModule               *policyascode.PolicyAsCodeModule
 	CatalogModule              *servicecatalog.ServiceCatalogModule
@@ -96,10 +98,8 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
 	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
-	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail})
-	out.SecretsModule = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
-		DB: db, KMS: devKMS(cfg), RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
-	})
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: rbacMW})
+	buildSecurityModules(db, cfg, mw, out)
 	buildCoreDomainModules(db, cfg, mw, out)
 	buildDeliveryModules(db, cfg, mw, out)
 	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
@@ -121,6 +121,35 @@ func devKMS(cfg *config.AppConfig) kms.KMSClientPort {
 		return nil
 	}
 	return kms.NewDevKMSClient(cfg.SecretsManagement.DevKMSKey)
+}
+
+func secretsConfig(c config.SecretsManagementConfig) secretsmanagement.Config {
+	var hosts []string
+	for _, h := range strings.Split(c.AllowedDatabaseHosts, ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return secretsmanagement.Config{
+		MaxSecretBytes: c.MaxSecretBytes, MaxPathLength: c.MaxPathLength, MaxListLimit: c.MaxListLimit,
+		RelayIntervalSeconds: c.RelayIntervalSeconds, RelayBatchSize: c.RelayBatchSize, OutboxRetentionDays: c.OutboxRetentionDays,
+		DefaultLeaseTTLSeconds: c.DefaultLeaseTTLSeconds, MaxLeaseTTLSeconds: c.MaxLeaseTTLSeconds, MinLeaseTTLSeconds: c.MinLeaseTTLSeconds,
+		IssueTimeoutSeconds: c.IssueTimeoutSeconds, UpstreamTimeoutSeconds: c.UpstreamTimeoutSeconds,
+		SweepIntervalSeconds: c.SweepIntervalSeconds, SweepBatchSize: c.SweepBatchSize,
+		MaxRevokeAttempts: c.MaxRevokeAttempts, RevokeBackoffSeconds: c.RevokeBackoffSeconds, MaxRevokeBackoffSeconds: c.MaxRevokeBackoffSeconds,
+		MaxGrantRoles: c.MaxGrantRoles, AllowedDatabaseHosts: hosts,
+	}
+}
+
+func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	out.SecretsModule = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
+		DB: db, KMS: devKMS(cfg), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Config: secretsConfig(cfg.SecretsManagement),
+	})
+	out.IncidentModule = incidentmanagement.BuildModule(incidentmanagement.ModuleDeps{
+		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Config: incidentmanagement.Config{WebhookTokens: cfg.IncidentManagement.WebhookTokens, PagerTargets: cfg.IncidentManagement.PagerTargets},
+	})
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -195,7 +224,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule,
@@ -220,6 +249,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.WorkloadModule.RegisterRoutes(mux)
 	s.CatalogModule.RegisterRoutes(mux)
 	s.SecretsModule.RegisterRoutes(mux)
+	s.AuditTrailModule.RegisterRoutes(mux)
 	s.RegimeModule.RegisterRoutes(mux)
 	s.PolicyModule.RegisterRoutes(mux)
 	s.DRModule.RegisterRoutes(mux)

@@ -93,7 +93,7 @@ func patConformRelayAndIsolation(t *testing.T, b patBackend) {
 		t.Fatalf("replay must be a no-op, moved %d err=%v", n, err)
 	}
 	for _, tenant := range []string{tenantA, tenantB} {
-		got, err := svc.ListByTenant(ctx, tenant, contracts.DefaultRelayBatchSize)
+		got, err := svc.ListByTenant(ctx, tenant, "", contracts.DefaultRelayBatchSize)
 		if err != nil || len(got) != 1 || got[0].TenantID != tenant {
 			t.Fatalf("%s isolation broken: %v %v", tenant, got, err)
 		}
@@ -160,7 +160,7 @@ func TestBL03_CallerIdentityAndInjectedClockDriveRecordAndLag(t *testing.T) {
 	if _, err := svc.RelayPending(context.Background(), patRelayBatchLimit); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := svc.ListByTenant(context.Background(), "t1", patRelayBatchLimit)
+	got, _ := svc.ListByTenant(context.Background(), "t1", "", patRelayBatchLimit)
 	if len(got) != 1 || got[0].ID != patFixedID {
 		t.Fatalf("caller id not kept: %+v", got)
 	}

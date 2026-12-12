@@ -21,6 +21,7 @@ const (
 	ResourceServiceCatalog Resource = "service-catalog"
 	ResourceInfrastructure Resource = "infrastructure"
 	ResourceSecrets        Resource = "secrets"
+	ResourceAudit          Resource = "audit"
 	ResourceAuditLogs      Resource = "audit-logs"
 	ResourceCustomerPII    Resource = "customer-pii"
 

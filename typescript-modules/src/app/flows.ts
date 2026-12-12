@@ -121,7 +121,7 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Residency", "regions", "Allowed regions", "Set per tenant policy.", ""]]
   },
   {
-    id: "platform-audit-trail", name: "Audit trail", category: "Governance", planned: true, summary: "A tamper-resistant record of every action.",
+    id: "platform-audit-trail", name: "Audit trail", category: "Governance", summary: "A tamper-resistant record of every action.",
     settings: [["Retention", "retention", "Retention period", "", ""]]
   },
   {
@@ -129,19 +129,11 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Probes", "interval", "Probe interval", "", ""], ["Probes", "failure_threshold", "Failures before unhealthy", "", ""]]
   },
   {
-    id: "centralized-logs", name: "Logs", category: "Observability", planned: true, summary: "Collect, buffer and search all logs.",
-    settings: [["Retention", "retention", "Keep logs for", "", ""]]
+    id: "centralized-observability", name: "Observability", category: "Observability", planned: true, summary: "Logs, metrics and request tracing in one place.",
+    settings: [["Logs", "retention", "Keep logs for", "", ""], ["Metrics", "scrape_interval", "Scrape interval", "", ""], ["Tracing", "sample_rate", "Sample rate", "", ""]]
   },
   {
-    id: "centralized-metrics", name: "Metrics", category: "Observability", planned: true, summary: "Scrape, compact and alert on metrics.",
-    settings: [["Collection", "scrape_interval", "Scrape interval", "", ""]]
-  },
-  {
-    id: "distributed-tracing", name: "Tracing", category: "Observability", planned: true, summary: "Follow one request across every service.",
-    settings: [["Sampling", "sample_rate", "Sample rate", "", ""]]
-  },
-  {
-    id: "slo-management", name: "SLOs", category: "SRE", planned: true, summary: "Measure reliability and spend the error budget wisely.",
+    id: "slo-management", name: "SLOs", category: "SRE", summary: "Measure reliability and spend the error budget wisely.",
     settings: [["Objective", "target", "SLO target", "", ""]]
   },
   {

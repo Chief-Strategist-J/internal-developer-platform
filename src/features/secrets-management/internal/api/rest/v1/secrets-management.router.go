@@ -57,9 +57,25 @@ func (r *SecretsRouter) RegisterRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
+	r.registerLeases(mux)
 	for _, route := range r.commandRoutes() {
 		mux.HandleFunc(route.Pattern, postOnly(r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)))
 	}
+}
+
+func (r *SecretsRouter) registerLeases(mux *http.ServeMux) {
+	list := r.guard(authz.ActionRead, r.handler.HandleListLeases)
+	issue := r.guard(authz.ActionWrite, r.handler.HandleIssueLease)
+	mux.HandleFunc(constants.EndpointSecretsLeases, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			list(w, req)
+		case http.MethodPost:
+			issue(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
 }
 
 func postOnly(next http.HandlerFunc) http.HandlerFunc {
@@ -77,6 +93,9 @@ func (r *SecretsRouter) commandRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointSecretsPutVersion, Handler: http.HandlerFunc(r.handler.HandlePutVersion)},
 		{Method: http.MethodPost, Pattern: constants.EndpointSecretsRevoke, Handler: http.HandlerFunc(r.handler.HandleRevoke)},
 		{Method: http.MethodPost, Pattern: constants.EndpointSecretsTenantKey, Handler: http.HandlerFunc(r.handler.HandleRegisterKey)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsDatabaseRoles, Handler: http.HandlerFunc(r.handler.HandleCreateDatabaseRole)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeaseRenew, Handler: http.HandlerFunc(r.handler.HandleRenewLease)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeaseRevoke, Handler: http.HandlerFunc(r.handler.HandleRevokeLease)},
 	}
 }
 
@@ -84,5 +103,7 @@ func (r *SecretsRouter) KernelRoutes() []kernel.Route {
 	return append([]kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointSecrets, Handler: http.HandlerFunc(r.handler.HandleList)},
 		{Method: http.MethodPost, Pattern: constants.EndpointSecrets, Handler: http.HandlerFunc(r.handler.HandleCreate)},
+		{Method: http.MethodGet, Pattern: constants.EndpointSecretsLeases, Handler: http.HandlerFunc(r.handler.HandleListLeases)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: http.HandlerFunc(r.handler.HandleIssueLease)},
 	}, r.commandRoutes()...)
 }

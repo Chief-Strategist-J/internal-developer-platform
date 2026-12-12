@@ -469,6 +469,31 @@ func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
 
 type SecretsManagementConfig struct {
 	DevKMSKey string `yaml:"dev_kms_key"`
+	// Comma separated; empty refuses every dynamic database credential target.
+	AllowedDatabaseHosts string `yaml:"allowed_database_hosts"`
+
+	MaxSecretBytes          int `yaml:"max_secret_bytes"`
+	MaxPathLength           int `yaml:"max_path_length"`
+	MaxListLimit            int `yaml:"max_list_limit"`
+	RelayIntervalSeconds    int `yaml:"relay_interval_seconds"`
+	RelayBatchSize          int `yaml:"relay_batch_size"`
+	OutboxRetentionDays     int `yaml:"outbox_retention_days"`
+	DefaultLeaseTTLSeconds  int `yaml:"default_lease_ttl_seconds"`
+	MaxLeaseTTLSeconds      int `yaml:"max_lease_ttl_seconds"`
+	MinLeaseTTLSeconds      int `yaml:"min_lease_ttl_seconds"`
+	IssueTimeoutSeconds     int `yaml:"issue_timeout_seconds"`
+	UpstreamTimeoutSeconds  int `yaml:"upstream_timeout_seconds"`
+	SweepIntervalSeconds    int `yaml:"sweep_interval_seconds"`
+	SweepBatchSize          int `yaml:"sweep_batch_size"`
+	MaxRevokeAttempts       int `yaml:"max_revoke_attempts"`
+	RevokeBackoffSeconds    int `yaml:"revoke_backoff_seconds"`
+	MaxRevokeBackoffSeconds int `yaml:"max_revoke_backoff_seconds"`
+	MaxGrantRoles           int `yaml:"max_grant_roles"`
+}
+
+type IncidentManagementConfig struct {
+	WebhookTokens string `yaml:"webhook_tokens"`
+	PagerTargets  string `yaml:"pager_targets"`
 }
 
 type AppConfig struct {
@@ -497,6 +522,7 @@ type AppConfig struct {
 	Temporal              TemporalConfig              `yaml:"temporal"`
 	PlatformAuditTrail    PlatformAuditTrailConfig    `yaml:"platform_audit_trail"`
 	SecretsManagement     SecretsManagementConfig     `yaml:"secrets_management"`
+	IncidentManagement    IncidentManagementConfig    `yaml:"incident_management"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {
@@ -567,6 +593,7 @@ type boolEnvBinding struct {
 func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyIntEnvOverrides(cfg)
 	applyCoreStringEnvOverrides(cfg)
+	applySecurityEnvOverrides(cfg)
 	applyGitRevertEnvOverrides(cfg)
 	applyRBACAndIntegrationEnvOverrides(cfg)
 	applySLOManagementEnvOverrides(cfg)
@@ -597,12 +624,20 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 	}
 }
 
+func applySecurityEnvOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
+		{"SECRETS_ALLOWED_DATABASE_HOSTS", &cfg.SecretsManagement.AllowedDatabaseHosts},
+		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
+		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
+	})
+}
+
 func applyCoreStringEnvOverrides(cfg *AppConfig) {
 	for _, b := range []strEnvBinding{
 		{"DATABASE_URL", &cfg.Database.URL},
 		{"REDIS_ADDR", &cfg.Redis.Address},
 		{"JWT_SECRET", &cfg.Auth.JWTSecret},
-		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
 		{"AUTH_ISSUER", &cfg.Auth.Issuer},
 		{"KUBERNETES_API_URL", &cfg.Kubernetes.Endpoint},
 		{"KUBECONFIG", &cfg.Kubernetes.KubeconfigPath},

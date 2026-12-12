@@ -239,6 +239,7 @@ func smtConformance(t *testing.T, repo ports.Repository) {
 	t.Run("fail-closed", func(t *testing.T) { smtConformFailClosed(t, repo) })
 	t.Run("isolation-rollback", func(t *testing.T) { smtConformIsolationAndRollback(t, repo) })
 	t.Run("relay-retry", func(t *testing.T) { smtConformRelayRetry(t, repo) })
+	t.Run("leases", func(t *testing.T) { smtConformLeases(t, repo) })
 }
 
 func TestTS02_MemoryConformance(t *testing.T) { smtConformance(t, adapters.NewMemoryAdapter()) }

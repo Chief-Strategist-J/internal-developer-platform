@@ -70,6 +70,18 @@ const (
 	defaultRelayIntervalSeconds = 5
 	defaultRelayBatchSize       = 100
 	defaultOutboxRetentionDays  = 7
+	defaultLeaseTTLSeconds      = 3600
+	defaultMaxLeaseTTLSeconds   = 86400
+	defaultMinLeaseTTLSeconds   = 60
+	defaultIssueTimeoutSeconds  = 60
+	defaultUpstreamSeconds      = 10
+	defaultSweepSeconds         = 30
+	defaultSweepBatchSize       = 50
+	defaultMaxRevokeAttempts    = 10
+	defaultRevokeBackoffSeconds = 5
+	defaultMaxBackoffSeconds    = 300
+	defaultMaxGrantRoles        = 10
+	issueWindowFactor           = 3
 )
 
 type Config struct {
@@ -79,25 +91,63 @@ type Config struct {
 	RelayIntervalSeconds int `yaml:"relay_interval_seconds"`
 	RelayBatchSize       int `yaml:"relay_batch_size"`
 	OutboxRetentionDays  int `yaml:"outbox_retention_days"`
+
+	DefaultLeaseTTLSeconds  int      `yaml:"default_lease_ttl_seconds"`
+	MaxLeaseTTLSeconds      int      `yaml:"max_lease_ttl_seconds"`
+	MinLeaseTTLSeconds      int      `yaml:"min_lease_ttl_seconds"`
+	IssueTimeoutSeconds     int      `yaml:"issue_timeout_seconds"`
+	UpstreamTimeoutSeconds  int      `yaml:"upstream_timeout_seconds"`
+	SweepIntervalSeconds    int      `yaml:"sweep_interval_seconds"`
+	SweepBatchSize          int      `yaml:"sweep_batch_size"`
+	MaxRevokeAttempts       int      `yaml:"max_revoke_attempts"`
+	RevokeBackoffSeconds    int      `yaml:"revoke_backoff_seconds"`
+	MaxRevokeBackoffSeconds int      `yaml:"max_revoke_backoff_seconds"`
+	MaxGrantRoles           int      `yaml:"max_grant_roles"`
+	AllowedDatabaseHosts    []string `yaml:"allowed_database_hosts"`
+}
+
+type intDefault struct {
+	dst *int
+	def int
+}
+
+func fillDefaults(list []intDefault) {
+	for _, d := range list {
+		if *d.dst <= 0 {
+			*d.dst = d.def
+		}
+	}
+}
+
+func (c *Config) leaseDefaults() {
+	fillDefaults([]intDefault{
+		{&c.DefaultLeaseTTLSeconds, defaultLeaseTTLSeconds},
+		{&c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds},
+		{&c.MinLeaseTTLSeconds, defaultMinLeaseTTLSeconds},
+		{&c.IssueTimeoutSeconds, defaultIssueTimeoutSeconds},
+		{&c.UpstreamTimeoutSeconds, defaultUpstreamSeconds},
+		{&c.SweepIntervalSeconds, defaultSweepSeconds},
+		{&c.SweepBatchSize, defaultSweepBatchSize},
+		{&c.MaxRevokeAttempts, defaultMaxRevokeAttempts},
+		{&c.RevokeBackoffSeconds, defaultRevokeBackoffSeconds},
+		{&c.MaxRevokeBackoffSeconds, defaultMaxBackoffSeconds},
+		{&c.MaxGrantRoles, defaultMaxGrantRoles},
+	})
+	c.MaxLeaseTTLSeconds = min(c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds)
+	c.IssueTimeoutSeconds = max(c.IssueTimeoutSeconds, c.UpstreamTimeoutSeconds*issueWindowFactor)
 }
 
 func (c Config) WithDefaults() Config {
-	for _, d := range []struct {
-		dst *int
-		def int
-	}{
+	fillDefaults([]intDefault{
 		{&c.MaxSecretBytes, defaultMaxSecretBytes},
 		{&c.MaxPathLength, defaultMaxPathLength},
 		{&c.MaxListLimit, defaultMaxListLimit},
 		{&c.RelayIntervalSeconds, defaultRelayIntervalSeconds},
 		{&c.RelayBatchSize, defaultRelayBatchSize},
 		{&c.OutboxRetentionDays, defaultOutboxRetentionDays},
-	} {
-		if *d.dst <= 0 {
-			*d.dst = d.def
-		}
-	}
+	})
 	c.MaxPathLength = min(c.MaxPathLength, defaultMaxPathLength)
+	c.leaseDefaults()
 	return c
 }
 
@@ -220,6 +270,8 @@ type AuditPayload struct {
 	Actor       string `json:"actor"`
 	Path        string `json:"path,omitempty"`
 	Version     int    `json:"version,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Username    string `json:"username,omitempty"`
 	Outcome     string `json:"outcome"`
 	Reason      string `json:"reason,omitempty"`
 	SubjectKind string `json:"subject_kind,omitempty"`
@@ -297,9 +349,15 @@ var (
 	ErrTampered        = domainError("SECRET_TAMPERED", kernel.PortErrorInvalid, "secret envelope failed authentication")
 )
 
-func ErrorType(err error) string {
+func asDomainError(err error) (*DomainError, bool) {
 	var de *DomainError
-	if !errors.As(err, &de) {
+	ok := errors.As(err, &de)
+	return de, ok
+}
+
+func ErrorType(err error) string {
+	de, ok := asDomainError(err)
+	if !ok {
 		return string(kernel.PortErrorInternal)
 	}
 	if de.Kind == kernel.PortErrorInvalid {

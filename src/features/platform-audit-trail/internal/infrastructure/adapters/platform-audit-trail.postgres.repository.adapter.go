@@ -276,10 +276,10 @@ func eventArgs(ev contracts.AuditEvent, row contracts.Row) []any {
 	}
 }
 
-func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
 	return traced(ctx, a.timeout, "db.select audit_events", func(ctx context.Context) (out []contracts.AuditEvent, err error) {
 		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, qErr := tx.QueryContext(ctx, queries.FlowListAuditEventsByTenant, tenantID, limit)
+			rows, qErr := tx.QueryContext(ctx, queries.FlowListAuditEventsByTenant, tenantID, afterID, limit)
 			if qErr != nil {
 				return mapError(qErr)
 			}

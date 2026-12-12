@@ -8,6 +8,8 @@ import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapte
 import { RoleBasedAccessControlState, RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { DeploymentOrchestratorState, DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
+import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
+import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
@@ -147,11 +149,14 @@ export default function DeveloperPortalPage() {
     const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
     return () => clearTimeout(timer);
   }, [expires]);
+  const consoleProps = { token, baseUrl: backendUrl, onSignIn: () => void signIn() };
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
     "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
-    "secrets-management": <SecretsManagementViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />
+    "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
+    ...buildDeliveryInfraConsoles(consoleProps),
+    ...buildSecurityOpsConsoles(consoleProps)
   };
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));

@@ -1,2 +1,385 @@
 feature: incident-management
 mode: stateless_hexagonal
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes: []
+asks: []
+
+events:
+  produces: []
+  consumes: []
+
+projections: []
+
+tunables:
+  dedup_window: 300s
+  worker_interval: 2s
+  worker_batch: 50
+  page_retry_delay: 30s
+  page_max_attempts: 3
+  page_lease: 60s
+  pager_timeout: 5s
+  sev1_ack_deadline: 5m
+  sev2_ack_deadline: 15m
+  max_webhook_bytes: 1048576
+  max_alerts: 500
+  max_labels: 64
+  max_label_length: 1024
+  max_inbox_attempts: 5
+  max_list_limit: 100
+  min_token_length: 32
+  postmortem_review: 72h
+  postmortem_actions: 168h
+  source: "dedup_window, ack deadlines, postmortem SLAs: docs/features/incident-management/business-logic.md; others provisional, owner confirmation pending; defaults live in internal/contracts types"
+
+persistence:
+  schema: incident_management
+  role: svc_incident_management
+  worker_role: svc_incident_management_worker
+  tenant_scoped: true
+  data_classes:
+    body: personal
+    detail: personal
+    tenant_id: internal
+  erasure: none
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: pager
+    adapters: [http]
+
+lifecycles:
+  - name: worker
+    roles: [worker]
+    lease: true
+
+tiers: [rules, machine]
+
+deviations:
+  - rule: I-51
+    note: "Alertmanager cannot sign payloads or send a signed timestamp; a per-tenant bearer credential is verified instead (docs/features/incident-management/adr.md)"
+  - rule: DC-73
+    note: "Tenant GUC app.current_tenant_id varchar, as secrets-management ADR-D4"
+waivers: []
+
+integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie]
+
+entities:
+  - entity: webhook_inbox
+    owner_feature: incident-management
+    criticality: critical
+    nature: reference
+    schema: incident_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: webhook_inbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_pk, webhook_inbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: body
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: personal
+      - name: received_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: processed_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: attempts
+        type: integer
+        null: no
+        default: 0
+        normalize: none
+        constraints: [webhook_inbox_attempts_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One stored delivery per tenant and body hash (I-52)"
+        enforced_by: webhook_inbox_pk
+  - entity: incidents
+    owner_feature: incident-management
+    criticality: critical
+    nature: master
+    schema: incident_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: incidents
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_pk, incidents_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: fingerprint
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: service
+        type: text
+        null: no
+        default: none
+        normalize: lower
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: cluster
+        type: text
+        null: no
+        default: none
+        normalize: lower
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: environment
+        type: text
+        null: no
+        default: none
+        normalize: lower
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: title
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: severity
+        type: varchar(8)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_severity_ck]
+        mutability: mutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: tier
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_counters_ck]
+        mutability: mutable
+        data_class: internal
+      - name: attempts
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_counters_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [incidents_counters_ck]
+        mutability: mutable
+        data_class: internal
+      - name: next_escalation_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: opened_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: last_alert_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: acknowledged_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: acknowledged_by
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: personal
+      - name: resolved_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [incidents_resolved_ck]
+        mutability: mutable
+        data_class: internal
+      - name: resolved_by
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: personal
+      - name: postmortem_review_due_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [incidents_postmortem_ck]
+        mutability: mutable
+        data_class: internal
+      - name: postmortem_actions_due_at
+        type: timestamptz
+        null: yes: "set only in that state"
+        default: none
+        normalize: utc
+        constraints: [incidents_postmortem_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Resolved is terminal and fingerprint never changes"
+        enforced_by: incidents_guard_update
+      - text: "A resolved sev1 or sev2 incident carries post-mortem due dates (P0-02)"
+        enforced_by: incidents_postmortem_ck
+  - entity: incident_timeline
+    owner_feature: incident-management
+    criticality: critical
+    nature: ledger
+    schema: incident_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: incident_timeline
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_pk]
+        mutability: immutable
+        data_class: internal
+      - name: incident_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_incident_fk]
+        mutability: immutable
+        data_class: internal
+      - name: kind
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: alert_key
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+      - name: detail
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [incident_timeline_detail_ck]
+        mutability: immutable
+        data_class: personal
+      - name: occurred_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Append-only: the service role has no UPDATE or DELETE grant"
+        enforced_by: incident_timeline_pk

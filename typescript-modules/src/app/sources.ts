@@ -19,5 +19,7 @@ export const FEATURE_SOURCES: Readonly<Record<string, readonly DataSource[]>> = 
   "role-based-access-control": [s("You", "/api/v1/auth/me"), s("Temporary grants", "/api/v1/auth/jit/grants")],
   "identity-integration": [s("Providers", "/api/v1/identity/providers"), s("Issuers", "/api/v1/identity/issuers"), s("Sessions", "/api/v1/identity/sessions"), s("Audit log", "/api/v1/identity/audit-logs")],
   "platform-regime": [s("Active regime", "/api/v1/regimes/active")],
+  "platform-audit-trail": [s("Audit events", "/api/v1/audit/events")],
+  "slo-management": [s("SLOs", "/api/v1/slo-management/slos"), s("Scorecards", "/api/v1/slo-management/scorecards")],
   "health-checks": [s("Liveness", "/healthz"), s("Readiness", "/readyz")]
 };

@@ -178,3 +178,17 @@ func TestRoutesFailClosedWithoutAuthorization(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 }
+
+func TestLeaseRoutesRequireIdempotencyKeyAndListEmpty(t *testing.T) {
+	h := newHandler(t)
+	rec, out := post(t, h.HandleIssueLease, `{"role":"reader"}`, "")
+	if rec.Code != http.StatusBadRequest || out.Code != "IDEMPOTENCY_KEY_MISSING" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("issue without key: %d %s", rec.Code, rec.Body)
+	}
+	if rec, _ = post(t, h.HandleRevokeLease, `{"publicId":"lease_x"}`, ""); rec.Code != http.StatusPreconditionRequired {
+		t.Fatalf("revoke without If-Match: %d %s", rec.Code, rec.Body)
+	}
+	if rec, _ = call(t, h.HandleListLeases, http.MethodGet, "/api/v1/secrets/leases", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+}

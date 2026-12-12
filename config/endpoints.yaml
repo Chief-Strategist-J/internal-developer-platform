@@ -26,11 +26,22 @@ routes:
     breakglass_activate: "/api/v1/dr/breakglass:activate"
   autoscaling:
     evaluate_plan: "/api/v1/autoscaling/plans:evaluate"
+  platform_audit_trail:
+    events: "/api/v1/audit/events"
   secrets_management:
     secrets: "/api/v1/secrets"
     put_version: "/api/v1/secrets:put-version"
     revoke: "/api/v1/secrets:revoke"
     tenant_key: "/api/v1/secrets/tenant-key"
+    database_roles: "/api/v1/secrets/database-roles"
+    leases: "/api/v1/secrets/leases"
+    lease_renew: "/api/v1/secrets/leases:renew"
+    lease_revoke: "/api/v1/secrets/leases:revoke"
+  incident_management:
+    alertmanager_webhook: "/webhooks/alertmanager/v1"
+    incidents: "/api/v1/incidents"
+    acknowledge: "/api/v1/incidents:acknowledge"
+    resolve: "/api/v1/incidents:resolve"
   cost_allocation:
     runs: "/api/v1/cost-allocation/runs"
     run: "/api/v1/cost-allocation/runs/{id}"

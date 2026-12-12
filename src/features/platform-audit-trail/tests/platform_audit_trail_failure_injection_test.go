@@ -82,7 +82,7 @@ func TestOC55_PostgresPoisonRowIsIsolatedBySavepoint(t *testing.T) {
 	if _, err := svc.RelayPending(context.Background(), contracts.DefaultRelayBatchSize); !errors.Is(err, contracts.ErrInvalidEvent) {
 		t.Fatalf("ledger rejection must surface as ErrInvalidEvent: %v", err)
 	}
-	got, err := svc.ListByTenant(context.Background(), tenant, patRelayBatchLimit)
+	got, err := svc.ListByTenant(context.Background(), tenant, "", patRelayBatchLimit)
 	if err != nil || len(got) != 1 || got[0].ID != good.ID {
 		t.Fatalf("only the good row must reach the ledger: %+v %v", got, err)
 	}

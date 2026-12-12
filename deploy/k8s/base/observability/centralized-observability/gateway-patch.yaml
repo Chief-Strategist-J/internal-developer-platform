@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+spec:
+  template:
+    spec:
+      containers:
+        - name: otel-collector
+          args:
+            - --config=/etc/otelcol-contrib/config.yaml
+            - --config=/etc/otel-dlp/redaction.yaml
+            - --config=/etc/otel-dlp/gateway.yaml
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          volumeMounts:
+            - name: dlp
+              mountPath: /etc/otel-dlp
+              readOnly: true
+      volumes:
+        - name: dlp
+          configMap:
+            name: otel-gateway-dlp

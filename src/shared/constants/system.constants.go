@@ -152,10 +152,19 @@ const (
 
 	EndpointAutoscalingEvaluatePlan = "/api/v1/autoscaling/plans:evaluate"
 
+	EndpointAuditEvents              = "/api/v1/audit/events"
 	EndpointSecrets                  = "/api/v1/secrets"
 	EndpointSecretsPutVersion        = "/api/v1/secrets:put-version"
 	EndpointSecretsRevoke            = "/api/v1/secrets:revoke"
 	EndpointSecretsTenantKey         = "/api/v1/secrets/tenant-key"
+	EndpointSecretsDatabaseRoles     = "/api/v1/secrets/database-roles"
+	EndpointSecretsLeases            = "/api/v1/secrets/leases"
+	EndpointSecretsLeaseRenew        = "/api/v1/secrets/leases:renew"
+	EndpointSecretsLeaseRevoke       = "/api/v1/secrets/leases:revoke"
+	EndpointAlertmanagerWebhook      = "/webhooks/alertmanager/v1"
+	EndpointIncidents                = "/api/v1/incidents"
+	EndpointIncidentsAcknowledge     = "/api/v1/incidents:acknowledge"
+	EndpointIncidentsResolve         = "/api/v1/incidents:resolve"
 	EndpointCostAllocationRuns       = "/api/v1/cost-allocation/runs"
 	EndpointCostAllocationRunsPrefix = "/api/v1/cost-allocation/runs/"
 
