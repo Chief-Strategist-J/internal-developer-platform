@@ -15,7 +15,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,13 +55,31 @@ func githubConfig(cfg contracts.Config) github.Config {
 	return github.Config{
 		Timeout:               contracts.Seconds(max(cfg.CommitTimeoutSeconds, 1)),
 		MaxResponseBytes:      cfg.MaxResponseBytes,
+		MaxDiffBytes:          cfg.MaxDiffBytes,
 		RequestsPerSecond:     cfg.RequestsPerSecond,
 		AllowInsecureLoopback: cfg.AllowInsecureLoopback,
 		RetryMaxAttempts:      cfg.RetryMaxAttempts,
 		RetryBaseBackoff:      contracts.Millis(max(cfg.RetryBaseBackoffMillis, 1)),
 		RetryMaxBackoff:       contracts.Seconds(max(cfg.RetryMaxBackoffSeconds, 1)),
 		MaxRetryAfter:         contracts.Seconds(max(cfg.MaxRetryAfterSeconds, 1)),
+		LogDownload: github.LogDownloadConfig{
+			MaxLogBytes:          cfg.MaxLogBytes,
+			MaxArchiveBytes:      cfg.MaxLogArchiveBytes,
+			MaxArchiveEntries:    cfg.MaxLogArchiveEntries,
+			MaxUncompressedBytes: cfg.MaxLogUncompressedBytes,
+			AllowedHosts:         cfg.LogDownloadAllowedHosts,
+		},
 	}
+}
+
+var ghErrorKindMap = map[string]error{
+	github.ErrKindCredential:  contracts.ErrCredentialRejected,
+	github.ErrKindThrottled:   contracts.ErrThrottled,
+	github.ErrKindNotFound:    contracts.ErrNotFound,
+	github.ErrKindConflict:    contracts.ErrStaleBase,
+	github.ErrKindHostBlocked: contracts.ErrHostNotAllowed,
+	github.ErrKindTooLarge:    contracts.ErrResponseTooLarge,
+	github.ErrKindUnknown:     contracts.ErrOutcomeUnknown,
 }
 
 func mapGitHubError(err error) error {
@@ -73,23 +90,14 @@ func mapGitHubError(err error) error {
 	if !errors.As(err, &apiErr) {
 		return contracts.ErrProviderUnavailable
 	}
-	switch apiErr.Kind {
-	case github.ErrKindCredential:
-		return contracts.ErrCredentialRejected
-	case github.ErrKindThrottled:
-		return contracts.ErrThrottled
-	case github.ErrKindNotFound:
-		return contracts.ErrNotFound
-	case github.ErrKindConflict:
-		return contracts.ErrStaleBase
-	case github.ErrKindHostBlocked:
-		return contracts.ErrHostNotAllowed
-	case github.ErrKindTooLarge:
-		return contracts.ErrResponseTooLarge
-	case github.ErrKindUnknown:
-		return contracts.ErrOutcomeUnknown
-	case github.ErrKindInvalid:
+	if apiErr.Kind == github.ErrKindInvalid {
+		if apiErr.StatusCode == http.StatusUnprocessableEntity {
+			return contracts.ErrWorkflowRule
+		}
 		return contracts.ErrInvalid
+	}
+	if mapped, ok := ghErrorKindMap[apiErr.Kind]; ok {
+		return mapped
 	}
 	return contracts.ErrProviderUnavailable
 }
@@ -99,7 +107,7 @@ func (g *GitHubAdapter) opts(ctx context.Context, t contracts.ProviderTarget) (g
 	if err != nil {
 		return github.RequestOptions{}, err
 	}
-	return github.RequestOptions{BaseURL: t.BaseURL, AllowedHosts: t.Hosts, Token: tok, CAPEM: t.CAPEM.Reveal()}, nil
+	return github.RequestOptions{TenantID: t.TenantID, BaseURL: t.BaseURL, AllowedHosts: t.Hosts, Token: tok, CAPEM: t.CAPEM.Reveal()}, nil
 }
 
 func (g *GitHubAdapter) resolveToken(ctx context.Context, t contracts.ProviderTarget) (string, error) {
@@ -117,12 +125,20 @@ func (g *GitHubAdapter) resolveToken(ctx context.Context, t contracts.ProviderTa
 	if err != nil {
 		return "", mapGitHubError(err)
 	}
-	res, err := g.gh.ExchangeInstallationToken(ctx, github.RequestOptions{BaseURL: t.BaseURL, AllowedHosts: t.Hosts, CAPEM: t.CAPEM.Reveal()}, installID, appJWT)
+	res, err := g.gh.ExchangeInstallationToken(ctx, github.RequestOptions{TenantID: t.TenantID, BaseURL: t.BaseURL, AllowedHosts: t.Hosts, CAPEM: t.CAPEM.Reveal()}, installID, appJWT)
 	if err != nil {
 		return "", mapGitHubError(err)
 	}
 	g.storeToken(cacheKey, res)
 	return res.Token, nil
+}
+
+func (g *GitHubAdapter) ResolveShortLivedToken(ctx context.Context, t contracts.ProviderTarget) (contracts.Credential, error) {
+	tok, err := g.resolveToken(ctx, t)
+	if err != nil {
+		return contracts.Credential{}, err
+	}
+	return contracts.NewCredential(tok), nil
 }
 
 func (g *GitHubAdapter) cachedToken(key string) (string, bool) {
@@ -453,7 +469,7 @@ func (g *GitHubAdapter) CompareRefs(ctx context.Context, t contracts.ProviderTar
 	if err != nil {
 		return contracts.CompareResult{}, err
 	}
-	basehead := url.PathEscape(q.Base) + "..." + url.PathEscape(q.Head)
+	basehead := q.Base + "..." + q.Head
 	cmp, err := g.gh.CompareRefs(ctx, opts, owner, name, basehead)
 	if err != nil {
 		return contracts.CompareResult{}, mapGitHubError(err)
@@ -495,17 +511,15 @@ func (g *GitHubAdapter) ExchangeOAuth(ctx context.Context, cmd contracts.Exchang
 		base = "https://github.com"
 	}
 	hosts := rules.AllowedHostsFor(contracts.ProviderSpec{CloudHosts: []string{"github.com", "api.github.com"}}, g.cfg.HostsFor(cmd.TenantID))
-	res, err := g.gh.ExchangeOAuthCode(ctx, github.RequestOptions{BaseURL: base, AllowedHosts: hosts}, github.OAuthTokenRequest{
+	res, err := g.gh.ExchangeOAuthCode(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: base, AllowedHosts: hosts}, github.OAuthTokenRequest{
 		ClientID: g.cfg.OAuthClientID, ClientSecret: g.cfg.OAuthClientSecret, Code: cmd.Code, RedirectURI: cmd.RedirectURI,
 	})
 	if err != nil {
 		return "", contracts.Identity{}, mapGitHubError(err)
 	}
-	id, err := g.gh.VerifyIdentity(ctx, github.RequestOptions{BaseURL: cmd.BaseURL, AllowedHosts: hosts, Token: res.AccessToken})
+	id, err := g.gh.VerifyIdentity(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: cmd.BaseURL, AllowedHosts: hosts, Token: res.AccessToken})
 	if err != nil {
 		return "", contracts.Identity{}, mapGitHubError(err)
 	}
 	return res.AccessToken, contracts.Identity{Login: id.Login, Scopes: id.Scopes}, nil
 }
-
-var _ = http.MethodGet

@@ -32,6 +32,7 @@ type MemoryAdapter struct {
 	mu     sync.Mutex
 	outbox map[string]*outboxEntry
 	events map[string]contracts.AuditEvent
+	inbox  map[string]time.Time
 }
 
 func NewMemoryAdapter() *MemoryAdapter {
@@ -159,4 +160,35 @@ func (m *MemoryAdapter) IsPublished(tenantID, eventID string) bool {
 	defer m.mu.Unlock()
 	entry, ok := m.outbox[memoryKey(tenantID, eventID)]
 	return ok && entry.published
+}
+
+func (m *MemoryAdapter) RunTenant(_ context.Context, _ string, fn func(tx *sql.Tx) error) error {
+	return fn(nil)
+}
+
+func (m *MemoryAdapter) MarkProcessed(_ context.Context, _ *sql.Tx, ev contracts.InboundEvent) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.inbox == nil {
+		m.inbox = map[string]time.Time{}
+	}
+	key := memoryKey(ev.TenantID, ev.ID)
+	if _, seen := m.inbox[key]; seen {
+		return false, nil
+	}
+	m.inbox[key] = time.Now()
+	return true, nil
+}
+
+func (m *MemoryAdapter) PruneProcessed(_ context.Context, retention contracts.Retention) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var removed int64
+	for key, at := range m.inbox {
+		if time.Since(at) > retention {
+			delete(m.inbox, key)
+			removed++
+		}
+	}
+	return removed, nil
 }

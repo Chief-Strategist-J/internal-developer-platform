@@ -61,3 +61,34 @@ type GitExplorer interface {
 	CompareRefs(ctx context.Context, t contracts.ProviderTarget, q contracts.CompareQuery, owner, name string) (contracts.CompareResult, error)
 	GetBranchProtection(ctx context.Context, t contracts.ProviderTarget, owner, name, branch string) (contracts.BranchProtection, error)
 }
+
+type CommitExplorer interface {
+	ListCommitsPage(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitQuery) ([]contracts.CommitSummary, error)
+	GetCommit(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, sha string) (contracts.CommitDetail, error)
+	GetCommitDiff(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, sha string) (contracts.CommitDiff, error)
+	ListCommitPullRequests(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitRefQuery) ([]contracts.CommitPullRequest, error)
+	ListCommitWorkflowRuns(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitRefQuery) ([]contracts.WorkflowRunDetail, error)
+}
+
+type CIExplorer interface {
+	ListWorkflows(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, page contracts.ExplorerPage) ([]contracts.Workflow, error)
+	GetWorkflowInfo(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, workflowID string) (contracts.Workflow, error)
+	GetWorkflowFile(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.DispatchWorkflowCommand, filePath string) ([]byte, error)
+	ListWorkflowRuns(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.WorkflowRunListQuery) ([]contracts.WorkflowRunDetail, error)
+	GetWorkflowRun(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) (contracts.WorkflowRunDetail, error)
+	ListWorkflowRunJobs(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.WorkflowRunQuery) ([]contracts.WorkflowJob, error)
+	GetWorkflowRunLogs(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.WorkflowLogQuery) (contracts.WorkflowLogsResult, error)
+	ListWorkflowRunArtifacts(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.WorkflowRunQuery) ([]contracts.WorkflowArtifact, error)
+}
+
+type CIActionRunner interface {
+	DispatchWorkflow(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, cmd contracts.DispatchWorkflowCommand) error
+	RerunWorkflow(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error
+	RerunFailedJobs(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error
+	CancelWorkflowRun(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error
+}
+
+type LocalGitExecutor interface {
+	ExecuteJob(ctx context.Context, target contracts.ProviderTarget, repo contracts.Repository, ws contracts.LocalWorkspace, job contracts.ExecutionJob) (contracts.LocalGitResult, []contracts.ExecutionLog, error)
+	Status(ctx context.Context, ws contracts.LocalWorkspace) (contracts.LocalGitStatus, error)
+}

@@ -29,6 +29,11 @@ func fullValidConfig() contracts.Config {
 	cfg.InboxRetentionDays, cfg.CIPollIntervalSeconds, cfg.CIPollBatchSize = 14, 30, 50
 	cfg.RetryMaxAttempts, cfg.RetryBaseBackoffMillis, cfg.RetryMaxBackoffSeconds = 3, 200, 5
 	cfg.MaxRetryAfterSeconds, cfg.MaxResponseBytes, cfg.RequestsPerSecond = 15, 4194304, 20
+	cfg.MaxDiffBytes, cfg.MaxLogBytes, cfg.MaxLogArchiveBytes = 1048576, 2097152, 8388608
+	cfg.MaxLogArchiveEntries, cfg.MaxLogUncompressedBytes = 256, 16777216
+	cfg.LocalWorkspaceRoot, cfg.MaxWorkspaceBytes = "/tmp/idp-git-workspaces", 536870912
+	cfg.LocalJobTimeoutSeconds, cfg.LocalLogMaxBytes = 120, 1048576
+	cfg.LocalGitPollIntervalSeconds, cfg.LocalGitPollBatchSize = 5, 10
 	return cfg
 }
 
@@ -66,6 +71,21 @@ func TestSchema_CommandNormalizers(t *testing.T) {
 	badCmp := contracts.CompareQuery{TenantID: "t1", RepositoryID: "scr_1", Base: "../bad", Head: "main"}
 	if err := badCmp.Normalize(); !errors.Is(err, contracts.ErrInvalid) {
 		t.Fatalf("expected ErrInvalid for bad branch ref, got %v", err)
+	}
+	if err := (&contracts.CommitRefQuery{TenantID: "t1", RepositoryID: "scr_1", SHA: "abc1234"}).Normalize(); err != nil {
+		t.Fatalf("CommitRefQuery.Normalize failed: %v", err)
+	}
+	if err := (&contracts.CommitRefQuery{TenantID: "t1", RepositoryID: "scr_1", SHA: "../bad"}).Normalize(); !errors.Is(err, contracts.ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on traversal sha, got %v", err)
+	}
+	if err := (&contracts.WorkflowRunQuery{TenantID: "t1", RepositoryID: "scr_1", RunID: "0"}).Normalize(); !errors.Is(err, contracts.ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on zero runId, got %v", err)
+	}
+	if err := (&contracts.DispatchWorkflowCommand{TenantID: "t1", RepositoryID: "scr_1", WorkflowID: "9007199254740993", Ref: "main", IdempotencyKey: "k1"}).Normalize(); err != nil {
+		t.Fatalf("DispatchWorkflowCommand.Normalize failed: %v", err)
+	}
+	if err := (&contracts.WorkflowLogQuery{TenantID: "t1", RepositoryID: "scr_1", RunID: "42", JobID: "bad"}).Normalize(); !errors.Is(err, contracts.ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on non-numeric jobId, got %v", err)
 	}
 }
 

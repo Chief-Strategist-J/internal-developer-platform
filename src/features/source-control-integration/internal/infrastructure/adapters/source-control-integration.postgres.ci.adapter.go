@@ -45,8 +45,11 @@ func scanExternal(rows *sql.Rows) (contracts.ExternalID, error) {
 
 func scanInbox(rows *sql.Rows) (contracts.InboxEntry, error) {
 	var e contracts.InboxEntry
-	err := rows.Scan(&e.ID, &e.TenantID, &e.ConnectionID, &e.RepositoryID, &e.DeliveryID, &e.EventType, &e.Outcome, &e.ReceivedAt)
-	return e, err
+	var payloadRaw string
+	if err := rows.Scan(&e.ID, &e.TenantID, &e.ConnectionID, &e.RepositoryID, &e.DeliveryID, &e.EventType, &e.Outcome, &payloadRaw, &e.Traceparent, &e.ReceivedAt, &e.ProcessedAt, &e.Attempts, &e.DeadLetteredAt, &e.LastError); err != nil {
+		return e, err
+	}
+	return e, json.Unmarshal([]byte(payloadRaw), &e.Event)
 }
 
 func scanOutbox(rows *sql.Rows) (contracts.OutboxEvent, error) {
@@ -155,7 +158,11 @@ func (a *PostgresAdapter) FindExternalOwnerRelay(ctx context.Context, kind, exte
 }
 
 func (a *PostgresAdapter) InsertInbox(ctx context.Context, e contracts.InboxEntry) error {
-	_, err := pgExec(ctx, "db.insert webhook_inbox", queries.FlowInsertInbox, e.ID, e.TenantID, e.ConnectionID, e.RepositoryID, e.DeliveryID, e.EventType, e.Outcome, e.ReceivedAt)
+	payloadRaw, pErr := json.Marshal(e.Event)
+	if pErr != nil {
+		return pErr
+	}
+	_, err := pgExec(ctx, "db.insert webhook_inbox", queries.FlowInsertInbox, e.ID, e.TenantID, e.ConnectionID, e.RepositoryID, e.DeliveryID, e.EventType, e.Outcome, string(payloadRaw), e.Traceparent, e.ReceivedAt)
 	return err
 }
 
@@ -172,8 +179,8 @@ func (a *PostgresAdapter) MarkInboxProcessed(ctx context.Context, tenantID, id s
 	return err
 }
 
-func (a *PostgresAdapter) MarkInboxFailed(ctx context.Context, tenantID, id string) error {
-	_, err := pgExec(ctx, "db.update webhook_inbox", queries.FlowMarkInboxFailed, tenantID, id)
+func (a *PostgresAdapter) MarkInboxFailed(ctx context.Context, tenantID, id, lastError string) error {
+	_, err := pgExec(ctx, "db.update webhook_inbox", queries.FlowMarkInboxFailed, tenantID, id, lastError)
 	return err
 }
 

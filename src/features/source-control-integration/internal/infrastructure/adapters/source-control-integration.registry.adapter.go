@@ -47,6 +47,37 @@ func (r *RegistryAdapter) Explorer(kind string) (ports.GitExplorer, bool) {
 	return e, ok
 }
 
+func (r *RegistryAdapter) CommitExplorer(kind string) (ports.CommitExplorer, bool) {
+	if e, ok := r.explorers[kind]; ok {
+		ce, matches := e.(ports.CommitExplorer)
+		return ce, matches
+	}
+	p, ok := r.providers[kind]
+	if !ok {
+		return nil, false
+	}
+	ce, matches := p.(ports.CommitExplorer)
+	return ce, matches
+}
+
+func (r *RegistryAdapter) CIExplorer(kind string) (ports.CIExplorer, bool) {
+	p, ok := r.providers[kind]
+	if !ok {
+		return nil, false
+	}
+	ce, matches := p.(ports.CIExplorer)
+	return ce, matches
+}
+
+func (r *RegistryAdapter) CIActionRunner(kind string) (ports.CIActionRunner, bool) {
+	p, ok := r.providers[kind]
+	if !ok {
+		return nil, false
+	}
+	ar, matches := p.(ports.CIActionRunner)
+	return ar, matches
+}
+
 func (r *RegistryAdapter) CI(system string, spec contracts.CISpec) (ports.CIRunner, bool) {
 	if runner, ok := r.ciRunners[system]; ok {
 		return runner, true

@@ -47,7 +47,10 @@ func (s *SourceControlService) webhookURL(conn contracts.Connection) (string, er
 	if s.cfg.PublicBaseURL == "" {
 		return "", fmt.Errorf("%w: public_base_url is not configured", contracts.ErrInvalid)
 	}
-	path := rules.ExpandTemplate(constants.EndpointSourceControlWebhook, map[string]string{"provider": conn.Provider, "connectionId": conn.PublicID})
+	path := constants.EndpointSourceControlGitHubWebhook
+	if conn.Provider != "github" {
+		path = "/webhooks/" + conn.Provider + "/v1"
+	}
 	return strings.TrimRight(s.cfg.PublicBaseURL, "/") + path, nil
 }
 

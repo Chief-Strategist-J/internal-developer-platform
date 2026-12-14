@@ -13,6 +13,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,19 +24,35 @@ import (
 	restv1 "internal-developer-platform/src/features/source-control-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/source-control-integration/internal/service"
 	"internal-developer-platform/src/shared/constants"
 )
+
+type recordingNotifier struct {
+	events []contracts.WebhookEvent
+	err    error
+}
+
+func (n *recordingNotifier) Notify(_ context.Context, _ string, ev contracts.WebhookEvent) error {
+	if n.err != nil {
+		return n.err
+	}
+	n.events = append(n.events, ev)
+	return nil
+}
 
 type fixedClock struct{ now time.Time }
 
 func (c fixedClock) Now() time.Time { return c.now }
 
 type webhookFixture struct {
-	mux     *http.ServeMux
-	repo    *adapters.MemoryAdapter
-	secrets *memSecretStore
-	now     time.Time
+	mux      *http.ServeMux
+	repo     *adapters.MemoryAdapter
+	secrets  *memSecretStore
+	svc      *service.SourceControlService
+	notifier *recordingNotifier
+	now      time.Time
 }
 
 func newWebhookFixture(t *testing.T, rpm int, maxBody int) webhookFixture {
@@ -53,14 +70,15 @@ func newWebhookFixture(t *testing.T, rpm int, maxBody int) webhookFixture {
 	}
 	repo := adapters.NewMemoryAdapter()
 	secrets := newMemSecretStore()
+	notifier := &recordingNotifier{}
 	seedWebhookState(t, repo, secrets, now)
 	svc := service.NewSourceControlService(service.Deps{
-		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: secrets,
+		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: secrets, Notifier: notifier,
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.Runtime{IDs: contracts.DefaultRuntime().IDs, Clock: fixedClock{now: now}}, Config: cfg,
 	})
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), nil, nil).RegisterRoutes(mux)
-	return webhookFixture{mux: mux, repo: repo, secrets: secrets, now: now}
+	return webhookFixture{mux: mux, repo: repo, secrets: secrets, svc: svc, notifier: notifier, now: now}
 }
 
 func seedWebhookState(t *testing.T, repo *adapters.MemoryAdapter, secrets *memSecretStore, now time.Time) {
@@ -136,6 +154,26 @@ func TestWebhook_DualSecretOverlapAndTimestampSkew(t *testing.T) {
 	if rec := postWebhook(f.mux, "d-stale", curSig, staleTS, body); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on timestamp skew >300s, got %d", rec.Code)
 	}
+	if rec := postWebhook(f.mux, "d-nots", curSig, "", body); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 fail-closed on missing timestamp header, got %d", rec.Code)
+	}
+}
+
+func TestWebhook_AsyncInboxProcessesAndNotifies(t *testing.T) {
+	f := newWebhookFixture(t, 120, 4096)
+	body := []byte(`{"installation":{"id":777},"repository":{"full_name":"acme/api"},"after":"0123456789abcdef"}`)
+	rec := postWebhook(f.mux, "d-async", signGitHubPayload("current-secret", body), strconv.FormatInt(f.now.Unix(), 10), body)
+	if rec.Code != http.StatusAccepted || len(f.notifier.events) != 0 {
+		t.Fatalf("expected async deferral before inbox processing, code=%d notified=%d", rec.Code, len(f.notifier.events))
+	}
+	lc := lifecycle.NewWebhookInboxLifecycle(f.svc, fullValidConfig())
+	if lc.Name() == "" {
+		t.Fatal("expected lifecycle name")
+	}
+	processed, err := f.svc.ProcessInbox(context.Background(), 10)
+	if err != nil || processed != 1 || len(f.notifier.events) != 1 {
+		t.Fatalf("expected ProcessInbox to notify 1 event, processed=%d notified=%d err=%v", processed, len(f.notifier.events), err)
+	}
 }
 
 func TestWebhook_LimitsAndRateLimit(t *testing.T) {
@@ -149,5 +187,76 @@ func TestWebhook_LimitsAndRateLimit(t *testing.T) {
 	rec := postWebhook(f.mux, "d-r2", "sha256=00", "", small)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 on webhook rate burst, got %d", rec.Code)
+	}
+}
+
+func TestWebhook_ServiceThrottleAfterHMACAndInactiveEntitySkipsNotify(t *testing.T) {
+	f := newWebhookFixture(t, 1, 4096)
+	body := []byte(`{"installation":{"id":777},"repository":{"full_name":"acme/api"},"after":"0123456789abcdef"}`)
+	ts := strconv.FormatInt(f.now.Unix(), 10)
+	headers := map[string]string{
+		"x-github-delivery":                    "d-s1",
+		"x-github-event":                       "push",
+		"x-github-hook-installation-target-id": "777",
+		"x-github-hook-timestamp":              ts,
+		"x-hub-signature-256":                  signGitHubPayload("current-secret", body),
+	}
+	if _, err := f.svc.IngestWebhook(context.Background(), contracts.WebhookDelivery{Provider: "github", Headers: headers, Body: body}); err != nil {
+		t.Fatalf("expected first signed webhook accepted, got %v", err)
+	}
+	badHeaders := map[string]string{
+		"x-github-delivery":                    "d-s2",
+		"x-github-event":                       "push",
+		"x-github-hook-installation-target-id": "777",
+		"x-github-hook-timestamp":              ts,
+		"x-hub-signature-256":                  "sha256=deadbeef",
+	}
+	if _, err := f.svc.IngestWebhook(context.Background(), contracts.WebhookDelivery{Provider: "github", Headers: badHeaders, Body: body}); !errors.Is(err, contracts.ErrWebhookUnauthorized) {
+		t.Fatalf("expected ErrWebhookUnauthorized before DB throttle when HMAC is invalid, got %v", err)
+	}
+	headers["x-github-delivery"] = "d-s3"
+	if _, err := f.svc.IngestWebhook(context.Background(), contracts.WebhookDelivery{Provider: "github", Headers: headers, Body: body}); !errors.Is(err, contracts.ErrWebhookThrottled) {
+		t.Fatalf("expected ErrWebhookThrottled after HMAC succeeds past limit, got %v", err)
+	}
+	err := f.repo.RunTenant(context.Background(), "t-1", func(ctx context.Context) error {
+		conn, getErr := f.repo.GetConnection(ctx, "t-1", "scn_1")
+		if getErr != nil {
+			return getErr
+		}
+		conn.State = contracts.ConnectionRevoked
+		return f.repo.UpdateConnection(ctx, conn)
+	})
+	if err != nil {
+		t.Fatalf("failed to revoke connection: %v", err)
+	}
+	processed, err := f.svc.ProcessInbox(context.Background(), 10)
+	if err != nil || processed != 1 || len(f.notifier.events) != 0 {
+		t.Fatalf("expected revoked connection to mark inbox processed without notifying, processed=%d notified=%d err=%v", processed, len(f.notifier.events), err)
+	}
+}
+
+func TestWebhook_NotifierErrorMarksInboxFailed(t *testing.T) {
+	f := newWebhookFixture(t, 10, 4096)
+	f.notifier.err = errors.New("notifier down")
+	body := []byte(`{"installation":{"id":777},"repository":{"full_name":"acme/api"},"after":"0123456789abcdef"}`)
+	rec := postWebhook(f.mux, "d-nerr", signGitHubPayload("current-secret", body), strconv.FormatInt(f.now.Unix(), 10), body)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 accepted, got %d", rec.Code)
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		if _, err := f.svc.ProcessInbox(context.Background(), 10); err == nil {
+			t.Fatalf("attempt %d: expected ProcessInbox to return notifier error", attempt+1)
+		}
+	}
+	var items []contracts.InboxEntry
+	if err := f.repo.RunRelay(context.Background(), func(ctx context.Context) error {
+		var err error
+		items, err = f.repo.PendingInbox(ctx, 5, 10)
+		return err
+	}); err != nil {
+		t.Fatalf("pending inbox failed: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("expected inbox entry exhausted after 5 MarkInboxFailed increments, got %d items", len(items))
 	}
 }

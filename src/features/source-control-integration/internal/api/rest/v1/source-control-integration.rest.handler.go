@@ -66,8 +66,29 @@ type SourceControlPort interface {
 	ListBranches(ctx context.Context, q contracts.BranchQuery) ([]contracts.BranchDetail, error)
 	GetBranch(ctx context.Context, q contracts.BranchQuery) (contracts.BranchDetail, error)
 	ListCommits(ctx context.Context, q contracts.CommitQuery) ([]contracts.CommitSummary, error)
+	GetCommit(ctx context.Context, q contracts.CommitRefQuery) (contracts.CommitDetail, error)
+	ListCommitFiles(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.CommitFile, error)
+	GetCommitDiff(ctx context.Context, q contracts.CommitRefQuery) (contracts.CommitDiff, error)
+	ListCommitWorkflowRuns(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.WorkflowRunDetail, error)
+	ListCommitPullRequests(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.CommitPullRequest, error)
 	CompareRefs(ctx context.Context, q contracts.CompareQuery) (contracts.CompareResult, error)
 	GetBranchProtection(ctx context.Context, q contracts.BranchQuery) (contracts.BranchProtection, error)
+	ListWorkflows(ctx context.Context, q contracts.WorkflowListQuery) ([]contracts.Workflow, error)
+	ListWorkflowRuns(ctx context.Context, q contracts.WorkflowRunListQuery) ([]contracts.WorkflowRunDetail, error)
+	GetWorkflowRun(ctx context.Context, q contracts.WorkflowRunQuery) (contracts.WorkflowRunDetail, error)
+	ListWorkflowRunJobs(ctx context.Context, q contracts.WorkflowRunQuery) ([]contracts.WorkflowJob, error)
+	GetWorkflowRunLogs(ctx context.Context, q contracts.WorkflowLogQuery) (contracts.WorkflowLogsResult, error)
+	ListWorkflowRunArtifacts(ctx context.Context, q contracts.WorkflowRunQuery) ([]contracts.WorkflowArtifact, error)
+	DispatchWorkflow(ctx context.Context, cmd contracts.DispatchWorkflowCommand) (contracts.ActionOutcome, error)
+	RerunWorkflow(ctx context.Context, cmd contracts.WorkflowRunActionCommand) (contracts.ActionOutcome, error)
+	RerunFailedJobs(ctx context.Context, cmd contracts.WorkflowRunActionCommand) (contracts.ActionOutcome, error)
+	CancelWorkflowRun(ctx context.Context, cmd contracts.WorkflowRunActionCommand) (contracts.ActionOutcome, error)
+	EnqueueLocalGit(ctx context.Context, cmd contracts.LocalGitCommand) (contracts.LocalGitJobView, error)
+	LocalGitStatus(ctx context.Context, q contracts.LocalGitStatusQuery) (contracts.LocalGitStatus, error)
+	ListLocalGitJobs(ctx context.Context, q contracts.ListQuery) ([]contracts.LocalGitJobView, error)
+	GetLocalGitJob(ctx context.Context, q contracts.LocalGitJobQuery) (contracts.LocalGitJobDetail, error)
+	ListDeadLetters(ctx context.Context, q contracts.ListQuery) ([]contracts.DeadLetterItem, error)
+	ReplayDeadLetter(ctx context.Context, cmd contracts.ReplayWebhookCommand) (contracts.DeadLetterItem, error)
 	IngestWebhook(ctx context.Context, d contracts.WebhookDelivery) (contracts.WebhookResult, error)
 }
 
@@ -140,7 +161,7 @@ type connectionView struct {
 	Scopes       []string           `json:"scopes,omitempty"`
 	State        string             `json:"state"`
 	StateReason  string             `json:"stateReason,omitempty"`
-	Version      int                `json:"version"`
+	Version      int64              `json:"version"`
 	VerifiedAt   *contracts.Instant `json:"verifiedAt,omitempty"`
 	CreatedAt    contracts.Instant  `json:"createdAt"`
 	UpdatedAt    contracts.Instant  `json:"updatedAt"`
@@ -157,7 +178,7 @@ type repositoryView struct {
 	BranchPolicy      string            `json:"branchPolicy"`
 	ProtectedBranches []string          `json:"protectedBranches"`
 	State             string            `json:"state"`
-	Version           int               `json:"version"`
+	Version           int64             `json:"version"`
 	CreatedAt         contracts.Instant `json:"createdAt"`
 	UpdatedAt         contracts.Instant `json:"updatedAt"`
 }
@@ -169,7 +190,7 @@ type bindingView struct {
 	PipelineRef string            `json:"pipelineRef"`
 	Endpoint    string            `json:"endpoint,omitempty"`
 	DefaultRef  string            `json:"defaultRef"`
-	Version     int               `json:"version"`
+	Version     int64             `json:"version"`
 	CreatedAt   contracts.Instant `json:"createdAt"`
 }
 
@@ -181,7 +202,7 @@ type runView struct {
 	Ref         string             `json:"ref"`
 	CommitSHA   string             `json:"commitSha"`
 	State       string             `json:"state"`
-	Version     int                `json:"version"`
+	Version     int64              `json:"version"`
 	CreatedAt   contracts.Instant  `json:"createdAt"`
 	UpdatedAt   contracts.Instant  `json:"updatedAt"`
 	FinishedAt  *contracts.Instant `json:"finishedAt,omitempty"`
@@ -251,6 +272,8 @@ func specialProblem(err error) *sharedErrors.ApplicationError {
 		return sharedErrors.NewDuplicateResourceError("source control resource already exists", "")
 	case stderrors.Is(err, contracts.ErrLimitReached):
 		return sharedErrors.NewPlanLimitReachedError("SCI-LIMIT", "configured quota limit reached")
+	case stderrors.Is(err, contracts.ErrIdempotencyReuse):
+		return sharedErrors.NewIdempotencyKeyReusedError("idempotency key reused with different parameters")
 	default:
 		return nil
 	}
@@ -287,13 +310,15 @@ func fail(w http.ResponseWriter, r *http.Request, err error) error {
 }
 
 func traced(w http.ResponseWriter, r *http.Request, name string, fn func(*http.Request) error) {
-	_ = instrument.Span(r.Context(), contracts.SpanAPIPrefix+name+".handler", func(ctx context.Context) error {
+	if err := instrument.Span(r.Context(), contracts.SpanAPIPrefix+name+".handler", func(ctx context.Context) error {
 		req := r.WithContext(ctx)
 		if err := fn(req); err != nil {
 			return fail(w, req, instrument.Originate(contracts.ErrorType(err), err))
 		}
 		return nil
-	})
+	}); err != nil {
+		instrument.Log(r.Context(), observability.LogLevelDebug, "source control request errored", observability.Field{Key: "handler", Value: name})
+	}
 }
 
 func subjectFrom(r *http.Request) (*authz.SubjectContext, error) {
@@ -304,16 +329,34 @@ func subjectFrom(r *http.Request) (*authz.SubjectContext, error) {
 	return subject, nil
 }
 
-func ifMatch(r *http.Request) (int, error) {
+func ifMatch(r *http.Request) (int64, error) {
 	raw := strings.TrimSpace(r.Header.Get("If-Match"))
 	if raw == "" {
 		return 0, sharedErrors.NewPreconditionRequiredError("If-Match is required")
 	}
-	version, err := strconv.Atoi(strings.Trim(raw, `"`))
+	version, err := strconv.ParseInt(strings.Trim(raw, `"`), 10, 64)
 	if err != nil || version < 1 {
 		return 0, sharedErrors.NewPreconditionFailedError("If-Match version is invalid")
 	}
 	return version, nil
+}
+
+func validateQueryParams(r *http.Request, allowed ...string) error {
+	for key := range r.URL.Query() {
+		if !containsString(allowed, key) {
+			return sharedErrors.NewValidationError("unsupported query parameter: " + key)
+		}
+	}
+	return nil
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
 }
 
 func decodeValidationErr(status int, code string, err error) error {
@@ -386,13 +429,17 @@ func (h *SourceControlHandler) HandleListConnections(w http.ResponseWriter, r *h
 		if err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listConnectionsFilter))
+		if err := validateQueryParams(req, "limit", "cursor", "state"); err != nil {
+			return err
+		}
+		state := req.URL.Query().Get("state")
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listConnectionsFilter, "state="+state))
 		if err != nil {
 			return err
 		}
 		limit := min(pageReq.Limit, h.maxPage)
 		items, err := h.svc.ListConnections(req.Context(), contracts.ListQuery{
-			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, StateFilter: req.URL.Query().Get("state"),
+			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, StateFilter: state,
 		})
 		if err != nil {
 			return err
@@ -464,7 +511,7 @@ func (h *SourceControlHandler) connectionTransition(w http.ResponseWriter, r *ht
 		if err != nil {
 			return err
 		}
-		ver := 0
+		ver := int64(0)
 		if requireIfMatch {
 			ver, err = ifMatch(req)
 			if err != nil {
@@ -525,35 +572,39 @@ func (h *SourceControlHandler) HandleListRepositories(w http.ResponseWriter, r *
 		if err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRepositoriesFilter))
+		if err := validateQueryParams(req, "limit", "cursor", "connectionId", "serviceRef"); err != nil {
+			return err
+		}
+		connID, svcRef := req.URL.Query().Get("connectionId"), req.URL.Query().Get("serviceRef")
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRepositoriesFilter, "connectionId="+connID, "serviceRef="+svcRef))
 		if err != nil {
 			return err
 		}
 		limit := min(pageReq.Limit, h.maxPage)
 		items, err := h.svc.ListRepositories(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1,
-			ParentID: req.URL.Query().Get("connectionId"), ServiceRef: req.URL.Query().Get("serviceRef"),
+			ParentID: connID, ServiceRef: svcRef,
 		})
 		if err != nil {
 			return err
 		}
-		page, trimmed := paginateRepositories(items, pageReq, limit)
-		views := make([]repositoryView, 0, len(trimmed))
-		for _, item := range trimmed {
-			views = append(views, viewRepository(item))
-		}
+		page, views := paginateRepositories(items, pageReq, limit)
 		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, page), http.StatusOK, views, 0)
 		return nil
 	})
 }
 
-func paginateRepositories(items []contracts.Repository, pageReq middleware.PageRequest, limit int) (*types.PageMeta, []contracts.Repository) {
+func paginateRepositories(items []contracts.Repository, pageReq middleware.PageRequest, limit int) (*types.PageMeta, []repositoryView) {
 	page := &types.PageMeta{HasMore: len(items) > limit}
 	if page.HasMore {
 		items = items[:limit]
 		page.NextCursor = middleware.EncodeCursor(pageReq.Tenant, pageReq.FilterHash, pageReq.SortKey, items[len(items)-1].PublicID)
 	}
-	return page, items
+	views := make([]repositoryView, 0, len(items))
+	for _, item := range items {
+		views = append(views, viewRepository(item))
+	}
+	return page, views
 }
 
 func (h *SourceControlHandler) HandleGetRepository(w http.ResponseWriter, r *http.Request) {
@@ -641,7 +692,10 @@ func (h *SourceControlHandler) HandleListBindings(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listBindingsFilter))
+		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
+			return err
+		}
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listBindingsFilter, "repo="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
@@ -698,7 +752,10 @@ func (h *SourceControlHandler) HandleListRuns(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRunsFilter))
+		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
+			return err
+		}
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRunsFilter, "binding="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}

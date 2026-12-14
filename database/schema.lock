@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261214120000",
+    "last_migration": "20261214150000",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -113,6 +113,10 @@
         "platform-audit-trail/20261212100200_create_audit_events_append_only.up.sql": "45f9d9f2fb0eff3ad9e42a0d5cb5b31239a6101fa7a664d42878972b1072de9b",
         "platform-audit-trail/20261212100300_add_audit_hash_chain_and_roots.down.sql": "5057c47f0daec6b2e1aeff80008a6ade58ede63aee9b2975de247d869a08a7a3",
         "platform-audit-trail/20261212100300_add_audit_hash_chain_and_roots.up.sql": "bbeb8e1828650e3eeced63cf49ea12be3a9db46e51ccb228ad35754e6c1847d2",
+        "platform-audit-trail/20261214150000_create_audit_processed_events.check.sql": "00c25ed1bc87ee0be5323a02fc012d7052853f3292c02a6e624b0cde1fef5e8a",
+        "platform-audit-trail/20261214150000_create_audit_processed_events.meta.yaml": "21eb87406deebb0a58e8fd4e20d99489622960a39f2edffbc10a0a1fc2ccdc62",
+        "platform-audit-trail/20261214150000_create_audit_processed_events.down.sql": "534d341d6fa6c3204ebf83797f71462a316edcf61541ca0cfd21cec2852b05bd",
+        "platform-audit-trail/20261214150000_create_audit_processed_events.up.sql": "5007afe281a3cd5bfd0fdd89e21b79db4dade4e1e5dd23b905f49f6becb1cec7",
         "platform-regime/20261113000013_create-platform-regime-policies.down.sql": "97604019fafa0e55273ffdbb1ded37ed8ff37cae8c09476acd969560aee18d2d",
         "platform-regime/20261113000013_create-platform-regime-policies.up.sql": "29213eeb0cd6379ec4dece7ac6305ae3aad700fb599353647e87a8e4424da202",
         "platform-regime/20261127120001_create-platform-regime-schema.down.sql": "4f7c98a51ec46d7a4546fe86380bd6e2c063d32d26b736b060c4308c017c6253",
@@ -202,6 +206,10 @@
         "source-control-integration/20261214120000_create_source_control_integration_schema.check.sql": "b1fe14b2462aba910f325c9ae3167075d7e61e7e17d56747816610e71098f71d",
         "source-control-integration/20261214120000_create_source_control_integration_schema.down.sql": "440351cc92836d009f5f025f37177989d659a692895018203e7e33e45a900bf7",
         "source-control-integration/20261214120000_create_source_control_integration_schema.meta.yaml": "cd0e5d9f57b826f2e64aec8932989ea804100dad2788404e5f38556200ab807a",
-        "source-control-integration/20261214120000_create_source_control_integration_schema.up.sql": "ed356ae162c856d652c706968d371294fb448869b393e69684cf053518a0669f"
+        "source-control-integration/20261214120000_create_source_control_integration_schema.up.sql": "a8d79e031db733f868e44c0f54d3ab8e0e7d3bb1e358985c7e234029c00b6c1c",
+        "source-control-integration/20261214140000_add_local_git_execution_tables.check.sql": "335cfda27fc3913ed1b8a21378b08924076227b4099e40e8304429a7c9ebd787",
+        "source-control-integration/20261214140000_add_local_git_execution_tables.down.sql": "d4b10012401eff7b23ac11db618f24984dc80c829aed7febcc4f1b8184c12200",
+        "source-control-integration/20261214140000_add_local_git_execution_tables.meta.yaml": "9f3b92c433037e1f4c9bccaeccab915c149a46f0deed50fdde39ffc9c71d1083",
+        "source-control-integration/20261214140000_add_local_git_execution_tables.up.sql": "295cb3cd1e0d2bf7225131829433ed23ee97934eaab12c7471eb4f84a5896836"
     }
 }

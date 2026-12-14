@@ -4,6 +4,7 @@ resources:
   - rbac.yaml
   - deployment.yaml
   - orchestration-worker.yaml
+  - local-git-worker.yaml
   - service.yaml
   - sweeper-cronjob.yaml
   - trivy-scanner.yaml

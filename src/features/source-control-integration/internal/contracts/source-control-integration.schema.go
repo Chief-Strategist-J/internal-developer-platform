@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -22,21 +23,23 @@ const (
 	maxPathLength    = 512
 	maxContentBytes  = 1048576
 	maxCredentialRef = 255
+	doubleSlash      = "/" + "/"
 )
 
 var (
-	ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
-	namePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	refPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/#-]{0,254}$`)
-	shaPattern   = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
-	pathPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,512}$`)
+	ownerPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+	namePattern      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	refPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/#-]{0,254}$`)
+	shaPattern       = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+	pathPattern      = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,512}$`)
+	numericIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 )
 
 type Ref struct {
 	TenantID        string
 	Actor           string
 	PublicID        string
-	ExpectedVersion int
+	ExpectedVersion int64
 }
 
 type RegisterConnection struct {
@@ -195,13 +198,25 @@ type RunResult struct {
 }
 
 type WebhookEvent struct {
-	DeliveryID string
-	EventType  string
-	Repository string
-	Ref        string
-	SHA        string
-	RunID      string
-	RunState   string
+	DeliveryID          string
+	EventType           string
+	Action              string
+	Repository          string
+	Ref                 string
+	RefType             string
+	SHA                 string
+	DeletedBranch       bool
+	RunID               string
+	RunState            string
+	JobID               string
+	JobStatus           string
+	CheckSuiteID        string
+	PullRequestNumber   int
+	PullRequestState    string
+	Merged              bool
+	InstallationID      string
+	RepositoriesAdded   []string
+	RepositoriesRemoved []string
 }
 
 func clean(value string) string { return strings.TrimSpace(value) }
@@ -360,7 +375,156 @@ type CommitQuery struct {
 	TenantID     string
 	RepositoryID string
 	Branch       string
+	Author       string
+	Path         string
+	Since        string
+	Until        string
 	Page         ExplorerPage
+}
+
+type CommitRefQuery struct {
+	TenantID     string
+	RepositoryID string
+	SHA          string
+	Page         ExplorerPage
+}
+
+type WorkflowListQuery struct {
+	TenantID     string
+	RepositoryID string
+	Page         ExplorerPage
+}
+
+type WorkflowRunListQuery struct {
+	TenantID     string
+	RepositoryID string
+	WorkflowID   string
+	Branch       string
+	Status       string
+	Event        string
+	HeadSHA      string
+	Page         ExplorerPage
+}
+
+type WorkflowRunQuery struct {
+	TenantID     string
+	RepositoryID string
+	RunID        string
+	Page         ExplorerPage
+}
+
+type WorkflowLogQuery struct {
+	TenantID     string
+	RepositoryID string
+	RunID        string
+	JobID        string
+}
+
+type DispatchWorkflowCommand struct {
+	TenantID       string
+	Actor          string
+	RepositoryID   string
+	WorkflowID     string
+	Ref            string
+	Inputs         map[string]string
+	IdempotencyKey string
+}
+
+type WorkflowRunActionCommand struct {
+	TenantID       string
+	Actor          string
+	RepositoryID   string
+	RunID          string
+	Action         string
+	IdempotencyKey string
+}
+
+func ValidCommitSHA(raw string) bool {
+	if raw == "" || strings.Contains(raw, "..") || strings.ContainsAny(raw, "/\\ \t\r\n") {
+		return false
+	}
+	return shaPattern.MatchString(raw)
+}
+
+func ValidNumericID(raw string) bool {
+	if !numericIDPattern.MatchString(raw) {
+		return false
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	return err == nil && v > 0
+}
+
+func ValidBranchRef(raw string) bool {
+	if raw == "" || strings.Contains(raw, "..") || strings.Contains(raw, doubleSlash) || strings.Contains(raw, "@{") {
+		return false
+	}
+	if strings.HasSuffix(raw, "/") || strings.HasSuffix(raw, ".") || strings.HasSuffix(raw, ".lock") {
+		return false
+	}
+	return refPattern.MatchString(raw)
+}
+
+func (c *CommitRefQuery) Normalize() error {
+	c.SHA = clean(c.SHA)
+	if c.TenantID == "" || c.RepositoryID == "" || !ValidCommitSHA(c.SHA) {
+		return invalid("tenant, repositoryId and valid commit sha are required")
+	}
+	return nil
+}
+
+func (w *WorkflowRunListQuery) Normalize() error {
+	w.WorkflowID, w.Branch, w.Status, w.Event, w.HeadSHA = clean(w.WorkflowID), clean(w.Branch), clean(w.Status), clean(w.Event), clean(w.HeadSHA)
+	if w.TenantID == "" || w.RepositoryID == "" {
+		return invalid("tenant and repositoryId are required")
+	}
+	if w.WorkflowID != "" && !ValidNumericID(w.WorkflowID) {
+		return invalid("workflowId must be a positive base-10 integer")
+	}
+	if w.HeadSHA != "" && !ValidCommitSHA(w.HeadSHA) {
+		return invalid("sha filter is malformed")
+	}
+	if w.Branch != "" && !ValidBranchRef(w.Branch) {
+		return invalid("branch filter is malformed")
+	}
+	return nil
+}
+
+func (w *WorkflowRunQuery) Normalize() error {
+	w.RunID = clean(w.RunID)
+	if w.TenantID == "" || w.RepositoryID == "" || !ValidNumericID(w.RunID) {
+		return invalid("tenant, repositoryId and positive base-10 runId are required")
+	}
+	return nil
+}
+
+func (w *WorkflowLogQuery) Normalize() error {
+	w.RunID, w.JobID = clean(w.RunID), clean(w.JobID)
+	if w.TenantID == "" || w.RepositoryID == "" || !ValidNumericID(w.RunID) {
+		return invalid("tenant, repositoryId and positive base-10 runId are required")
+	}
+	if w.JobID != "" && !ValidNumericID(w.JobID) {
+		return invalid("jobId must be a positive base-10 integer")
+	}
+	return nil
+}
+
+func (d *DispatchWorkflowCommand) Normalize() error {
+	d.WorkflowID, d.Ref, d.IdempotencyKey = clean(d.WorkflowID), clean(d.Ref), clean(d.IdempotencyKey)
+	if d.TenantID == "" || d.RepositoryID == "" || d.IdempotencyKey == "" {
+		return invalid("tenant, repositoryId and idempotencyKey are required")
+	}
+	if !ValidNumericID(d.WorkflowID) || !ValidBranchRef(d.Ref) {
+		return invalid("positive base-10 workflowId and valid branch ref are required")
+	}
+	return nil
+}
+
+func (a *WorkflowRunActionCommand) Normalize() error {
+	a.RunID, a.Action, a.IdempotencyKey = clean(a.RunID), clean(a.Action), clean(a.IdempotencyKey)
+	if a.TenantID == "" || a.RepositoryID == "" || a.IdempotencyKey == "" || !ValidNumericID(a.RunID) {
+		return invalid("tenant, repositoryId, idempotencyKey and positive base-10 runId are required")
+	}
+	return nil
 }
 
 type CompareQuery struct {
@@ -387,6 +551,89 @@ func (c *CompareQuery) Normalize() error {
 	c.Base, c.Head = clean(c.Base), clean(c.Head)
 	if c.TenantID == "" || c.RepositoryID == "" || !refPattern.MatchString(c.Base) || !refPattern.MatchString(c.Head) {
 		return invalid("tenant, repositoryId, base and head are required")
+	}
+	return nil
+}
+
+type LocalGitCommand struct {
+	TenantID       string
+	Actor          string
+	RepositoryID   string
+	Operation      string
+	Branch         string
+	BaseBranch     string
+	HeadBranch     string
+	CreateBranch   bool
+	Files          []LocalGitFileWrite
+	Message        string
+	IdempotencyKey string
+}
+
+type LocalGitStatusQuery struct {
+	TenantID     string
+	Actor        string
+	RepositoryID string
+}
+
+type LocalGitJobQuery struct {
+	TenantID string
+	JobID    string
+}
+
+type ReplayWebhookCommand struct {
+	TenantID string
+	Actor    string
+	InboxID  string
+}
+
+func (c *LocalGitCommand) Normalize() error {
+	c.TenantID, c.Actor = clean(c.TenantID), clean(c.Actor)
+	c.RepositoryID, c.Operation = clean(c.RepositoryID), clean(c.Operation)
+	c.Branch, c.BaseBranch, c.HeadBranch = clean(c.Branch), clean(c.BaseBranch), clean(c.HeadBranch)
+	c.Message, c.IdempotencyKey = clean(c.Message), clean(c.IdempotencyKey)
+	if c.TenantID == "" || c.Actor == "" || c.RepositoryID == "" || c.IdempotencyKey == "" {
+		return invalid("tenant, actor, repositoryId, and Idempotency-Key are required")
+	}
+	if !slices.Contains([]string{LocalOpClone, LocalOpFetch, LocalOpCheckout, LocalOpPull, LocalOpCommit, LocalOpPush, LocalOpCompare}, c.Operation) {
+		return invalid("unsupported local git operation")
+	}
+	return c.normalizeOpFields()
+}
+
+const maxLocalGitFiles = 100
+
+func (c *LocalGitCommand) normalizeOpFields() error {
+	if c.Operation == LocalOpCheckout && !ValidBranchRef(c.Branch) {
+		return invalid("branch ref is required for checkout")
+	}
+	if c.Operation == LocalOpCompare && (!ValidBranchRef(c.BaseBranch) || !ValidBranchRef(c.HeadBranch)) {
+		return invalid("baseBranch and headBranch are required for compare")
+	}
+	if c.Operation == LocalOpCommit {
+		if err := c.normalizeCommitFiles(); err != nil {
+			return err
+		}
+	}
+	if c.Branch != "" && !ValidBranchRef(c.Branch) {
+		return invalid("branch ref is malformed")
+	}
+	return nil
+}
+
+func (c *LocalGitCommand) normalizeCommitFiles() error {
+	if !within(c.Message, maxPathLength) || len(c.Files) == 0 || len(c.Files) > maxLocalGitFiles {
+		return invalid("bounded message and files are required for commit")
+	}
+	totalBytes := 0
+	for i := range c.Files {
+		c.Files[i].Path = clean(c.Files[i].Path)
+		if c.Files[i].Path == "" || strings.Contains(c.Files[i].Path, "..") || strings.HasPrefix(c.Files[i].Path, "/") || strings.Contains(c.Files[i].Path, ".git") {
+			return ErrPathUnsafe
+		}
+		totalBytes += len(c.Files[i].Content)
+		if len(c.Files[i].Content) > maxContentBytes || totalBytes > maxContentBytes {
+			return invalid("commit file content exceeds maximum allowed bytes")
+		}
 	}
 	return nil
 }

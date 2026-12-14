@@ -94,10 +94,7 @@ func CanInitiateSync(current contracts.SyncPhase) bool {
 }
 
 func VerifyWebhookHMAC(payload []byte, signatureHeader string, secretKey string) bool {
-	if secretKey == "" {
-		return true
-	}
-	if signatureHeader == "" {
+	if secretKey == "" || signatureHeader == "" {
 		return false
 	}
 

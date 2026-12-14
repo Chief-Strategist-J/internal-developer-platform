@@ -14,18 +14,30 @@ import (
 	"time"
 )
 
+type LogDownloadConfig struct {
+	MaxLogBytes          int
+	MaxArchiveBytes      int
+	MaxArchiveEntries    int
+	MaxUncompressedBytes int
+	AllowedHosts         []string
+}
+
 type Config struct {
 	Timeout               time.Duration
 	MaxResponseBytes      int
+	MaxDiffBytes          int
 	RequestsPerSecond     int
 	AllowInsecureLoopback bool
 	RetryMaxAttempts      int
 	RetryBaseBackoff      time.Duration
 	RetryMaxBackoff       time.Duration
 	MaxRetryAfter         time.Duration
+	CacheTTL              time.Duration
+	LogDownload           LogDownloadConfig
 }
 
 type RequestOptions struct {
+	TenantID     string
 	BaseURL      string
 	AllowedHosts []string
 	Token        string
@@ -247,6 +259,8 @@ type OAuthTokenResponse struct {
 
 type WorkflowResponse struct {
 	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
 	State string `json:"state"`
 }
 
@@ -257,15 +271,168 @@ type WorkflowDispatchRequest struct {
 
 type WorkflowRun struct {
 	ID         int64  `json:"id"`
+	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
+	Event      string `json:"event"`
 	HTMLURL    string `json:"html_url"`
 	HeadSHA    string `json:"head_sha"`
 	HeadBranch string `json:"head_branch"`
+	WorkflowID int64  `json:"workflow_id"`
+	RunNumber  int64  `json:"run_number"`
+	RunAttempt int    `json:"run_attempt"`
+	Actor      struct {
+		Login string `json:"login"`
+	} `json:"actor"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type WorkflowRunsResponse struct {
+	TotalCount   int           `json:"total_count"`
 	WorkflowRuns []WorkflowRun `json:"workflow_runs"`
+}
+
+type CommitListQuery struct {
+	Branch string
+	Author string
+	Path   string
+	Since  string
+	Until  string
+	Page   PageOptions
+}
+
+type CommitStats struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Total     int `json:"total"`
+}
+
+type CommitFile struct {
+	SHA       string `json:"sha"`
+	Filename  string `json:"filename"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Changes   int    `json:"changes"`
+	Patch     string `json:"patch"`
+}
+
+type CommitParent struct {
+	SHA     string `json:"sha"`
+	HTMLURL string `json:"html_url"`
+}
+
+type CommitDetailResponse struct {
+	SHA     string         `json:"sha"`
+	HTMLURL string         `json:"html_url"`
+	Commit  CommitDetail   `json:"commit"`
+	Stats   CommitStats    `json:"stats"`
+	Parents []CommitParent `json:"parents"`
+	Files   []CommitFile   `json:"files"`
+}
+
+type CommitPullRequest struct {
+	ID       int64  `json:"id"`
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+	HTMLURL  string `json:"html_url"`
+	Draft    bool   `json:"draft"`
+	MergedAt string `json:"merged_at"`
+	Head     struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"base"`
+}
+
+type WorkflowItem struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	State     string `json:"state"`
+	HTMLURL   string `json:"html_url"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type WorkflowsResponse struct {
+	TotalCount int            `json:"total_count"`
+	Workflows  []WorkflowItem `json:"workflows"`
+}
+
+type WorkflowRunsQuery struct {
+	WorkflowID string
+	Branch     string
+	Status     string
+	Event      string
+	HeadSHA    string
+	Page       PageOptions
+}
+
+type WorkflowJobStep struct {
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Conclusion  string `json:"conclusion"`
+	Number      int    `json:"number"`
+	StartedAt   string `json:"started_at"`
+	CompletedAt string `json:"completed_at"`
+}
+
+type WorkflowJob struct {
+	ID          int64             `json:"id"`
+	RunID       int64             `json:"run_id"`
+	Name        string            `json:"name"`
+	Status      string            `json:"status"`
+	Conclusion  string            `json:"conclusion"`
+	HTMLURL     string            `json:"html_url"`
+	RunnerName  string            `json:"runner_name"`
+	StartedAt   string            `json:"started_at"`
+	CompletedAt string            `json:"completed_at"`
+	Steps       []WorkflowJobStep `json:"steps"`
+}
+
+type WorkflowJobsResponse struct {
+	TotalCount int           `json:"total_count"`
+	Jobs       []WorkflowJob `json:"jobs"`
+}
+
+type WorkflowArtifact struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	SizeInBytes int64  `json:"size_in_bytes"`
+	Expired     bool   `json:"expired"`
+	CreatedAt   string `json:"created_at"`
+	ExpiresAt   string `json:"expires_at"`
+}
+
+type WorkflowArtifactsResponse struct {
+	TotalCount int                `json:"total_count"`
+	Artifacts  []WorkflowArtifact `json:"artifacts"`
+}
+
+type RepoContentResponse struct {
+	Type     string `json:"type"`
+	Encoding string `json:"encoding"`
+	Size     int    `json:"size"`
+	Content  string `json:"content"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	SHA      string `json:"sha"`
+}
+
+type LogEntry struct {
+	Name    string
+	Content string
+}
+
+type LogArchiveResult struct {
+	Truncated bool
+	Entries   []LogEntry
 }
 
 type IdentityResult struct {

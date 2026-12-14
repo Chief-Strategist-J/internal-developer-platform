@@ -50,6 +50,7 @@ func BuildModule(deps ModuleDeps) (*SourceControlModule, error) {
 	svc := service.NewSourceControlService(service.Deps{
 		Repo:      adapters.NewPostgresAdapter(deps.DB),
 		Providers: registry,
+		GitExec:   adapters.NewGitExecAdapter(deps.Config),
 		Secrets:   deps.Secrets,
 		Guard:     adapters.NewNetworkGuard(nil, deps.Config.AllowInsecureLoopback),
 		Publisher: deps.Publisher,
@@ -69,12 +70,20 @@ func githubClientConfig(cfg contracts.Config) githubclient.Config {
 	return githubclient.Config{
 		Timeout:               time.Duration(max(1, cfg.VerifyTimeoutSeconds)) * time.Second,
 		MaxResponseBytes:      cfg.MaxResponseBytes,
+		MaxDiffBytes:          cfg.MaxDiffBytes,
 		RequestsPerSecond:     cfg.RequestsPerSecond,
 		AllowInsecureLoopback: cfg.AllowInsecureLoopback,
 		RetryMaxAttempts:      cfg.RetryMaxAttempts,
 		RetryBaseBackoff:      time.Duration(max(1, cfg.RetryBaseBackoffMillis)) * time.Millisecond,
 		RetryMaxBackoff:       time.Duration(max(1, cfg.RetryMaxBackoffSeconds)) * time.Second,
 		MaxRetryAfter:         time.Duration(max(1, cfg.MaxRetryAfterSeconds)) * time.Second,
+		LogDownload: githubclient.LogDownloadConfig{
+			MaxLogBytes:          cfg.MaxLogBytes,
+			MaxArchiveBytes:      cfg.MaxLogArchiveBytes,
+			MaxArchiveEntries:    cfg.MaxLogArchiveEntries,
+			MaxUncompressedBytes: cfg.MaxLogUncompressedBytes,
+			AllowedHosts:         cfg.LogDownloadAllowedHosts,
+		},
 	}
 }
 
@@ -90,7 +99,9 @@ func buildLifecycles(deps ModuleDeps, svc *service.SourceControlService) []kerne
 		inbox.SetExclusive(db.NewExclusive(deps.DB, inbox.Name()))
 		rec := lifecycle.NewReconciliationLifecycle(svc, deps.Config)
 		rec.SetExclusive(db.NewExclusive(deps.DB, rec.Name()))
-		out = append(out, inbox, rec)
+		gitWorker := lifecycle.NewLocalGitWorkerLifecycle(svc, deps.Config)
+		gitWorker.SetExclusive(db.NewExclusive(deps.DB, gitWorker.Name()))
+		out = append(out, inbox, rec, gitWorker)
 	}
 	return out
 }

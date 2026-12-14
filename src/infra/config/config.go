@@ -555,7 +555,19 @@ type SourceControlIntegrationConfig struct {
 	RetryMaxBackoffSeconds       int                                    `yaml:"retry_max_backoff_seconds"`
 	MaxRetryAfterSeconds         int                                    `yaml:"max_retry_after_seconds"`
 	MaxResponseBytes             int                                    `yaml:"max_response_bytes"`
+	MaxDiffBytes                 int                                    `yaml:"max_diff_bytes"`
+	MaxLogBytes                  int                                    `yaml:"max_log_bytes"`
+	MaxLogArchiveBytes           int                                    `yaml:"max_log_archive_bytes"`
+	MaxLogArchiveEntries         int                                    `yaml:"max_log_archive_entries"`
+	MaxLogUncompressedBytes      int                                    `yaml:"max_log_uncompressed_bytes"`
+	LogDownloadAllowedHosts      string                                 `yaml:"log_download_allowed_hosts"`
 	RequestsPerSecond            int                                    `yaml:"requests_per_second"`
+	LocalWorkspaceRoot           string                                 `yaml:"local_workspace_root"`
+	MaxWorkspaceBytes            int64                                  `yaml:"max_workspace_bytes"`
+	LocalJobTimeoutSeconds       int                                    `yaml:"local_job_timeout_seconds"`
+	LocalLogMaxBytes             int                                    `yaml:"local_log_max_bytes"`
+	LocalGitPollIntervalSeconds  int                                    `yaml:"local_git_poll_interval_seconds"`
+	LocalGitPollBatchSize        int                                    `yaml:"local_git_poll_batch_size"`
 	OutboundKillSwitch           bool                                   `yaml:"outbound_kill_switch"`
 	AllowInsecureLoopback        bool                                   `yaml:"allow_insecure_loopback"`
 	ProtectedBranches            string                                 `yaml:"protected_branches"`
@@ -594,10 +606,15 @@ type CentralizedObservabilityConfig struct {
 }
 
 type MessagingConfig struct {
-	URL            string `yaml:"url"`
-	Stream         string `yaml:"stream"`
-	Subject        string `yaml:"subject"`
-	RetentionHours int    `yaml:"retention_hours"`
+	URL                    string  `yaml:"url"`
+	Stream                 string  `yaml:"stream"`
+	Subject                string  `yaml:"subject"`
+	RetentionHours         int     `yaml:"retention_hours"`
+	MaxAttempts            int     `yaml:"consumer_max_attempts"`
+	InitialIntervalMs      int     `yaml:"consumer_initial_interval_ms"`
+	BackoffMultiplier      float64 `yaml:"consumer_backoff_multiplier"`
+	ProcessingDeadlineSecs int     `yaml:"consumer_deadline_seconds"`
+	DeadLetterSubject      string  `yaml:"dead_letter_subject"`
 }
 
 type AppConfig struct {
@@ -744,6 +761,7 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 		{"SOURCE_CONTROL_TENANT_ALLOWED_HOSTS", &cfg.SourceControl.TenantAllowedHosts},
 		{"SOURCE_CONTROL_LEGACY_TENANT_ID", &cfg.SourceControl.LegacyImportTenantID},
 		{"SOURCE_CONTROL_PUBLIC_BASE_URL", &cfg.SourceControl.PublicBaseURL},
+		{"SOURCE_CONTROL_LOCAL_WORKSPACE_ROOT", &cfg.SourceControl.LocalWorkspaceRoot},
 	})
 }
 

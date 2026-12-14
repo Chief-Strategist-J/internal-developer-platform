@@ -11,6 +11,7 @@ package app
 import (
 	"database/sql"
 	"strings"
+	"time"
 
 	"internal-developer-platform/src/app/bridges"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
@@ -21,7 +22,7 @@ func buildSourceControlModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 	mod, err := sourcecontrolintegration.BuildModule(sourcecontrolintegration.ModuleDeps{
 		DB:                    db,
 		Config:                sourceControlConfig(cfg.SourceControl),
-		Secrets:               bridges.NewSourceControlSecretsBridge(out.SecretsModule.Secrets()),
+		Secrets:               bridges.NewSourceControlSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Publisher:             sourceControlEvents(mw.broker),
 		RBACMiddleware:        mw.rbacMW,
 		IdempotencyMiddleware: mw.idempMW,
@@ -37,6 +38,7 @@ func sourceControlConfig(c config.SourceControlIntegrationConfig) sourcecontroli
 	out := sourceControlBaseConfig(c)
 	out.ProtectedBranches = splitCommaList(c.ProtectedBranches)
 	out.TenantAllowedHosts = parseTenantAllowedHosts(c.TenantAllowedHosts)
+	out.LogDownloadAllowedHosts = splitCommaList(c.LogDownloadAllowedHosts)
 	out.Providers = mapSourceControlProviders(c.Providers)
 	out.CISystems = mapSourceControlCISystems(c.CISystems)
 	out.Legacy = sourcecontrolintegration.LegacyGit{
@@ -59,7 +61,13 @@ func sourceControlBaseConfig(c config.SourceControlIntegrationConfig) sourcecont
 		CIPollIntervalSeconds: c.CIPollIntervalSeconds, CIPollBatchSize: c.CIPollBatchSize,
 		RetryMaxAttempts: c.RetryMaxAttempts, RetryBaseBackoffMillis: c.RetryBaseBackoffMillis,
 		RetryMaxBackoffSeconds: c.RetryMaxBackoffSeconds, MaxRetryAfterSeconds: c.MaxRetryAfterSeconds,
-		MaxResponseBytes: c.MaxResponseBytes, RequestsPerSecond: c.RequestsPerSecond,
+		MaxResponseBytes: c.MaxResponseBytes, MaxDiffBytes: c.MaxDiffBytes,
+		MaxLogBytes: c.MaxLogBytes, MaxLogArchiveBytes: c.MaxLogArchiveBytes,
+		MaxLogArchiveEntries: c.MaxLogArchiveEntries, MaxLogUncompressedBytes: c.MaxLogUncompressedBytes,
+		RequestsPerSecond:  c.RequestsPerSecond,
+		LocalWorkspaceRoot: c.LocalWorkspaceRoot, MaxWorkspaceBytes: c.MaxWorkspaceBytes,
+		LocalJobTimeoutSeconds: c.LocalJobTimeoutSeconds, LocalLogMaxBytes: c.LocalLogMaxBytes,
+		LocalGitPollIntervalSeconds: c.LocalGitPollIntervalSeconds, LocalGitPollBatchSize: c.LocalGitPollBatchSize,
 		AllowInsecureLoopback: c.AllowInsecureLoopback, ChangeBranchPrefix: c.ChangeBranchPrefix,
 		PublicBaseURL: c.PublicBaseURL,
 	}

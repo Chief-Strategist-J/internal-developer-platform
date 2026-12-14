@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL GITHUB EXPLORER & SYNC SERVICE (V.3 role 06)
 
  1. Role:
-    - Phase 1-2 GitHub operations: OAuth code exchange into secrets-management, org discovery, remote repository listing & sync, branch/commit/compare/protection inspection.
+    - GitHub operations: OAuth code exchange into secrets-management, org discovery, remote repository listing & sync, branch/commit/compare/protection inspection.
  2. Invariants:
     - All provider calls execute outside DB transactions with bounded timeouts; vendor credential failures degrade active connections once.
     - Zero raw tokens returned or logged. Zero inline comments below this header.
@@ -222,7 +222,11 @@ func (s *SourceControlService) ListCommits(ctx context.Context, q contracts.Comm
 		}
 		cctx, cancel := s.bounded(ctx, s.cfg.VerifyTimeoutSeconds)
 		defer cancel()
-		out, err = exp.ListCommits(cctx, target, repo.Owner, repo.Name, q.Branch)
+		if ce, ok := s.commitExplorer(conn.Provider); ok {
+			out, err = ce.ListCommitsPage(cctx, target, repo, q)
+		} else {
+			out, err = exp.ListCommits(cctx, target, repo.Owner, repo.Name, q.Branch)
+		}
 		if err != nil {
 			return s.noteFailure(ctx, conn, err)
 		}

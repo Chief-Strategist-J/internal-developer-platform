@@ -541,6 +541,11 @@ messaging:
   stream: IDP_EVENTS
   subject: internal-developer-platform.events
   retention_hours: 168 # decision: messaging/topics/topics.yaml retention_ms
+  consumer_max_attempts: 3 # decision: messaging/policies/dlq_policy.yaml
+  consumer_initial_interval_ms: 1000 # decision: messaging/policies/dlq_policy.yaml
+  consumer_backoff_multiplier: 2.0 # decision: messaging/policies/dlq_policy.yaml
+  consumer_deadline_seconds: 30 # decision: provisional default, owner confirmation pending
+  dead_letter_subject: internal-developer-platform.events.dlq # decision: messaging/policies/dlq_policy.yaml
 
 secrets_management:
   # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
@@ -590,7 +595,19 @@ source_control_integration:
   retry_max_backoff_seconds: 5
   max_retry_after_seconds: 15
   max_response_bytes: 4194304
+  max_diff_bytes: 1048576
+  max_log_bytes: 2097152
+  max_log_archive_bytes: 8388608
+  max_log_archive_entries: 256
+  max_log_uncompressed_bytes: 16777216
+  log_download_allowed_hosts: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
   requests_per_second: 20
+  local_workspace_root: "/tmp/idp-git-workspaces"
+  max_workspace_bytes: 536870912
+  local_job_timeout_seconds: 120
+  local_log_max_bytes: 1048576
+  local_git_poll_interval_seconds: 5
+  local_git_poll_batch_size: 10
   protected_branches: "main,master"
   change_branch_prefix: "idp/change-"
   outbound_kill_switch: false # true refuses every outbound provider call while stored records stay readable (restart to apply)

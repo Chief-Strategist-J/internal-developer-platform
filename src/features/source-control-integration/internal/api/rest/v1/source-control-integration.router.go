@@ -1,16 +1,17 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION REST ROUTER (V.3 role 01, I-50, M-03)
+ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION REST ROUTER (V.3 role 01, I-50, M-03, AP-95)
 
  1. Role:
-    - Mounts operator endpoints behind RBAC (resource "source-control") + required idempotency on unsafe POST/PATCH mutations.
-    - Mounts isolated webhook endpoints behind the M-03 chain (Recover -> Trace -> Deadline -> Limits -> RateLimit -> Handler).
+    - Mounts operator endpoints behind fail-closed RBAC (resource "source-control") and fail-closed IdempotencyMiddleware on unsafe POST/PATCH routes.
+    - Mounts isolated POST /webhooks/github/v1 behind M-03 (Recover -> Trace -> Deadline -> Limits -> Bounded RateLimit -> Raw HMAC handler).
  2. Invariants:
-    - Operator routes fail closed (503 DEPENDENCY_UNAVAILABLE) if RBACMiddleware is absent.
-    - Webhook routes bypass operator RBAC and authenticate solely via raw-body HMAC signatures. Zero inline comments below this header.
+    - Operator routes fail closed (503 DEPENDENCY_UNAVAILABLE) if RBACMiddleware or IdempotencyMiddleware is absent.
+    - Webhook rate limiter bounds tracked IPs via LRU/TTL eviction. Zero inline comments below this header.
 */
 package restv1
 
 import (
+	"container/list"
 	"context"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -28,6 +30,8 @@ import (
 
 const (
 	webhookMaxHeaderBytes = 16384
+	webhookLimiterMaxKeys = 4096
+	webhookLimiterTTL     = 10 * time.Minute
 	secondsPerMinute      = 60.0
 )
 
@@ -39,8 +43,8 @@ type SourceControlRouter struct {
 }
 
 func NewSourceControlRouter(handler *SourceControlHandler, rbac *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *SourceControlRouter {
-	rpm := 120
-	if handler != nil && handler.webhookRPM > 0 {
+	rpm := 0
+	if handler != nil {
 		rpm = handler.webhookRPM
 	}
 	return &SourceControlRouter{
@@ -61,10 +65,16 @@ func (r *SourceControlRouter) guard(action authz.Action, next http.HandlerFunc) 
 }
 
 func (r *SourceControlRouter) unsafe(route string, next http.HandlerFunc) http.HandlerFunc {
+	return r.unsafeAction(route, authz.ActionWrite, next)
+}
+
+func (r *SourceControlRouter) unsafeAction(route string, action authz.Action, next http.HandlerFunc) http.HandlerFunc {
 	if r.idemp == nil {
-		return r.guard(authz.ActionWrite, next)
+		return r.guard(action, func(w http.ResponseWriter, req *http.Request) {
+			middleware.WriteProblem(w, req, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, "idempotency capability unavailable")
+		})
 	}
-	return r.guard(authz.ActionWrite, r.idemp.WrapRequired(route, next))
+	return r.guard(action, r.idemp.WrapRequired(route, next))
 }
 
 func only(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -101,10 +111,12 @@ func (r *SourceControlRouter) webhookChain(next http.HandlerFunc) http.HandlerFu
 
 func (r *SourceControlRouter) traceWebhook(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		_ = instrument.Span(req.Context(), contracts.SpanAPIPrefix+"webhook.handler", func(ctx context.Context) error {
+		if err := instrument.Span(req.Context(), contracts.SpanAPIPrefix+"webhook.handler", func(ctx context.Context) error {
 			next(w, req.WithContext(ctx))
 			return nil
-		})
+		}); err != nil {
+			instrument.Log(req.Context(), observability.LogLevelWarn, "webhook span failed", observability.Field{Key: "error", Value: err.Error()})
+		}
 	}
 }
 
@@ -160,23 +172,38 @@ func webhookClientKey(r *http.Request) string {
 }
 
 type webhookBucket struct {
+	key        string
 	tokens     float64
 	lastRefill time.Time
 }
 
 type webhookLimiter struct {
 	mu      sync.Mutex
-	buckets map[string]*webhookBucket
+	buckets map[string]*list.Element
+	lru     *list.List
 	rps     float64
 	burst   float64
 }
 
 func newWebhookLimiter(rpm int) *webhookLimiter {
-	rps := float64(max(1, rpm)) / secondsPerMinute
+	eff := max(1, rpm)
 	return &webhookLimiter{
-		buckets: make(map[string]*webhookBucket),
-		rps:     rps,
-		burst:   float64(max(1, rpm)),
+		buckets: make(map[string]*list.Element),
+		lru:     list.New(),
+		rps:     float64(eff) / secondsPerMinute,
+		burst:   float64(eff),
+	}
+}
+
+func (l *webhookLimiter) evictExpiredOrOldest(now time.Time) {
+	for l.lru.Len() > 0 {
+		back := l.lru.Back()
+		entry := back.Value.(*webhookBucket)
+		if l.lru.Len() < webhookLimiterMaxKeys && now.Sub(entry.lastRefill) < webhookLimiterTTL {
+			return
+		}
+		l.lru.Remove(back)
+		delete(l.buckets, entry.key)
 	}
 }
 
@@ -184,17 +211,20 @@ func (l *webhookLimiter) allow(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, ok := l.buckets[key]
-	if !ok {
-		l.buckets[key] = &webhookBucket{tokens: l.burst - 1, lastRefill: now}
+	if elem, ok := l.buckets[key]; ok {
+		b := elem.Value.(*webhookBucket)
+		b.tokens = min(l.burst, b.tokens+now.Sub(b.lastRefill).Seconds()*l.rps)
+		b.lastRefill = now
+		l.lru.MoveToFront(elem)
+		if b.tokens < 1 {
+			return false
+		}
+		b.tokens--
 		return true
 	}
-	b.tokens = min(l.burst, b.tokens+now.Sub(b.lastRefill).Seconds()*l.rps)
-	b.lastRefill = now
-	if b.tokens < 1 {
-		return false
-	}
-	b.tokens--
+	l.evictExpiredOrOldest(now)
+	elem := l.lru.PushFront(&webhookBucket{key: key, tokens: l.burst - 1, lastRefill: now})
+	l.buckets[key] = elem
 	return true
 }
 
@@ -203,13 +233,15 @@ func (r *SourceControlRouter) KernelRoutes() []kernel.Route {
 	routes = append(routes, r.connectionRoutes()...)
 	routes = append(routes, r.repositoryRoutes()...)
 	routes = append(routes, r.explorerAndCIRoutes()...)
+	routes = append(routes, r.commitExplorerRoutes()...)
+	routes = append(routes, r.workflowRoutes()...)
+	routes = append(routes, r.localGitAndDLQRoutes()...)
 	return routes
 }
 
 func (r *SourceControlRouter) webhookAndMetaRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlGitHubWebhook, Handler: r.webhookChain(only(http.MethodPost, r.handler.HandleGitHubWebhook))},
-		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlWebhook, Handler: r.webhookChain(only(http.MethodPost, r.handler.HandleProviderWebhook))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlProviders, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleProviders))},
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlDetect, Handler: r.guard(authz.ActionRead, only(http.MethodPost, r.handler.HandleDetect))},
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlOAuthExchange, Handler: r.unsafe(constants.EndpointSourceControlOAuthExchange, only(http.MethodPost, r.handler.HandleOAuthExchange))},
@@ -248,6 +280,48 @@ func (r *SourceControlRouter) explorerAndCIRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlBindings, Handler: either(http.MethodGet, http.MethodPost, r.guard(authz.ActionRead, r.handler.HandleListBindings), r.unsafe(constants.EndpointSourceControlBindings, r.handler.HandleCreateBinding))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlBindingRuns, Handler: either(http.MethodGet, http.MethodPost, r.guard(authz.ActionRead, r.handler.HandleListRuns), r.unsafe(constants.EndpointSourceControlBindingRuns, r.handler.HandleTriggerRun))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRun, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetRun))},
+	}
+}
+
+func (r *SourceControlRouter) commitExplorerRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommit, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetCommit))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommitFiles, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListCommitFiles))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommitDiff, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetCommitDiff))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommitWorkflows, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListCommitWorkflowRuns))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommitPRs, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListCommitPullRequests))},
+	}
+}
+
+func (r *SourceControlRouter) workflowRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflows, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListWorkflows))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflowRuns, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListWorkflowRuns))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflowRun, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetWorkflowRun))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflowRunJobs, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListWorkflowRunJobs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflowRunLogs, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetWorkflowRunLogs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoWorkflowRunArtifacts, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListWorkflowRunArtifacts))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowDispatch, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowDispatch, authz.ActionExecute, only(http.MethodPost, r.handler.HandleDispatchWorkflow))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunRerun, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunRerun, authz.ActionExecute, only(http.MethodPost, r.handler.HandleRerunWorkflow))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunRerunFail, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunRerunFail, authz.ActionExecute, only(http.MethodPost, r.handler.HandleRerunFailedJobs))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunCancel, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunCancel, authz.ActionExecute, only(http.MethodPost, r.handler.HandleCancelWorkflowRun))},
+	}
+}
+
+func (r *SourceControlRouter) localGitAndDLQRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalClone, Handler: r.unsafeAction(constants.EndpointSourceControlLocalClone, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalClone))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalFetch, Handler: r.unsafeAction(constants.EndpointSourceControlLocalFetch, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalFetch))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalCheckout, Handler: r.unsafeAction(constants.EndpointSourceControlLocalCheckout, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalCheckout))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalPull, Handler: r.unsafeAction(constants.EndpointSourceControlLocalPull, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalPull))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalCommit, Handler: r.unsafeAction(constants.EndpointSourceControlLocalCommit, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalCommit))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalPush, Handler: r.unsafeAction(constants.EndpointSourceControlLocalPush, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalPush))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlLocalCompare, Handler: r.unsafeAction(constants.EndpointSourceControlLocalCompare, authz.ActionExecute, only(http.MethodPost, r.handler.HandleLocalCompare))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlLocalStatus, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleLocalStatus))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlLocalJobs, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleLocalJobs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlLocalJob, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleLocalJobDetail))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlWebhookDLQ, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListWebhookDLQ))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlWebhookReplay, Handler: r.unsafeAction(constants.EndpointSourceControlWebhookReplay, authz.ActionWrite, only(http.MethodPost, r.handler.HandleReplayWebhookDLQ))},
 	}
 }
 

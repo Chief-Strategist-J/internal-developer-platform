@@ -60,8 +60,9 @@ func (s *SourceControlService) RelayPending(ctx context.Context, limit int) (int
 func (s *SourceControlService) Providers() []contracts.ProviderSpec {
 	out := make([]contracts.ProviderSpec, 0, len(s.cfg.Providers))
 	for _, kind := range s.cfg.ProviderTypes() {
-		spec, _ := s.cfg.Provider(kind)
-		out = append(out, spec)
+		if spec, ok := s.cfg.Provider(kind); ok {
+			out = append(out, spec)
+		}
 	}
 	return out
 }
@@ -69,8 +70,9 @@ func (s *SourceControlService) Providers() []contracts.ProviderSpec {
 func (s *SourceControlService) CISystems() []contracts.CISpec {
 	out := make([]contracts.CISpec, 0, len(s.cfg.CISystems))
 	for _, id := range s.cfg.CISystemIDs() {
-		spec, _ := s.cfg.CI(id)
-		out = append(out, spec)
+		if spec, ok := s.cfg.CI(id); ok {
+			out = append(out, spec)
+		}
 	}
 	return out
 }

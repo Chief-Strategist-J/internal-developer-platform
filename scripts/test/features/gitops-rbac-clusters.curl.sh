@@ -155,15 +155,14 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[CURL TEST 43] POST /api/v1/webhooks/gitops -> Ingest GitOps Webhook"
 echo "--------------------------------------------------------------------------------"
+GITOPS_WH_BODY='{"repositoryUrl":"https://github.com/org/orders-repo.git","branch":"main","commitSha":"deadbeef1234"}'
+GITOPS_WH_SIG=$(printf '%s' "${GITOPS_WH_BODY}" | openssl dgst -sha256 -hmac "${GITOPS_WEBHOOK_SECRET}" | awk '{print $NF}')
 GITOPS_WH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/webhooks/gitops" \
   -H "Content-Type: application/json" \
+  -H "X-Hub-Signature-256: sha256=${GITOPS_WH_SIG}" \
   -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
   -H "X-Tenant-Id: ${GITOPS_TENANT_ID}" \
-  -d "{
-    \"repositoryUrl\": \"https://github.com/org/orders-repo.git\",
-    \"branch\": \"main\",
-    \"commitSha\": \"deadbeef1234\"
-  }")
+  -d "${GITOPS_WH_BODY}")
 
 echo "${GITOPS_WH_RESP}"
 if echo "${GITOPS_WH_RESP}" | grep -q "200 OK" && echo "${GITOPS_WH_RESP}" | grep -q "\"accepted\":true"; then

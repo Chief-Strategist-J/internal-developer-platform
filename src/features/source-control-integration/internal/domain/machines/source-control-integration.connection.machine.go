@@ -87,3 +87,30 @@ func RunPath(from, to string) []string {
 	}
 	return []string{to}
 }
+
+var workspaceTable = Table{
+	contracts.WorkspaceReady:   {contracts.WorkspaceLocked, contracts.WorkspaceFailed, contracts.WorkspaceCleaned},
+	contracts.WorkspaceLocked:  {contracts.WorkspaceReady, contracts.WorkspaceFailed, contracts.WorkspaceCleaned},
+	contracts.WorkspaceFailed:  {contracts.WorkspaceReady, contracts.WorkspaceLocked, contracts.WorkspaceCleaned},
+	contracts.WorkspaceCleaned: {},
+}
+
+var jobTable = Table{
+	contracts.JobQueued:    {contracts.JobRunning, contracts.JobCancelled},
+	contracts.JobRunning:   {contracts.JobSucceeded, contracts.JobFailed, contracts.JobCancelled},
+	contracts.JobSucceeded: {},
+	contracts.JobFailed:    {},
+	contracts.JobCancelled: {},
+}
+
+func TransitionWorkspace(from, to string) (string, error) {
+	return workspaceTable.Move(from, to)
+}
+
+func TransitionJob(from, to string) (string, error) {
+	return jobTable.Move(from, to)
+}
+
+func JobTerminal(state string) bool {
+	return jobTable.Terminal(state)
+}

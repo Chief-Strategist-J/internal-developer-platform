@@ -35,3 +35,9 @@ type AuditEventStorePort interface {
 type UnitOfWork interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
+
+type InboxPort interface {
+	RunTenant(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error
+	MarkProcessed(ctx context.Context, tx *sql.Tx, ev contracts.InboundEvent) (bool, error)
+	PruneProcessed(ctx context.Context, retention contracts.Retention) (int64, error)
+}

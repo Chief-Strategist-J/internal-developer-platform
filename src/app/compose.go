@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -166,7 +167,7 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 }
 
 func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
-	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW})
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW, Events: auditEvents(mw.broker, cfg.Messaging)})
 	var err error
 	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
 		DB: db, KMS: devKMS(cfg), Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
@@ -207,6 +208,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 	out.GitOpsModule = gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		TaskLeasePort: bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
+		Publisher:     gitopsEvents(mw.broker),
 	})
 	out.WorkloadModule = kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
@@ -360,12 +362,51 @@ func WorkerReadyFilePath() string {
 	return filepath.Join(os.TempDir(), workerReadyFileName)
 }
 
+func RunLocalGitWorkers(ctx context.Context, s *PlatformServices) error {
+	workers := sourceControlWorkerLifecycles(s)
+	if len(workers) == 0 {
+		return fmt.Errorf("no source-control worker lifecycles registered")
+	}
+	started := make([]kernel.Lifecycle, 0, len(workers))
+	for _, w := range workers {
+		if err := w.Start(ctx); err != nil {
+			stopWorkerLifecycles(started)
+			return err
+		}
+		started = append(started, w)
+	}
+	clearReady, err := markNamedWorkerReady("local-git-worker.ready")
+	if err != nil {
+		stopWorkerLifecycles(started)
+		return err
+	}
+	<-ctx.Done()
+	clearReady()
+	stopWorkerLifecycles(started)
+	return nil
+}
+
+func sourceControlWorkerLifecycles(s *PlatformServices) []kernel.Lifecycle {
+	if s == nil || s.SourceControlModule == nil {
+		return nil
+	}
+	return s.SourceControlModule.Lifecycles()
+}
+
 func markWorkersReady() (func(), error) {
-	path := WorkerReadyFilePath()
+	return markNamedWorkerReady(workerReadyFileName)
+}
+
+func markNamedWorkerReady(fileName string) (func(), error) {
+	path := filepath.Join(os.TempDir(), fileName)
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		return nil, fmt.Errorf("write worker readiness file: %w", err)
 	}
-	return func() { _ = os.Remove(path) }, nil
+	return func() {
+		if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			slog.Default().Warn("failed to remove worker readiness file", "path", path, "error", rmErr)
+		}
+	}, nil
 }
 
 func orchestrationWorkerLifecycles(s *PlatformServices) []kernel.Lifecycle {
@@ -388,8 +429,11 @@ func orchestrationWorkerLifecycles(s *PlatformServices) []kernel.Lifecycle {
 
 func stopWorkerLifecycles(lifecycles []kernel.Lifecycle) {
 	for _, w := range lifecycles {
-		if w != nil {
-			_ = w.Stop(context.Background())
+		if w == nil {
+			continue
+		}
+		if err := w.Stop(context.Background()); err != nil {
+			slog.Default().Warn("failed to stop worker lifecycle", "lifecycle", w.Name(), "error", err)
 		}
 	}
 }

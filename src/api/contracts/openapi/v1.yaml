@@ -9332,41 +9332,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-  /api/v1/webhooks/source-control/{provider}/{connectionId}:
-    post:
-      operationId: receiveProviderWebhook
-      summary: Receive provider webhook
-      description: Provider-scoped webhook ingestion verifying signature over raw bytes before parsing and persisting to webhook_inbox.
-      parameters:
-        - name: provider
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: connectionId
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GitHubWebhookPayload'
-      responses:
-        '202':
-          description: Accepted webhook envelope
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GenericEnvelope'
-        '401':
-          description: Webhook unauthorized
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/source-control/providers:
     get:
       operationId: listSourceControlProviders
@@ -9469,7 +9434,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '422':
-          description: Credential rejected or unresolved
+          description: Secret unresolved or rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream provider unavailable or credential rejected
           content:
             application/problem+json:
               schema:
@@ -9899,11 +9870,46 @@ paths:
     get:
       operationId: listRepositoryCommits
       summary: List repository commits
-      description: Lists commits on a branch of a registered GitHub repository.
+      description: Lists commits on a branch of a registered GitHub repository with optional author, path, and time filters.
       parameters:
         - name: id
           in: path
           required: true
+          schema:
+            type: string
+        - name: branch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: author
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
           schema:
             type: string
       responses:
@@ -9913,6 +9919,223 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}:
+    get:
+      operationId: getCommit
+      summary: Get commit details
+      description: Returns commit metadata, stats, parents, and changed files for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit detail envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/files:
+    get:
+      operationId: listCommitFiles
+      summary: List commit files
+      description: Lists changed files for a commit SHA with signed cursor pagination.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit files envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/diff:
+    get:
+      operationId: getCommitDiff
+      summary: Get commit unified diff
+      description: Returns bounded unified diff text for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit diff envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/workflows:
+    get:
+      operationId: listCommitWorkflowRuns
+      summary: List workflow runs for commit
+      description: Lists GitHub Actions workflow runs for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit workflow runs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/pull-requests:
+    get:
+      operationId: listCommitPullRequests
+      summary: List pull requests for commit
+      description: Lists pull requests associated with a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit pull requests envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
           content:
@@ -10063,6 +10286,856 @@ paths:
       responses:
         '200':
           description: CI run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflows:
+    get:
+      operationId: listWorkflows
+      summary: List repository workflows
+      description: Lists GitHub Actions workflow definitions for a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflows list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflows/{workflowId}/dispatch:
+    post:
+      operationId: dispatchRepositoryWorkflow
+      summary: Dispatch repository workflow
+      description: Validates workflow state and typed workflow_dispatch YAML inputs and dispatches a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: workflowId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchWorkflowRequest'
+      responses:
+        '202':
+          description: Workflow dispatch accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs:
+    get:
+      operationId: listWorkflowRuns
+      summary: List repository workflow runs
+      description: Lists GitHub Actions workflow runs for a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: workflowId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: branch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sha
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow runs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}:
+    get:
+      operationId: getWorkflowRun
+      summary: Get workflow run
+      description: Returns details for a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/jobs:
+    get:
+      operationId: listWorkflowRunJobs
+      summary: List workflow run jobs
+      description: Lists jobs and typed steps for a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run jobs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/logs:
+    get:
+      operationId: getWorkflowRunLogs
+      summary: Get workflow run or job logs
+      description: Retrieves bounded, secret-scrubbed workflow run archive logs or single-job logs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: jobId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Scrubbed workflow logs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/artifacts:
+    get:
+      operationId: listWorkflowRunArtifacts
+      summary: List workflow run artifacts
+      description: Lists workflow run artifacts without exposing raw download or SAS URLs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run artifacts envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun:
+    post:
+      operationId: rerunRepositoryWorkflowRun
+      summary: Rerun workflow run
+      description: Idempotently requests a rerun of a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Workflow rerun accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun-failed:
+    post:
+      operationId: rerunFailedRepositoryWorkflowJobs
+      summary: Rerun failed workflow jobs
+      description: Idempotently requests a rerun of failed jobs in a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Rerun failed jobs accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/cancel:
+    post:
+      operationId: cancelRepositoryWorkflowRun
+      summary: Cancel workflow run
+      description: Idempotently requests cancellation of a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Workflow cancel accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/clone:
+    post:
+      operationId: enqueueLocalGitClone
+      summary: Enqueue local git clone
+      description: Enqueues an isolated go-git/v5 clone job for the repository workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/fetch:
+    post:
+      operationId: enqueueLocalGitFetch
+      summary: Enqueue local git fetch
+      description: Enqueues an isolated go-git/v5 fetch job for the repository workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/checkout:
+    post:
+      operationId: enqueueLocalGitCheckout
+      summary: Enqueue local git checkout
+      description: Enqueues a local branch checkout job in the isolated workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/pull:
+    post:
+      operationId: enqueueLocalGitPull
+      summary: Enqueue local git pull
+      description: Enqueues a local pull job for the current workspace branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/commit:
+    post:
+      operationId: enqueueLocalGitCommit
+      summary: Enqueue local git commit
+      description: Validates path containment and branch protection and enqueues a local commit job.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Protected branch or rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/push:
+    post:
+      operationId: enqueueLocalGitPush
+      summary: Enqueue local git push
+      description: Enqueues a non-force push job for an unprotected branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Protected branch or rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/compare:
+    post:
+      operationId: enqueueLocalGitCompare
+      summary: Enqueue local git compare
+      description: Enqueues a local unified patch comparison between two branches in the workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/status:
+    get:
+      operationId: getLocalGitStatus
+      summary: Get local workspace status
+      description: Returns current branch, HEAD SHA, and dirty worktree paths for the user's isolated workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workspace status envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/jobs:
+    get:
+      operationId: listLocalGitJobs
+      summary: List local git jobs
+      description: Lists cursor-paginated local Git execution jobs for the repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Execution jobs list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/local/jobs/{jobId}:
+    get:
+      operationId: getLocalGitJob
+      summary: Get local git job detail and logs
+      description: Returns local Git execution job metadata, result, and secret-scrubbed execution_logs.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job detail and logs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/webhooks/dead-letter:
+    get:
+      operationId: listWebhookDeadLetters
+      summary: List dead-lettered webhooks
+      description: Lists cursor-paginated webhook_inbox entries that exhausted retry attempts.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dead-letter queue list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/webhooks/dead-letter/{id}/replay:
+    post:
+      operationId: replayWebhookDeadLetter
+      summary: Replay dead-lettered webhook
+      description: Resets a dead-lettered webhook_inbox entry for asynchronous re-processing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Dead-letter webhook re-queued
           content:
             application/json:
               schema:
@@ -12571,3 +13644,138 @@ components:
           type: string
         commitSha:
           type: string
+    DispatchWorkflowRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ref
+      properties:
+        ref:
+          type: string
+        inputs:
+          type: object
+          additionalProperties:
+            type: string
+    WorkflowSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - workflowId
+        - name
+        - path
+        - state
+      properties:
+        workflowId:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        state:
+          type: string
+        htmlUrl:
+          type: string
+    WorkflowRunSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - runId
+        - workflowId
+        - status
+        - headSha
+        - runNumber
+        - runAttempt
+      properties:
+        runId:
+          type: string
+        workflowId:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        conclusion:
+          type: string
+        event:
+          type: string
+        headBranch:
+          type: string
+        headSha:
+          type: string
+        runNumber:
+          type: string
+        runAttempt:
+          type: integer
+        actor:
+          type: string
+        htmlUrl:
+          type: string
+    WorkflowArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - artifactId
+        - name
+        - sizeInBytes
+        - expired
+      properties:
+        artifactId:
+          type: string
+        name:
+          type: string
+        sizeInBytes:
+          type: string
+        expired:
+          type: boolean
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+    LocalGitFileWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - content
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+    LocalGitActionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        branch:
+          type: string
+        baseBranch:
+          type: string
+        headBranch:
+          type: string
+        createBranch:
+          type: boolean
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalGitFileWrite'
+        message:
+          type: string
+    ActionOutcome:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - operationId
+      properties:
+        status:
+          type: string
+        operationId:
+          type: string
+        workflowId:
+          type: string
+        runId:
+          type: string
+        ref:
+          type: string
+        replayed:
+          type: boolean

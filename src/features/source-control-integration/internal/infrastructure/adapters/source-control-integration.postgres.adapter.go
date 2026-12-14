@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/lib/pq"
 
@@ -22,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
@@ -29,6 +31,13 @@ const (
 	pgTenantRole      = "svc_source_control_integration"
 	pgRelayRole       = "svc_source_control_integration_relay"
 	pgCodeUnique      = "23505"
+	pgCodeFK          = "23503"
+	pgCodeCheck       = "23514"
+	pgCodeNotNull     = "23502"
+	pgCodeExclusion   = "23P01"
+	pgCodeSerial      = "40001"
+	pgCodeDeadlock    = "40P01"
+	pgCodePrivilege   = "42501"
 	pgCodeTrigger     = "P0001"
 	pgDefaultListSize = 100
 )
@@ -48,12 +57,6 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 		if err != nil {
 			return pgOriginate(fmt.Errorf("begin source control unit of work: %w", err))
 		}
-		if scope.TenantID != "" {
-			if _, refErr := tx.ExecContext(ctx, queries.FlowEnsureTenantRef, scope.TenantID); refErr != nil {
-				_ = tx.Rollback()
-				return pgOriginate(refErr)
-			}
-		}
 		if err = fn(context.WithValue(ctx, pgTxKey{}, tx)); err != nil {
 			if rbErr := tx.Rollback(); rbErr != nil {
 				err = errors.Join(err, rbErr)
@@ -61,6 +64,13 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 			return pgOriginate(err)
 		}
 		return pgOriginate(tx.Commit())
+	})
+}
+
+func (a *PostgresAdapter) EnsureTenantRef(ctx context.Context, tenantID string) error {
+	return a.RunTenant(ctx, tenantID, func(ctx context.Context) error {
+		_, err := pgExec(ctx, "db.insert tenant_ref", queries.FlowEnsureTenantRef, tenantID)
+		return err
 	})
 }
 
@@ -91,10 +101,38 @@ func pgMapError(err error) error {
 	if !errors.As(err, &pqErr) {
 		return err
 	}
+	if mapped := pgMapConstraint(pqErr); mapped != nil {
+		return mapped
+	}
+	return pgMapSQLState(pqErr, err)
+}
+
+func pgMapConstraint(pqErr *pq.Error) error {
+	switch pqErr.Constraint {
+	case "connections_tenant_fk", "repositories_connection_fk", "ci_bindings_repo_fk", "ci_runs_binding_fk", "ci_runs_repo_fk", "operation_ledger_tenant_fk", "external_id_map_tenant_fk", "webhook_inbox_tenant_fk", "local_workspaces_repo_fk", "execution_jobs_ws_fk", "execution_jobs_repo_fk", "execution_logs_job_fk":
+		return fmt.Errorf("%w: %s", contracts.ErrNotFound, pqErr.Constraint)
+	case "connections_public_id_uk", "connections_tenant_name_uk", "repositories_public_id_uk", "repositories_active_fullname_uk", "ci_bindings_public_id_uk", "ci_bindings_natural_uk", "ci_runs_public_id_uk", "ci_runs_key_uk", "operation_ledger_key_uk", "external_id_map_key_uk", "external_id_map_owner_uk", "webhook_inbox_delivery_uk", "local_workspaces_public_id_uk", "local_workspaces_owner_repo_uk", "execution_jobs_public_id_uk", "execution_jobs_idemp_uk", "execution_logs_public_id_uk", "execution_logs_job_seq_uk":
+		return fmt.Errorf("%w: %s", contracts.ErrDuplicate, pqErr.Constraint)
+	}
+	return nil
+}
+
+func pgMapSQLState(pqErr *pq.Error, err error) error {
 	switch string(pqErr.Code) {
 	case pgCodeUnique:
 		return fmt.Errorf("%w: %w", contracts.ErrDuplicate, err)
+	case pgCodeFK:
+		return fmt.Errorf("%w: %w", contracts.ErrNotFound, err)
+	case pgCodeCheck, pgCodeNotNull:
+		return fmt.Errorf("%w: %w", contracts.ErrInvalid, err)
+	case pgCodeExclusion, pgCodeSerial, pgCodeDeadlock:
+		return fmt.Errorf("%w: %w", contracts.ErrVersionConflict, err)
+	case pgCodePrivilege:
+		return kernel.NewPortError(kernel.PortErrorRejected, "database privilege denied", err)
 	case pgCodeTrigger:
+		if strings.Contains(pqErr.Message, "optimistic version") {
+			return fmt.Errorf("%w: %w", contracts.ErrVersionConflict, err)
+		}
 		return fmt.Errorf("%w: %w", contracts.ErrIllegalTransition, err)
 	}
 	return err
@@ -113,8 +151,9 @@ func pgExec(ctx context.Context, name, query string, args ...any) (int64, error)
 		if execErr != nil {
 			return pgOriginate(pgMapError(execErr))
 		}
-		affected, _ = res.RowsAffected()
-		return nil
+		var rErr error
+		affected, rErr = res.RowsAffected()
+		return pgOriginate(rErr)
 	})
 	return affected, err
 }
@@ -179,7 +218,7 @@ func pgMarshalMap(v map[string]string) (string, error) {
 }
 
 func pgMarshalStrings(v []string) (string, error) {
-	raw, err := json.Marshal(v)
+	raw, err := json.Marshal(append([]string{}, v...))
 	return string(raw), err
 }
 

@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL REST V1 INTEGRATION TESTS (AP-95, H-31, I-50)
 
  1. Role:
-    - Exercises RBAC fail-closed (503), Idempotency-Key enforcement, If-Match (428/412), strict JSON unknown field rejection, Phase 1-2 GitHub explorer REST flow, and H-31 vendor 401 -> 503 mapping.
+    - Exercises RBAC fail-closed (503), Idempotency-Key enforcement, If-Match (428/412), strict JSON unknown field rejection, GitHub explorer REST flow, and H-31 vendor 401 -> 503 mapping.
  2. Invariants:
     - Uses MemoryAdapter + httptest GitHub server + fake Authorizer; never calls external hosts. Zero inline comments below this header.
 */
@@ -103,10 +103,15 @@ func TestREST_FailClosedWithoutRBACAndGuards(t *testing.T) {
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), nil, nil).RegisterRoutes(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, constants.EndpointSourceControlConnections, nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when RBAC nil, got %d", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("expected 503 application/problem+json when RBAC nil, got %d ct=%s", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	f := newRESTFixture(t, false)
+	noIdempMux := http.NewServeMux()
+	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(service.NewSourceControlService(service.Deps{Repo: adapters.NewMemoryAdapter(), Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: newMemSecretStore(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg}), cfg), middleware.NewRBACMiddleware(allowAllAuthz{tenantID: "tenant-a"}), nil).RegisterRoutes(noIdempMux)
+	if r := doAuthJSON(noIdempMux, http.MethodPost, constants.EndpointSourceControlConnections, "k-noidemp", "", map[string]string{"name": "x"}); r.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when idempotency middleware nil, got %d", r.Code)
+	}
 	if r := doAuthJSON(f.mux, http.MethodPost, constants.EndpointSourceControlConnections, "", "", map[string]string{"name": "x"}); r.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on missing Idempotency-Key, got %d", r.Code)
 	}
@@ -115,7 +120,7 @@ func TestREST_FailClosedWithoutRBACAndGuards(t *testing.T) {
 	}
 }
 
-func TestREST_Phase1And2GitHubFlowAndOptimisticLocking(t *testing.T) {
+func TestREST_GitHubFlowAndOptimisticLocking(t *testing.T) {
 	f := newRESTFixture(t, false)
 	reg := doAuthJSON(f.mux, http.MethodPost, constants.EndpointSourceControlConnections, "k-reg-1", "", map[string]any{
 		"provider": "github", "name": "corp-gh", "baseUrl": f.baseURL, "authScheme": "token", "credentialRefs": map[string]string{"token": "sec_gh-tok"},
@@ -161,6 +166,13 @@ func TestREST_Phase1And2GitHubFlowAndOptimisticLocking(t *testing.T) {
 		if r := doAuthJSON(f.mux, http.MethodGet, path, "", "", nil); r.Code != http.StatusOK {
 			t.Fatalf("GET %s failed: %d body=%s", path, r.Code, r.Body.String())
 		}
+	}
+	if r := doAuthJSON(f.mux, http.MethodGet, "/api/v1/source-control/connections/"+connID+"/orgs?unknownFilter=1", "", "", nil); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on undeclared query param, got %d", r.Code)
+	}
+	orgsPage := doAuthJSON(f.mux, http.MethodGet, "/api/v1/source-control/connections/"+connID+"/orgs?limit=1", "", "", nil)
+	if orgsPage.Code != http.StatusOK || !bytes.Contains(orgsPage.Body.Bytes(), []byte(`"apiVersion"`)) {
+		t.Fatalf("expected 200 orgs with apiVersion meta, got %d body=%s", orgsPage.Code, orgsPage.Body.String())
 	}
 	oauthRec := doAuthJSON(f.mux, http.MethodPost, constants.EndpointSourceControlOAuthExchange, "k-oauth-1", "", map[string]string{
 		"code": "code-123", "baseUrl": f.baseURL, "secretName": "user-oauth",

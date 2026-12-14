@@ -1,4 +1,4 @@
-# ADR 0003: GitHub Source Control Integration (Phase 1–2)
+# ADR 0003: GitHub Source Control Integration (Phase 1–4)
 
 - **Date:** 2026-12-14
 - **Status:** ACCEPTED
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Architectural Decisions (`A-01..A-13`)
+## 1. Architectural Decisions (`A-01..A-17`)
 
 | ID | Decision | Rationale & Enforcement |
 |---|---|---|
@@ -19,12 +19,16 @@
 | **A-05** | **Protected Branches Are PR-Only; Zero Force Push** | `ChooseMode` enforces `pull-request` mode for any protected or default branch. Stale base conflicts fail with `SCI_STALE_BASE`; force push does not exist as an operation. |
 | **A-06** | **Idempotent Operation Ledger (`H-80`)** | Every mutating vendor write reserves a row in `source_control_integration.operation_ledger` keyed by `(tenant_id, op_key)` with `<parent>:v:<integration>:<ordinal>` and SHA-256 `params_digest` before calling GitHub. Unknown outcomes resolve by lookup before retry. |
 | **A-07** | **Adapter-Only Bounded Retries (`H-40`)** | Services never retry. The HTTP adapter retries only `429` (honouring bounded `Retry-After`) and idempotent `GET`/`PUT`/`DELETE`/`HEAD` `5xx` or transport failures within a 3-attempt budget (`10%` retry budget ratio). |
-| **A-08** | **Vendor 401/403 Mapping (`H-31`) & Connection Degradation** | During connection registration/verify, vendor `401`/`403` fails as `422 SCI_CREDENTIAL_REJECTED` without storing. On active connections, vendor `401`/`403` degrades the connection (`ACTIVE -> DEGRADED`) once and maps to `503 DEPENDENCY_UNAVAILABLE` at REST ingress so operator credentials are never conflated with caller RBAC auth. |
-| **A-09** | **Tenant-Isolated PostgreSQL Persistence (`DC-17`, `DC-18`, `DC-72`)** | Dedicated schema `source_control_integration` with `tenant_ref`, composite `PRIMARY KEY (tenant_id, id)` (`UUIDv7`), opaque prefixed `public_id` (`scn_`, `scr_`, `scb_`, `scx_`), `ON DELETE RESTRICT` FKs, partial unique indexes `WHERE deleted_at IS NULL`, immutability/state-machine triggers, and `ENABLE` + `FORCE ROW LEVEL SECURITY` for `svc_source_control_integration` and `svc_source_control_integration_relay`. |
-| **A-10** | **Isolated Webhook Chain (`M-03`)** | Dedicated `/webhooks/github/v1` and `/api/v1/webhooks/source-control/{provider}/{connectionId}` routes bypass user RBAC and execute: `Recover -> Trace -> Deadline -> Limits -> RateLimit -> Constant-time HMAC-SHA256 over raw bytes (dual-secret overlap) BEFORE JSON parse -> Timestamp tolerance check -> Tenant lookup via external_id_map -> Insert webhook_inbox -> Audit -> 202/200`. |
+| **A-08** | **Vendor 401/403 Mapping (`H-31`) & Connection Degradation** | Vendor `401`/`403` NEVER masquerades as caller `401`/`403`; REST ingress maps `ErrCredentialRejected` to `503 DEPENDENCY_UNAVAILABLE` (`H-31`). On active connections, vendor `401`/`403` also degrades the connection (`ACTIVE -> DEGRADED`) once. |
+| **A-09** | **Tenant-Isolated PostgreSQL Persistence (`DC-17`, `DC-18`, `DC-72`)** | Dedicated schema `source_control_integration` with `tenant_ref`, composite `PRIMARY KEY (tenant_id, id)` (`UUIDv7`), opaque prefixed `public_id` (`scn_`, `scr_`, `scb_`, `scx_`), `ON DELETE RESTRICT` FKs, partial unique indexes `WHERE deleted_at IS NULL`, `BIGINT` versions, `SET search_path = pg_catalog, pg_temp` immutability/state-machine triggers, and `ENABLE` + `FORCE ROW LEVEL SECURITY` (`NULLIF(current_setting('app.current_tenant_id', false), '')`). |
+| **A-10** | **Isolated Webhook Chain (`M-03`)** | Dedicated `/webhooks/github/v1` route bypasses user RBAC and executes: `Recover -> Trace -> Deadline -> Limits -> Bounded RateLimit -> Constant-time HMAC-SHA256 over raw bytes (dual-secret overlap) BEFORE JSON parse -> Fail-closed signed Timestamp tolerance check -> Tenant lookup via external_id_map -> Insert webhook_inbox -> Access audit -> 202/200`. CI state updates and change notifications run asynchronously in `WebhookInboxLifecycle` with fetch-before-process (`I-53`). |
 | **A-11** | **Transactional Outbox & Exclusive Lifecycles (`OB-50`, `G-11`)** | Every state mutation writes to `source_control_outbox` in the same DB transaction. Three lifecycles (`outbox-relay`, `webhook-inbox`, `reconciliation`) launch exclusively via `instrument.Launch` under `db.NewExclusive` advisory locks. |
 | **A-12** | **Closed OpenAPI 3.1 & Problem Details Catalog Parity** | Routes require `RBACMiddleware` (`ResourceSourceControl`), `IdempotencyMiddleware` on unsafe `POST`/`PATCH`, `If-Match` (`428`/`412`) on versioned writes, signed cursor pagination, `DecodeStrictJSON`, and bare `application/problem+json` errors matching `contracts/problems/problem-types.yaml`. |
 | **A-13** | **Phase 1–2 GitHub Explorer & Sync Operations** | Exposes GitHub App/OAuth onboarding, org/installation discovery, remote repository listing & metadata sync, branch listing/details, commit listing, base...head comparison, and branch protection inspection without breaking existing `GitProvider` consumers. |
+| **A-14** | **Phase 3–4 Commit & CI/CD Explorer + Actions (`5.D`, `5.E`, `5.F`)** | Read-through Commit Explorer (`commits/{sha}`, `files`, `diff`, `workflows`, `pull-requests`) and CI/CD Explorer (`workflows`, `workflow-runs`, `jobs`, `logs`, `artifacts`) plus `action: execute` CI/CD actions (`dispatch`, `rerun`, `rerun-failed`, `cancel`) with 64-bit IDs serialized as JSON `string` (`I-142`, `AP-05`). |
+| **A-15** | **Redirect Credential Stripping & Zip-Bomb Guards (`I-146`, `I-147`)** | Log downloads capture GitHub `302 Location` via `http.ErrUseLastResponse`, validate the target against explicit CDN/blob allowlists and `dialControl` SSRF rules, fetch without `Authorization`/`Cookie`/API-key headers, enforce zip entry/ratio/uncompressed byte bounds, and scrub secret patterns before response. |
+| **A-16** | **Typed `workflow_dispatch` YAML Validation (`AP-06`, `DC-100`)** | Dispatch validates workflow `active` state, `on.workflow_dispatch` trigger presence, unknown/required inputs, and `choice`/`boolean`/`number` syntax via typed `yaml.Node` decoding (`gopkg.in/yaml.v3`) before invoking GitHub. |
+| **A-17** | **Action Ledger & Unknown-Outcome Confirmation (`H-80`, `AP-43`)** | Every `5.F` `POST` reserves `operation_ledger` before the GitHub call, maps pre-effect errors to `failed`, escalates `ErrOutcomeUnknown` to `pending_confirmation` (`202`), correlates `ci_runs` via `external_id_map`, and appends audit events in `source_control_outbox`. |
 
 ---
 
@@ -59,21 +63,33 @@ All `source_control_integration` tunables in `config/default.yaml` and `integrat
 | `max_retry_after_seconds` | `15` | `M-56` | Caps honoured `Retry-After` sleep so worker/handler slots are never pinned indefinitely. |
 | `retry.budget_ratio` | `0.10` | `M-58` | 10% retry budget ratio across outbound GitHub calls. |
 | `max_response_bytes` | `4194304` | `M-76` | 4 MiB response cap (`I-147`) preventing memory exhaustion on large diffs/lists. |
+| `max_diff_bytes` | `1048576` | `M-76` | 1 MiB commit diff ceiling (`I-147`) bounding raw patch payload reads. |
+| `max_log_bytes` | `2097152` | `M-76` | 2 MiB single-job or single-entry log ceiling (`I-147`) before secret scrubbing. |
+| `max_log_archive_bytes` | `8388608` | `M-76` | 8 MiB compressed workflow-run log zip download cap (`I-147`). |
+| `max_log_archive_entries` | `256` | `M-76` | Caps zip entries extracted from workflow log archives (`I-147` zip-bomb guard). |
+| `max_log_uncompressed_bytes` | `16777216` | `M-76` | 16 MiB total uncompressed log extraction ceiling across zip entries (`I-147`). |
+| `log_download_allowed_hosts` | `pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net` | `M-76` | Explicit CDN/Azure Blob host allowlist for unauthenticated `302` workflow log downloads (`I-146`). |
 | `requests_per_second` | `20` | `M-76` | Protects GitHub secondary rate limits (`5000 req/hr` installation ceiling). |
 | `slo.success` | `0.999` | `M-10` | Outbound GitHub and webhook ingestion availability target. |
 | `slo.latency` | `1500ms` | `M-29` | p95 GitHub explorer / connection verification target latency. |
 | `protected_branches` | `main,master` | `M-10` | Baseline protected branch names enforced even before repo-level overrides. |
 | `change_branch_prefix` | `idp/change-` | `M-10` | Deterministic non-protected branch prefix for PR-only deploys. |
+| `local_workspace_root` | `/tmp/idp-git-workspaces` | `M-76` | Ephemeral workspace base path on the dedicated `local-git-worker` pod (`emptyDir`). |
+| `max_workspace_bytes` | `536870912` | `M-76` | 512 MiB per-workspace disk quota enforced by `gitexec` before/after clone and pull. |
+| `local_job_timeout_seconds` | `120` | `M-42` | Hard execution deadline per asynchronous `execution_jobs` worker invocation. |
+| `local_log_max_bytes` | `1048576` | `M-76` | 1 MiB ceiling across scrubbed `execution_logs` chunks per local Git job. |
+| `local_git_poll_interval_seconds` | `5` | `M-110` | Polling cadence for claiming queued local Git jobs and reaping stale `RUNNING` jobs. |
+| `local_git_poll_batch_size` | `10` | `M-110` | Maximum queued or stale `execution_jobs` claimed per worker tick. |
 
 ---
 
 ## 3. Webhook Signature & Timestamp Tolerance Strategy (`I-51`)
 
-1. **Raw-Body Verification Before Parsing:** `POST /webhooks/github/v1` and `/api/v1/webhooks/source-control/{provider}/{connectionId}` read bounded raw bytes (`<= webhook_max_body_bytes`) and validate `X-Hub-Signature-256` (`sha256=<hex>`) with `hmac.Equal` BEFORE `json.Unmarshal`.
+1. **Raw-Body Verification Before Parsing:** `POST /webhooks/github/v1` reads bounded raw bytes (`<= webhook_max_body_bytes`) and validates `X-Hub-Signature-256` (`sha256=<hex>`) with `hmac.Equal` BEFORE `json.Unmarshal`.
 2. **Dual-Secret Overlap:** Secret verification checks the active `webhook_secret_ref` and, if `now < secret_rotated_at + webhook_secret_overlap_seconds`, also checks `prev_secret_ref`. Failure returns `401 SCI_WEBHOOK_UNAUTHORIZED` without revealing which check failed.
-3. **Timestamp Tolerance & Replay Deduplication:**
-   - If the delivery carries a signed/explicit timestamp header (`X-GitHub-Hook-Timestamp` or `X-Signature-Timestamp` or RFC1123 `Date`), absolute clock skew exceeding `webhook_replay_window_seconds` (`300s`) is rejected with `401 SCI_WEBHOOK_UNAUTHORIZED` prior to inbox storage.
-   - `X-GitHub-Delivery` (or SHA-256 of raw body if delivery header is absent on generic hooks) is enforced unique per `(tenant_id, connection_id, delivery_id)` in `source_control_integration.webhook_inbox`; duplicate deliveries return `200` idempotently.
+3. **Fail-Closed Timestamp Tolerance & Replay Deduplication:**
+   - Because GitHub `X-Hub-Signature-256` does not natively sign a timestamp, ingress requires a gateway/signed timestamp header (`X-GitHub-Hook-Timestamp`, `X-Webhook-Timestamp`, or `X-Signature-Timestamp`). Unsigned HTTP `Date` headers are NEVER trusted; missing, invalid, or skewed (> `webhook_replay_window_seconds` = `300s`) timestamps fail closed with `401 SCI_WEBHOOK_UNAUTHORIZED`.
+   - `X-GitHub-Delivery` is enforced unique per `(tenant_id, connection_id, delivery_id)` in `source_control_integration.webhook_inbox`; duplicate deliveries return `200` idempotently, and async processing runs in `WebhookInboxLifecycle`.
 
 ---
 

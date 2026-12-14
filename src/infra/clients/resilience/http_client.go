@@ -21,10 +21,15 @@ import (
 type HTTPClientConfig struct {
 	Timeout            time.Duration
 	BlockRedirects     bool
+	ReturnLastRedirect bool
 	SameHostOnly       string
 	MaxRedirects       int
 	Transport          http.RoundTripper
 	RedirectErrMessage string
+}
+
+func returnLastRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 func NewHTTPClient(cfg HTTPClientConfig) *http.Client {
@@ -33,6 +38,10 @@ func NewHTTPClient(cfg HTTPClientConfig) *http.Client {
 		timeout = 15 * time.Second
 	}
 	client := &http.Client{Timeout: timeout, Transport: cfg.Transport}
+	if cfg.ReturnLastRedirect {
+		client.CheckRedirect = returnLastRedirect
+		return client
+	}
 	if cfg.BlockRedirects {
 		msg := cfg.RedirectErrMessage
 		if msg == "" {
