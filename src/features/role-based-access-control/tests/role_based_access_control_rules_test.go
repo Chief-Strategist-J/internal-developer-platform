@@ -102,6 +102,48 @@ func TestRoleBasedAccessControlRules_AuthorizationDecisionTable(t *testing.T) {
 			expectedGrant:  false,
 			expectedReason: "token expired",
 		},
+		{
+			name: "DeveloperPermittedSourceControlExecute",
+			subject: rbacContracts.Subject{
+				ID:        "dev-1",
+				TenantID:  "tenant-a",
+				Roles:     []rbacContracts.RoleName{rbacContracts.RoleDeveloper},
+				ExpiresAt: now.Add(1 * time.Hour),
+			},
+			targetTenant:   "tenant-a",
+			resource:       rbacContracts.ResourceSourceControl,
+			action:         rbacContracts.ActionExecute,
+			expectedGrant:  true,
+			expectedReason: "permission granted",
+		},
+		{
+			name: "ViewerPermittedSourceControlRead",
+			subject: rbacContracts.Subject{
+				ID:        "viewer-1",
+				TenantID:  "tenant-a",
+				Roles:     []rbacContracts.RoleName{rbacContracts.RoleViewer},
+				ExpiresAt: now.Add(1 * time.Hour),
+			},
+			targetTenant:   "tenant-a",
+			resource:       rbacContracts.ResourceSourceControl,
+			action:         rbacContracts.ActionRead,
+			expectedGrant:  true,
+			expectedReason: "permission granted",
+		},
+		{
+			name: "ViewerDeniedSourceControlExecute",
+			subject: rbacContracts.Subject{
+				ID:        "viewer-1",
+				TenantID:  "tenant-a",
+				Roles:     []rbacContracts.RoleName{rbacContracts.RoleViewer},
+				ExpiresAt: now.Add(1 * time.Hour),
+			},
+			targetTenant:   "tenant-a",
+			resource:       rbacContracts.ResourceSourceControl,
+			action:         rbacContracts.ActionExecute,
+			expectedGrant:  false,
+			expectedReason: "insufficient permissions",
+		},
 	}
 
 	for _, tc := range tests {

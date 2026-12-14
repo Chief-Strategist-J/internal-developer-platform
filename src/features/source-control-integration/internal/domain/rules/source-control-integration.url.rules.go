@@ -107,8 +107,7 @@ func DetectRepository(raw string, cfg contracts.Config, tenantHosts []string) (c
 		return contracts.DetectedRepository{}, contracts.ErrInvalid
 	}
 	for _, kind := range cfg.ProviderTypes() {
-		spec, _ := cfg.Provider(kind)
-		if hostOwnedBy(parsed.Hostname(), spec) {
+		if spec, found := cfg.Provider(kind); found && hostOwnedBy(parsed.Hostname(), spec) {
 			return contracts.DetectedRepository{Provider: kind, BaseURL: spec.DefaultBaseURL, Owner: owner, Name: name, Host: parsed.Hostname()}, nil
 		}
 	}

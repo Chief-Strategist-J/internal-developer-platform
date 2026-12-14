@@ -50,6 +50,48 @@ events:
     - type: source-control-integration.audit.webhook_rejected.v1
       visibility: integration
       retention: 7d
+    - type: source-control-integration.audit.workflow_dispatched.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_rerun.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_failed_jobs_rerun.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_cancelled.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_queued.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_completed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_failed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_dead_lettered.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_replayed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.push_observed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ref_created.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ref_deleted.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.pull_request_observed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.installation_changed.v1
+      visibility: integration
+      retention: 7d
   consumes: []
 
 projections: []
@@ -78,7 +120,19 @@ tunables:
   retry_max_backoff_seconds: 5
   max_retry_after_seconds: 15
   max_response_bytes: 4194304
+  max_diff_bytes: 1048576
+  max_log_bytes: 2097152
+  max_log_archive_bytes: 8388608
+  max_log_archive_entries: 256
+  max_log_uncompressed_bytes: 16777216
+  log_download_allowed_hosts: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
   requests_per_second: 20
+  local_workspace_root: "/tmp/idp-git-workspaces"
+  max_workspace_bytes: 536870912
+  local_job_timeout_seconds: 120
+  local_log_max_bytes: 1048576
+  local_git_poll_interval_seconds: 5
+  local_git_poll_batch_size: 10
   source: "decision: docs/decisions/0003-github-source-control-integration.md"
 
 persistence:
@@ -92,7 +146,8 @@ persistence:
     ca_bundle_ref: confidential
     payload: internal
     tenant_id: internal
-  erasure: none
+  erasure: crypto-shredding
+  erasure_rationale: "DC-85: Credential material is crypto-shredded via secrets-management revocation on offboarding; connection/repository metadata soft-deletes while inbox (14d) and outbox (7d) expire via retention."
 
 ports:
   - name: repository
@@ -105,6 +160,8 @@ ports:
     adapters: [bridge]
   - name: network-guard
     adapters: [ssrf-guard]
+  - name: git-executor
+    adapters: [gitexec]
   - name: event-publisher
     adapters: [messaging]
   - name: change-notifier
@@ -120,6 +177,9 @@ lifecycles:
   - name: reconciliation
     roles: [worker]
     lease: true
+  - name: local-git-worker
+    roles: [worker]
+    lease: true
 
 ingress:
   rest:
@@ -130,8 +190,6 @@ ingress:
   webhooks:
     - path: "/webhooks/github/v1"
       auth: hmac-sha256-raw-body
-    - path: "/api/v1/webhooks/source-control/{provider}/{connectionId}"
-      auth: provider-signature
 
 tiers: [rules, machine]
 
@@ -268,7 +326,7 @@ entities:
         mutability: mutable
         data_class: internal
       - name: version
-        type: integer
+        type: bigint
         null: no
         default: 1
         normalize: none
@@ -365,7 +423,7 @@ entities:
         mutability: mutable
         data_class: internal
       - name: version
-        type: integer
+        type: bigint
         null: no
         default: 1
         normalize: none
@@ -505,7 +563,7 @@ entities:
         mutability: mutable
         data_class: internal
       - name: version
-        type: integer
+        type: bigint
         null: no
         default: 1
         normalize: none
@@ -665,6 +723,22 @@ entities:
         constraints: [webhook_inbox_outcome_ck]
         mutability: immutable
         data_class: internal
+      - name: dead_lettered_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: last_error
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
     invariants:
       - text: "One inbox delivery per tenant, connection, and delivery_id (H-53)"
         enforced_by: webhook_inbox_delivery_uk
@@ -721,3 +795,188 @@ entities:
     invariants:
       - text: "Outbox rows allow only a one-time published_at update and prune only after publication"
         enforced_by: source_control_outbox_guard_update
+  - entity: local_workspaces
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: master
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: local_workspaces
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [local_workspaces_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_public_id_ck, local_workspaces_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_pk, local_workspaces_repo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: workspace_relpath
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_relpath_ck]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [local_workspaces_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [local_workspaces_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Local workspaces isolate per-user repository paths and enforce optimistic version fencing"
+        enforced_by: local_workspaces_guard_update
+  - entity: execution_jobs
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: execution_jobs
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_public_id_ck, execution_jobs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_pk, execution_jobs_idemp_uk]
+        mutability: immutable
+        data_class: internal
+      - name: operation
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_op_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_status_ck, execution_jobs_finished_ck]
+        mutability: mutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_idemp_uk]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [execution_jobs_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Execution jobs enforce terminal immutability and optimistic concurrency"
+        enforced_by: execution_jobs_guard_update
+      - text: "One execution job exists per tenant, repository, and idempotency_key"
+        enforced_by: execution_jobs_idemp_uk
+  - entity: execution_logs
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: execution_logs
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_logs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_logs_public_id_ck, execution_logs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_logs_pk, execution_logs_job_fk]
+        mutability: immutable
+        data_class: internal
+      - name: seq
+        type: integer
+        null: no
+        default: 0
+        normalize: none
+        constraints: [execution_logs_seq_ck, execution_logs_job_seq_uk]
+        mutability: immutable
+        data_class: internal
+      - name: chunk
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Execution logs are append-only, secret-scrubbed, and uniquely sequenced per job"
+        enforced_by: execution_logs_no_update

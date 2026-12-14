@@ -233,10 +233,17 @@ func (s *SourceControlService) recordVerified(ctx context.Context, ref contracts
 		if err != nil {
 			return err
 		}
-		spec, _ := s.cfg.Provider(conn.Provider)
+		spec, ok := s.cfg.Provider(conn.Provider)
+		if !ok {
+			return contracts.ErrUnsupportedProvider
+		}
 		from, now := conn.State, s.rt.Clock.Now()
 		if conn.State == contracts.ConnectionDegraded {
-			conn.State, _ = machines.TransitionConnection(from, contracts.ConnectionActive)
+			next, tErr := machines.TransitionConnection(from, contracts.ConnectionActive)
+			if tErr != nil {
+				return tErr
+			}
+			conn.State = next
 		}
 		conn.Scopes, conn.VerifiedAt, conn.StateReason, conn.UpdatedAt, conn.Version = rules.CapabilitiesFromScopes(spec, identity.Scopes), &now, "", now, conn.Version+1
 		out = conn
@@ -289,7 +296,10 @@ func (s *SourceControlService) applyUpdate(ctx context.Context, conn contracts.C
 		return conn, nil
 	}
 	refs, err := contracts.NormalizeRefs(cmd.CredentialRefs)
-	spec, _ := s.cfg.Provider(conn.Provider)
+	spec, ok := s.cfg.Provider(conn.Provider)
+	if !ok {
+		return conn, contracts.ErrUnsupportedProvider
+	}
 	if err != nil || !rules.CredentialRefsComplete(spec, conn.AuthScheme, refs) {
 		return conn, fmt.Errorf("%w: credentialRefs must contain exactly %v", contracts.ErrInvalid, rules.RequiredCredentialKeys(spec, conn.AuthScheme))
 	}

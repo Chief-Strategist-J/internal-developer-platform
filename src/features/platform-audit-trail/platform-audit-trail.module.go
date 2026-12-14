@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"time"
 
+	eventsv1 "internal-developer-platform/src/features/platform-audit-trail/internal/api/events/v1"
 	restv1 "internal-developer-platform/src/features/platform-audit-trail/internal/api/rest/v1"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
@@ -32,6 +33,7 @@ type ModuleDeps struct {
 	DB             *sql.DB
 	Config         config.PlatformAuditTrailConfig
 	RBACMiddleware *middleware.RBACMiddleware
+	Events         EventSource
 }
 
 type PlatformAuditTrailModule struct {
@@ -45,12 +47,21 @@ func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
 	config.ApplyPlatformAuditTrailDefaults(&c)
 	adapter := adapters.NewPostgresAdapter(deps.DB, time.Duration(c.RequestTimeoutSeconds)*time.Second)
 	svc := service.NewAuditService(adapter, adapter, adapter, rules.NewRedactor(nil), contracts.DefaultRuntime()).
+		WithInbox(adapter).
 		WithLimits(contracts.Limits{MaxPayloadBytes: c.MaxPayloadBytes, StoreDisabled: !c.IsStoreEnabled()})
 	retention := time.Duration(c.OutboxRetentionDays) * hoursPerDay * time.Hour
 	relay := lifecycle.NewOutboxRelayLifecycle(svc, relayInterval(c), relayBatchSize(c), retention)
 	relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware)
-	return &PlatformAuditTrailModule{recorder: svc, router: router, lifecycles: []kernel.Lifecycle{relay}}
+	return &PlatformAuditTrailModule{recorder: svc, router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled())}
+}
+
+func withConsumer(relay kernel.Lifecycle, source EventSource, consumer eventsv1.Consumer, enabled bool) []kernel.Lifecycle {
+	if source == nil || !enabled {
+		return []kernel.Lifecycle{relay}
+	}
+	handler := eventsv1.NewAuditEventsHandler(consumer)
+	return []kernel.Lifecycle{relay, lifecycle.NewEventConsumerLifecycle(source, handler.Handle)}
 }
 
 func relayInterval(c config.PlatformAuditTrailConfig) time.Duration {

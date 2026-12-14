@@ -23,19 +23,20 @@ type Instant = time.Time
 type Span = time.Duration
 
 const (
-	FeatureName       = "source-control-integration"
-	SchemaVersion     = "v1"
-	VisibilityEvents  = "integration"
-	TraceparentHeader = "traceparent"
-	SpanServicePrefix = FeatureName + ".service."
-	SpanAPIPrefix     = FeatureName + ".api."
-	SpanSchema        = FeatureName + ".schema.from_api"
-	SpanRelayRun      = FeatureName + ".lifecycle.outbox_relay.run"
-	SpanRelayEvent    = FeatureName + ".service.relay_event"
-	SpanPollRun       = FeatureName + ".lifecycle.ci_reconciler.run"
-	SpanProvider      = FeatureName + ".provider."
-	idBytes           = 16
-	secondsPerDay     = 86400
+	FeatureName         = "source-control-integration"
+	IntegrationLocalGit = FeatureName + "-local-git"
+	SchemaVersion       = "v1"
+	VisibilityEvents    = "integration"
+	TraceparentHeader   = "traceparent"
+	SpanServicePrefix   = FeatureName + ".service."
+	SpanAPIPrefix       = FeatureName + ".api."
+	SpanSchema          = FeatureName + ".schema.from_api"
+	SpanRelayRun        = FeatureName + ".lifecycle.outbox_relay.run"
+	SpanRelayEvent      = FeatureName + ".service.relay_event"
+	SpanPollRun         = FeatureName + ".lifecycle.ci_reconciler.run"
+	SpanProvider        = FeatureName + ".provider."
+	idBytes             = 16
+	secondsPerDay       = 86400
 )
 
 const (
@@ -142,20 +143,28 @@ const (
 	IDPrefixRepository = "scr_"
 	IDPrefixBinding    = "scb_"
 	IDPrefixRun        = "scx_"
+	IDPrefixWorkspace  = "scw_"
+	IDPrefixJob        = "scj_"
+	IDPrefixLog        = "scl_"
 
 	AggregateConnection = "connection"
 	AggregateRepository = "repository"
 	AggregateBinding    = "ci_binding"
 	AggregateRun        = "ci_run"
 	AggregateChange     = "change"
+	AggregateWorkspace  = "local_workspace"
+	AggregateJob        = "execution_job"
+	AggregateWebhook    = "webhook_inbox"
 
-	OperationPending = "PENDING"
-	OperationDone    = "DONE"
-	ExternalWebhook  = "webhook"
-	ExternalRun      = "pipeline_run"
-	OwnerRepository  = "repository"
-	OwnerRun         = "ci_run"
-	LedgerSeparator  = ":v:"
+	OperationPending        = "PENDING"
+	OperationDone           = "DONE"
+	OperationFailed         = "failed"
+	OperationPendingConfirm = "pending_confirmation"
+	ExternalWebhook         = "webhook"
+	ExternalRun             = "pipeline_run"
+	OwnerRepository         = "repository"
+	OwnerRun                = "ci_run"
+	LedgerSeparator         = ":v:"
 
 	eventPrefix            = FeatureName + ".audit."
 	eventSuffix            = ".v1"
@@ -195,7 +204,7 @@ type Connection struct {
 	State          string
 	StateReason    string
 	Origin         string
-	Version        int
+	Version        int64
 	VerifiedAt     *Instant
 	CreatedAt      Instant
 	UpdatedAt      Instant
@@ -220,7 +229,7 @@ type Repository struct {
 	PrevSecretRef     string
 	SecretRotatedAt   *Instant
 	SecretGeneration  int
-	Version           int
+	Version           int64
 	CreatedAt         Instant
 	UpdatedAt         Instant
 }
@@ -235,7 +244,7 @@ type CIBinding struct {
 	Endpoint      string
 	CredentialRef string
 	DefaultRef    string
-	Version       int
+	Version       int64
 	CreatedAt     Instant
 }
 
@@ -251,7 +260,7 @@ type CIRun struct {
 	ProviderRunID  string
 	URL            string
 	State          string
-	Version        int
+	Version        int64
 	CreatedAt      Instant
 	UpdatedAt      Instant
 	FinishedAt     *Instant
@@ -285,14 +294,20 @@ type ExternalID struct {
 }
 
 type InboxEntry struct {
-	ID           string
-	TenantID     string
-	ConnectionID string
-	RepositoryID string
-	DeliveryID   string
-	EventType    string
-	Outcome      string
-	ReceivedAt   Instant
+	ID             string
+	TenantID       string
+	ConnectionID   string
+	RepositoryID   string
+	DeliveryID     string
+	EventType      string
+	Outcome        string
+	Event          WebhookEvent
+	Traceparent    string
+	ReceivedAt     Instant
+	ProcessedAt    *Instant
+	Attempts       int
+	DeadLetteredAt *Instant
+	LastError      string
 }
 
 type AuditPayload struct {
@@ -403,22 +418,61 @@ const (
 	EndpointCommits          = "commits"
 	EndpointCompare          = "compare"
 
-	OpListOrgs          = "list_orgs"
-	OpListRemoteRepos   = "list_remote_repos"
-	OpSyncRepositories  = "sync_repositories"
-	OpListBranches      = "list_branches"
-	OpGetBranch         = "get_branch"
-	OpListCommits       = "list_commits"
-	OpCompareRefs       = "compare_refs"
-	OpGetProtection     = "get_branch_protection"
-	OpExchangeOAuth     = "exchange_oauth"
-	OpProcessInbox      = "process_webhook_inbox"
-	ExternalInstall     = "github_installation"
-	ExternalGitHubRepo  = "github_repository"
-	OwnerConnection     = "connection"
-	SpanInboxRun        = FeatureName + ".lifecycle.webhook_inbox.run"
-	EventRepoSynced     = eventPrefix + "repositories_synced" + eventSuffix
-	EventOAuthExchanged = eventPrefix + "oauth_exchanged" + eventSuffix
+	OpListOrgs                  = "list_orgs"
+	OpListRemoteRepos           = "list_remote_repos"
+	OpSyncRepositories          = "sync_repositories"
+	OpListBranches              = "list_branches"
+	OpGetBranch                 = "get_branch"
+	OpListCommits               = "list_commits"
+	OpCompareRefs               = "compare_refs"
+	OpGetProtection             = "get_branch_protection"
+	OpExchangeOAuth             = "exchange_oauth"
+	OpProcessInbox              = "process_webhook_inbox"
+	ExternalInstall             = "github_installation"
+	ExternalGitHubRepo          = "github_repository"
+	OwnerConnection             = "connection"
+	SpanInboxRun                = FeatureName + ".lifecycle.webhook_inbox.run"
+	EventRepoSynced             = eventPrefix + "repositories_synced" + eventSuffix
+	EventOAuthExchanged         = eventPrefix + "oauth_exchanged" + eventSuffix
+	EventWorkflowDispatched     = eventPrefix + "workflow_dispatched" + eventSuffix
+	EventWorkflowRunRerun       = eventPrefix + "workflow_run_rerun" + eventSuffix
+	EventWorkflowRunFailedRerun = eventPrefix + "workflow_run_failed_jobs_rerun" + eventSuffix
+	EventWorkflowRunCancelled   = eventPrefix + "workflow_run_cancelled" + eventSuffix
+	OpGetCommit                 = "get_commit"
+	OpListCommitFiles           = "list_commit_files"
+	OpGetCommitDiff             = "get_commit_diff"
+	OpListCommitWorkflows       = "list_commit_workflows"
+	OpListCommitPRs             = "list_commit_prs"
+	OpListWorkflows             = "list_workflows"
+	OpListWorkflowRuns          = "list_workflow_runs"
+	OpGetWorkflowRun            = "get_workflow_run"
+	OpListRunJobs               = "list_workflow_run_jobs"
+	OpGetRunLogs                = "get_workflow_run_logs"
+	OpListRunArtifacts          = "list_workflow_run_artifacts"
+	OpDispatchWorkflow          = "dispatch_workflow"
+	OpRerunWorkflow             = "rerun_workflow"
+	OpRerunFailedJobs           = "rerun_failed_jobs"
+	OpCancelWorkflowRun         = "cancel_workflow_run"
+	OpLocalGitEnqueue           = "local_git_enqueue"
+	OpLocalGitStatus            = "local_git_status"
+	OpLocalGitListJobs          = "local_git_list_jobs"
+	OpLocalGitGetJob            = "local_git_get_job"
+	OpLocalGitWorkerRun         = "local_git_worker_run"
+	OpListWebhookDLQ            = "list_webhook_dlq"
+	OpReplayWebhookDLQ          = "replay_webhook_dlq"
+	SpanLocalGitWorker          = FeatureName + ".lifecycle.local_git_worker.run"
+	SpanLocalGitJobRun          = FeatureName + ".lifecycle.local_git_job.run"
+	SpanWebhookInboxItem        = FeatureName + ".lifecycle.webhook_inbox.process"
+	EventLocalGitJobQueued      = eventPrefix + "local_git_job_queued" + eventSuffix
+	EventLocalGitJobCompleted   = eventPrefix + "local_git_job_completed" + eventSuffix
+	EventLocalGitJobFailed      = eventPrefix + "local_git_job_failed" + eventSuffix
+	EventWebhookDeadLettered    = eventPrefix + "webhook_dead_lettered" + eventSuffix
+	EventWebhookReplayed        = eventPrefix + "webhook_replayed" + eventSuffix
+	EventPushObserved           = eventPrefix + "push_observed" + eventSuffix
+	EventRefCreated             = eventPrefix + "ref_created" + eventSuffix
+	EventRefDeleted             = eventPrefix + "ref_deleted" + eventSuffix
+	EventPullRequestObserved    = eventPrefix + "pull_request_observed" + eventSuffix
+	EventInstallationChanged    = eventPrefix + "installation_changed" + eventSuffix
 )
 
 type Organization struct {
@@ -474,4 +528,278 @@ type OAuthExchangeResult struct {
 	Provider      string `json:"provider"`
 	Login         string `json:"login"`
 	CredentialRef string `json:"credentialRef"`
+}
+
+type CommitStats struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Total     int `json:"total"`
+}
+
+type CommitFile struct {
+	SHA       string `json:"sha"`
+	Filename  string `json:"filename"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Changes   int    `json:"changes"`
+	Patch     string `json:"patch,omitempty"`
+}
+
+type CommitDetail struct {
+	SHA        string       `json:"sha"`
+	Message    string       `json:"message"`
+	AuthorName string       `json:"authorName"`
+	AuthoredAt string       `json:"authoredAt"`
+	HTMLURL    string       `json:"htmlUrl,omitempty"`
+	Parents    []string     `json:"parents"`
+	Stats      CommitStats  `json:"stats"`
+	Files      []CommitFile `json:"files,omitempty"`
+}
+
+type CommitDiff struct {
+	SHA  string `json:"sha"`
+	Diff string `json:"diff"`
+}
+
+type CommitPullRequest struct {
+	ID       string `json:"id"`
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+	HTMLURL  string `json:"htmlUrl,omitempty"`
+	Draft    bool   `json:"draft"`
+	MergedAt string `json:"mergedAt,omitempty"`
+	HeadRef  string `json:"headRef"`
+	HeadSHA  string `json:"headSha"`
+	BaseRef  string `json:"baseRef"`
+	BaseSHA  string `json:"baseSha"`
+}
+
+type Workflow struct {
+	WorkflowID string `json:"workflowId"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	State      string `json:"state"`
+	HTMLURL    string `json:"htmlUrl,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+type WorkflowRunDetail struct {
+	RunID      string `json:"runId"`
+	WorkflowID string `json:"workflowId"`
+	Name       string `json:"name,omitempty"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion,omitempty"`
+	Event      string `json:"event,omitempty"`
+	HeadBranch string `json:"headBranch,omitempty"`
+	HeadSHA    string `json:"headSha"`
+	RunNumber  string `json:"runNumber"`
+	RunAttempt int    `json:"runAttempt"`
+	Actor      string `json:"actor,omitempty"`
+	HTMLURL    string `json:"htmlUrl,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+type WorkflowJobStep struct {
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Conclusion  string `json:"conclusion,omitempty"`
+	Number      int    `json:"number"`
+	StartedAt   string `json:"startedAt,omitempty"`
+	CompletedAt string `json:"completedAt,omitempty"`
+}
+
+type WorkflowJob struct {
+	JobID       string            `json:"jobId"`
+	RunID       string            `json:"runId"`
+	Name        string            `json:"name"`
+	Status      string            `json:"status"`
+	Conclusion  string            `json:"conclusion,omitempty"`
+	HTMLURL     string            `json:"htmlUrl,omitempty"`
+	RunnerName  string            `json:"runnerName,omitempty"`
+	StartedAt   string            `json:"startedAt,omitempty"`
+	CompletedAt string            `json:"completedAt,omitempty"`
+	Steps       []WorkflowJobStep `json:"steps"`
+}
+
+type WorkflowArtifact struct {
+	ArtifactID  string `json:"artifactId"`
+	Name        string `json:"name"`
+	SizeInBytes string `json:"sizeInBytes"`
+	Expired     bool   `json:"expired"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
+}
+
+type WorkflowLogEntry struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+type WorkflowLogsResult struct {
+	RunID     string             `json:"runId"`
+	JobID     string             `json:"jobId,omitempty"`
+	Truncated bool               `json:"truncated"`
+	Entries   []WorkflowLogEntry `json:"entries"`
+}
+
+type ActionOutcome struct {
+	Status      string `json:"status"`
+	OperationID string `json:"operationId"`
+	WorkflowID  string `json:"workflowId,omitempty"`
+	RunID       string `json:"runId,omitempty"`
+	Ref         string `json:"ref,omitempty"`
+	Replayed    bool   `json:"replayed,omitempty"`
+}
+
+const (
+	WorkspaceReady   = "READY"
+	WorkspaceLocked  = "LOCKED"
+	WorkspaceFailed  = "FAILED"
+	WorkspaceCleaned = "CLEANED"
+
+	JobQueued    = "QUEUED"
+	JobRunning   = "RUNNING"
+	JobSucceeded = "SUCCEEDED"
+	JobFailed    = "FAILED"
+	JobCancelled = "CANCELLED"
+
+	LocalOpClone    = "clone"
+	LocalOpFetch    = "fetch"
+	LocalOpCheckout = "checkout"
+	LocalOpPull     = "pull"
+	LocalOpCommit   = "commit"
+	LocalOpPush     = "push"
+	LocalOpCompare  = "compare"
+
+	StreamStdout = "stdout"
+	StreamStderr = "stderr"
+	StreamSystem = "system"
+)
+
+type LocalWorkspace struct {
+	ID             string
+	PublicID       string
+	TenantID       string
+	RepositoryID   string
+	OwnerSubjectID string
+	RelPath        string
+	CurrentBranch  string
+	HeadSHA        string
+	State          string
+	StateReason    string
+	LastUsedAt     *Instant
+	Version        int64
+	CreatedAt      Instant
+	UpdatedAt      Instant
+}
+
+type LocalGitFileWrite struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+type LocalGitParams struct {
+	Branch       string              `json:"branch,omitempty"`
+	BaseBranch   string              `json:"baseBranch,omitempty"`
+	HeadBranch   string              `json:"headBranch,omitempty"`
+	CreateBranch bool                `json:"createBranch,omitempty"`
+	Files        []LocalGitFileWrite `json:"files,omitempty"`
+	Message      string              `json:"message,omitempty"`
+}
+
+type LocalGitResult struct {
+	Branch       string `json:"branch,omitempty"`
+	CommitSHA    string `json:"commitSha,omitempty"`
+	BaseRef      string `json:"baseRef,omitempty"`
+	HeadRef      string `json:"headRef,omitempty"`
+	Patch        string `json:"patch,omitempty"`
+	FilesChanged int    `json:"filesChanged,omitempty"`
+}
+
+type ExecutionJob struct {
+	ID             string
+	PublicID       string
+	TenantID       string
+	WorkspaceID    string
+	RepositoryID   string
+	ActorSubjectID string
+	Operation      string
+	Status         string
+	IdempotencyKey string
+	ParamsDigest   string
+	Params         LocalGitParams
+	Result         LocalGitResult
+	ErrorCode      string
+	ErrorMessage   string
+	Traceparent    string
+	Version        int64
+	CreatedAt      Instant
+	UpdatedAt      Instant
+	StartedAt      *Instant
+	FinishedAt     *Instant
+}
+
+type ExecutionLog struct {
+	ID        string  `json:"-"`
+	PublicID  string  `json:"logId"`
+	TenantID  string  `json:"-"`
+	JobID     string  `json:"jobId"`
+	Seq       int     `json:"seq"`
+	Stream    string  `json:"stream"`
+	Chunk     string  `json:"chunk"`
+	CreatedAt Instant `json:"createdAt"`
+}
+
+type LocalGitStatus struct {
+	WorkspaceID  string   `json:"workspaceId"`
+	RepositoryID string   `json:"repositoryId"`
+	State        string   `json:"state"`
+	Branch       string   `json:"branch"`
+	HeadSHA      string   `json:"headSha"`
+	Clean        bool     `json:"clean"`
+	Modified     []string `json:"modified"`
+	Untracked    []string `json:"untracked"`
+	Staged       []string `json:"staged"`
+	CurrentJobID string   `json:"currentJobId,omitempty"`
+}
+
+type LocalGitJobView struct {
+	JobID        string         `json:"jobId"`
+	WorkspaceID  string         `json:"workspaceId"`
+	RepositoryID string         `json:"repositoryId"`
+	Operation    string         `json:"operation"`
+	Status       string         `json:"status"`
+	Params       LocalGitParams `json:"params,omitempty"`
+	Result       LocalGitResult `json:"result,omitempty"`
+	ErrorCode    string         `json:"errorCode,omitempty"`
+	ErrorMessage string         `json:"errorMessage,omitempty"`
+	OperationID  string         `json:"operationId,omitempty"`
+	Replayed     bool           `json:"replayed,omitempty"`
+	Version      int64          `json:"version"`
+	CreatedAt    Instant        `json:"createdAt"`
+	UpdatedAt    Instant        `json:"updatedAt"`
+	StartedAt    *Instant       `json:"startedAt,omitempty"`
+	FinishedAt   *Instant       `json:"finishedAt,omitempty"`
+}
+
+type LocalGitJobDetail struct {
+	Job  LocalGitJobView `json:"job"`
+	Logs []ExecutionLog  `json:"logs"`
+}
+
+type DeadLetterItem struct {
+	ID             string   `json:"id"`
+	ConnectionID   string   `json:"connectionId"`
+	RepositoryID   string   `json:"repositoryId"`
+	DeliveryID     string   `json:"deliveryId"`
+	EventType      string   `json:"eventType"`
+	Outcome        string   `json:"outcome"`
+	Attempts       int      `json:"attempts"`
+	LastError      string   `json:"lastError"`
+	ReceivedAt     Instant  `json:"receivedAt"`
+	DeadLetteredAt *Instant `json:"deadLetteredAt,omitempty"`
 }

@@ -2408,7 +2408,7 @@ integrations:
     data_region: "external-github"
     identity: "github-app-rs256-jwt | oauth-user-token | pat-via-secrets-management"
     secrets: ["source-control/connection-credential-refs"]
-    egress_hosts: ["api.github.com:443", "github.com:443", "source_control_integration.tenant_allowed_hosts"]
+    egress_hosts: ["api.github.com:443", "github.com:443", "pipelines.actions.githubusercontent.com:443", "objects.githubusercontent.com:443", "source_control_integration.tenant_allowed_hosts", "source_control_integration.log_download_allowed_hosts"]
     has_external_state: true
     parameters:
       timeout.connect: { value: "200ms", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
@@ -2417,6 +2417,12 @@ integrations:
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       limits.rps: { value: 20, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       max_response_bytes: { value: 4194304, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_diff_bytes: { value: 1048576, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_bytes: { value: 2097152, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_archive_bytes: { value: 8388608, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_archive_entries: { value: 256, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_uncompressed_bytes: { value: 16777216, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      log_download_allowed_hosts: { value: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net", formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "1500ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
     idempotency: "{tenant_id}:{parent}:v:{integration}:{ordinal}"
@@ -2520,6 +2526,41 @@ integrations:
     degradation: fail-closed
     user_effect: "Blocks provider calls and degrades connections when credential references cannot be resolved for the owning tenant."
     kill_switch: "enable_source_control_secrets_bridge"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-local-git
+    class: saas
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Executes isolated local go-git/v5 clone, fetch, checkout, pull, commit, push, and diff jobs against tenant-isolated workspaces."
+    port: "source-control-integration.git-executor.port"
+    adapters: [gitexec]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "short-lived-credential-from-secrets-management"
+    secrets: ["source-control/connection-credential-refs"]
+    egress_hosts: ["api.github.com:443", "github.com:443", "source_control_integration.tenant_allowed_hosts"]
+    has_external_state: true
+    parameters:
+      local_workspace_root: { value: "/tmp/idp-git-workspaces", formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_workspace_bytes: { value: 536870912, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_job_timeout_seconds: { value: 120, formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_log_max_bytes: { value: 1048576, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_git_poll_interval_seconds: { value: 5, formula: M-110, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_git_poll_batch_size: { value: 10, formula: M-110, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "5000ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{repository_id}:{idempotency_key}"
+    degradation: fail-closed
+    user_effect: "Fails closed on workspace path traversal, protected-branch writes, or SSRF-blocked remotes; captures scrubbed execution logs."
+    kill_switch: "source_control_integration.outbound_kill_switch"
     runbook: "docs/features/source-control-integration/failure-cases.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"

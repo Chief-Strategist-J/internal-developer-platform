@@ -241,10 +241,40 @@ func (a *PostgresAdapter) PruneOutbox(ctx context.Context, retention time.Durati
 	if !ok {
 		return 0, errors.New("prune outbox requires a unit of work")
 	}
-	return traced(ctx, a.timeout, "db.call audit_outbox_prune", func(ctx context.Context) (int64, error) {
+	return a.prune(ctx, tx, "db.call audit_outbox_prune", queries.FlowPruneAuditOutbox, retention)
+}
+
+func (a *PostgresAdapter) prune(ctx context.Context, tx *sql.Tx, span, query string, retention time.Duration) (int64, error) {
+	return traced(ctx, a.timeout, span, func(ctx context.Context) (int64, error) {
 		var removed int64
-		err := tx.QueryRowContext(ctx, queries.FlowPruneAuditOutbox, fmt.Sprintf("%d seconds", int64(retention.Seconds()))).Scan(&removed)
+		err := tx.QueryRowContext(ctx, query, fmt.Sprintf("%d seconds", int64(retention.Seconds()))).Scan(&removed)
 		return removed, mapError(err)
+	})
+}
+
+func (a *PostgresAdapter) PruneProcessed(ctx context.Context, retention time.Duration) (int64, error) {
+	tx, ok := ctxTx(ctx)
+	if !ok {
+		return 0, errors.New("prune processed events requires a unit of work")
+	}
+	return a.prune(ctx, tx, "db.call processed_events_prune", queries.FlowPruneProcessedEvents, retention)
+}
+
+func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	return a.withTenantTx(ctx, tenantID, fn)
+}
+
+func (a *PostgresAdapter) MarkProcessed(ctx context.Context, tx *sql.Tx, ev contracts.InboundEvent) (bool, error) {
+	return traced(ctx, a.timeout, "db.insert processed_events", func(ctx context.Context) (bool, error) {
+		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantIfUnset, ev.TenantID); err != nil {
+			return false, mapError(err)
+		}
+		res, err := tx.ExecContext(ctx, queries.FlowInsertProcessedEvent, ev.TenantID, ev.ID, ev.Type)
+		if err != nil {
+			return false, mapError(err)
+		}
+		n, err := res.RowsAffected()
+		return n > 0, mapError(err)
 	})
 }
 

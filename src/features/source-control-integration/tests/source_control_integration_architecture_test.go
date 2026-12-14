@@ -29,10 +29,10 @@ const (
 
 var sciSQLLiteral = regexp.MustCompile(`(?i)\b(select\s.+\sfrom|insert\s+into|update\s+\S+\s+set|delete\s+from)\b`)
 
-func sciProductionFiles(t *testing.T) []string {
+func sciWalkGoFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var out []string
-	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
+	err := filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
 		slashed := filepath.ToSlash(path)
 		if walkErr == nil && !info.IsDir() && strings.HasSuffix(slashed, ".go") && !strings.HasSuffix(slashed, "_test.go") {
 			out = append(out, slashed)
@@ -40,8 +40,23 @@ func sciProductionFiles(t *testing.T) []string {
 		return walkErr
 	})
 	if err != nil {
-		t.Fatalf("walk: %v", err)
+		t.Fatalf("walk %s: %v", root, err)
 	}
+	return out
+}
+
+func sciFeatureFiles(t *testing.T) []string {
+	t.Helper()
+	return sciWalkGoFiles(t, "..")
+}
+
+func sciProductionFiles(t *testing.T) []string {
+	t.Helper()
+	out := sciWalkGoFiles(t, "..")
+	out = append(out, sciWalkGoFiles(t, "../../../infra/clients/github")...)
+	out = append(out, sciWalkGoFiles(t, "../../../infra/clients/gitexec")...)
+	out = append(out, sciWalkGoFiles(t, "../../../cmd/local-git-worker")...)
+	out = append(out, "../../../app/bridges/source_control__secrets.bridge.go")
 	return out
 }
 
@@ -56,7 +71,7 @@ func sciParse(t *testing.T, path string) (*token.FileSet, *ast.File) {
 }
 
 func TestG02_NoCrossFeatureImports(t *testing.T) {
-	for _, path := range sciProductionFiles(t) {
+	for _, path := range sciFeatureFiles(t) {
 		_, file := sciParse(t, path)
 		for _, spec := range file.Imports {
 			imp, _ := strconv.Unquote(spec.Path.Value)
@@ -80,13 +95,18 @@ func TestG11_DomainAndServicePureAndOB50(t *testing.T) {
 			if sciForbiddenPureImport(path, imp) {
 				t.Errorf("G-11: %s imports %s", path, imp)
 			}
-			if imp == "os" {
+			if imp == "os" && !strings.Contains(path, "/infra/clients/gitexec/") && !strings.Contains(path, "/cmd/local-git-worker/") {
 				t.Errorf("CFG-01: %s imports os", path)
 			}
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			if _, isGo := n.(*ast.GoStmt); isGo {
 				t.Errorf("OB-50: %s contains a raw go statement", path)
+			}
+			if sel, isSel := n.(*ast.SelectorExpr); isSel {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") {
+					t.Errorf("CFG-01: %s calls os.%s", path, sel.Sel.Name)
+				}
 			}
 			return true
 		})
@@ -155,6 +175,52 @@ func TestSQL0_SQLOnlyInQueries(t *testing.T) {
 	}
 }
 
+func sciIsUntypedContainerOrDiscardedErr(file *ast.File, fn *ast.FuncDecl) string {
+	var violation string
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.InterfaceType:
+			if node.Methods == nil || len(node.Methods.List) == 0 {
+				violation = "interface{}"
+			}
+		case *ast.MapType:
+			if ident, ok := node.Value.(*ast.Ident); ok && ident.Name == "any" {
+				violation = "map[...]any"
+			}
+		case *ast.ArrayType:
+			if ident, ok := node.Elt.(*ast.Ident); ok && ident.Name == "any" {
+				violation = "[]any"
+			}
+		case *ast.AssignStmt:
+			if len(node.Lhs) > 0 && len(node.Rhs) == 1 {
+				if _, isCall := node.Rhs[0].(*ast.CallExpr); isCall {
+					last := node.Lhs[len(node.Lhs)-1]
+					if ident, ok := last.(*ast.Ident); ok && ident.Name == "_" {
+						violation = "_ = discarded error assignment"
+					}
+				}
+			}
+		}
+		return violation == ""
+	})
+	return violation
+}
+
+func TestNoUntypedAnyOrDiscardedErrors(t *testing.T) {
+	for _, path := range sciProductionFiles(t) {
+		_, file := sciParse(t, path)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			if v := sciIsUntypedContainerOrDiscardedErr(file, fn); v != "" {
+				t.Errorf("%s %s contains %s", path, fn.Name.Name, v)
+			}
+		}
+	}
+}
+
 func TestF04_ContextYMLDeclaresEntitiesAndInvariants(t *testing.T) {
 	raw, err := os.ReadFile("../context.yml")
 	if err != nil {
@@ -172,6 +238,13 @@ func TestF04_ContextYMLDeclaresEntitiesAndInvariants(t *testing.T) {
 		"- entity: external_id_map",
 		"- entity: webhook_inbox",
 		"- entity: source_control_outbox",
+		"max_diff_bytes:",
+		"max_log_bytes:",
+		"max_log_archive_bytes:",
+		"max_log_archive_entries:",
+		"max_log_uncompressed_bytes:",
+		"workflow_dispatched",
+		"workflow_run_cancelled",
 		"enforced_by: connections_guard_update",
 		"enforced_by: webhook_inbox_delivery_uk",
 		"enforced_by: source_control_outbox_guard_update",

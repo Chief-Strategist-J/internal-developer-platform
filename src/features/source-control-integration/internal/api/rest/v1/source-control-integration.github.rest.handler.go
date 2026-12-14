@@ -1,10 +1,10 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL GITHUB & WEBHOOK REST HANDLERS (V.3 role 02, M-03, H-31)
+ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL GITHUB & WEBHOOK REST HANDLERS (V.3 role 02, M-03, H-31, AP-40, AP-50)
 
  1. Role:
-    - Handles Phase 1-2 GitHub explorer, OAuth exchange, repository sync, branch/commit/compare/protection routes, and raw-body webhooks.
+    - Handles GitHub explorer endpoints with opaque cursor pagination and strict query-param validation, OAuth exchange, repo sync, and isolated /webhooks/github/v1 ingestion.
  2. Invariants:
-    - Webhooks verify raw-body HMAC signature and timestamp tolerance before any JSON decoding.
+    - Webhooks verify raw-body HMAC signature and fail-closed timestamp tolerance before any JSON decoding.
     - OAuth exchange never returns a raw token, only the opaque SecretRef and login metadata. Zero inline comments below this header.
 */
 package restv1
@@ -18,6 +18,16 @@ import (
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/types"
+)
+
+const (
+	listOrgsFilter        = "sci-orgs"
+	listRemoteReposFilter = "sci-remote-repos"
+	listBranchesFilter    = "sci-branches"
+	listCommitsFilter     = "sci-commits"
 )
 
 type oauthExchangeBody struct {
@@ -38,17 +48,25 @@ type webhookView struct {
 	DeliveryID string `json:"deliveryId"`
 }
 
-func explorerPage(r *http.Request) contracts.ExplorerPage {
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
+func pageFromCursor(lastID string) int {
+	raw, ok := strings.CutPrefix(lastID, "p:")
+	if !ok {
+		return 1
 	}
-	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-	if perPage < 1 {
-		perPage = defaultExplorerPerPage
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return 1
 	}
-	perPage = min(perPage, maxExplorerPerPage)
-	return contracts.ExplorerPage{Page: page, PerPage: perPage}
+	return n
+}
+
+func nextPageMeta(pageReq middleware.PageRequest, pageNum int, hasMore bool) *types.PageMeta {
+	page := &types.PageMeta{HasMore: hasMore}
+	if hasMore {
+		next := "p:" + strconv.Itoa(pageNum+1)
+		page.NextCursor = middleware.EncodeCursor(pageReq.Tenant, pageReq.FilterHash, pageReq.SortKey, next)
+	}
+	return page
 }
 
 func flattenHeaders(h http.Header) map[string]string {
@@ -83,9 +101,26 @@ func (h *SourceControlHandler) HandleOAuthExchange(w http.ResponseWriter, r *htt
 	})
 }
 
+func paginateOrgsSlice(orgs []contracts.Organization, pageReq middleware.PageRequest, limit int) ([]contracts.Organization, *types.PageMeta) {
+	start := (pageFromCursor(pageReq.LastID) - 1) * limit
+	if start >= len(orgs) {
+		return []contracts.Organization{}, &types.PageMeta{HasMore: false}
+	}
+	end := min(len(orgs), start+limit)
+	hasMore := end < len(orgs)
+	return orgs[start:end], nextPageMeta(pageReq, pageFromCursor(pageReq.LastID), hasMore)
+}
+
 func (h *SourceControlHandler) HandleListOrgs(w http.ResponseWriter, r *http.Request) {
 	traced(w, r, "list_orgs", func(req *http.Request) error {
 		sub, err := subjectFrom(req)
+		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
+			return err
+		}
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listOrgsFilter, "conn="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
@@ -93,7 +128,8 @@ func (h *SourceControlHandler) HandleListOrgs(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, orgs, 0)
+		trimmed, page := paginateOrgsSlice(orgs, pageReq, min(pageReq.Limit, h.maxPage))
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, page), http.StatusOK, trimmed, 0)
 		return nil
 	})
 }
@@ -104,15 +140,24 @@ func (h *SourceControlHandler) HandleListRemoteRepos(w http.ResponseWriter, r *h
 		if err != nil {
 			return err
 		}
-		repos, err := h.svc.ListRemoteRepositories(req.Context(),
-			contracts.Ref{TenantID: sub.TenantID, Actor: sub.ID, PublicID: req.PathValue("id")},
-			req.URL.Query().Get("org"),
-			explorerPage(req),
-		)
+		if err := validateQueryParams(req, "limit", "cursor", "org"); err != nil {
+			return err
+		}
+		org := req.URL.Query().Get("org")
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRemoteReposFilter, "conn="+req.PathValue("id"), "org="+org))
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, repos, 0)
+		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
+		repos, err := h.svc.ListRemoteRepositories(req.Context(), contracts.Ref{TenantID: sub.TenantID, Actor: sub.ID, PublicID: req.PathValue("id")}, org, contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1})
+		if err != nil {
+			return err
+		}
+		hasMore := len(repos) > limit
+		if hasMore {
+			repos = repos[:limit]
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, nextPageMeta(pageReq, pageNum, hasMore)), http.StatusOK, repos, 0)
 		return nil
 	})
 }
@@ -149,13 +194,25 @@ func (h *SourceControlHandler) HandleListBranches(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
+		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
+			return err
+		}
+		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listBranchesFilter, "repo="+req.PathValue("id")))
+		if err != nil {
+			return err
+		}
+		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		branches, err := h.svc.ListBranches(req.Context(), contracts.BranchQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: explorerPage(req),
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
 		})
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, branches, 0)
+		hasMore := len(branches) > limit
+		if hasMore {
+			branches = branches[:limit]
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, nextPageMeta(pageReq, pageNum, hasMore)), http.StatusOK, branches, 0)
 		return nil
 	})
 }
@@ -164,6 +221,9 @@ func (h *SourceControlHandler) HandleGetBranch(w http.ResponseWriter, r *http.Re
 	traced(w, r, "get_branch", func(req *http.Request) error {
 		sub, err := subjectFrom(req)
 		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req); err != nil {
 			return err
 		}
 		branch, err := h.svc.GetBranch(req.Context(), contracts.BranchQuery{
@@ -183,6 +243,9 @@ func (h *SourceControlHandler) HandleGetBranchProtection(w http.ResponseWriter, 
 		if err != nil {
 			return err
 		}
+		if err := validateQueryParams(req); err != nil {
+			return err
+		}
 		prot, err := h.svc.GetBranchProtection(req.Context(), contracts.BranchQuery{
 			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Branch: req.PathValue("branch"),
 		})
@@ -194,23 +257,39 @@ func (h *SourceControlHandler) HandleGetBranchProtection(w http.ResponseWriter, 
 	})
 }
 
+func buildCommitQuery(req *http.Request, tenantID string, pageNum, limit int) (contracts.CommitQuery, middleware.PageRequest, error) {
+	qv := req.URL.Query()
+	id := req.PathValue("id")
+	pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listCommitsFilter, "repo="+id, "branch="+qv.Get("branch"), "author="+qv.Get("author"), "path="+qv.Get("path"), "since="+qv.Get("since"), "until="+qv.Get("until")))
+	if err != nil {
+		return contracts.CommitQuery{}, pageReq, err
+	}
+	return contracts.CommitQuery{
+		TenantID: tenantID, RepositoryID: id, Branch: qv.Get("branch"), Author: qv.Get("author"),
+		Path: qv.Get("path"), Since: qv.Get("since"), Until: qv.Get("until"),
+		Page: contracts.ExplorerPage{Page: pageFromCursor(pageReq.LastID), PerPage: min(pageReq.Limit, limit) + 1},
+	}, pageReq, nil
+}
+
 func (h *SourceControlHandler) HandleListCommits(w http.ResponseWriter, r *http.Request) {
 	traced(w, r, "list_commits", func(req *http.Request) error {
 		sub, err := subjectFrom(req)
 		if err != nil {
 			return err
 		}
-		branch := req.URL.Query().Get("sha")
-		if branch == "" {
-			branch = req.URL.Query().Get("branch")
+		if err := validateQueryParams(req, "limit", "cursor", "branch", "author", "path", "since", "until"); err != nil {
+			return err
 		}
-		commits, err := h.svc.ListCommits(req.Context(), contracts.CommitQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Branch: branch, Page: explorerPage(req),
-		})
+		query, pageReq, err := buildCommitQuery(req, sub.TenantID, 0, h.maxPage)
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, commits, 0)
+		commits, err := h.svc.ListCommits(req.Context(), query)
+		if err != nil {
+			return err
+		}
+		trimmed, page := trimUpstreamPage(commits, pageReq, pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage))
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, page), http.StatusOK, trimmed, 0)
 		return nil
 	})
 }
@@ -219,6 +298,9 @@ func (h *SourceControlHandler) HandleCompareRefs(w http.ResponseWriter, r *http.
 	traced(w, r, "compare_refs", func(req *http.Request) error {
 		sub, err := subjectFrom(req)
 		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req, "base", "head"); err != nil {
 			return err
 		}
 		res, err := h.svc.CompareRefs(req.Context(), contracts.CompareQuery{
@@ -245,16 +327,15 @@ func (h *SourceControlHandler) readWebhookBody(w http.ResponseWriter, r *http.Re
 	return raw, nil
 }
 
-func (h *SourceControlHandler) ingestWebhook(w http.ResponseWriter, r *http.Request, provider, connectionID string) error {
+func (h *SourceControlHandler) ingestWebhook(w http.ResponseWriter, r *http.Request) error {
 	body, err := h.readWebhookBody(w, r)
 	if err != nil {
 		return err
 	}
 	res, err := h.svc.IngestWebhook(r.Context(), contracts.WebhookDelivery{
-		ConnectionID: connectionID,
-		Provider:     provider,
-		Headers:      flattenHeaders(r.Header),
-		Body:         body,
+		Provider: "github",
+		Headers:  flattenHeaders(r.Header),
+		Body:     body,
 	})
 	if err != nil {
 		return err
@@ -263,22 +344,14 @@ func (h *SourceControlHandler) ingestWebhook(w http.ResponseWriter, r *http.Requ
 	if res.Status == contracts.WebhookDuplicate {
 		status = http.StatusOK
 	}
-	middleware.WriteSuccessEnvelope(w, r, status, webhookView{Status: res.Status, DeliveryID: res.DeliveryID})
+	middleware.WriteVersionedSuccessEnvelope(w, r, status, webhookView{Status: res.Status, DeliveryID: res.DeliveryID}, 0)
 	return nil
 }
 
 func (h *SourceControlHandler) HandleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
-	if err := h.ingestWebhook(w, r, "github", ""); err != nil {
-		_ = fail(w, r, err)
+	if err := h.ingestWebhook(w, r); err != nil {
+		if logged := fail(w, r, err); logged != nil {
+			instrument.Log(r.Context(), observability.LogLevelWarn, "github webhook rejected", observability.Field{Key: "error", Value: logged.Error()})
+		}
 	}
-}
-
-func (h *SourceControlHandler) HandleProviderWebhook(w http.ResponseWriter, r *http.Request) {
-	if err := h.ingestWebhook(w, r, reqPathOrDefault(r, "provider"), r.PathValue("connectionId")); err != nil {
-		_ = fail(w, r, err)
-	}
-}
-
-func reqPathOrDefault(r *http.Request, key string) string {
-	return r.PathValue(key)
 }

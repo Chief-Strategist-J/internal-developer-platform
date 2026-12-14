@@ -58,4 +58,10 @@ const (
 	FlowAuditEventExists = `SELECT 1 FROM platform_audit_trail.audit_events WHERE tenant_id = $1 AND id = $2`
 
 	FlowPruneAuditOutbox = `SELECT platform_audit_trail.audit_outbox_prune($1::interval)`
+
+	FlowInsertProcessedEvent = `INSERT INTO platform_audit_trail.processed_events (tenant_id, event_id, event_type)
+	VALUES ($1, $2, $3)
+	ON CONFLICT (tenant_id, event_id) DO NOTHING`
+
+	FlowPruneProcessedEvents = `SELECT platform_audit_trail.processed_events_prune($1::interval)`
 )

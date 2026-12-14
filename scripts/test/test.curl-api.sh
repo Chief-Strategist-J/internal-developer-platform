@@ -25,6 +25,7 @@ export ADMIN_PORT="${CLI_ADMIN_PORT}"
 export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-real-curl-bootstrap-secret-32bytes}"
+export GITOPS_WEBHOOK_SECRET="${GITOPS_WEBHOOK_SECRET:-real-curl-gitops-webhook-secret}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 

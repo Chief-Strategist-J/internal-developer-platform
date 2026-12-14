@@ -17,47 +17,81 @@ import (
 )
 
 type (
-	Config                  = contracts.Config
-	ProviderSpec            = contracts.ProviderSpec
-	CISpec                  = contracts.CISpec
-	LegacyGit               = contracts.LegacyGit
-	Credential              = contracts.Credential
-	OutboxEvent             = contracts.OutboxEvent
-	EventHeaders            = contracts.EventHeaders
-	AuditPayload            = contracts.AuditPayload
-	WebhookEvent            = contracts.WebhookEvent
-	SecretStore             = ports.SecretStore
-	EventPublisher          = ports.EventPublisher
-	ChangeNotifier          = ports.ChangeNotifier
-	Connection              = contracts.Connection
-	Repository              = contracts.Repository
-	CIBinding               = contracts.CIBinding
-	CIRun                   = contracts.CIRun
-	Ref                     = contracts.Ref
-	RegisterConnection      = contracts.RegisterConnection
-	UpdateConnection        = contracts.UpdateConnection
-	RegisterRepository      = contracts.RegisterRepository
-	CreateBinding           = contracts.CreateBinding
-	TriggerRun              = contracts.TriggerRun
-	ChangeCommand           = contracts.ChangeCommand
-	ChangeOutcome           = contracts.ChangeOutcome
-	WebhookDelivery         = contracts.WebhookDelivery
-	WebhookResult           = contracts.WebhookResult
-	ListQuery               = contracts.ListQuery
-	DetectedRepository      = contracts.DetectedRepository
-	ExchangeOAuthCommand    = contracts.ExchangeOAuthCommand
-	OAuthExchangeResult     = contracts.OAuthExchangeResult
-	Organization            = contracts.Organization
-	RemoteRepository        = contracts.RemoteRepository
-	ExplorerPage            = contracts.ExplorerPage
-	SyncRepositoriesCommand = contracts.SyncRepositoriesCommand
-	BranchQuery             = contracts.BranchQuery
-	BranchDetail            = contracts.BranchDetail
-	CommitQuery             = contracts.CommitQuery
-	CommitSummary           = contracts.CommitSummary
-	CompareQuery            = contracts.CompareQuery
-	CompareResult           = contracts.CompareResult
-	BranchProtection        = contracts.BranchProtection
+	Config                   = contracts.Config
+	ProviderSpec             = contracts.ProviderSpec
+	CISpec                   = contracts.CISpec
+	LegacyGit                = contracts.LegacyGit
+	Credential               = contracts.Credential
+	OutboxEvent              = contracts.OutboxEvent
+	EventHeaders             = contracts.EventHeaders
+	AuditPayload             = contracts.AuditPayload
+	WebhookEvent             = contracts.WebhookEvent
+	SecretStore              = ports.SecretStore
+	EventPublisher           = ports.EventPublisher
+	ChangeNotifier           = ports.ChangeNotifier
+	Connection               = contracts.Connection
+	Repository               = contracts.Repository
+	CIBinding                = contracts.CIBinding
+	CIRun                    = contracts.CIRun
+	Ref                      = contracts.Ref
+	RegisterConnection       = contracts.RegisterConnection
+	UpdateConnection         = contracts.UpdateConnection
+	RegisterRepository       = contracts.RegisterRepository
+	CreateBinding            = contracts.CreateBinding
+	TriggerRun               = contracts.TriggerRun
+	ChangeCommand            = contracts.ChangeCommand
+	ChangeOutcome            = contracts.ChangeOutcome
+	WebhookDelivery          = contracts.WebhookDelivery
+	WebhookResult            = contracts.WebhookResult
+	ListQuery                = contracts.ListQuery
+	DetectedRepository       = contracts.DetectedRepository
+	ExchangeOAuthCommand     = contracts.ExchangeOAuthCommand
+	OAuthExchangeResult      = contracts.OAuthExchangeResult
+	Organization             = contracts.Organization
+	RemoteRepository         = contracts.RemoteRepository
+	ExplorerPage             = contracts.ExplorerPage
+	SyncRepositoriesCommand  = contracts.SyncRepositoriesCommand
+	BranchQuery              = contracts.BranchQuery
+	BranchDetail             = contracts.BranchDetail
+	CommitQuery              = contracts.CommitQuery
+	CommitSummary            = contracts.CommitSummary
+	CompareQuery             = contracts.CompareQuery
+	CompareResult            = contracts.CompareResult
+	BranchProtection         = contracts.BranchProtection
+	CommitRefQuery           = contracts.CommitRefQuery
+	CommitStats              = contracts.CommitStats
+	CommitFile               = contracts.CommitFile
+	CommitDetail             = contracts.CommitDetail
+	CommitDiff               = contracts.CommitDiff
+	CommitPullRequest        = contracts.CommitPullRequest
+	WorkflowListQuery        = contracts.WorkflowListQuery
+	Workflow                 = contracts.Workflow
+	WorkflowRunListQuery     = contracts.WorkflowRunListQuery
+	WorkflowRunQuery         = contracts.WorkflowRunQuery
+	WorkflowRunDetail        = contracts.WorkflowRunDetail
+	WorkflowJobStep          = contracts.WorkflowJobStep
+	WorkflowJob              = contracts.WorkflowJob
+	WorkflowArtifact         = contracts.WorkflowArtifact
+	WorkflowLogQuery         = contracts.WorkflowLogQuery
+	WorkflowLogEntry         = contracts.WorkflowLogEntry
+	WorkflowLogsResult       = contracts.WorkflowLogsResult
+	DispatchWorkflowCommand  = contracts.DispatchWorkflowCommand
+	WorkflowRunActionCommand = contracts.WorkflowRunActionCommand
+	ActionOutcome            = contracts.ActionOutcome
+	LocalWorkspace           = contracts.LocalWorkspace
+	LocalGitFileWrite        = contracts.LocalGitFileWrite
+	LocalGitParams           = contracts.LocalGitParams
+	LocalGitResult           = contracts.LocalGitResult
+	ExecutionJob             = contracts.ExecutionJob
+	ExecutionLog             = contracts.ExecutionLog
+	LocalGitStatus           = contracts.LocalGitStatus
+	LocalGitJobView          = contracts.LocalGitJobView
+	LocalGitJobDetail        = contracts.LocalGitJobDetail
+	LocalGitCommand          = contracts.LocalGitCommand
+	LocalGitStatusQuery      = contracts.LocalGitStatusQuery
+	LocalGitJobQuery         = contracts.LocalGitJobQuery
+	DeadLetterItem           = contracts.DeadLetterItem
+	ReplayWebhookCommand     = contracts.ReplayWebhookCommand
 )
 
 func NewCredential(raw string) Credential {
@@ -94,7 +128,28 @@ type SourceControl interface {
 	ListBranches(ctx context.Context, q BranchQuery) ([]BranchDetail, error)
 	GetBranch(ctx context.Context, q BranchQuery) (BranchDetail, error)
 	ListCommits(ctx context.Context, q CommitQuery) ([]CommitSummary, error)
+	GetCommit(ctx context.Context, q CommitRefQuery) (CommitDetail, error)
+	ListCommitFiles(ctx context.Context, q CommitRefQuery) ([]CommitFile, error)
+	GetCommitDiff(ctx context.Context, q CommitRefQuery) (CommitDiff, error)
+	ListCommitWorkflowRuns(ctx context.Context, q CommitRefQuery) ([]WorkflowRunDetail, error)
+	ListCommitPullRequests(ctx context.Context, q CommitRefQuery) ([]CommitPullRequest, error)
 	CompareRefs(ctx context.Context, q CompareQuery) (CompareResult, error)
 	GetBranchProtection(ctx context.Context, q BranchQuery) (BranchProtection, error)
+	ListWorkflows(ctx context.Context, q WorkflowListQuery) ([]Workflow, error)
+	ListWorkflowRuns(ctx context.Context, q WorkflowRunListQuery) ([]WorkflowRunDetail, error)
+	GetWorkflowRun(ctx context.Context, q WorkflowRunQuery) (WorkflowRunDetail, error)
+	ListWorkflowRunJobs(ctx context.Context, q WorkflowRunQuery) ([]WorkflowJob, error)
+	GetWorkflowRunLogs(ctx context.Context, q WorkflowLogQuery) (WorkflowLogsResult, error)
+	ListWorkflowRunArtifacts(ctx context.Context, q WorkflowRunQuery) ([]WorkflowArtifact, error)
+	DispatchWorkflow(ctx context.Context, cmd DispatchWorkflowCommand) (ActionOutcome, error)
+	RerunWorkflow(ctx context.Context, cmd WorkflowRunActionCommand) (ActionOutcome, error)
+	RerunFailedJobs(ctx context.Context, cmd WorkflowRunActionCommand) (ActionOutcome, error)
+	CancelWorkflowRun(ctx context.Context, cmd WorkflowRunActionCommand) (ActionOutcome, error)
+	EnqueueLocalGit(ctx context.Context, cmd LocalGitCommand) (LocalGitJobView, error)
+	LocalGitStatus(ctx context.Context, q LocalGitStatusQuery) (LocalGitStatus, error)
+	ListLocalGitJobs(ctx context.Context, q ListQuery) ([]LocalGitJobView, error)
+	GetLocalGitJob(ctx context.Context, q LocalGitJobQuery) (LocalGitJobDetail, error)
+	ListDeadLetters(ctx context.Context, q ListQuery) ([]DeadLetterItem, error)
+	ReplayDeadLetter(ctx context.Context, cmd ReplayWebhookCommand) (DeadLetterItem, error)
 	IngestWebhook(ctx context.Context, d WebhookDelivery) (WebhookResult, error)
 }

@@ -111,20 +111,80 @@ func (c *Client) GetBranch(ctx context.Context, opts RequestOptions, owner, repo
 }
 
 func (c *Client) ListCommits(ctx context.Context, opts RequestOptions, owner, repo, branch string) ([]CommitItem, error) {
-	q := pageQuery(1, 50)
-	if branch != "" {
-		q.Set("sha", branch)
+	return c.ListCommitsWithQuery(ctx, opts, RepoRef{Owner: owner, Name: repo}, CommitListQuery{Branch: branch, Page: PageOptions{Page: 1, PerPage: 50}})
+}
+
+func commitListQueryParams(q CommitListQuery) url.Values {
+	vals := pageQuery(q.Page.Page, q.Page.PerPage)
+	for _, kv := range []struct{ k, v string }{
+		{"sha", q.Branch}, {"author", q.Author}, {"path", q.Path}, {"since", q.Since}, {"until", q.Until},
+	} {
+		if kv.v != "" {
+			vals.Set(kv.k, kv.v)
+		}
 	}
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/commits"
-	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: q})
+	return vals
+}
+
+func (c *Client) ListCommitsWithQuery(ctx context.Context, opts RequestOptions, repo RepoRef, q CommitListQuery) ([]CommitItem, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/commits"
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: commitListQueryParams(q)})
 	if err != nil {
 		return nil, err
 	}
 	return decodeJSON[[]CommitItem](rep.body)
 }
 
+func (c *Client) GetCommit(ctx context.Context, opts RequestOptions, repo RepoRef, sha string) (CommitDetailResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/commits/" + url.PathEscape(sha)
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path})
+	if err != nil {
+		return CommitDetailResponse{}, err
+	}
+	return decodeJSON[CommitDetailResponse](rep.body)
+}
+
+func (c *Client) GetCommitDiff(ctx context.Context, opts RequestOptions, repo RepoRef, sha string) (string, error) {
+	diffOpts := opts
+	diffOpts.Headers = map[string]string{"Accept": "application/vnd.github.diff"}
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/commits/" + url.PathEscape(sha)
+	rep, err := c.doRaw(ctx, rawCall{opts: diffOpts, method: http.MethodGet, path: path, maxBytes: c.cfg.MaxDiffBytes})
+	if err != nil {
+		return "", err
+	}
+	return string(rep.body), nil
+}
+
+func (c *Client) ListCommitPullRequests(ctx context.Context, opts RequestOptions, repo RepoRef, sha string, pg PageOptions) ([]CommitPullRequest, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/commits/" + url.PathEscape(sha) + "/pulls"
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: pageQuery(pg.Page, pg.PerPage)})
+	if err != nil {
+		return nil, err
+	}
+	return decodeJSON[[]CommitPullRequest](rep.body)
+}
+
+func escapeBaseHead(basehead string) string {
+	base, head, ok := strings.Cut(basehead, "...")
+	if !ok {
+		return url.PathEscape(basehead)
+	}
+	return url.PathEscape(base) + "..." + url.PathEscape(head)
+}
+
+func escapeFilePath(filePath string) string {
+	parts := strings.Split(strings.Trim(filePath, "/"), "/")
+	escaped := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			escaped = append(escaped, url.PathEscape(part))
+		}
+	}
+	return strings.Join(escaped, "/")
+}
+
 func (c *Client) CompareRefs(ctx context.Context, opts RequestOptions, owner, repo, basehead string) (CompareResponse, error) {
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/compare/" + basehead
+	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/compare/" + escapeBaseHead(basehead)
 	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path})
 	if err != nil {
 		return CompareResponse{}, err
@@ -165,7 +225,7 @@ func (c *Client) PutContent(ctx context.Context, opts RequestOptions, repo RepoR
 	if err != nil {
 		return PutContentResponse{}, &APIError{StatusCode: http.StatusBadRequest, Kind: ErrKindInvalid}
 	}
-	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/contents/" + filePath
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/contents/" + escapeFilePath(filePath)
 	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodPut, path: path, body: raw})
 	if err != nil {
 		return PutContentResponse{}, err
@@ -264,4 +324,86 @@ func (c *Client) GetWorkflowRun(ctx context.Context, opts RequestOptions, owner,
 		return WorkflowRun{}, err
 	}
 	return decodeJSON[WorkflowRun](rep.body)
+}
+
+func (c *Client) ListWorkflows(ctx context.Context, opts RequestOptions, repo RepoRef, pg PageOptions) (WorkflowsResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/workflows"
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: pageQuery(pg.Page, pg.PerPage)})
+	if err != nil {
+		return WorkflowsResponse{}, err
+	}
+	return decodeJSON[WorkflowsResponse](rep.body)
+}
+
+func workflowRunsQueryParams(q WorkflowRunsQuery) url.Values {
+	vals := pageQuery(q.Page.Page, q.Page.PerPage)
+	for _, kv := range []struct{ k, v string }{
+		{"branch", q.Branch}, {"status", q.Status}, {"event", q.Event}, {"head_sha", q.HeadSHA},
+	} {
+		if kv.v != "" {
+			vals.Set(kv.k, kv.v)
+		}
+	}
+	return vals
+}
+
+func (c *Client) ListWorkflowRunsFiltered(ctx context.Context, opts RequestOptions, repo RepoRef, q WorkflowRunsQuery) (WorkflowRunsResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs"
+	if q.WorkflowID != "" {
+		path = "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/workflows/" + url.PathEscape(q.WorkflowID) + "/runs"
+	}
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: workflowRunsQueryParams(q)})
+	if err != nil {
+		return WorkflowRunsResponse{}, err
+	}
+	return decodeJSON[WorkflowRunsResponse](rep.body)
+}
+
+func (c *Client) ListWorkflowRunJobs(ctx context.Context, opts RequestOptions, repo RepoRef, runID string, pg PageOptions) (WorkflowJobsResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/jobs"
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: pageQuery(pg.Page, pg.PerPage)})
+	if err != nil {
+		return WorkflowJobsResponse{}, err
+	}
+	return decodeJSON[WorkflowJobsResponse](rep.body)
+}
+
+func (c *Client) ListWorkflowRunArtifacts(ctx context.Context, opts RequestOptions, repo RepoRef, runID string, pg PageOptions) (WorkflowArtifactsResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/artifacts"
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: pageQuery(pg.Page, pg.PerPage)})
+	if err != nil {
+		return WorkflowArtifactsResponse{}, err
+	}
+	return decodeJSON[WorkflowArtifactsResponse](rep.body)
+}
+
+func (c *Client) GetRepoContent(ctx context.Context, opts RequestOptions, repo RepoRef, filePath, ref string) (RepoContentResponse, error) {
+	q := url.Values{}
+	if ref != "" {
+		q.Set("ref", ref)
+	}
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/contents/" + escapeFilePath(filePath)
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: q})
+	if err != nil {
+		return RepoContentResponse{}, err
+	}
+	return decodeJSON[RepoContentResponse](rep.body)
+}
+
+func (c *Client) RerunWorkflow(ctx context.Context, opts RequestOptions, repo RepoRef, runID string) error {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/rerun"
+	_, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodPost, path: path})
+	return err
+}
+
+func (c *Client) RerunFailedJobs(ctx context.Context, opts RequestOptions, repo RepoRef, runID string) error {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/rerun-failed-jobs"
+	_, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodPost, path: path})
+	return err
+}
+
+func (c *Client) CancelWorkflowRun(ctx context.Context, opts RequestOptions, repo RepoRef, runID string) error {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/cancel"
+	_, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodPost, path: path})
+	return err
 }

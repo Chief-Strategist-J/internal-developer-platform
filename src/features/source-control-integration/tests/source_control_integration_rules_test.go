@@ -105,8 +105,14 @@ func TestRules_VerifySignatureAndOverlap(t *testing.T) {
 func TestRules_VerifyWebhookTimestamp(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 	window := 300 * time.Second
-	if !rules.VerifyWebhookTimestamp(map[string]string{}, now, window) {
-		t.Fatal("absent timestamp header should remain compatible")
+	if rules.VerifyWebhookTimestamp(map[string]string{}, now, window) {
+		t.Fatal("missing timestamp header must fail closed")
+	}
+	if rules.VerifyWebhookTimestamp(map[string]string{"date": now.Format(time.RFC1123)}, now, window) {
+		t.Fatal("unsigned Date header must fail closed")
+	}
+	if rules.VerifyWebhookTimestamp(map[string]string{"x-github-hook-timestamp": strconv.FormatInt(now.Unix(), 10)}, now, 0) {
+		t.Fatal("non-positive replay window must fail closed")
 	}
 	okHdr := map[string]string{"x-github-hook-timestamp": strconv.FormatInt(now.Add(-60*time.Second).Unix(), 10)}
 	if !rules.VerifyWebhookTimestamp(okHdr, now, window) {
@@ -115,6 +121,19 @@ func TestRules_VerifyWebhookTimestamp(t *testing.T) {
 	staleHdr := map[string]string{"x-github-hook-timestamp": strconv.FormatInt(now.Add(-600*time.Second).Unix(), 10)}
 	if rules.VerifyWebhookTimestamp(staleHdr, now, window) {
 		t.Fatal("expected stale timestamp rejection")
+	}
+}
+
+func TestRules_TypedWebhookParsers(t *testing.T) {
+	ghSpec := contracts.ProviderSpec{Type: "github", WebhookEventHeader: "X-GitHub-Event", WebhookDeliveryHeader: "X-GitHub-Delivery"}
+	ev, err := rules.ParseWebhookEvent(ghSpec, map[string]string{"x-github-event": "workflow_run", "x-github-delivery": "d-1"}, []byte(`{"repository":{"full_name":"acme/api"},"workflow_run":{"id":42,"conclusion":"success"},"after":"deadbeef"}`))
+	if err != nil || ev.Repository != "acme/api" || ev.RunID != "42" || ev.RunState != "success" {
+		t.Fatalf("unexpected GitHub parsed event: %+v err=%v", ev, err)
+	}
+	bbSpec := contracts.ProviderSpec{Type: "bitbucket"}
+	bbEv, err := rules.ParseWebhookEvent(bbSpec, map[string]string{}, []byte(`{"repository":{"full_name":"acme/bb"},"push":{"changes":[{"new":{"name":"main","target":{"hash":"abcd"}}}]}}`))
+	if err != nil || bbEv.Repository != "acme/bb" || bbEv.Ref != "main" || bbEv.SHA != "abcd" {
+		t.Fatalf("unexpected Bitbucket parsed event: %+v err=%v", bbEv, err)
 	}
 }
 
@@ -132,5 +151,76 @@ func TestRules_CredentialsCapabilitiesAndLedger(t *testing.T) {
 	}
 	if rules.ParamsDigest("a", "b") == "" || rules.WithinLimit(5, 5) == nil {
 		t.Fatal("expected non-empty digest and limit violation")
+	}
+}
+
+func TestRules_WorkflowValidatorsAndLogRedaction(t *testing.T) {
+	if !rules.ValidCommitSHA("abcdef1234567") || rules.ValidCommitSHA("abc") || rules.ValidCommitSHA("../bad") || rules.ValidCommitSHA("zzzzzzz") {
+		t.Fatal("ValidCommitSHA boundary mismatch")
+	}
+	if !rules.ValidNumericID("9007199254740993") || rules.ValidNumericID("0") || rules.ValidNumericID("-1") || rules.ValidNumericID("12a") {
+		t.Fatal("ValidNumericID boundary mismatch")
+	}
+	if !rules.ValidBranchRef("feat/explorer-branch") || rules.ValidBranchRef("../evil") || rules.ValidBranchRef("main.lock") || rules.ValidBranchRef("a//b") {
+		t.Fatal("ValidBranchRef boundary mismatch")
+	}
+	rawLog := "token=ghp_1234567890abcdef auth=Bearer my.jwt.token\n-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA PRIVATE KEY-----\n"
+	scrubbed := rules.RedactLogSecrets(rawLog)
+	for _, secret := range []string{"ghp_1234567890abcdef", "my.jwt.token", "MIIEowIBAAK"} {
+		if contains := len(scrubbed) > 0 && (func() bool { return indexOf(scrubbed, secret) >= 0 })(); contains {
+			t.Fatalf("secret %q leaked in scrubbed log: %s", secret, scrubbed)
+		}
+	}
+}
+
+func indexOf(haystack, needle string) int {
+	for i := 0; i+len(needle) <= len(haystack); i++ {
+		if haystack[i:i+len(needle)] == needle {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestRules_WorkflowDispatchYAMLValidation(t *testing.T) {
+	yml := []byte(`
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      env:
+        required: true
+        type: choice
+        options: [staging, prod]
+      dryRun:
+        required: false
+        default: "false"
+        type: boolean
+      retries:
+        required: false
+        type: number
+`)
+	if err := rules.ValidateWorkflowDispatch("active", yml, map[string]string{"env": "staging", "dryRun": "true", "retries": "3"}); err != nil {
+		t.Fatalf("expected valid dispatch inputs, got %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		state  string
+		yaml   []byte
+		inputs map[string]string
+	}{
+		{"inactive_workflow", "disabled_manually", yml, map[string]string{"env": "staging"}},
+		{"no_dispatch_trigger", "active", []byte("name: ci\non: [push]\n"), map[string]string{}},
+		{"missing_required", "active", yml, map[string]string{"dryRun": "true"}},
+		{"unknown_input", "active", yml, map[string]string{"env": "staging", "extra": "1"}},
+		{"invalid_choice", "active", yml, map[string]string{"env": "dev"}},
+		{"invalid_boolean", "active", yml, map[string]string{"env": "staging", "dryRun": "yes"}},
+		{"invalid_number", "active", yml, map[string]string{"env": "staging", "retries": "NaN"}},
+	} {
+		if err := rules.ValidateWorkflowDispatch(tc.state, tc.yaml, tc.inputs); !errors.Is(err, contracts.ErrWorkflowRule) {
+			t.Fatalf("%s: expected ErrWorkflowRule, got %v", tc.name, err)
+		}
 	}
 }

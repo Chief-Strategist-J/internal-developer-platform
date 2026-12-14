@@ -1,13 +1,11 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL WEBHOOKS SERVICE (V.3 role 06, H-60, H-61, H-75, I-51, OB-34)
+ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL WEBHOOKS SERVICE (V.3 role 06, H-60, H-61, H-75, I-51, I-53, OB-34)
 
  1. Role:
-    - Inbound chain: deadline, size cap, connection mapping, per-connection rate limit, raw-body constant-time signature (current or previous secret inside overlap) and timestamp tolerance BEFORE JSON parse, replay dedupe, inbox persistence with CI status effect, audit, and inbox worker processing.
+    - Inbound chain: deadline, size cap, raw-body constant-time signature and timestamp tolerance BEFORE JSON parse, per-connection DB rate limit, replay dedupe, inbox persistence, 9-event async worker dispatch with I-53 fetch-before-process, DLQ transition at 5 attempts, and operator DLQ list/replay.
  2. Invariants:
-    - Any failure before the signature is verified answers ErrWebhookUnauthorized; nothing is stored and nothing says which check failed.
-    - The tenant comes from the stored connection / external_id_map record, never from the payload.
-    - Unknown events are stored and acknowledged; delivery ids are unique per (tenant, connection).
-    - Notifier errors are never discarded (OB-34). Zero inline comments below this header.
+    - Failures before signature verification answer ErrWebhookUnauthorized; tenant comes from stored connection/external_id_map, never payload.
+    - Stale push/create/delete events never overwrite newer branch heads (I-53); exhausted deliveries move to DLQ with audit + OTel metric. Zero inline comments below this header.
 */
 package service
 
@@ -16,8 +14,12 @@ import (
 	"errors"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
+	"internal-developer-platform/src/features/source-control-integration/internal/domain/machines"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
+	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -33,6 +35,24 @@ type inboundContext struct {
 	conn contracts.Connection
 	repo contracts.Repository
 	spec contracts.ProviderSpec
+}
+
+type explorerPortRegistry interface {
+	Explorer(kind string) (ports.GitExplorer, bool)
+}
+
+func (s *SourceControlService) explorerPort(kind string) (ports.GitExplorer, bool) {
+	if reg, ok := s.providers.(explorerPortRegistry); ok {
+		if ex, found := reg.Explorer(kind); found {
+			return ex, true
+		}
+	}
+	p, ok := s.providers.Provider(kind)
+	if !ok {
+		return nil, false
+	}
+	ex, matches := p.(ports.GitExplorer)
+	return ex, matches
 }
 
 func (s *SourceControlService) inboundSpec(d contracts.WebhookDelivery, conn contracts.Connection) (contracts.ProviderSpec, error) {
@@ -178,6 +198,9 @@ func (s *SourceControlService) IngestWebhook(ctx context.Context, d contracts.We
 
 func (s *SourceControlService) authenticateInbound(ctx context.Context, d contracts.WebhookDelivery) (inboundContext, contracts.WebhookEvent, error) {
 	var c inboundContext
+	if !rules.VerifyWebhookTimestamp(d.Headers, s.rt.Clock.Now(), contracts.Seconds(s.cfg.WebhookReplayWindowSeconds)) {
+		return c, contracts.WebhookEvent{}, s.rejectWebhook(ctx, d)
+	}
 	conn, err := s.mapConnection(ctx, d)
 	if err != nil {
 		return c, contracts.WebhookEvent{}, s.rejectWebhook(ctx, d)
@@ -186,12 +209,12 @@ func (s *SourceControlService) authenticateInbound(ctx context.Context, d contra
 	if err != nil {
 		return c, contracts.WebhookEvent{}, s.rejectWebhook(ctx, d)
 	}
-	if err = s.throttleInbound(ctx, conn); err != nil {
-		return c, contracts.WebhookEvent{}, err
-	}
 	matchedRepo, sigOK := s.verifyRawSignature(ctx, conn, spec, d)
 	if !sigOK {
 		return c, contracts.WebhookEvent{}, s.rejectWebhook(ctx, d)
+	}
+	if err = s.throttleInbound(ctx, conn); err != nil {
+		return c, contracts.WebhookEvent{}, err
 	}
 	event, err := rules.ParseWebhookEvent(spec, d.Headers, d.Body)
 	if err != nil {
@@ -201,6 +224,9 @@ func (s *SourceControlService) authenticateInbound(ctx context.Context, d contra
 }
 
 func (s *SourceControlService) resolveWebhookRepo(ctx context.Context, c inboundContext, event contracts.WebhookEvent, d contracts.WebhookDelivery) (inboundContext, contracts.WebhookEvent, error) {
+	if isInstallEvent(event.EventType) && event.Repository == "" && (event.InstallationID != "" || c.conn.PublicID != "") {
+		return c, event, nil
+	}
 	if c.repo.PublicID != "" && rules.RepoMatches(event.Repository, c.repo) {
 		return c, event, nil
 	}
@@ -210,6 +236,10 @@ func (s *SourceControlService) resolveWebhookRepo(ctx context.Context, c inbound
 	}
 	c.repo = repo
 	return c, event, nil
+}
+
+func isInstallEvent(eventType string) bool {
+	return eventType == "installation" || eventType == "installation_repositories"
 }
 
 func (s *SourceControlService) throttleInbound(ctx context.Context, conn contracts.Connection) error {
@@ -227,7 +257,7 @@ func (s *SourceControlService) throttleInbound(ctx context.Context, conn contrac
 
 func (s *SourceControlService) persistInbound(ctx context.Context, c inboundContext, event contracts.WebhookEvent) (contracts.WebhookResult, error) {
 	result := contracts.WebhookResult{Status: contracts.WebhookAccepted, DeliveryID: event.DeliveryID}
-	known := event.RunID != "" || event.SHA != ""
+	known := rules.IsKnownWebhookEvent(event.EventType) || event.RunID != "" || event.SHA != ""
 	if !known {
 		result.Status = contracts.WebhookUnknown
 	}
@@ -237,11 +267,6 @@ func (s *SourceControlService) persistInbound(ctx context.Context, c inboundCont
 	if errors.Is(err, contracts.ErrDuplicate) {
 		return contracts.WebhookResult{Status: contracts.WebhookDuplicate, DeliveryID: event.DeliveryID}, nil
 	}
-	if err == nil && event.SHA != "" && s.notifier != nil {
-		if nerr := s.notifier.Notify(ctx, c.conn.TenantID, event); nerr != nil {
-			return contracts.WebhookResult{}, nerr
-		}
-	}
 	return result, err
 }
 
@@ -250,31 +275,37 @@ func (s *SourceControlService) storeInbound(ctx context.Context, c inboundContex
 	if err != nil {
 		return err
 	}
-	entry := contracts.InboxEntry{ID: id, TenantID: c.conn.TenantID, ConnectionID: c.conn.PublicID, RepositoryID: c.repo.PublicID,
-		DeliveryID: event.DeliveryID, EventType: event.EventType, Outcome: outcome, ReceivedAt: s.rt.Clock.Now()}
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	entry := contracts.InboxEntry{
+		ID: id, TenantID: c.conn.TenantID, ConnectionID: c.conn.PublicID, RepositoryID: c.repo.PublicID,
+		DeliveryID: event.DeliveryID, EventType: event.EventType, Outcome: outcome, Event: event,
+		Traceparent: carrier[contracts.TraceparentHeader], ReceivedAt: s.rt.Clock.Now(),
+	}
 	if err = s.repo.InsertInbox(ctx, entry); err != nil {
 		return err
 	}
-	if err = s.applyInboundRun(ctx, c, event); err != nil {
-		return err
+	aggID := c.repo.PublicID
+	if aggID == "" {
+		aggID = c.conn.PublicID
 	}
-	return s.audit(ctx, auditRecord{eventType: contracts.EventWebhookReceived, tenantID: c.conn.TenantID, aggregateType: contracts.AggregateRepository, aggregateID: c.repo.PublicID,
+	return s.audit(ctx, auditRecord{eventType: contracts.EventWebhookReceived, tenantID: c.conn.TenantID, aggregateType: contracts.AggregateRepository, aggregateID: aggID,
 		payload: contracts.AuditPayload{Actor: contracts.FeatureName, Provider: c.conn.Provider, DeliveryID: event.DeliveryID, EventType: event.EventType, Repository: c.repo.FullName(), Reason: outcome}})
 }
 
-func (s *SourceControlService) applyInboundRun(ctx context.Context, c inboundContext, event contracts.WebhookEvent) error {
+func (s *SourceControlService) applyInboundRun(ctx context.Context, tenantID, repoPublicID string, event contracts.WebhookEvent) error {
 	state, ok := rules.NormalizeRunState(event.RunState)
 	if event.RunID == "" || !ok {
 		return nil
 	}
-	ext, err := s.repo.FindExternalOwner(ctx, c.conn.TenantID, contracts.ExternalRun, c.repo.PublicID+"/"+event.RunID)
+	ext, err := s.repo.FindExternalOwner(ctx, tenantID, contracts.ExternalRun, repoPublicID+"/"+event.RunID)
 	if errors.Is(err, contracts.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return s.applyRunStateInUnit(ctx, contracts.RunKey{TenantID: c.conn.TenantID, PublicID: ext.OwnerID}, state)
+	return s.applyRunStateInUnit(ctx, contracts.RunKey{TenantID: tenantID, PublicID: ext.OwnerID}, state)
 }
 
 func (s *SourceControlService) ProcessInbox(ctx context.Context, limit int) (int, error) {
@@ -299,7 +330,301 @@ func (s *SourceControlService) ProcessInbox(ctx context.Context, limit int) (int
 }
 
 func (s *SourceControlService) processInboxItem(ctx context.Context, item contracts.InboxEntry) error {
-	return s.repo.RunRelay(ctx, func(ctx context.Context) error {
-		return s.repo.MarkInboxProcessed(ctx, item.TenantID, item.ID, s.rt.Clock.Now())
+	origin := map[string]string{contracts.TraceparentHeader: item.Traceparent}
+	return instrument.LinkedRootSpan(ctx, contracts.SpanWebhookInboxItem, origin, func(ctx context.Context) error {
+		stale := s.isStaleBranchDelivery(ctx, item)
+		shouldNotify, err := s.applyInboxTenantSideEffects(ctx, item, stale)
+		if err != nil {
+			return s.failInboxItem(ctx, item, err)
+		}
+		if shouldNotify && !stale && item.Event.SHA != "" && s.notifier != nil {
+			if err := s.notifier.Notify(ctx, item.TenantID, item.Event); err != nil {
+				return s.failInboxItem(ctx, item, err)
+			}
+		}
+		return s.repo.RunRelay(ctx, func(ctx context.Context) error {
+			return s.repo.MarkInboxProcessed(ctx, item.TenantID, item.ID, s.rt.Clock.Now())
+		})
+	}, attribute.String("app.operation.id", item.ID))
+}
+
+func (s *SourceControlService) isStaleBranchDelivery(ctx context.Context, item contracts.InboxEntry) bool {
+	ev := item.Event
+	if !needsFreshnessCheck(ev) || item.RepositoryID == "" || s.outbound() != nil {
+		return false
+	}
+	conn, repo, ok := s.loadInboxConnRepo(ctx, item)
+	if !ok || !conn.Usable() || len(conn.CredentialRefs) == 0 {
+		return false
+	}
+	ex, ok := s.explorerPort(conn.Provider)
+	if !ok {
+		return false
+	}
+	target, err := s.target(ctx, conn)
+	if err != nil {
+		return false
+	}
+	branch := strings.TrimPrefix(ev.Ref, "refs/heads/")
+	detail, err := ex.GetBranch(ctx, target, repo.Owner, repo.Name, branch)
+	return err == nil && detail.CommitSHA != "" && ev.SHA != "" && !strings.EqualFold(detail.CommitSHA, ev.SHA)
+}
+
+func needsFreshnessCheck(ev contracts.WebhookEvent) bool {
+	if ev.DeletedBranch {
+		return false
+	}
+	return ev.EventType == "push" || (ev.EventType == "create" && ev.RefType == "branch")
+}
+
+func (s *SourceControlService) loadInboxConnRepo(ctx context.Context, item contracts.InboxEntry) (contracts.Connection, contracts.Repository, bool) {
+	var conn contracts.Connection
+	var repo contracts.Repository
+	err := s.repo.RunTenant(ctx, item.TenantID, func(ctx context.Context) (e error) {
+		if conn, e = s.repo.GetConnection(ctx, item.TenantID, item.ConnectionID); e != nil {
+			return e
+		}
+		repo, e = s.repo.GetRepository(ctx, item.TenantID, item.RepositoryID)
+		return e
 	})
+	return conn, repo, err == nil
+}
+
+func (s *SourceControlService) failInboxItem(ctx context.Context, item contracts.InboxEntry, cause error) error {
+	summary := rules.SanitizeErrorSummary(cause)
+	markErr := s.repo.RunRelay(ctx, func(ctx context.Context) error {
+		return s.repo.MarkInboxFailed(ctx, item.TenantID, item.ID, summary)
+	})
+	if item.Attempts+1 >= maxInboxAttempts {
+		dlqErr := s.moveInboxToDeadLetter(ctx, item, summary)
+		return errors.Join(cause, markErr, dlqErr)
+	}
+	return errors.Join(cause, markErr)
+}
+
+func (s *SourceControlService) moveInboxToDeadLetter(ctx context.Context, item contracts.InboxEntry, summary string) error {
+	now := s.rt.Clock.Now()
+	observability.RecordWebhookDeadLetter(ctx, item.EventType)
+	return s.repo.RunTenant(ctx, item.TenantID, func(ctx context.Context) error {
+		if err := s.repo.MarkInboxDeadLetter(ctx, item.TenantID, item.ID, summary, now); err != nil {
+			return err
+		}
+		return s.audit(ctx, auditRecord{
+			eventType: contracts.EventWebhookDeadLettered, tenantID: item.TenantID,
+			aggregateType: contracts.AggregateWebhook, aggregateID: item.ID,
+			payload: contracts.AuditPayload{
+				Actor: contracts.FeatureName, DeliveryID: item.DeliveryID, EventType: item.EventType,
+				Outcome: contracts.OutcomeFailure, Reason: summary,
+			},
+		})
+	})
+}
+
+func (s *SourceControlService) applyInboxTenantSideEffects(ctx context.Context, item contracts.InboxEntry, stale bool) (bool, error) {
+	shouldNotify := false
+	err := s.repo.RunTenant(ctx, item.TenantID, func(ctx context.Context) error {
+		conn, err := s.repo.GetConnection(ctx, item.TenantID, item.ConnectionID)
+		if err != nil || conn.State == contracts.ConnectionRevoked {
+			return err
+		}
+		if isInstallEvent(item.EventType) && item.RepositoryID == "" {
+			return s.applyInstallEvent(ctx, conn, item.Event)
+		}
+		repo, err := s.repo.GetRepository(ctx, item.TenantID, item.RepositoryID)
+		if err != nil || repo.State == contracts.RepositoryRemoved {
+			return err
+		}
+		shouldNotify = !stale
+		return s.dispatchWebhookEvent(ctx, conn, repo, item.Event, stale)
+	})
+	return shouldNotify, err
+}
+
+func (s *SourceControlService) dispatchWebhookEvent(ctx context.Context, conn contracts.Connection, repo contracts.Repository, ev contracts.WebhookEvent, stale bool) error {
+	switch ev.EventType {
+	case "push":
+		return s.applyPushEvent(ctx, conn, repo, ev, stale)
+	case "create":
+		return s.auditRepoWebhook(ctx, conn, repo, contracts.EventRefCreated, ev)
+	case "delete":
+		return s.auditRepoWebhook(ctx, conn, repo, contracts.EventRefDeleted, ev)
+	case "pull_request":
+		return s.auditRepoWebhook(ctx, conn, repo, contracts.EventPullRequestObserved, ev)
+	case "installation", "installation_repositories":
+		return s.applyInstallEvent(ctx, conn, ev)
+	default:
+		return s.applyInboundRun(ctx, conn.TenantID, repo.PublicID, ev)
+	}
+}
+
+func (s *SourceControlService) applyPushEvent(ctx context.Context, conn contracts.Connection, repo contracts.Repository, ev contracts.WebhookEvent, stale bool) error {
+	if stale {
+		return nil
+	}
+	return s.auditRepoWebhook(ctx, conn, repo, contracts.EventPushObserved, ev)
+}
+
+func (s *SourceControlService) auditRepoWebhook(ctx context.Context, conn contracts.Connection, repo contracts.Repository, eventType string, ev contracts.WebhookEvent) error {
+	return s.audit(ctx, auditRecord{
+		eventType: eventType, tenantID: conn.TenantID, aggregateType: contracts.AggregateRepository, aggregateID: repo.PublicID,
+		payload: contracts.AuditPayload{
+			Actor: contracts.FeatureName, Provider: conn.Provider, Resource: repo.PublicID,
+			Repository: repo.FullName(), CommitSHA: ev.SHA, DeliveryID: ev.DeliveryID, EventType: ev.EventType, Reason: ev.Ref,
+		},
+	})
+}
+
+func (s *SourceControlService) applyInstallEvent(ctx context.Context, conn contracts.Connection, ev contracts.WebhookEvent) error {
+	if ev.EventType == "installation" {
+		if err := s.applyConnectionInstallAction(ctx, conn, ev.Action); err != nil {
+			return err
+		}
+	}
+	if ev.EventType == "installation_repositories" {
+		if err := s.applyInstallRepos(ctx, conn, ev); err != nil {
+			return err
+		}
+	}
+	return s.audit(ctx, auditRecord{
+		eventType: contracts.EventInstallationChanged, tenantID: conn.TenantID, aggregateType: contracts.AggregateConnection, aggregateID: conn.PublicID,
+		payload: contracts.AuditPayload{
+			Actor: contracts.FeatureName, Provider: conn.Provider, Resource: conn.PublicID,
+			Repository: installRepoSummary(ev), DeliveryID: ev.DeliveryID, EventType: ev.EventType, Reason: ev.Action,
+		},
+	})
+}
+
+func (s *SourceControlService) applyConnectionInstallAction(ctx context.Context, conn contracts.Connection, action string) error {
+	targetState := ""
+	switch action {
+	case "suspend":
+		targetState = contracts.ConnectionSuspended
+	case "deleted":
+		targetState = contracts.ConnectionRevoked
+	case "unsuspend":
+		if conn.State == contracts.ConnectionSuspended {
+			targetState = contracts.ConnectionActive
+		}
+	}
+	if targetState == "" {
+		return nil
+	}
+	return s.transitionConnInUnit(ctx, conn, targetState, "webhook:"+action)
+}
+
+func (s *SourceControlService) applyInstallRepos(ctx context.Context, conn contracts.Connection, ev contracts.WebhookEvent) error {
+	for _, fullName := range ev.RepositoriesRemoved {
+		if err := s.markRepoInstallState(ctx, conn, fullName, contracts.RepositoryDegraded, "webhook:installation_repositories:removed"); err != nil {
+			return err
+		}
+	}
+	for _, fullName := range ev.RepositoriesAdded {
+		if err := s.markRepoInstallState(ctx, conn, fullName, contracts.RepositoryActive, "webhook:installation_repositories:added"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SourceControlService) markRepoInstallState(ctx context.Context, conn contracts.Connection, fullName, targetState, reason string) error {
+	repo, err := s.repo.FindRepository(ctx, conn.TenantID, conn.PublicID, fullName)
+	if err != nil || repo.State == targetState || repo.State == contracts.RepositoryRemoved {
+		return nil
+	}
+	locked, err := s.repo.LockRepository(ctx, conn.TenantID, repo.PublicID)
+	if err != nil || locked.State == targetState || locked.State == contracts.RepositoryRemoved {
+		return err
+	}
+	next, err := machines.TransitionRepository(locked.State, targetState)
+	if err != nil {
+		return nil
+	}
+	from := locked.State
+	locked.State, locked.StateReason, locked.Version, locked.UpdatedAt = next, reason, locked.Version+1, s.rt.Clock.Now()
+	if err = s.repo.UpdateRepository(ctx, locked); err != nil {
+		return err
+	}
+	return s.audit(ctx, auditRecord{
+		eventType: contracts.EventRepositoryChanged, tenantID: conn.TenantID, aggregateType: contracts.AggregateRepository, aggregateID: locked.PublicID,
+		payload: contracts.AuditPayload{Actor: contracts.FeatureName, Provider: conn.Provider, Resource: locked.PublicID, Repository: fullName, FromState: from, ToState: next, Reason: reason},
+	})
+}
+
+func installRepoSummary(ev contracts.WebhookEvent) string {
+	all := make([]string, 0, len(ev.RepositoriesAdded)+len(ev.RepositoriesRemoved))
+	all = append(all, ev.RepositoriesAdded...)
+	all = append(all, ev.RepositoriesRemoved...)
+	return strings.Join(all, ",")
+}
+
+func (s *SourceControlService) transitionConnInUnit(ctx context.Context, conn contracts.Connection, targetState, reason string) error {
+	locked, err := s.repo.LockConnection(ctx, conn.TenantID, conn.PublicID)
+	if err != nil || locked.State == targetState || machines.ConnectionTerminal(locked.State) {
+		return err
+	}
+	next, err := machines.TransitionConnection(locked.State, targetState)
+	if err != nil {
+		return err
+	}
+	from := locked.State
+	locked.State, locked.StateReason, locked.Version, locked.UpdatedAt = next, reason, locked.Version+1, s.rt.Clock.Now()
+	if err = s.repo.UpdateConnection(ctx, locked); err != nil {
+		return err
+	}
+	return s.audit(ctx, auditRecord{
+		eventType: contracts.EventConnectionState, tenantID: locked.TenantID, aggregateType: contracts.AggregateConnection, aggregateID: locked.PublicID,
+		payload: contracts.AuditPayload{Actor: contracts.FeatureName, Provider: locked.Provider, FromState: from, ToState: next, Reason: reason},
+	})
+}
+
+func (s *SourceControlService) ListDeadLetters(ctx context.Context, q contracts.ListQuery) ([]contracts.DeadLetterItem, error) {
+	var out []contracts.DeadLetterItem
+	err := s.observe(ctx, contracts.OpListWebhookDLQ, func(ctx context.Context) error {
+		return s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) error {
+			rows, e := s.repo.ListDeadLetters(ctx, q)
+			if e != nil {
+				return e
+			}
+			out = make([]contracts.DeadLetterItem, 0, len(rows))
+			for _, row := range rows {
+				out = append(out, contracts.DeadLetterItem{
+					ID: row.ID, ConnectionID: row.ConnectionID, RepositoryID: row.RepositoryID,
+					DeliveryID: row.DeliveryID, EventType: row.EventType, Outcome: row.Outcome,
+					Attempts: row.Attempts, LastError: row.LastError, ReceivedAt: row.ReceivedAt, DeadLetteredAt: row.DeadLetteredAt,
+				})
+			}
+			return nil
+		})
+	})
+	return out, err
+}
+
+func (s *SourceControlService) ReplayDeadLetter(ctx context.Context, cmd contracts.ReplayWebhookCommand) (contracts.DeadLetterItem, error) {
+	var out contracts.DeadLetterItem
+	err := s.observe(ctx, contracts.OpReplayWebhookDLQ, func(ctx context.Context) error {
+		if cmd.TenantID == "" || cmd.InboxID == "" {
+			return contracts.ErrInvalid
+		}
+		return s.repo.RunTenant(ctx, cmd.TenantID, func(ctx context.Context) error {
+			entry, e := s.repo.GetInboxEntry(ctx, cmd.TenantID, cmd.InboxID)
+			if e != nil {
+				return e
+			}
+			if entry.DeadLetteredAt == nil {
+				return contracts.ErrNotFound
+			}
+			if e = s.repo.ReplayDeadLetter(ctx, cmd.TenantID, cmd.InboxID); e != nil {
+				return e
+			}
+			out = contracts.DeadLetterItem{
+				ID: entry.ID, ConnectionID: entry.ConnectionID, RepositoryID: entry.RepositoryID,
+				DeliveryID: entry.DeliveryID, EventType: entry.EventType, Outcome: entry.Outcome, ReceivedAt: entry.ReceivedAt,
+			}
+			return s.audit(ctx, auditRecord{
+				eventType: contracts.EventWebhookReplayed, tenantID: cmd.TenantID, aggregateType: contracts.AggregateWebhook, aggregateID: entry.ID,
+				payload: contracts.AuditPayload{Actor: cmd.Actor, DeliveryID: entry.DeliveryID, EventType: entry.EventType},
+			})
+		})
+	})
+	return out, err
 }

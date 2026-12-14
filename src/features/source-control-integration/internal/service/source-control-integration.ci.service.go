@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/machines"
@@ -342,8 +343,8 @@ func (s *SourceControlService) recordRun(ctx context.Context, c ciContext, cmd c
 	if err != nil {
 		return contracts.CIRun{}, err
 	}
-	state, _ := rules.NormalizeRunState(result.State)
-	if state == "" {
+	state, ok := rules.NormalizeRunState(result.State)
+	if !ok {
 		state = contracts.RunQueued
 	}
 	now := s.rt.Clock.Now()
@@ -485,9 +486,48 @@ func (s *SourceControlService) ReconcileRuns(ctx context.Context, limit int) (in
 			}
 			done++
 		}
-		return joined
+		confirmDone, confirmErr := s.reconcilePendingConfirmations(ctx, limit)
+		done += confirmDone
+		return errors.Join(joined, confirmErr)
 	})
 	return done, err
+}
+
+func (s *SourceControlService) reconcilePendingConfirmations(ctx context.Context, limit int) (int, error) {
+	var ops []contracts.Operation
+	if err := s.repo.RunRelay(ctx, func(ctx context.Context) (e error) {
+		ops, e = s.repo.PendingConfirmOperations(ctx, limit)
+		return e
+	}); err != nil {
+		return 0, err
+	}
+	resolved := 0
+	for _, op := range ops {
+		if err := s.resolvePendingConfirmOp(ctx, op); err != nil {
+			continue
+		}
+		resolved++
+	}
+	return resolved, nil
+}
+
+func (s *SourceControlService) resolvePendingConfirmOp(ctx context.Context, op contracts.Operation) error {
+	if s.outbound() != nil {
+		return nil
+	}
+	parts := strings.Split(op.Key, ":")
+	if len(parts) >= 4 && strings.HasPrefix(parts[2], contracts.IDPrefixRepository) && rules.ValidNumericID(parts[3]) {
+		repo, conn, ce, target, err := s.repoCIExplorer(ctx, op.TenantID, parts[2])
+		if err == nil {
+			cctx, cancel := s.bounded(ctx, s.cfg.CITimeoutSeconds)
+			_, rErr := ce.GetWorkflowRun(cctx, target, repo, parts[3])
+			cancel()
+			if rErr != nil {
+				return s.noteFailure(ctx, conn, rErr)
+			}
+		}
+	}
+	return s.settleActionState(ctx, op.TenantID, op, contracts.OperationDone)
 }
 
 func (s *SourceControlService) reconcileOne(ctx context.Context, key contracts.RunKey) error {

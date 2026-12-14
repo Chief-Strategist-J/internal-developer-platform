@@ -1,20 +1,23 @@
 import {
-  ACTIONS_BY_STATE, BASE_URL_SCHEME, BindingDraft, CiRun, Connection, ConnectionAction, ConnectionDraft, Detection,
-  Provider, RepositoryDraft, RunStep, TERMINAL_RUN_STATES, TriggerDraft
+  ACTIONS_BY_STATE, BASE_URL_SCHEME, BindingDraft, CiRun, Commit, Connection, ConnectionAction, ConnectionDraft,
+  DeadLetterItem, Detection, LocalGitDraft, Provider, RepositoryDraft, RunStep, TERMINAL_RUN_STATES,
+  TriggerDraft, Workflow, WorkflowDispatchDraft, WorkflowRunDetail
 } from "../models/source-control-integration.model";
 
 export type Problems<K extends string> = Partial<Record<K, string>>;
 
 export const EMPTY_CONNECTION_DRAFT: ConnectionDraft = { name: "", providerType: "", authScheme: "", baseUrl: "", credentialRef: "" };
+export const EMPTY_LOCAL_GIT_DRAFT: LocalGitDraft = {
+  operation: "clone", branch: "", baseBranch: "", headBranch: "", createBranch: false, filePath: "", fileContent: "", message: ""
+};
 
-/** Segments allowed in an owner or repository name: no blanks, slashes or control characters. */
 const SEGMENT = /^[^\s/\\]+$/;
+const ACTIVE_WORKFLOW_STATUSES = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 
 export function providerOf(providers: readonly Provider[], type: string): Provider | undefined {
   return providers.find((p) => p.type === type);
 }
 
-/** Picking a provider resets what depends on it: the auth scheme falls to the only choice, and a templated host is filled in. */
 export function selectProvider(draft: ConnectionDraft, providers: readonly Provider[], type: string): ConnectionDraft {
   const p = providerOf(providers, type);
   if (!p) return { ...draft, providerType: "", authScheme: "", baseUrl: "" };
@@ -26,7 +29,6 @@ export function selectProvider(draft: ConnectionDraft, providers: readonly Provi
   };
 }
 
-/** Pre-fills provider and host from a detected repository URL; unknown providers leave the draft untouched. */
 export function applyDetection(draft: ConnectionDraft, providers: readonly Provider[], found: Detection): ConnectionDraft {
   if (!providerOf(providers, found.providerType)) return draft;
   const next = selectProvider(draft, providers, found.providerType);
@@ -42,10 +44,6 @@ export function baseUrlProblem(value: string): string | undefined {
   return undefined;
 }
 
-/**
- * The credential must be one of the secrets the user can pick (secrets-management paths),
- * so a pasted token is rejected here and the draft has no field to carry one.
- */
 export function validateConnection(d: ConnectionDraft, providers: readonly Provider[], secretPaths: readonly string[]): Problems<keyof ConnectionDraft> {
   const out: Problems<keyof ConnectionDraft> = {};
   const p = providerOf(providers, d.providerType);
@@ -83,6 +81,88 @@ export function validateTrigger(d: TriggerDraft): Problems<keyof TriggerDraft> {
   return out;
 }
 
+export function validateCompare(base: string, head: string): Problems<"base" | "head"> {
+  const out: Problems<"base" | "head"> = {};
+  if (!base.trim()) out.base = "Choose a base ref.";
+  if (!head.trim()) out.head = "Choose a head ref.";
+  if (base.trim() && head.trim() && base.trim() === head.trim()) out.head = "Base and head refs must differ.";
+  return out;
+}
+
+export function validateWorkflowDispatch(d: WorkflowDispatchDraft, workflows: readonly Workflow[]): Problems<keyof WorkflowDispatchDraft> {
+  const out: Problems<keyof WorkflowDispatchDraft> = {};
+  const wf = workflows.find((w) => w.workflowId === d.workflowId);
+  if (!wf) out.workflowId = "Choose an active workflow.";
+  else if (wf.state !== "active") out.workflowId = "Disabled workflows cannot be dispatched.";
+  if (!d.ref.trim()) out.ref = "Enter the branch or tag ref to dispatch.";
+  return out;
+}
+
+export function parseWorkflowInputsText(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+export function isSafeRelativeFilePath(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("/") || trimmed.includes("\\") || trimmed.includes("\0")) return false;
+  return trimmed.split("/").every((seg) => seg !== "" && seg !== "." && seg !== ".." && seg !== ".git");
+}
+
+export function validateLocalGitDraft(d: LocalGitDraft, protectedBranches: readonly string[]): Problems<keyof LocalGitDraft> {
+  const out: Problems<keyof LocalGitDraft> = {};
+  if (d.operation === "checkout" && !d.branch.trim()) out.branch = "Enter the branch to check out.";
+  if (d.operation === "commit") {
+    if (!d.branch.trim()) out.branch = "Choose a working branch.";
+    else if (protectedBranches.includes(d.branch.trim())) out.branch = "Protected branches cannot receive direct commits.";
+    if (!d.message.trim()) out.message = "Enter a commit message.";
+    if (!isSafeRelativeFilePath(d.filePath)) out.filePath = "Enter a safe relative file path without .. or .git.";
+  }
+  if (d.operation === "push") {
+    if (!d.branch.trim()) out.branch = "Choose a branch to push.";
+    else if (protectedBranches.includes(d.branch.trim())) out.branch = "Protected branches cannot be pushed directly.";
+  }
+  if (d.operation === "compare") {
+    if (!d.baseBranch.trim()) out.baseBranch = "Choose a base branch.";
+    if (!d.headBranch.trim()) out.headBranch = "Choose a head branch.";
+  }
+  return out;
+}
+
+export function isWorkflowRunActive(run: Pick<WorkflowRunDetail, "status">): boolean {
+  return ACTIVE_WORKFLOW_STATUSES.has(run.status.toLowerCase());
+}
+
+export function formatArtifactBytes(sizeInBytes: string): string {
+  const trimmed = sizeInBytes.trim();
+  if (!/^\d+$/.test(trimmed)) return sizeInBytes;
+  const n = BigInt(trimmed);
+  if (n < 1024n) return `${n.toString()} B`;
+  if (n < 1024n * 1024n) return `${(n / 1024n).toString()} KiB`;
+  return `${(n / (1024n * 1024n)).toString()} MiB`;
+}
+
+export function commitAuthorOf(c: Commit): string {
+  return c.authorName ?? c.author ?? "unknown";
+}
+
+export function commitDateOf(c: Commit): string {
+  return c.authoredAt ?? c.committedAt ?? "";
+}
+
+export function removeDeadLetterById(items: readonly DeadLetterItem[], id: string): DeadLetterItem[] {
+  return items.filter((item) => item.id !== id);
+}
+
 export const hasProblems = (p: object): boolean => Object.keys(p).length > 0;
 
 export function actionsFor(c: Connection): readonly ConnectionAction[] {
@@ -93,7 +173,6 @@ export function isTerminal(run: Pick<CiRun, "state">): boolean {
   return TERMINAL_RUN_STATES.includes(run.state);
 }
 
-/** History oldest first, ending with the current state even if the server omitted that step. */
 export function runTimeline(run: CiRun): RunStep[] {
   const steps = [...run.history].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const last = steps[steps.length - 1];

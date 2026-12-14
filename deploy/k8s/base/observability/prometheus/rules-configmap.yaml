@@ -201,3 +201,16 @@ data:
               summary: Service Mesh traffic weight desynchronized from rollout ledger (EC-03)
               description: Cloud Service Mesh actual weight differs from the rollout ledger state by more than 5%.
               runbook_url: docs/features/deployment-strategies/failure-cases.md#runbook-mesh-weight-desync
+      - name: messaging.rules
+        rules:
+          - alert: MessagingDeadLetters
+            expr: sum by (consumer) (increase(idp_messaging_dead_letters_total[15m])) > 0
+            for: 2m
+            labels:
+              severity: ticket
+              team: platform
+              tier: tier-1
+            annotations:
+              summary: Events were moved to the dead-letter subject
+              description: A consumer could not apply an event. Fix the cause, then replay.
+              runbook_url: scripts/run/replay-dead-letters.sh

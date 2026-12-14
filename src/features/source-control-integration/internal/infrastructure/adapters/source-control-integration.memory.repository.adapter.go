@@ -43,6 +43,9 @@ type memData struct {
 	operations   map[string]contracts.Operation
 	externals    map[string]contracts.ExternalID
 	inbox        map[string]InboxItem
+	workspaces   map[string]contracts.LocalWorkspace
+	jobs         map[string]contracts.ExecutionJob
+	logs         []contracts.ExecutionLog
 	outbox       []outboxRow
 }
 
@@ -51,13 +54,15 @@ func newMemData() memData {
 		connections: map[string]contracts.Connection{}, repositories: map[string]contracts.Repository{},
 		bindings: map[string]contracts.CIBinding{}, runs: map[string]contracts.CIRun{},
 		operations: map[string]contracts.Operation{}, externals: map[string]contracts.ExternalID{}, inbox: map[string]InboxItem{},
+		workspaces: map[string]contracts.LocalWorkspace{}, jobs: map[string]contracts.ExecutionJob{},
 	}
 }
 
 func (d memData) clone() memData {
 	return memData{
 		connections: maps.Clone(d.connections), repositories: maps.Clone(d.repositories), bindings: maps.Clone(d.bindings),
-		runs: maps.Clone(d.runs), operations: maps.Clone(d.operations), externals: maps.Clone(d.externals), inbox: maps.Clone(d.inbox), outbox: slices.Clone(d.outbox),
+		runs: maps.Clone(d.runs), operations: maps.Clone(d.operations), externals: maps.Clone(d.externals), inbox: maps.Clone(d.inbox),
+		workspaces: maps.Clone(d.workspaces), jobs: maps.Clone(d.jobs), logs: slices.Clone(d.logs), outbox: slices.Clone(d.outbox),
 	}
 }
 

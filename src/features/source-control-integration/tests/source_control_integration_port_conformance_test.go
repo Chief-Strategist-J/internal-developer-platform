@@ -194,3 +194,105 @@ func TestPort_GitHubAdapterRejectsVendor401(t *testing.T) {
 		t.Fatalf("expected ErrCredentialRejected, got %v", err)
 	}
 }
+
+func TestPort_GitHubAdapterExplorerAndActions(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/acme-org/svc/commits", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("author") != "alice" || r.URL.Query().Get("per_page") != "5" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"sha": "abcdef1", "commit": map[string]any{"message": "feat", "author": map[string]string{"name": "alice", "date": "2026-01-01T00:00:00Z"}}}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/commits/abcdef1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "application/vnd.github.diff" {
+			_, _ = w.Write([]byte("diff --git a/x b/x\n+ok\n"))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sha": "abcdef1", "stats": map[string]int{"additions": 1, "deletions": 0, "total": 1},
+			"parents": []map[string]string{{"sha": "0000001"}},
+			"files":   []map[string]any{{"sha": "f1", "filename": "x.go", "status": "modified", "additions": 1, "changes": 1}},
+			"commit":  map[string]any{"message": "feat", "author": map[string]string{"name": "alice", "date": "2026-01-01T00:00:00Z"}},
+		})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/commits/abcdef1/pulls", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 9007199254740993, "number": 7, "title": "PR 7", "state": "open"}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/workflows", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"workflows": []map[string]any{{"id": 9007199254740995, "name": "CI", "path": ".github/workflows/ci.yml", "state": "active"}}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/runs", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": []map[string]any{{"id": 9007199254740999, "workflow_id": 9007199254740995, "status": "completed", "conclusion": "success", "head_sha": "abcdef1", "run_number": 12, "run_attempt": 1}}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/runs/9007199254740999/jobs", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"jobs": []map[string]any{{"id": 88, "run_id": 9007199254740999, "name": "build", "status": "completed", "steps": []map[string]any{{"name": "test", "number": 1, "status": "completed"}}}}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/runs/9007199254740999/artifacts", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"artifacts": []map[string]any{{"id": 77, "name": "bin", "size_in_bytes": 1024}}})
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/jobs/88/logs", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("running with ghp_1234567890abcdef"))
+	})
+	mux.HandleFunc("/repos/acme-org/svc/actions/runs/9007199254740999/cancel", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cfg, host := testHostConfig(t, srv.URL)
+	gh := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second}))
+	reg := adapters.NewRegistryAdapter(cfg, gh)
+	if _, ok := reg.CommitExplorer("github"); !ok {
+		t.Fatal("expected CommitExplorer in registry")
+	}
+	if _, ok := reg.CIExplorer("github"); !ok {
+		t.Fatal("expected CIExplorer in registry")
+	}
+	if _, ok := reg.CIActionRunner("github"); !ok {
+		t.Fatal("expected CIActionRunner in registry")
+	}
+	target := contracts.ProviderTarget{
+		BaseURL: srv.URL, Hosts: []string{host}, TenantID: "tenant-a", AuthScheme: "token",
+		Credentials: map[string]contracts.Credential{"token": contracts.NewCredential("valid-token")},
+	}
+	repo := contracts.Repository{Owner: "acme-org", Name: "svc"}
+	commits, err := gh.ListCommitsPage(context.Background(), target, repo, contracts.CommitQuery{Author: "alice", Page: contracts.ExplorerPage{Page: 1, PerPage: 5}})
+	if err != nil || len(commits) != 1 {
+		t.Fatalf("ListCommitsPage failed: %+v err=%v", commits, err)
+	}
+	detail, err := gh.GetCommit(context.Background(), target, repo, "abcdef1")
+	if err != nil || len(detail.Files) != 1 || detail.Stats.Total != 1 {
+		t.Fatalf("GetCommit failed: %+v err=%v", detail, err)
+	}
+	diff, err := gh.GetCommitDiff(context.Background(), target, repo, "abcdef1")
+	if err != nil || !strings.Contains(diff.Diff, "+ok") {
+		t.Fatalf("GetCommitDiff failed: %+v err=%v", diff, err)
+	}
+	prs, err := gh.ListCommitPullRequests(context.Background(), target, repo, contracts.CommitRefQuery{SHA: "abcdef1"})
+	if err != nil || len(prs) != 1 || prs[0].ID != "9007199254740993" {
+		t.Fatalf("ListCommitPullRequests failed: %+v err=%v", prs, err)
+	}
+	wfs, err := gh.ListWorkflows(context.Background(), target, repo, contracts.ExplorerPage{Page: 1, PerPage: 10})
+	if err != nil || len(wfs) != 1 || wfs[0].WorkflowID != "9007199254740995" {
+		t.Fatalf("ListWorkflows failed: %+v err=%v", wfs, err)
+	}
+	jobs, err := gh.ListWorkflowRunJobs(context.Background(), target, repo, contracts.WorkflowRunQuery{RunID: "9007199254740999"})
+	if err != nil || len(jobs) != 1 || jobs[0].JobID != "88" {
+		t.Fatalf("ListWorkflowRunJobs failed: %+v err=%v", jobs, err)
+	}
+	logs, err := gh.GetWorkflowRunLogs(context.Background(), target, repo, contracts.WorkflowLogQuery{RunID: "9007199254740999", JobID: "88"})
+	if err != nil || len(logs.Entries) != 1 || strings.Contains(logs.Entries[0].Content, "ghp_1234567890abcdef") {
+		t.Fatalf("GetWorkflowRunLogs failed or leaked secret: %+v err=%v", logs, err)
+	}
+	arts, err := gh.ListWorkflowRunArtifacts(context.Background(), target, repo, contracts.WorkflowRunQuery{RunID: "9007199254740999"})
+	if err != nil || len(arts) != 1 || arts[0].SizeInBytes != "1024" {
+		t.Fatalf("ListWorkflowRunArtifacts failed: %+v err=%v", arts, err)
+	}
+	if err := gh.CancelWorkflowRun(context.Background(), target, repo, "9007199254740999"); err != nil {
+		t.Fatalf("CancelWorkflowRun failed: %v", err)
+	}
+}

@@ -34,7 +34,11 @@ func (c Credential) String() string { return RedactedMarker }
 
 func (c Credential) GoString() string { return RedactedMarker }
 
-func (c Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, RedactedMarker) }
+func (c Credential) Format(f fmt.State, _ rune) {
+	if _, err := io.WriteString(f, RedactedMarker); err != nil {
+		return
+	}
+}
 
 func (c Credential) MarshalText() ([]byte, error) { return []byte(RedactedMarker), nil }
 
@@ -83,6 +87,10 @@ var (
 	ErrWebhookThrottled    = domainError("SCI_WEBHOOK_THROTTLED", "", kernel.PortErrorThrottled, "webhook rate limit reached")
 	ErrIdempotencyReuse    = domainError("SCI_IDEMPOTENCY_REUSED", "SCI-IDEMPOTENCY", kernel.PortErrorInvalid, "idempotency key was used with different parameters")
 	ErrAlreadyTerminal     = domainError("SCI_ALREADY_TERMINAL", "SCI-STATE", kernel.PortErrorConflict, "resource is in a terminal state")
+	ErrWorkflowRule        = domainError("SCI_WORKFLOW_RULE", "SCI-WORKFLOW-DISPATCH", kernel.PortErrorRejected, "workflow dispatch or action violates workflow constraints")
+	ErrPathUnsafe          = domainError("SCI_INVALID", "SCI-PATH-UNSAFE", kernel.PortErrorInvalid, "workspace or file path is unsafe")
+	ErrQuotaExceeded       = domainError("SCI_LIMIT_REACHED", "SCI-QUOTA-EXCEEDED", kernel.PortErrorRejected, "workspace disk quota exceeded")
+	ErrWorkspaceMissing    = domainError("SCI_ILLEGAL_TRANSITION", "SCI-WORKSPACE-NOT-READY", kernel.PortErrorConflict, "local workspace is not initialized")
 )
 
 func asDomainError(err error) (*DomainError, bool) {

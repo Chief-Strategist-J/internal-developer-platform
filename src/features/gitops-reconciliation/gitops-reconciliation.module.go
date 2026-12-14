@@ -36,6 +36,7 @@ type ModuleDeps struct {
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	TaskLeasePort         TaskLeaseBridge
+	Publisher             EventPublisher
 }
 
 type taskLeasePortAdapter struct {
@@ -77,8 +78,8 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, deps.Config.ArgoCD.WebhookSecret)
 	router := restv1.NewGitOpsReconciliationRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	var lcs []kernel.Lifecycle
-	if deps.DB != nil {
-		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second)
+	if deps.DB != nil && deps.Publisher != nil {
+		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second, deps.Publisher.Publish)
 		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 		lcs = append(lcs, relay)
 	}

@@ -25,6 +25,7 @@ import (
 type Deps struct {
 	Repo      ports.Repository
 	Providers ports.ProviderRegistry
+	GitExec   ports.LocalGitExecutor
 	Secrets   ports.SecretStore
 	Guard     ports.NetworkGuard
 	Publisher ports.EventPublisher
@@ -36,6 +37,7 @@ type Deps struct {
 type SourceControlService struct {
 	repo      ports.Repository
 	providers ports.ProviderRegistry
+	gitExec   ports.LocalGitExecutor
 	secrets   ports.SecretStore
 	guard     ports.NetworkGuard
 	publisher ports.EventPublisher
@@ -46,7 +48,7 @@ type SourceControlService struct {
 
 func NewSourceControlService(d Deps) *SourceControlService {
 	return &SourceControlService{
-		repo: d.Repo, providers: d.Providers, secrets: d.Secrets, guard: d.Guard,
+		repo: d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
 		publisher: d.Publisher, notifier: d.Notifier, rt: d.Runtime, cfg: d.Config,
 	}
 }
@@ -166,7 +168,7 @@ func (s *SourceControlService) lockUsable(ctx context.Context, tenantID, publicI
 	return conn, nil
 }
 
-func checkVersion(current, expected int) error {
+func checkVersion(current, expected int64) error {
 	if expected != current {
 		return contracts.ErrVersionConflict
 	}

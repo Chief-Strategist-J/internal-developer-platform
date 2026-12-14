@@ -24,13 +24,13 @@ import (
 )
 
 const (
-	sciSecretsBridgeID       = "source-control-integration-secrets-bridge"
-	defaultSCISecretsTimeout = 2 * time.Second
-	sciSecretActor           = "source-control-integration"
-	sciSecretSubjectKind     = "k8s_service_account"
-	sciSecretSubjectRef      = "idp-system/source-control-integration"
-	sciSecretPathPrefix      = "source-control/"
-	sciPublicIDPrefix        = "sec_"
+	sciSecretsBridgeID   = "source-control-integration-secrets-bridge"
+	sciSecretActor       = "source-control-integration"
+	sciSecretSubjectKind = "k8s_service_account"
+	sciSecretSubjectRef  = "idp-system/source-control-integration"
+	sciSecretPathPrefix  = "source-control/"
+	sciPublicIDPrefix    = "sec_"
+	sciSecretsPageSize   = 100
 )
 
 type SourceControlSecretsBridge struct {
@@ -39,8 +39,8 @@ type SourceControlSecretsBridge struct {
 	disabled   atomic.Bool
 }
 
-func NewSourceControlSecretsBridge(secrets secretsmanagement.Secrets) *SourceControlSecretsBridge {
-	return &SourceControlSecretsBridge{secrets: secrets, hopTimeout: defaultSCISecretsTimeout}
+func NewSourceControlSecretsBridge(secrets secretsmanagement.Secrets, hopTimeout time.Duration) *SourceControlSecretsBridge {
+	return &SourceControlSecretsBridge{secrets: secrets, hopTimeout: hopTimeout}
 }
 
 func (b *SourceControlSecretsBridge) SetDisabled(disabled bool) {
@@ -75,14 +75,25 @@ func (b *SourceControlSecretsBridge) resolvePath(ctx context.Context, tenantID, 
 	if !strings.HasPrefix(trimmed, sciPublicIDPrefix) {
 		return sanitizeSecretPath(trimmed), nil
 	}
-	list, err := b.secrets.ListSecrets(ctx, secretsmanagement.ListQuery{TenantID: tenantID, Limit: 100})
-	if err != nil {
-		return "", err
-	}
-	for _, item := range list {
-		if item.PublicID == trimmed {
-			return item.Path, nil
+	afterPath := ""
+	for {
+		list, err := b.secrets.ListSecrets(ctx, secretsmanagement.ListQuery{TenantID: tenantID, AfterPath: afterPath, Limit: sciSecretsPageSize})
+		if err != nil {
+			return "", err
 		}
+		for _, item := range list {
+			if item.PublicID == trimmed {
+				return item.Path, nil
+			}
+		}
+		if len(list) < sciSecretsPageSize {
+			break
+		}
+		next := list[len(list)-1].Path
+		if next == "" || next == afterPath {
+			break
+		}
+		afterPath = next
 	}
 	return "", kernel.NewPortError(kernel.PortErrorNotFound, "secret public id not found", nil)
 }
@@ -117,9 +128,11 @@ func isSecretConflict(err error) bool {
 }
 
 func (b *SourceControlSecretsBridge) writeOrRotate(ctx context.Context, tenantID, path string, value sourcecontrolintegration.Credential) error {
+	secretVal := secretsmanagement.NewSecretValue([]byte(value.Reveal()))
+	defer secretVal.Zeroize()
 	cmd := secretsmanagement.WriteCommand{
 		SecretRef: secretsmanagement.SecretRef{TenantID: tenantID, Path: path, Actor: sciSecretActor},
-		Value:     secretsmanagement.NewSecretValue([]byte(value.Reveal())),
+		Value:     secretVal,
 	}
 	_, err := b.secrets.CreateSecret(ctx, cmd)
 	if isSecretConflict(err) {

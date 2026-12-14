@@ -87,7 +87,19 @@ type Config struct {
 	RetryMaxBackoffSeconds       int
 	MaxRetryAfterSeconds         int
 	MaxResponseBytes             int
+	MaxDiffBytes                 int
+	MaxLogBytes                  int
+	MaxLogArchiveBytes           int
+	MaxLogArchiveEntries         int
+	MaxLogUncompressedBytes      int
+	LogDownloadAllowedHosts      []string
 	RequestsPerSecond            int
+	LocalWorkspaceRoot           string
+	MaxWorkspaceBytes            int64
+	LocalJobTimeoutSeconds       int
+	LocalLogMaxBytes             int
+	LocalGitPollIntervalSeconds  int
+	LocalGitPollBatchSize        int
 	AllowInsecureLoopback        bool
 	ProtectedBranches            []string
 	ChangeBranchPrefix           string
@@ -116,7 +128,12 @@ func (c Config) required() []requiredValue {
 		{"ci_poll_interval_seconds", c.CIPollIntervalSeconds}, {"ci_poll_batch_size", c.CIPollBatchSize},
 		{"retry_max_attempts", c.RetryMaxAttempts}, {"retry_base_backoff_millis", c.RetryBaseBackoffMillis},
 		{"retry_max_backoff_seconds", c.RetryMaxBackoffSeconds}, {"max_retry_after_seconds", c.MaxRetryAfterSeconds},
-		{"max_response_bytes", c.MaxResponseBytes}, {"requests_per_second", c.RequestsPerSecond},
+		{"max_response_bytes", c.MaxResponseBytes}, {"max_diff_bytes", c.MaxDiffBytes},
+		{"max_log_bytes", c.MaxLogBytes}, {"max_log_archive_bytes", c.MaxLogArchiveBytes},
+		{"max_log_archive_entries", c.MaxLogArchiveEntries}, {"max_log_uncompressed_bytes", c.MaxLogUncompressedBytes},
+		{"requests_per_second", c.RequestsPerSecond},
+		{"local_job_timeout_seconds", c.LocalJobTimeoutSeconds}, {"local_log_max_bytes", c.LocalLogMaxBytes},
+		{"local_git_poll_interval_seconds", c.LocalGitPollIntervalSeconds}, {"local_git_poll_batch_size", c.LocalGitPollBatchSize},
 	}
 }
 
@@ -132,6 +149,12 @@ func (c Config) Validate() error {
 	}
 	if c.ChangeBranchPrefix == "" {
 		missing = append(missing, "change_branch_prefix")
+	}
+	if c.LocalWorkspaceRoot == "" {
+		missing = append(missing, "local_workspace_root")
+	}
+	if c.MaxWorkspaceBytes <= 0 {
+		missing = append(missing, "max_workspace_bytes")
 	}
 	if len(c.ProtectedBranches) == 0 {
 		missing = append(missing, "protected_branches")

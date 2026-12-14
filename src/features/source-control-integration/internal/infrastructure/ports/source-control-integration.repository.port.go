@@ -59,6 +59,7 @@ type CIStore interface {
 type OperationStore interface {
 	ReserveOperation(ctx context.Context, op contracts.Operation) (contracts.Operation, bool, error)
 	CompleteOperation(ctx context.Context, op contracts.Operation) error
+	PendingConfirmOperations(ctx context.Context, limit int) ([]contracts.Operation, error)
 }
 
 type ExternalIDStore interface {
@@ -72,8 +73,30 @@ type InboxStore interface {
 	CountInboxSince(ctx context.Context, tenantID, connectionID string, since time.Time) (int, error)
 	PendingInbox(ctx context.Context, maxAttempts, limit int) ([]contracts.InboxEntry, error)
 	MarkInboxProcessed(ctx context.Context, tenantID, id string, at time.Time) error
-	MarkInboxFailed(ctx context.Context, tenantID, id string) error
+	MarkInboxFailed(ctx context.Context, tenantID, id, lastError string) error
+	MarkInboxDeadLetter(ctx context.Context, tenantID, id, lastError string, at time.Time) error
+	ListDeadLetters(ctx context.Context, q contracts.ListQuery) ([]contracts.InboxEntry, error)
+	GetInboxEntry(ctx context.Context, tenantID, id string) (contracts.InboxEntry, error)
+	ReplayDeadLetter(ctx context.Context, tenantID, id string) error
 	PruneInbox(ctx context.Context, before time.Time) error
+}
+
+type LocalGitStore interface {
+	UpsertWorkspace(ctx context.Context, w contracts.LocalWorkspace) (contracts.LocalWorkspace, error)
+	GetWorkspaceByOwner(ctx context.Context, tenantID, owner, repoID string) (contracts.LocalWorkspace, error)
+	GetWorkspace(ctx context.Context, tenantID, publicID string) (contracts.LocalWorkspace, error)
+	LockWorkspace(ctx context.Context, tenantID, publicID string) (contracts.LocalWorkspace, error)
+	UpdateWorkspace(ctx context.Context, w contracts.LocalWorkspace) error
+	InsertJob(ctx context.Context, j contracts.ExecutionJob) error
+	GetJob(ctx context.Context, tenantID, publicID string) (contracts.ExecutionJob, error)
+	LockJob(ctx context.Context, tenantID, publicID string) (contracts.ExecutionJob, error)
+	UpdateJob(ctx context.Context, j contracts.ExecutionJob) error
+	ListJobs(ctx context.Context, q contracts.ListQuery) ([]contracts.ExecutionJob, error)
+	FindJobByKey(ctx context.Context, tenantID, repoID, key string) (contracts.ExecutionJob, error)
+	ClaimQueuedJobs(ctx context.Context, limit int) ([]contracts.ExecutionJob, error)
+	FailStaleRunningJobs(ctx context.Context, staleBefore time.Time, limit int) ([]contracts.ExecutionJob, error)
+	AppendLog(ctx context.Context, l contracts.ExecutionLog) error
+	ListJobLogs(ctx context.Context, tenantID, jobID string) ([]contracts.ExecutionLog, error)
 }
 
 type EventAppender interface {
@@ -98,6 +121,7 @@ type Repository interface {
 	OperationStore
 	ExternalIDStore
 	InboxStore
+	LocalGitStore
 	EventAppender
 	OutboxRelay
 }

@@ -622,6 +622,13 @@ func (s *RBACService) InvalidateLocalCache(subjectID string) {
 	}
 }
 
+func (s *RBACService) ApproveJITAccess(ctx context.Context, approver rbacContracts.Subject, req rbacContracts.AccessGrantRequest) (*rbacContracts.AccessGrantRecord, error) {
+	if err := rules.ValidateJITApprover(approver, req); err != nil {
+		return nil, err
+	}
+	return s.RequestJITAccess(ctx, req)
+}
+
 func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.AccessGrantRequest) (*rbacContracts.AccessGrantRecord, error) {
 	return observability.RunTraced(ctx, rbacSpanPrefix+".request_jit_access", func(ctx context.Context) (*rbacContracts.AccessGrantRecord, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {

@@ -76,20 +76,36 @@ func TestTenantIsolation_OpaqueCursorRejectsTenantMismatch(t *testing.T) {
 
 func TestTenantIsolation_MigrationsEnforceForceRLSAndRestrict(t *testing.T) {
 	matches, err := filepath.Glob("../database/migrations/*.up.sql")
-	if err != nil || len(matches) == 0 {
-		t.Fatalf("expected SQL up migrations, got %v err=%v", matches, err)
+	if err != nil || len(matches) < 2 {
+		t.Fatalf("expected >=2 SQL up migrations, got %v err=%v", matches, err)
 	}
-	raw, err := os.ReadFile(matches[0])
-	if err != nil {
-		t.Fatal(err)
+	var combined strings.Builder
+	var names []string
+	for _, path := range matches {
+		names = append(names, filepath.Base(path))
+		raw, rErr := os.ReadFile(path)
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		sql := string(raw)
+		if strings.Contains(strings.ToUpper(sql), "ON DELETE CASCADE") {
+			t.Fatalf("migration %s must use ON DELETE RESTRICT, never CASCADE", path)
+		}
+		if !strings.Contains(sql, "ENABLE ROW LEVEL SECURITY") || !strings.Contains(sql, "FORCE ROW LEVEL SECURITY") {
+			t.Fatalf("migration %s missing ENABLE/FORCE ROW LEVEL SECURITY", path)
+		}
+		combined.WriteString(sql)
 	}
-	sql := string(raw)
-	if strings.Contains(strings.ToUpper(sql), "ON DELETE CASCADE") {
-		t.Fatal("migration must use ON DELETE RESTRICT, never CASCADE")
+	joinedNames := strings.Join(names, ",")
+	for _, prefix := range []string{"20261214120000", "20261214140000"} {
+		if !strings.Contains(joinedNames, prefix) {
+			t.Fatalf("missing required migration %s in %v", prefix, names)
+		}
 	}
-	for _, tbl := range []string{"connections", "repositories", "ci_bindings", "ci_runs", "operation_ledger", "external_id_map", "webhook_inbox", "source_control_outbox"} {
-		if !strings.Contains(sql, "ENABLE ROW LEVEL SECURITY") || !strings.Contains(sql, "FORCE ROW LEVEL SECURITY") || !strings.Contains(sql, tbl) {
-			t.Fatalf("migration missing FORCE RLS or table %s", tbl)
+	allSQL := combined.String()
+	for _, tbl := range []string{"connections", "repositories", "ci_bindings", "ci_runs", "operation_ledger", "external_id_map", "webhook_inbox", "source_control_outbox", "local_workspaces", "execution_jobs", "execution_logs"} {
+		if !strings.Contains(allSQL, tbl) {
+			t.Fatalf("migrations missing table %s", tbl)
 		}
 	}
 	rolesRaw, err := os.ReadFile("../../../../database/roles.sql")

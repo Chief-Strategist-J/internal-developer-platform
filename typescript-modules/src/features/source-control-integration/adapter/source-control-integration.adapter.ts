@@ -1,10 +1,12 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import {
-  API_BASE, BindingDraft, Branch, CommitPage, CiBinding, CiRun, Connection, ConnectionAction, ConnectionDraft, Detection, ErrorKind,
-  FieldProblem, PROBLEM_TEXT, Provider, Repository, RepositoryDraft, ScmError, TriggerDraft
+  ActionOutcome, API_BASE, BindingDraft, Branch, BranchProtection, CiBinding, CiRun, CommitDetail, CommitDiff,
+  CommitFile, CommitPage, CommitPullRequest, CompareResult, Connection, ConnectionAction, ConnectionDraft,
+  DeadLetterItem, Detection, ErrorKind, FieldProblem, LocalGitDraft, LocalGitJobDetail, LocalGitJobView,
+  LocalGitStatus, PROBLEM_TEXT, Provider, Repository, RepositoryDraft, ScmError, TriggerDraft, Workflow,
+  WorkflowArtifact, WorkflowJob, WorkflowLogsResult, WorkflowRunDetail
 } from "../models/source-control-integration.model";
 
-/** Guard against a server that keeps returning cursors; not a page size. */
 export const MAX_PAGES = 200;
 const PROBLEM_JSON = "application/problem+json";
 
@@ -16,7 +18,6 @@ const KIND_BY_STATUS: Readonly<Record<number, ErrorKind>> = {
   412: "precondition_failed", 422: "unprocessable", 428: "precondition_required", 429: "rate_limited", 503: "unavailable"
 };
 
-/** Retry-After is delta-seconds or an HTTP date (RFC 9110). */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
   if (!value) return null;
   if (/^\d+$/.test(value.trim())) return Number(value);
@@ -62,7 +63,6 @@ export class SourceControlHttpAdapter {
     return this.send<Connection>(token, "GET", `${API_BASE}/connections/${enc(id)}`);
   }
 
-  /** Sends only the declared fields, so a stray property (for example a token) can never reach the wire. */
   public createConnection(token: string, d: ConnectionDraft): Promise<Result<Connection, ScmError>> {
     const { name, providerType, authScheme, baseUrl, credentialRef } = d;
     return this.send<Connection>(token, "POST", `${API_BASE}/connections`, { name, providerType, authScheme, baseUrl, credentialRef });
@@ -90,11 +90,119 @@ export class SourceControlHttpAdapter {
     return this.listAll<Branch>(token, `${API_BASE}/repositories/${enc(repositoryId)}/branches`);
   }
 
-  /** History can be long, so it is read one page at a time rather than followed to the end. */
+  public branchProtection(token: string, repositoryId: string, branch: string): Promise<Result<BranchProtection, ScmError>> {
+    return this.send<BranchProtection>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/branches/${enc(branch)}/protection`);
+  }
+
+  public compareRefs(token: string, repositoryId: string, base: string, head: string): Promise<Result<CompareResult, ScmError>> {
+    return this.send<CompareResult>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/compare${query({ base, head })}`);
+  }
+
   public async commits(token: string, repositoryId: string, branch: string, cursor = ""): Promise<Result<CommitPage, ScmError>> {
     const res = await this.call<CommitPage["items"]>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/commits${query({ branch, cursor })}`);
     if (!res.success) return res;
     return ok({ items: res.data.data ?? [], nextCursor: res.data.meta?.page?.nextCursor ?? "" });
+  }
+
+  public commitDetail(token: string, repositoryId: string, sha: string): Promise<Result<CommitDetail, ScmError>> {
+    return this.send<CommitDetail>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/commits/${enc(sha)}`);
+  }
+
+  public commitFiles(token: string, repositoryId: string, sha: string): Promise<Result<CommitFile[], ScmError>> {
+    return this.listAll<CommitFile>(token, `${API_BASE}/repositories/${enc(repositoryId)}/commits/${enc(sha)}/files`);
+  }
+
+  public commitDiff(token: string, repositoryId: string, sha: string): Promise<Result<CommitDiff, ScmError>> {
+    return this.send<CommitDiff>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/commits/${enc(sha)}/diff`);
+  }
+
+  public commitWorkflows(token: string, repositoryId: string, sha: string): Promise<Result<WorkflowRunDetail[], ScmError>> {
+    return this.listAll<WorkflowRunDetail>(token, `${API_BASE}/repositories/${enc(repositoryId)}/commits/${enc(sha)}/workflows`);
+  }
+
+  public commitPullRequests(token: string, repositoryId: string, sha: string): Promise<Result<CommitPullRequest[], ScmError>> {
+    return this.listAll<CommitPullRequest>(token, `${API_BASE}/repositories/${enc(repositoryId)}/commits/${enc(sha)}/pull-requests`);
+  }
+
+  public workflows(token: string, repositoryId: string): Promise<Result<Workflow[], ScmError>> {
+    return this.listAll<Workflow>(token, `${API_BASE}/repositories/${enc(repositoryId)}/workflows`);
+  }
+
+  public workflowRuns(
+    token: string,
+    repositoryId: string,
+    filters: Readonly<{ workflowId?: string; branch?: string; status?: string; sha?: string }> = {}
+  ): Promise<Result<WorkflowRunDetail[], ScmError>> {
+    return this.listAll<WorkflowRunDetail>(token, `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs${query(filters)}`);
+  }
+
+  public workflowRun(token: string, repositoryId: string, runId: string): Promise<Result<WorkflowRunDetail, ScmError>> {
+    return this.send<WorkflowRunDetail>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}`);
+  }
+
+  public workflowRunJobs(token: string, repositoryId: string, runId: string): Promise<Result<WorkflowJob[], ScmError>> {
+    return this.listAll<WorkflowJob>(token, `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/jobs`);
+  }
+
+  public workflowRunLogs(token: string, repositoryId: string, runId: string, jobId?: string): Promise<Result<WorkflowLogsResult, ScmError>> {
+    return this.send<WorkflowLogsResult>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/logs${query({ jobId })}`);
+  }
+
+  public workflowRunArtifacts(token: string, repositoryId: string, runId: string): Promise<Result<WorkflowArtifact[], ScmError>> {
+    return this.listAll<WorkflowArtifact>(token, `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/artifacts`);
+  }
+
+  public dispatchWorkflow(
+    token: string,
+    repositoryId: string,
+    workflowId: string,
+    ref: string,
+    inputs: Readonly<Record<string, string>>
+  ): Promise<Result<ActionOutcome, ScmError>> {
+    return this.send<ActionOutcome>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/workflows/${enc(workflowId)}/dispatch`, { ref, inputs });
+  }
+
+  public rerunWorkflow(token: string, repositoryId: string, runId: string): Promise<Result<ActionOutcome, ScmError>> {
+    return this.send<ActionOutcome>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/rerun`, {});
+  }
+
+  public rerunFailedJobs(token: string, repositoryId: string, runId: string): Promise<Result<ActionOutcome, ScmError>> {
+    return this.send<ActionOutcome>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/rerun-failed`, {});
+  }
+
+  public cancelWorkflowRun(token: string, repositoryId: string, runId: string): Promise<Result<ActionOutcome, ScmError>> {
+    return this.send<ActionOutcome>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/workflow-runs/${enc(runId)}/cancel`, {});
+  }
+
+  public localStatus(token: string, repositoryId: string): Promise<Result<LocalGitStatus, ScmError>> {
+    return this.send<LocalGitStatus>(token, "GET", `${API_BASE}/repositories/${enc(repositoryId)}/local/status`);
+  }
+
+  public localJobs(token: string, repositoryId: string, status = ""): Promise<Result<LocalGitJobView[], ScmError>> {
+    return this.listAll<LocalGitJobView>(token, `${API_BASE}/repositories/${enc(repositoryId)}/local/jobs${query({ status })}`);
+  }
+
+  public localJobDetail(token: string, jobId: string): Promise<Result<LocalGitJobDetail, ScmError>> {
+    return this.send<LocalGitJobDetail>(token, "GET", `${API_BASE}/local/jobs/${enc(jobId)}`);
+  }
+
+  public enqueueLocalGit(token: string, repositoryId: string, draft: LocalGitDraft): Promise<Result<LocalGitJobView, ScmError>> {
+    const body: Record<string, unknown> = {};
+    if (draft.branch) body.branch = draft.branch;
+    if (draft.baseBranch) body.baseBranch = draft.baseBranch;
+    if (draft.headBranch) body.headBranch = draft.headBranch;
+    if (draft.createBranch) body.createBranch = draft.createBranch;
+    if (draft.message) body.message = draft.message;
+    if (draft.operation === "commit" && draft.filePath) body.files = [{ path: draft.filePath, content: draft.fileContent }];
+    return this.send<LocalGitJobView>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/local/${draft.operation}`, body);
+  }
+
+  public deadLetters(token: string): Promise<Result<DeadLetterItem[], ScmError>> {
+    return this.listAll<DeadLetterItem>(token, `${API_BASE}/webhooks/dead-letter`);
+  }
+
+  public replayDeadLetter(token: string, id: string): Promise<Result<DeadLetterItem, ScmError>> {
+    return this.send<DeadLetterItem>(token, "POST", `${API_BASE}/webhooks/dead-letter/${enc(id)}/replay`, {});
   }
 
   public ciBindings(token: string, repositoryId: string): Promise<Result<CiBinding[], ScmError>> {
@@ -115,7 +223,6 @@ export class SourceControlHttpAdapter {
     return this.listAll<CiRun>(token, `${API_BASE}/repositories/${enc(b.repositoryId)}/ci-bindings/${enc(b.publicId)}/runs`);
   }
 
-  /** Follows meta.page.nextCursor until the server says there is no more. */
   private async listAll<T>(token: string, path: string): Promise<Result<T[], ScmError>> {
     const items: T[] = [];
     const seen = new Set<string>();

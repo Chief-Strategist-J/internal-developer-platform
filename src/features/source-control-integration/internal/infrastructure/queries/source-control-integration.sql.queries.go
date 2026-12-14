@@ -154,9 +154,7 @@ const (
 
 	FlowPutExternalID = `INSERT INTO source_control_integration.external_id_map
 	(id, tenant_id, owner_kind, owner_id, system_id, kind, external_id, created_at)
-	VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
-	ON CONFLICT (tenant_id, kind, external_id) WHERE deleted_at IS NULL
-	DO UPDATE SET owner_kind = EXCLUDED.owner_kind, owner_id = EXCLUDED.owner_id, system_id = EXCLUDED.system_id, updated_at = NOW()`
+	VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)`
 
 	FlowFindExternalOwner = `SELECT id, tenant_id, owner_kind, owner_id, system_id, kind, external_id, created_at
 	FROM source_control_integration.external_id_map
@@ -168,24 +166,24 @@ const (
 	LIMIT 1`
 
 	FlowInsertInbox = `INSERT INTO source_control_integration.webhook_inbox
-	(id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, received_at)
-	VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)`
+	(id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, payload, traceparent, received_at)
+	VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`
 
 	FlowCountInboxSince = `SELECT COUNT(*)
 	FROM source_control_integration.webhook_inbox
 	WHERE tenant_id = $1 AND connection_public_id = $2 AND received_at >= $3 AND deleted_at IS NULL`
 
-	FlowPendingInbox = `SELECT id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, received_at
+	FlowPendingInbox = `SELECT id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, payload::text, traceparent, received_at, processed_at, attempts, dead_lettered_at, last_error
 	FROM source_control_integration.webhook_inbox
-	WHERE processed_at IS NULL AND attempts < $1 AND deleted_at IS NULL
+	WHERE processed_at IS NULL AND dead_lettered_at IS NULL AND attempts < $1 AND deleted_at IS NULL
 	ORDER BY received_at, id LIMIT $2`
 
 	FlowMarkInboxProcessed = `UPDATE source_control_integration.webhook_inbox
-	SET processed_at = $3, updated_at = $3
+	SET processed_at = $3, last_error = '', updated_at = $3
 	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
 
 	FlowMarkInboxFailed = `UPDATE source_control_integration.webhook_inbox
-	SET attempts = attempts + 1, updated_at = NOW()
+	SET attempts = attempts + 1, last_error = $3, updated_at = NOW()
 	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
 
 	FlowPruneInbox = `SELECT source_control_integration.webhook_inbox_prune($1)`
@@ -204,4 +202,107 @@ const (
 	WHERE tenant_id = $1 AND id = $2::uuid AND published_at IS NULL`
 
 	FlowPruneOutbox = `SELECT source_control_integration.source_control_outbox_prune($1::interval)`
+
+	wsCols = `id, public_id, tenant_id, repository_public_id, owner_subject_id, workspace_relpath, current_branch, head_sha, state, state_reason, last_used_at, version, created_at, updated_at`
+
+	jobCols = `id, public_id, tenant_id, workspace_public_id, repository_public_id, actor_subject_id, operation, status, idempotency_key, params_digest, params_json::text, result_json::text, error_code, error_message, traceparent, version, created_at, updated_at, started_at, finished_at`
+
+	logCols = `id, public_id, tenant_id, job_public_id, seq, stream, chunk, created_at`
+
+	inboxCols = `id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, payload::text, traceparent, received_at, processed_at, attempts, dead_lettered_at, last_error`
+
+	FlowMarkInboxDeadLetter = `UPDATE source_control_integration.webhook_inbox
+	SET dead_lettered_at = $4, last_error = $3, updated_at = $4
+	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
+
+	FlowListDeadLetters = `SELECT ` + inboxCols + `
+	FROM source_control_integration.webhook_inbox
+	WHERE tenant_id = $1 AND dead_lettered_at IS NOT NULL AND id::text > $2 AND deleted_at IS NULL
+	ORDER BY id LIMIT $3`
+
+	FlowGetInboxEntry = `SELECT ` + inboxCols + `
+	FROM source_control_integration.webhook_inbox
+	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
+
+	FlowReplayDeadLetter = `UPDATE source_control_integration.webhook_inbox
+	SET dead_lettered_at = NULL, processed_at = NULL, attempts = 0, last_error = '', updated_at = NOW(), version = version + 1
+	WHERE tenant_id = $1 AND id = $2::uuid AND dead_lettered_at IS NOT NULL AND deleted_at IS NULL`
+
+	FlowPendingConfirmOperations = `SELECT id, tenant_id, op_key, integration_id, ordinal, params_digest, state, branch, commit_sha, result_url, direct, created_at, updated_at
+	FROM source_control_integration.operation_ledger
+	WHERE state = 'pending_confirmation' AND deleted_at IS NULL
+	ORDER BY updated_at, id LIMIT $1`
+
+	FlowUpsertWorkspace = `INSERT INTO source_control_integration.local_workspaces
+	(id, public_id, tenant_id, repository_id, repository_public_id, owner_subject_id, workspace_relpath, current_branch, head_sha, state, state_reason, last_used_at, version, created_at, updated_at)
+	SELECT $1::uuid, $2, $3, r.id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+	FROM source_control_integration.repositories r
+	WHERE r.tenant_id = $3 AND r.public_id = $4 AND r.deleted_at IS NULL
+	ON CONFLICT (tenant_id, owner_subject_id, repository_id) WHERE deleted_at IS NULL DO NOTHING
+	RETURNING ` + wsCols
+
+	FlowGetWorkspaceByOwner = `SELECT ` + wsCols + `
+	FROM source_control_integration.local_workspaces
+	WHERE tenant_id = $1 AND owner_subject_id = $2 AND repository_public_id = $3 AND deleted_at IS NULL`
+
+	FlowGetWorkspace = `SELECT ` + wsCols + `
+	FROM source_control_integration.local_workspaces
+	WHERE tenant_id = $1 AND public_id = $2 AND deleted_at IS NULL`
+
+	FlowLockWorkspace = FlowGetWorkspace + ` FOR UPDATE`
+
+	FlowUpdateWorkspace = `UPDATE source_control_integration.local_workspaces
+	SET current_branch = $3, head_sha = $4, state = $5, state_reason = $6, last_used_at = $7, version = $8, updated_at = $9
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $8 - 1 AND deleted_at IS NULL`
+
+	FlowInsertJob = `INSERT INTO source_control_integration.execution_jobs
+	(id, public_id, tenant_id, workspace_id, workspace_public_id, repository_id, repository_public_id, actor_subject_id, operation, status, idempotency_key, params_digest, params_json, result_json, error_code, error_message, traceparent, version, created_at, updated_at, started_at, finished_at)
+	SELECT $1::uuid, $2, $3, w.id, $4, w.repository_id, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16, $17, $18, $19, $20
+	FROM source_control_integration.local_workspaces w
+	WHERE w.tenant_id = $3 AND w.public_id = $4 AND w.deleted_at IS NULL`
+
+	FlowGetJob = `SELECT ` + jobCols + `
+	FROM source_control_integration.execution_jobs
+	WHERE tenant_id = $1 AND public_id = $2 AND deleted_at IS NULL`
+
+	FlowLockJob = FlowGetJob + ` FOR UPDATE`
+
+	FlowUpdateJob = `UPDATE source_control_integration.execution_jobs
+	SET status = $3, result_json = $4::jsonb, error_code = $5, error_message = $6, version = $7, updated_at = $8, started_at = $9, finished_at = $10
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $7 - 1 AND deleted_at IS NULL`
+
+	FlowListJobs = `SELECT ` + jobCols + `
+	FROM source_control_integration.execution_jobs
+	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL
+	AND ($3 = '' OR repository_public_id = $3) AND ($4 = '' OR status = $4)
+	ORDER BY public_id LIMIT $5`
+
+	FlowFindJobByKey = `SELECT ` + jobCols + `
+	FROM source_control_integration.execution_jobs
+	WHERE tenant_id = $1 AND repository_public_id = $2 AND idempotency_key = $3 AND deleted_at IS NULL`
+
+	FlowClaimQueuedJobs = `SELECT ` + jobCols + `
+	FROM source_control_integration.execution_jobs
+	WHERE status = 'QUEUED' AND deleted_at IS NULL
+	ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`
+
+	FlowFailStaleRunningJobs = `UPDATE source_control_integration.execution_jobs
+	SET status = 'FAILED', error_code = 'SCI_PROVIDER_UNAVAILABLE', error_message = 'local git job exceeded execution timeout', version = version + 1, updated_at = NOW(), finished_at = NOW()
+	WHERE (tenant_id, id) IN (
+		SELECT tenant_id, id FROM source_control_integration.execution_jobs
+		WHERE status = 'RUNNING' AND deleted_at IS NULL AND COALESCE(started_at, updated_at) < $1
+		ORDER BY created_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
+	)
+	RETURNING ` + jobCols
+
+	FlowAppendLog = `INSERT INTO source_control_integration.execution_logs
+	(id, public_id, tenant_id, job_id, job_public_id, seq, stream, chunk, created_at)
+	SELECT $1::uuid, $2, $3, j.id, $4, $5, $6, $7, $8
+	FROM source_control_integration.execution_jobs j
+	WHERE j.tenant_id = $3 AND j.public_id = $4 AND j.deleted_at IS NULL`
+
+	FlowListJobLogs = `SELECT ` + logCols + `
+	FROM source_control_integration.execution_logs
+	WHERE tenant_id = $1 AND job_public_id = $2 AND deleted_at IS NULL
+	ORDER BY seq`
 )

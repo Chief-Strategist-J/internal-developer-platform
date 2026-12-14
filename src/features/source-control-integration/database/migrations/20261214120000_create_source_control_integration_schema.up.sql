@@ -24,9 +24,6 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'svc_source_control_integration_relay') THEN
         CREATE ROLE svc_source_control_integration_relay NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'idp_app') THEN
-        GRANT svc_source_control_integration, svc_source_control_integration_relay TO idp_app;
-    END IF;
 END $$;
 
 GRANT USAGE ON SCHEMA source_control_integration TO svc_source_control_integration, svc_source_control_integration_relay;
@@ -34,6 +31,7 @@ GRANT USAGE ON SCHEMA source_control_integration TO svc_source_control_integrati
 CREATE OR REPLACE FUNCTION source_control_integration.reject_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     RAISE EXCEPTION 'source_control_integration: % on % is rejected', TG_OP, TG_TABLE_NAME
@@ -66,7 +64,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.connections (
     state_reason TEXT NOT NULL DEFAULT '',
     origin VARCHAR(32) NOT NULL DEFAULT 'api',
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -116,7 +114,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.repositories (
     secret_rotated_at TIMESTAMPTZ,
     secret_generation INTEGER NOT NULL DEFAULT 0,
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     deleted_at TIMESTAMPTZ,
@@ -157,7 +155,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.ci_bindings (
     credential_ref VARCHAR(255) NOT NULL DEFAULT '',
     default_ref VARCHAR(255) NOT NULL DEFAULT '',
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     deleted_at TIMESTAMPTZ,
@@ -191,7 +189,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.ci_runs (
     url TEXT NOT NULL DEFAULT '',
     state VARCHAR(32) NOT NULL,
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     finished_at TIMESTAMPTZ,
@@ -231,7 +229,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.operation_ledger (
     result_url TEXT NOT NULL DEFAULT '',
     direct BOOLEAN NOT NULL DEFAULT FALSE,
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     deleted_at TIMESTAMPTZ,
@@ -240,7 +238,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.operation_ledger (
     CONSTRAINT operation_ledger_key_ck CHECK (op_key <> '' AND op_key = btrim(op_key)),
     CONSTRAINT operation_ledger_ordinal_ck CHECK (ordinal >= 1),
     CONSTRAINT operation_ledger_digest_ck CHECK (params_digest ~ '^[0-9a-f]{64}$'),
-    CONSTRAINT operation_ledger_state_ck CHECK (state IN ('PENDING', 'DONE')),
+    CONSTRAINT operation_ledger_state_ck CHECK (state IN ('PENDING', 'DONE', 'requested', 'pending_confirmation', 'confirmed', 'failed', 'reversed')),
     CONSTRAINT operation_ledger_version_ck CHECK (version >= 1),
     CONSTRAINT operation_ledger_tenant_fk FOREIGN KEY (tenant_id)
         REFERENCES source_control_integration.tenant_ref (tenant_id) ON DELETE RESTRICT
@@ -259,7 +257,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.external_id_map (
     kind VARCHAR(64) NOT NULL,
     external_id VARCHAR(255) NOT NULL,
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ,
@@ -273,7 +271,11 @@ CREATE TABLE IF NOT EXISTS source_control_integration.external_id_map (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS external_id_map_key_uk
-    ON source_control_integration.external_id_map (tenant_id, kind, external_id)
+    ON source_control_integration.external_id_map (tenant_id, system_id, kind, external_id)
+    WHERE deleted_at IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS external_id_map_owner_uk
+    ON source_control_integration.external_id_map (tenant_id, owner_id, system_id, kind)
     WHERE deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_sci_external_id_lookup
@@ -293,7 +295,7 @@ CREATE TABLE IF NOT EXISTS source_control_integration.webhook_inbox (
     processed_at TIMESTAMPTZ,
     attempts INTEGER NOT NULL DEFAULT 0,
     correlation_id UUID NOT NULL DEFAULT gen_random_uuid(),
-    version INTEGER NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ,
@@ -353,9 +355,11 @@ CREATE INDEX IF NOT EXISTS idx_sci_outbox_published
 CREATE OR REPLACE FUNCTION source_control_integration.connections_guard_update()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF NEW.id <> OLD.id OR NEW.tenant_id <> OLD.tenant_id OR NEW.public_id <> OLD.public_id
+       OR NEW.correlation_id <> OLD.correlation_id
        OR NEW.provider <> OLD.provider OR NEW.auth_scheme <> OLD.auth_scheme OR NEW.base_url <> OLD.base_url THEN
         RAISE EXCEPTION 'source_control_integration: immutable connection column cannot change' USING ERRCODE = 'P0001';
     END IF;
@@ -385,9 +389,11 @@ CREATE TRIGGER connections_guard_update
 CREATE OR REPLACE FUNCTION source_control_integration.repositories_guard_update()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF NEW.id <> OLD.id OR NEW.tenant_id <> OLD.tenant_id OR NEW.public_id <> OLD.public_id
+       OR NEW.correlation_id <> OLD.correlation_id
        OR NEW.connection_id <> OLD.connection_id OR NEW.owner <> OLD.owner OR NEW.name <> OLD.name THEN
         RAISE EXCEPTION 'source_control_integration: immutable repository column cannot change' USING ERRCODE = 'P0001';
     END IF;
@@ -416,9 +422,11 @@ CREATE TRIGGER repositories_guard_update
 CREATE OR REPLACE FUNCTION source_control_integration.ci_runs_guard_update()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF NEW.id <> OLD.id OR NEW.tenant_id <> OLD.tenant_id OR NEW.public_id <> OLD.public_id
+       OR NEW.correlation_id <> OLD.correlation_id
        OR NEW.binding_id <> OLD.binding_id OR NEW.idempotency_key <> OLD.idempotency_key THEN
         RAISE EXCEPTION 'source_control_integration: immutable ci_run column cannot change' USING ERRCODE = 'P0001';
     END IF;
@@ -447,6 +455,7 @@ CREATE TRIGGER ci_runs_guard_update
 CREATE OR REPLACE FUNCTION source_control_integration.source_control_outbox_guard_update()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF OLD.published_at IS NOT NULL
@@ -467,6 +476,7 @@ CREATE TRIGGER source_control_outbox_guard_update
 CREATE OR REPLACE FUNCTION source_control_integration.source_control_outbox_guard_delete()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $fn$
 BEGIN
     IF OLD.published_at IS NULL
@@ -558,85 +568,93 @@ ALTER TABLE source_control_integration.source_control_outbox FORCE ROW LEVEL SEC
 DROP POLICY IF EXISTS sci_tenant_ref_isolation ON source_control_integration.tenant_ref;
 CREATE POLICY sci_tenant_ref_isolation ON source_control_integration.tenant_ref
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_connections_tenant ON source_control_integration.connections;
 CREATE POLICY sci_connections_tenant ON source_control_integration.connections
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_connections_relay ON source_control_integration.connections;
 CREATE POLICY sci_connections_relay ON source_control_integration.connections
-    FOR SELECT TO svc_source_control_integration_relay USING (true);
+    FOR SELECT TO svc_source_control_integration_relay USING (deleted_at IS NULL);
 
 DROP POLICY IF EXISTS sci_repositories_tenant ON source_control_integration.repositories;
 CREATE POLICY sci_repositories_tenant ON source_control_integration.repositories
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_ci_bindings_tenant ON source_control_integration.ci_bindings;
 CREATE POLICY sci_ci_bindings_tenant ON source_control_integration.ci_bindings
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_ci_runs_tenant ON source_control_integration.ci_runs;
 CREATE POLICY sci_ci_runs_tenant ON source_control_integration.ci_runs
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_ci_runs_relay ON source_control_integration.ci_runs;
 CREATE POLICY sci_ci_runs_relay ON source_control_integration.ci_runs
-    FOR SELECT TO svc_source_control_integration_relay USING (true);
+    FOR SELECT TO svc_source_control_integration_relay USING (state IN ('QUEUED', 'RUNNING') AND deleted_at IS NULL);
 
 DROP POLICY IF EXISTS sci_op_ledger_tenant ON source_control_integration.operation_ledger;
 CREATE POLICY sci_op_ledger_tenant ON source_control_integration.operation_ledger
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_ext_id_tenant ON source_control_integration.external_id_map;
 CREATE POLICY sci_ext_id_tenant ON source_control_integration.external_id_map
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_ext_id_relay ON source_control_integration.external_id_map;
 CREATE POLICY sci_ext_id_relay ON source_control_integration.external_id_map
-    FOR SELECT TO svc_source_control_integration_relay USING (true);
+    FOR SELECT TO svc_source_control_integration_relay USING (deleted_at IS NULL);
 
 DROP POLICY IF EXISTS sci_webhook_inbox_tenant ON source_control_integration.webhook_inbox;
 CREATE POLICY sci_webhook_inbox_tenant ON source_control_integration.webhook_inbox
     FOR ALL TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''))
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_webhook_inbox_relay ON source_control_integration.webhook_inbox;
-CREATE POLICY sci_webhook_inbox_relay ON source_control_integration.webhook_inbox
-    FOR ALL TO svc_source_control_integration_relay USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS sci_webhook_inbox_relay_select ON source_control_integration.webhook_inbox;
+CREATE POLICY sci_webhook_inbox_relay_select ON source_control_integration.webhook_inbox
+    FOR SELECT TO svc_source_control_integration_relay
+    USING (processed_at IS NULL AND deleted_at IS NULL);
+
+DROP POLICY IF EXISTS sci_webhook_inbox_relay_update ON source_control_integration.webhook_inbox;
+CREATE POLICY sci_webhook_inbox_relay_update ON source_control_integration.webhook_inbox
+    FOR UPDATE TO svc_source_control_integration_relay
+    USING (processed_at IS NULL AND deleted_at IS NULL)
+    WITH CHECK (processed_at IS NOT NULL OR attempts > 0);
 
 DROP POLICY IF EXISTS sci_outbox_tenant_select ON source_control_integration.source_control_outbox;
 CREATE POLICY sci_outbox_tenant_select ON source_control_integration.source_control_outbox
     FOR SELECT TO svc_source_control_integration
-    USING (tenant_id = current_setting('app.current_tenant_id', true));
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_outbox_tenant_insert ON source_control_integration.source_control_outbox;
 CREATE POLICY sci_outbox_tenant_insert ON source_control_integration.source_control_outbox
     FOR INSERT TO svc_source_control_integration
-    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true));
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', false), ''));
 
 DROP POLICY IF EXISTS sci_outbox_relay_select ON source_control_integration.source_control_outbox;
 CREATE POLICY sci_outbox_relay_select ON source_control_integration.source_control_outbox
-    FOR SELECT TO svc_source_control_integration_relay USING (true);
+    FOR SELECT TO svc_source_control_integration_relay USING (published_at IS NULL AND deleted_at IS NULL);
 
 DROP POLICY IF EXISTS sci_outbox_relay_update ON source_control_integration.source_control_outbox;
 CREATE POLICY sci_outbox_relay_update ON source_control_integration.source_control_outbox
     FOR UPDATE TO svc_source_control_integration_relay
-    USING (published_at IS NULL)
+    USING (published_at IS NULL AND deleted_at IS NULL)
     WITH CHECK (published_at IS NOT NULL);
 
 DROP POLICY IF EXISTS sci_outbox_prune ON source_control_integration.source_control_outbox;

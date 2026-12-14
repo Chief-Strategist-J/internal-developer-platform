@@ -66,6 +66,11 @@ const (
 	AttrEventID            = "audit.event_id"
 	AttrEventType          = "audit.event_type"
 	CodeInvalidEvent       = "AUDIT_EVENT_INVALID"
+	OpConsume              = "consume"
+	SpanEventsHandler      = FeatureName + ".events.handler"
+	InboundActorPrefix     = "system:"
+	SubscribeRetryInterval = 5 * time.Second
+	InboxRetention         = 30 * 24 * time.Hour
 	CodeAppendOnly         = "AUDIT_APPEND_ONLY"
 	CodeDuplicateEvent     = "AUDIT_EVENT_DUPLICATE"
 	CodeTxRequired         = "AUDIT_TX_REQUIRED"
@@ -201,4 +206,15 @@ type Row struct {
 	OccurredAtNS int64
 	Payload      string
 	Headers      string
+}
+
+type InboundEvent struct {
+	SpecVersion string
+	ID          string
+	Source      string
+	Type        string
+	Subject     string
+	TenantID    string
+	Traceparent string
+	Time        time.Time
 }

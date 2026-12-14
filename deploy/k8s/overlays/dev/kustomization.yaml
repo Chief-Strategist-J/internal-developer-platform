@@ -91,6 +91,26 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: RBAC_BOOTSTRAP_SECRET
+  - target:
+      kind: Deployment
+      name: local-git-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SECRETS_DEV_KMS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: SECRETS_DEV_KMS_KEY
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RBAC_BOOTSTRAP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: RBAC_BOOTSTRAP_SECRET
   # shortcut: broker data is lost on restart; drop once IMG-02 stops denying the volume helper pod.
   - target:
       kind: StatefulSet

@@ -18,7 +18,36 @@ events:
       visibility: internal
       retention: 90d
       schema: src/api/contracts/asyncapi/platform-audit-trail/v1/audit.recorded.json
-  consumes: []
+  consumes:
+    - type: secrets-management.audit.tenant_key_registered.v1
+    - type: secrets-management.audit.secret_created.v1
+    - type: secrets-management.audit.secret_version_added.v1
+    - type: secrets-management.audit.secret_accessed.v1
+    - type: secrets-management.audit.secret_access_denied.v1
+    - type: secrets-management.audit.secret_bound.v1
+    - type: secrets-management.audit.secret_revoked.v1
+    - type: secrets-management.audit.database_role_created.v1
+    - type: secrets-management.audit.lease_issued.v1
+    - type: secrets-management.audit.lease_renewed.v1
+    - type: secrets-management.audit.lease_revocation_requested.v1
+    - type: secrets-management.audit.lease_revoked.v1
+    - type: secrets-management.audit.lease_orphaned.v1
+    - type: source-control-integration.audit.connection_registered.v1
+    - type: source-control-integration.audit.connection_updated.v1
+    - type: source-control-integration.audit.connection_state_changed.v1
+    - type: source-control-integration.audit.repository_registered.v1
+    - type: source-control-integration.audit.repository_state_changed.v1
+    - type: source-control-integration.audit.webhook_secret_rotated.v1
+    - type: source-control-integration.audit.ci_binding_created.v1
+    - type: source-control-integration.audit.ci_run_queued.v1
+    - type: source-control-integration.audit.ci_run_state_changed.v1
+    - type: source-control-integration.audit.change_opened.v1
+    - type: source-control-integration.audit.webhook_received.v1
+    - type: source-control-integration.audit.webhook_rejected.v1
+    - type: source-control-integration.audit.workflow_dispatched.v1
+    - type: source-control-integration.audit.workflow_run_rerun.v1
+    - type: source-control-integration.audit.workflow_run_failed_jobs_rerun.v1
+    - type: source-control-integration.audit.workflow_run_cancelled.v1
 
 projections: []
 
@@ -28,6 +57,8 @@ tunables:
   max_payload_bytes: 65536
   outbox_retention_days: 7
   hot_retention_days: 90
+  inbox_retention_days: 30
+  subscribe_retry_interval: 5s
   source: "decision: docs/features/platform-audit-trail/adr.md (provisional defaults, owner confirmation pending; values live in internal/contracts types)"
 
 persistence:
@@ -51,6 +82,8 @@ ports:
     adapters: [postgres, memory]
   - name: unit-of-work
     adapters: [postgres, memory]
+  - name: inbox
+    adapters: [postgres, memory]
   - name: worm-anchor
     adapters: [memory]
 
@@ -58,8 +91,11 @@ lifecycles:
   - name: outbox-relay
     roles: [worker]
     lease: true
+  - name: event-consumer
+    roles: [worker]
+    lease: false
 
-tiers: [rules]
+tiers: [rules, events-handler]
 
 deviations: []
 waivers: []
@@ -190,6 +226,51 @@ entities:
         enforced_by: audit_outbox_guard_delete
       - text: "Tenant sessions cannot elevate: cross-tenant access is granted only by policies TO svc_platform_audit_trail_relay"
         enforced_by: audit_outbox_relay_select
+  - entity: processed_events
+    owner_feature: platform-audit-trail
+    criticality: critical
+    nature: ledger
+    schema: platform_audit_trail
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: audit_outbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_processed_events_pk, audit_processed_events_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_processed_events_pk, audit_processed_events_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [audit_processed_events_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: processed_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "A consumed event is applied once per tenant and event id, in the transaction that writes its audit row (D-04)"
+        enforced_by: audit_processed_events_pk
   - entity: audit_events
     owner_feature: platform-audit-trail
     criticality: critical
