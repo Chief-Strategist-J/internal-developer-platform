@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -139,7 +140,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
         <Fieldset legend="Trigger GitOps reconciliation">
           <form onSubmit={(e) => void handleTriggerSync(e)}>
             <Stack gap="xs">
-              <TextInput label="Service ID" placeholder="payments-svc" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
+              <RefInput label="Service ID" placeholder="payments-svc" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
               <TextInput label="Application name" placeholder="payments-prod" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
               <TextInput label="Target revision" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
               <Group>
@@ -167,7 +168,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
                 />
               </Group>
               <Group grow>
-                <TextInput label="Namespace" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
+                <RefInput label="Namespace" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
                 <TextInput label="Project" required value={fleetProject} onChange={(e) => setFleetProject(e.currentTarget.value)} />
               </Group>
               <Button type="submit" variant="default" loading={busy} w="fit-content">Run fleet rollout</Button>

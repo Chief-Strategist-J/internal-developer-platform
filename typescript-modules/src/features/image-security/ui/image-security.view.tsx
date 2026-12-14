@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
@@ -181,11 +182,11 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
         <form onSubmit={(e) => void handleAssess(e)}>
           <Stack gap="sm">
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              <TextInput label="Image repository" required value={imageRepo} onChange={(e) => setImageRepo(e.currentTarget.value)} />
-              <TextInput label="Image digest" required value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
+              <RefInput label="Image repository" required value={imageRepo} onChange={(e) => setImageRepo(e.currentTarget.value)} />
+              <RefInput label="Image digest" required value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
             </SimpleGrid>
             <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
               <Select label="Exposure" data={["INTERNAL_ONLY", "INTERNET_FACING", "PRIVILEGED"]} value={exposure} onChange={(v) => setExposure((v as WorkloadExposure) ?? "INTERNAL_ONLY")} />
               <Select label="Scanner mode" data={[{ value: "default", label: "Default" }, { value: "self-hosted", label: "Self-hosted" }, { value: "cloud-gcp", label: "Cloud GCP" }]} value={assessMode} onChange={(v) => setAssessMode((v as ScanAssessMode) ?? "default")} />
             </SimpleGrid>
@@ -205,7 +206,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
       <Fieldset legend="Runtime digest inventory">
         <Stack gap="sm">
           <Group align="end">
-            <TextInput label="Filter by digest" placeholder="sha256:..." flex={1} value={digestFilter} onChange={(e) => setDigestFilter(e.currentTarget.value)} />
+            <RefInput label="Filter by digest" placeholder="sha256:..." flex={1} value={digestFilter} onChange={(e) => setDigestFilter(e.currentTarget.value)} />
             <Button variant="default" onClick={() => void handleLookupDigest()}>Search digest</Button>
           </Group>
           <Table.ScrollContainer minWidth={600}>
@@ -239,8 +240,8 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
         <Fieldset legend="Record runtime inventory entry">
           <form onSubmit={(e) => void handleRecordInventory(e)}>
             <Stack gap="xs">
-              <TextInput label="Cluster ID" required value={invCluster} onChange={(e) => setInvCluster(e.currentTarget.value)} />
-              <TextInput label="Workload name" required value={invWorkload} onChange={(e) => setInvWorkload(e.currentTarget.value)} />
+              <RefInput label="Cluster ID" required value={invCluster} onChange={(e) => setInvCluster(e.currentTarget.value)} />
+              <RefInput label="Workload name" required value={invWorkload} onChange={(e) => setInvWorkload(e.currentTarget.value)} />
               <Select label="Pod slot" data={["CONTAINER", "INIT_CONTAINER", "NATIVE_SIDECAR", "IMAGE_VOLUME", "EPHEMERAL_DEBUG"]} value={invSlot} onChange={(v) => setInvSlot((v as PodContainerSlot) ?? "CONTAINER")} />
               <Group justify="end"><Button type="submit" variant="default" loading={busy}>Record entry</Button></Group>
             </Stack>
@@ -250,7 +251,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
         <Fieldset legend="Create CVE waiver">
           <form onSubmit={(e) => void handleWaiver(e)}>
             <Stack gap="xs">
-              <TextInput label="Image digest" placeholder="sha256:..." required value={waiverDigest} onChange={(e) => setWaiverDigest(e.currentTarget.value)} />
+              <RefInput label="Image digest" placeholder="sha256:..." required value={waiverDigest} onChange={(e) => setWaiverDigest(e.currentTarget.value)} />
               <SimpleGrid cols={2}>
                 <TextInput label="CVE ID" required value={waiverCve} onChange={(e) => setWaiverCve(e.currentTarget.value)} />
                 <TextInput label="Approved by" required value={waiverApprover} onChange={(e) => setWaiverApprover(e.currentTarget.value)} />

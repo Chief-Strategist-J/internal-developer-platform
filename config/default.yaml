@@ -24,6 +24,9 @@ auth:
 
 kubernetes:
   endpoint: "https://k8s-api.internal:6443"
+  inventory_enabled: true # decision: kill switch of integration deployment-orchestrator-kubernetes-inventory
+  inventory_timeout_seconds: 10 # decision: read path, one list call per request
+  inventory_max_items: 500 # decision: bounds the response size (I-147)
 
 argocd:
   endpoint: "https://argocd.internal:443"

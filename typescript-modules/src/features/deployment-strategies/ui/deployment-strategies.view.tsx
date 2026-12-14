@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -152,7 +153,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn }: 
             <Stack gap="xs">
               <TextInput label="Plan ID" placeholder="dplan_..." required value={planId} onChange={(e) => setPlanId(e.currentTarget.value)} />
               <TextInput label="Workload ID" placeholder="payments-api" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
-              <TextInput label="Target image" placeholder="ghcr.io/org/payments@sha256:..." required value={targetImage} onChange={(e) => setTargetImage(e.currentTarget.value)} />
+              <RefInput label="Target image" placeholder="ghcr.io/org/payments@sha256:..." required value={targetImage} onChange={(e) => setTargetImage(e.currentTarget.value)} />
               <TextInput label="Migration metadata (optional)" placeholder="expand-contract-v2" value={migrationMetadata} onChange={(e) => setMigrationMetadata(e.currentTarget.value)} />
               <Button type="submit" loading={busy} w="fit-content">Start rollout</Button>
             </Stack>

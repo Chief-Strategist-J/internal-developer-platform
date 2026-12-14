@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -187,8 +188,8 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
         <form onSubmit={(e) => void handleEvaluate(e)}>
           <Stack gap="xs">
             <SimpleGrid cols={{ base: 1, sm: 4 }}>
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              <TextInput label="Workload name" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
+              <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <RefInput label="Workload name" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
               <Select
                 label="Environment"
                 value={environment}

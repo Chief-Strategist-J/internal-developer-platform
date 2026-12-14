@@ -63,6 +63,50 @@ paths:
         required: false
         schema:
           type: string
+  /api/v1/deployments/workloads:
+    get:
+      summary: List cluster workloads visible to the tenant
+      operationId: listDeploymentWorkloads
+      description: Read-only list of cluster deployments with the code details recorded at deploy time.
+      responses:
+        "200":
+          description: Cluster address and workloads; another tenant's workloads are omitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      cluster: { type: string }
+                      truncated: { type: boolean }
+                      workloads:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            namespace: { type: string }
+                            name: { type: string }
+                            image: { type: string }
+                            desired: { type: integer }
+                            ready: { type: integer }
+                            managed: { type: boolean }
+                            repository_id: { type: string }
+                            ref: { type: string }
+                            commit_sha: { type: string }
+        "403":
+          description: Caller lacks infrastructure write permission.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "503":
+          description: Cluster unreachable or the inventory is switched off.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results
@@ -167,6 +211,8 @@ components:
         repository_id:
           type: string
         ref:
+          type: string
+        commit_sha:
           type: string
         agent_id:
           type: string

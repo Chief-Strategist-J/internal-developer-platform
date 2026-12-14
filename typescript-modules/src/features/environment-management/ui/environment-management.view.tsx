@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -208,7 +209,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           <form onSubmit={(e) => void handleCreateEnv(e)}>
             <Stack gap="xs">
               <Group grow>
-                <TextInput label="Tenant ref" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
+                <RefInput label="Tenant ref" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
                 <TextInput label="App ref" placeholder="payments" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
               </Group>
               <Group grow>
@@ -302,8 +303,8 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
       <Fieldset legend="Request cross-environment flow">
         <form onSubmit={(e) => void handleCreateFlow(e)}>
           <Group align="end">
-            <TextInput label="Source env" placeholder="env-dev" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
-            <TextInput label="Target env" placeholder="env-stg" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
+            <RefInput label="Source env" placeholder="env-dev" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
+            <RefInput label="Target env" placeholder="env-stg" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
             <Select
               label="Kind"
               value={flowKind}

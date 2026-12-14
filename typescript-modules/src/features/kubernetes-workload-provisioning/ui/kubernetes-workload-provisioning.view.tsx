@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -165,12 +166,12 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         <form onSubmit={(e) => void handleProvision(e)}>
           <Stack gap="xs">
             <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="Tenant ID" required value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} />
-              <TextInput label="Service ID" placeholder="payments-api" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
-              <TextInput label="Namespace" placeholder="payments" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <RefInput label="Tenant ID" required value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} />
+              <RefInput label="Service ID" placeholder="payments-api" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
+              <RefInput label="Namespace" placeholder="payments" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
             </SimpleGrid>
             <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="Workload name" placeholder="payments-worker" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
+              <RefInput label="Workload name" placeholder="payments-worker" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
               <TextInput label="Container image" placeholder="ghcr.io/org/app@sha256:..." required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
               <NumberInput label="Replicas" min={1} max={100} value={replicas} onChange={(v) => setReplicas(Number(v) || 1)} />
             </SimpleGrid>

@@ -1314,6 +1314,33 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: deployment-orchestrator-kubernetes-inventory
+    class: infrastructure
+    status: active
+    owner_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The operator opening the cluster overview needs the current state of the cluster in the same request."
+    port: "deployment-orchestrator.workload_inventory.port"
+    adapters: [kubernetes]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "kubeconfig or in-cluster service account (list deployments only)"
+    secrets: []
+    egress_hosts: ["kubernetes.default.svc:443"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml kubernetes.inventory_timeout_seconds" }
+      response.max_items: { value: 500, formula: M-04, source: "decision: config/default.yaml kubernetes.inventory_max_items" }
+    idempotency: "read-only"
+    degradation: fail-closed
+    kill_switch: "kubernetes.inventory_enabled"
+    runbook: "docs/exit/platform-integrations.md#data"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-02-28"
+
   - id: deployment-orchestrator-image-security
     class: cross-feature
     status: active

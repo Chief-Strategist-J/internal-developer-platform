@@ -38,6 +38,7 @@ type DeploymentOrchestratorService struct {
 	gates           ports.GateRunnerPort
 	ecosystem       ports.EcosystemGovernancePort
 	rollout         ports.RolloutExecutorPort
+	inventory       ports.WorkloadInventoryPort
 	engine          ProcessExecutor
 	hasIdentityGate bool
 	hasPostDeploy   bool
@@ -65,6 +66,18 @@ func (s *DeploymentOrchestratorService) WithProcessEngine(engine ProcessExecutor
 	s.hasIdentityGate = hasIdentityGate
 	s.hasPostDeploy = hasPostDeploy
 	return s
+}
+
+func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadInventoryPort) *DeploymentOrchestratorService {
+	s.inventory = inventory
+	return s
+}
+
+func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
+	if s.inventory == nil {
+		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory is disabled")
+	}
+	return s.inventory.ListWorkloads(ctx, tenantID)
 }
 
 func (s *DeploymentOrchestratorService) WithFinalizeTimeout(d time.Duration) *DeploymentOrchestratorService {

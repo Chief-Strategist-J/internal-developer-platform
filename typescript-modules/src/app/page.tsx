@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useCallback, useMemo, useState } from "react";
 import { ActionIcon, Anchor, AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Text, TextInput, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
@@ -11,11 +11,15 @@ import { AutomatedRollbackViewComponent } from "../features/automated-rollback/i
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { SecretsManagementViewComponent } from "../features/secrets-management/index";
-import { SourceControlIntegrationViewComponent } from "../features/source-control-integration/index";
+import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent } from "../features/source-control-integration/index";
+import { ConnectGitHub } from "./connect-github";
+import { SourcePicker } from "./source-picker";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
 import { DevTools } from "../shared/ui/dev-tools";
+import { RefDataProvider } from "../shared/ui/ref-input";
+import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import { settingSpecs, FeatureDef, FEATURES } from "./flows";
 import { FEATURE_SOURCES } from "./sources";
 import { MasterDataPage } from "./master-data";
@@ -24,6 +28,7 @@ import type { DataSource } from "../shared/ui/live-data";
 
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
+const CLUSTER = "cluster-overview";
 const NO_SOURCES: readonly DataSource[] = [];
 // shortcut: the sign-in is kept in localStorage; move it to an HttpOnly cookie when real company login replaces dev-login.
 const SESSION = "idp-session";
@@ -31,6 +36,7 @@ const RENEW_EARLY_MS = 60_000;
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
 // Release order: deploy, choose how to release, keep it in sync, and roll back if it goes wrong.
 const NAV = [
+  { id: CLUSTER, name: "Cluster overview", category: "Delivery", planned: false },
   ...LISTED.filter((f) => f.category === "Delivery"),
   { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
   ...LISTED.filter((f) => f.category !== "Delivery"),
@@ -116,6 +122,10 @@ export default function DeveloperPortalPage() {
   }, [backendUrl]);
 
   const token = apps.rbacState.token || "";
+  const repositoryNames = useCallback(async (issued: string) => {
+    const res = await new SourceControlHttpAdapter(backendUrl).repositories(issued);
+    return res.success ? Object.fromEntries(res.data.map((r) => [r.publicId, `${r.owner}/${r.name}`])) : {};
+  }, [backendUrl]);
   const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
   // One click in local development; without the dev secret, fall back to the Access page form.
   const signIn = async () => {
@@ -155,9 +165,10 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} />,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} />,
+    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} />,
     ...buildDeliveryInfraConsoles(consoleProps),
     ...buildSecurityOpsConsoles(consoleProps)
   };
@@ -174,7 +185,7 @@ export default function DeveloperPortalPage() {
             <Text fw={700} size="sm">Platform Portal</Text>
           </Group>
           <Group wrap="nowrap">
-            <Group visibleFrom="md"><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+            <Group visibleFrom="md"><ConnectGitHub token={token} baseUrl={backendUrl} /><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
             {token
               ? <Button variant="default" onClick={signOut}>Sign out</Button>
               : <Button onClick={() => void signIn()}>Sign in</Button>}
@@ -200,9 +211,11 @@ export default function DeveloperPortalPage() {
         </ScrollArea>
       </AppShell.Navbar>
       <AppShell.Main>
+        <RefDataProvider token={token} baseUrl={backendUrl}>
         {selected === MASTER ? <MasterDataPage /> : def
           ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
           : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />}
+        </RefDataProvider>
       </AppShell.Main>
     </AppShell>
   );

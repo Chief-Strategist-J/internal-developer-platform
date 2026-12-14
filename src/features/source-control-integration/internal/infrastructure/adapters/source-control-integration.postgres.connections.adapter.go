@@ -45,6 +45,9 @@ func (a *PostgresAdapter) InsertConnection(ctx context.Context, c contracts.Conn
 	if err := errors.Join(rErr, sErr); err != nil {
 		return err
 	}
+	if _, err := pgExec(ctx, "db.insert tenant_ref", queries.FlowEnsureTenantRef, c.TenantID); err != nil {
+		return err
+	}
 	_, err := pgExec(ctx, "db.insert connections", queries.FlowInsertConnection,
 		c.ID, c.PublicID, c.TenantID, c.Provider, c.Name, c.BaseURL, c.AuthScheme, refsRaw,
 		c.CABundleRef, scopesRaw, c.State, c.StateReason, c.Origin, c.Version, c.VerifiedAt, c.CreatedAt, c.UpdatedAt)

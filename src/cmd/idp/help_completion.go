@@ -62,7 +62,9 @@ Flags:
   --name <string>        Service name override
   --env <string>         Target environment (default: staging)
   --namespace <string>   Target namespace (default: env)
-  --tenant <string>      Tenant ID (default: default)
+  --tenant <string>      Tenant ID (default: IDP_TENANT_ID or DEV_TENANT_ID, else tenant-fintech)
+
+Repository, branch and commit are read from the git remote of the folder and linked automatically.
   --port <int>           Container port (default: Dockerfile EXPOSE or 8080)
   --replicas <int>       Replica count (default: 1)
   --strategy <string>    Deployment strategy (default: rolling)

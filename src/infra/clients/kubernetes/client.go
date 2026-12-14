@@ -23,7 +23,10 @@ import (
 type KubernetesClient struct {
 	clientset kubernetes.Interface
 	executor  *resilience.ResilienceExecutor
+	host      string
 }
+
+func (c *KubernetesClient) Host() string { return c.host }
 
 func NewKubernetesClient(clientset kubernetes.Interface, config resilience.ResilienceConfig) *KubernetesClient {
 	return &KubernetesClient{
@@ -43,7 +46,9 @@ func NewKubernetesClientFromConfig(kubeconfigPath string, masterURL string, conf
 		return nil, apperrors.NewDownstreamUnavailableError("failed to initialize kubernetes clientset: " + err.Error())
 	}
 
-	return NewKubernetesClient(clientset, config), nil
+	client := NewKubernetesClient(clientset, config)
+	client.host = restConfig.Host
+	return client, nil
 }
 
 func isInClusterEndpoint(masterURL string) bool {

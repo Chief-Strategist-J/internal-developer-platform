@@ -60,6 +60,10 @@ type RolloutExecutorPort interface {
 	ProvisionAndDeploy(ctx context.Context, req contracts.DeployRequest) (string, error)
 }
 
+type WorkloadInventoryPort interface {
+	ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error)
+}
+
 type GateRunnerPort interface {
 	RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error)
 }

@@ -9,6 +9,9 @@ export interface DeployRunRequestModel {
   replicas?: number;
   strategy?: string;
   wait?: boolean;
+  repository_id?: string;
+  ref?: string;
+  commit_sha?: string;
 }
 
 export interface DeploymentStageResultModel {
@@ -36,3 +39,6 @@ export interface DeploymentRunModel {
   created_at: string;
   updated_at: string;
 }
+
+export interface Source { repositoryId: string; owner: string; name: string; ref: string; commitSha: string }
+export const NO_SOURCE: Source = { repositoryId: "", owner: "", name: "", ref: "", commitSha: "" };
