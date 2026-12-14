@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+data:
+  centralized-observability.rules.yaml: |
+    groups:
+      - name: centralized-observability
+        rules:
+          - alert: ScrapeTargetDown
+            expr: up == 0
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Target {{ $labels.instance }} of job {{ $labels.job }} is unreachable"
+          - alert: ScrapeSeriesNearQuota
+            expr: scrape_samples_post_metric_relabeling{job!~"otel-collector|kubernetes-(nodes|cadvisor)"} > 8000
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "{{ $labels.job }} {{ $labels.pod }} is near the series cap; the whole scrape fails above it"

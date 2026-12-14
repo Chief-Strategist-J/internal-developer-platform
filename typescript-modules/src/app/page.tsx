@@ -8,9 +8,14 @@ import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapte
 import { RoleBasedAccessControlState, RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { DeploymentOrchestratorState, DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
+import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
+import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
+import { SecretsManagementViewComponent } from "../features/secrets-management/index";
+import { SourceControlIntegrationViewComponent } from "../features/source-control-integration/index";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
+import { DevTools } from "../shared/ui/dev-tools";
 import { settingSpecs, FeatureDef, FEATURES } from "./flows";
 import { FEATURE_SOURCES } from "./sources";
 import { MasterDataPage } from "./master-data";
@@ -32,7 +37,7 @@ const NAV = [
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
-const LINKS: ReadonlyArray<[string, string]> = [["Grafana", "http://localhost:3000"], ["Argo CD", "https://127.0.0.1:8085"], ["API health", "http://localhost:8080/healthz"]];
+const LINKS: ReadonlyArray<[string, string]> = [["API health", "http://localhost:8080/healthz"]];
 
 const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Delivery": IconRocket, "Environments": IconStack2, "Infrastructure": IconCloud, "Compute & Scaling": IconCpu, "Resilience": IconServer,
@@ -146,10 +151,15 @@ export default function DeveloperPortalPage() {
     const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
     return () => clearTimeout(timer);
   }, [expires]);
+  const consoleProps = { token, baseUrl: backendUrl, onSignIn: () => void signIn() };
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
+    "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
+    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} />,
+    ...buildDeliveryInfraConsoles(consoleProps),
+    ...buildSecurityOpsConsoles(consoleProps)
   };
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
@@ -164,7 +174,7 @@ export default function DeveloperPortalPage() {
             <Text fw={700} size="sm">Platform Portal</Text>
           </Group>
           <Group wrap="nowrap">
-            <Group visibleFrom="md">{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+            <Group visibleFrom="md"><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
             {token
               ? <Button variant="default" onClick={signOut}>Sign out</Button>
               : <Button onClick={() => void signIn()}>Sign in</Button>}

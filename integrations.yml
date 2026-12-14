@@ -151,11 +151,11 @@ integrations:
       max_staleness:
         value: "5m"
         formula: M-120
-        source: "decision: docs/features/cost-allocation/business-logic.md (D-LABELS)"
+        source: "decision: docs/features/cost-allocation/overview.md (D-LABELS)"
       slo.success:
         value: 0.999
         formula: M-10
-        source: "decision: docs/features/cost-allocation/business-logic.md"
+        source: "decision: docs/features/cost-allocation/overview.md"
       slo.latency:
         value: "50ms"
         formula: M-29
@@ -164,7 +164,7 @@ integrations:
     degradation: fail-closed
     user_effect: "Blocks unverified service-owner attribution if service-catalog bridge is unavailable or kill-switched."
     kill_switch: "enable_cost_catalog_bridge"
-    runbook: "docs/features/cost-allocation/business-logic.md"
+    runbook: "docs/features/cost-allocation/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
     notes: "Owner values are validated against service-catalog via X-03 bridge index.go only; no direct cross-feature import."
@@ -197,7 +197,7 @@ integrations:
       slo.success:
         value: 0.9999
         formula: M-10
-        source: "decision: docs/features/deployment-strategies/business-logic.md (P0-12 safety gate)"
+        source: "decision: docs/features/deployment-strategies/overview.md (P0-12 safety gate)"
       slo.latency:
         value: "50ms"
         formula: M-29
@@ -259,7 +259,7 @@ integrations:
       slo.success:
         value: 0.999
         formula: M-10
-        source: "decision: docs/features/deployment-strategies/business-logic.md"
+        source: "decision: docs/features/deployment-strategies/overview.md"
       slo.latency:
         value: "500ms"
         formula: M-29
@@ -302,7 +302,7 @@ integrations:
       timeout.request:
         value: "5s"
         formula: M-42
-        source: "decision: docs/features/deployment-strategies/business-logic.md (P0-03 abort drain responsiveness)"
+        source: "decision: docs/features/deployment-strategies/overview.md (P0-03 abort drain responsiveness)"
       retry.max_attempts:
         value: 3
         formula: M-55
@@ -318,11 +318,11 @@ integrations:
       slo.success:
         value: 0.999
         formula: M-10
-        source: "decision: docs/features/deployment-strategies/business-logic.md"
+        source: "decision: docs/features/deployment-strategies/overview.md"
       slo.latency:
         value: "250ms"
         formula: M-29
-        source: "decision: docs/features/deployment-strategies/business-logic.md"
+        source: "decision: docs/features/deployment-strategies/overview.md"
     idempotency: "vs-weight:{tenant}:{workload_id}:{weight_pct}"
     degradation: fail-closed
     user_effect: "Aborts canary progression and holds stable at 100% if mesh route update fails."
@@ -667,7 +667,7 @@ integrations:
     idempotency: "dr-failover:{tenant}:{drill_or_incident_id}"
     degradation: fail-closed
     kill_switch: "enable_dr_cloud_failover"
-    runbook: "docs/features/disaster-recovery/business-logic.md"
+    runbook: "docs/features/disaster-recovery/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
@@ -1651,10 +1651,10 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (DefaultResilienceConfig.MaxRetries)" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (DefaultResilienceConfig.RetryMaxBudgetRatio)" }
       limits.rps: { value: 50, formula: M-76, source: "decision: config/default.yaml (k8s client QPS ceiling)" }
-      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-01)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-01)" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: config/default.yaml" }
-      cfg.rb.drain: { value: "30s", formula: M-42, source: "decision: docs/features/automated-rollback/business-logic.md (RB-01 abortScaleDownDelaySeconds)" }
-      cfg.rb.quarantine: { value: "24h", formula: M-170, source: "decision: docs/features/automated-rollback/business-logic.md (D-RB-QUARANTINE provisional default)" }
+      cfg.rb.drain: { value: "30s", formula: M-42, source: "decision: docs/features/automated-rollback/overview.md (RB-01 abortScaleDownDelaySeconds)" }
+      cfg.rb.quarantine: { value: "24h", formula: M-170, source: "decision: docs/features/automated-rollback/overview.md (D-RB-QUARANTINE provisional default)" }
     idempotency: "k8s-abort:{tenant}:{service}:{rollout_id}:{aborted_sha}"
     degradation: fail-closed
     user_effect: "Holds canary pods in place and pages platform if canary traffic weight 0 or drain cannot be confirmed (RB-01)."
@@ -1691,9 +1691,9 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 20, formula: M-76, source: "decision: config/default.yaml" }
-      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-04)" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: config/default.yaml" }
-      cfg.rb.git_sync: { value: "15m", formula: M-111, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04 git reconciliation SLA)" }
+      cfg.rb.git_sync: { value: "15m", formula: M-111, source: "decision: docs/features/automated-rollback/overview.md (RB-04 git reconciliation SLA)" }
     idempotency: "argocd-verify:{tenant}:{app}:{target_sha}"
     degradation: fail-closed
     user_effect: "Pages on-call for Git-vs-cluster drift if Argo CD revision does not match reverted SHA within cfg.rb.git_sync (RB-04)."
@@ -1726,9 +1726,9 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 10, formula: M-76, source: "vendor_doc: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api" }
-      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-04)" }
-      slo.latency: { value: "2s", formula: M-29, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 4)" }
-      cfg.rb.window: { value: 5, formula: M-142, source: "decision: docs/features/automated-rollback/business-logic.md (D-RB-POSTPROMO rollbackWindow revisions)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-04)" }
+      slo.latency: { value: "2s", formula: M-29, source: "decision: docs/features/automated-rollback/overview.md (Tier 4)" }
+      cfg.rb.window: { value: 5, formula: M-142, source: "decision: docs/features/automated-rollback/overview.md (D-RB-POSTPROMO rollbackWindow revisions)" }
     idempotency: "revert-pr:{tenant}:{service}:{aborted_sha}"
     degradation: fail-closed
     user_effect: "Keeps service frozen and pages on-call immediately if signed revert PR cannot be opened (RB-04, RB-05)."
@@ -1761,11 +1761,11 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml" }
       retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml" }
       limits.rps: { value: 20, formula: M-76, source: "decision: config/default.yaml" }
-      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-03)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-03)" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: config/default.yaml" }
-      cfg.rb.err_delta: { value: 0.01, formula: M-07, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 S2 canary-vs-stable error ratio delta)" }
-      cfg.rb.lat_ratio: { value: 1.5, formula: M-01, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 S3 p99 latency ratio ceiling)" }
-      cfg.rb.min_sample: { value: 100, formula: M-03, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 1 minimum sample size)" }
+      cfg.rb.err_delta: { value: 0.01, formula: M-07, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 S2 canary-vs-stable error ratio delta)" }
+      cfg.rb.lat_ratio: { value: 1.5, formula: M-01, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 S3 p99 latency ratio ceiling)" }
+      cfg.rb.min_sample: { value: 100, formula: M-03, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 minimum sample size)" }
     idempotency: "promql-signal:{tenant}:{service}:{canary_sha}:{step}"
     degradation: fail-closed
     user_effect: "Missing or erroring signal returns INCONCLUSIVE/ERROR and never promotes canary (RB-03)."
@@ -1795,10 +1795,10 @@ integrations:
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml" }
       timeout.request: { value: "5s", formula: M-42, source: "decision: config/default.yaml" }
-      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-05, RB-12)" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-05, RB-12)" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: config/default.yaml" }
-      cfg.rb.breaker_window: { value: "24h", formula: M-142, source: "decision: docs/features/automated-rollback/business-logic.md (RB-06 repeat-rollback window)" }
-      cfg.rb.max_per_window: { value: 3, formula: M-103, source: "decision: docs/features/automated-rollback/business-logic.md (RB-06 breaker trip count)" }
+      cfg.rb.breaker_window: { value: "24h", formula: M-142, source: "decision: docs/features/automated-rollback/overview.md (RB-06 repeat-rollback window)" }
+      cfg.rb.max_per_window: { value: 3, formula: M-103, source: "decision: docs/features/automated-rollback/overview.md (RB-06 breaker trip count)" }
     idempotency: "ledger:{tenant}:{service}:{sha}:{event_id}"
     degradation: fail-closed
     user_effect: "Blocks deployments when freeze/breaker state cannot be verified (RB-05, RB-06)."
@@ -1936,8 +1936,8 @@ integrations:
     has_external_state: false
     parameters:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
-      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/business-logic.md (RB-05, RB-06)" }
-      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/features/automated-rollback/business-logic.md (Tier 2)" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-05, RB-06)" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/features/automated-rollback/overview.md (Tier 2)" }
     idempotency: "read-only:{tenant}:{service}:{sha}"
     degradation: fail-closed
     user_effect: "Blocks deployment promotion safely when SHA freeze or repeat-rollback breaker cannot be verified (RB-05, RB-06)."
@@ -2018,7 +2018,7 @@ integrations:
     idempotency: "read-only:{tenant}:{slo_public_id}:{window}"
     degradation: fail-closed
     user_effect: "Fails closed on Prometheus errors, NaN/Inf, or empty vectors rather than defaulting error rate to 0%."
-    runbook: "docs/features/slo-management/business-logic.md"
+    runbook: "docs/features/slo-management/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
 
@@ -2049,7 +2049,7 @@ integrations:
     idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
     degradation: fail-closed
     user_effect: "Persists slo_alert_dispatches intent before calling PagerDuty Events v2 and transitions timeouts/5xx to PENDING_CONFIRMATION."
-    runbook: "docs/features/slo-management/business-logic.md"
+    runbook: "docs/features/slo-management/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
 
@@ -2080,7 +2080,7 @@ integrations:
     idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
     degradation: fail-closed
     user_effect: "Performs check-then-act search before creating slow-burn sprint review Jira ticket and marks timeouts as PENDING_CONFIRMATION."
-    runbook: "docs/features/slo-management/business-logic.md"
+    runbook: "docs/features/slo-management/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
 
@@ -2109,7 +2109,7 @@ integrations:
     idempotency: "budget-gate:{tenant_id}:{service_name}:{deployment_id}"
     degradation: fail-closed
     user_effect: "Blocks non-emergency FEATURE deployments when service error budget is exhausted unless a valid VP/Director override token is consumed."
-    runbook: "docs/features/slo-management/business-logic.md"
+    runbook: "docs/features/slo-management/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
 
@@ -2306,9 +2306,264 @@ integrations:
     idempotency: "{tenant_id}:{entity}:{id}:{version}"
     degradation: fail-closed
     user_effect: "Fails closed when PostgreSQL connection is unavailable or tenant RLS context is missing; stores only SHA-256 hex digests of override tokens."
-    runbook: "docs/features/slo-management/business-logic.md"
+    runbook: "docs/features/slo-management/overview.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-01"
+
+  - id: incident-management-alertmanager
+    class: webhook
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: inbound
+    channel: notify
+    port: "incident-management.webhook"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_received: [internal]
+    secrets: ["incident-management/webhook-tokens"]
+    idempotency: "{tenant_id}:{sha256(body)}"
+    degradation: fail-closed
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: incident-management-pagerduty
+    class: saas
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Pages the on-call target for an unacknowledged incident."
+    port: "incident-management.pager.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    secrets: ["incident-management/pager-targets"]
+    egress_hosts: ["events.pagerduty.com:443"]
+    idempotency: "{sha256(tenant,incident,tier,target)}"
+    degradation: retry-then-escalate
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: incident-management-opsgenie
+    class: saas
+    status: proposed
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Pages the on-call target for an unacknowledged incident."
+    port: "incident-management.pager.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    secrets: ["incident-management/pager-targets"]
+    egress_hosts: ["api.opsgenie.com:443"]
+    idempotency: "{sha256(tenant,incident,tier,target)}"
+    degradation: retry-then-escalate
+    runbook: "docs/features/incident-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: secrets-management-target-postgres
+    class: data
+    status: active
+    owner_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "secrets-management.database.port"
+    adapters: [postgres]
+    trust_zone: Z2
+    data_classes_sent: [secret]
+    identity: "tenant-supplied admin role read from a connection secret"
+    secrets: ["secrets-management/connection-secrets"]
+    egress_hosts: ["secrets_management.allowed_database_hosts"]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "provisional: owner confirmation pending" }
+    idempotency: "username:{lease}"
+    degradation: fail-closed
+    kill_switch: "empty secrets_management.allowed_database_hosts"
+    runbook: "docs/features/secrets-management/failure-cases.md"
+    review_due: "2027-03-12"
+
+  - id: source-control-integration-github-outbound
+    class: saas
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies GitHub App/OAuth/PAT connections, explores orgs/branches/commits/protection, opens PRs, and dispatches GitHub Actions runs."
+    port: "source-control-integration.provider.port"
+    adapters: [github]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "external-github"
+    identity: "github-app-rs256-jwt | oauth-user-token | pat-via-secrets-management"
+    secrets: ["source-control/connection-credential-refs"]
+    egress_hosts: ["api.github.com:443", "github.com:443", "pipelines.actions.githubusercontent.com:443", "objects.githubusercontent.com:443", "source_control_integration.tenant_allowed_hosts", "source_control_integration.log_download_allowed_hosts"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "200ms", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_response_bytes: { value: 4194304, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_diff_bytes: { value: 1048576, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_bytes: { value: 2097152, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_archive_bytes: { value: 8388608, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_archive_entries: { value: 256, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_log_uncompressed_bytes: { value: 16777216, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      log_download_allowed_hosts: { value: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net", formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "1500ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{parent}:v:{integration}:{ordinal}"
+    degradation: fail-closed
+    user_effect: "Marks active connection DEGRADED on upstream 401/403 and returns 503 DEPENDENCY_UNAVAILABLE (H-31); reads of cached platform records remain available."
+    kill_switch: "source_control_integration.outbound_kill_switch"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-github-webhooks
+    class: webhook
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: inbound
+    channel: notify
+    port: "source-control-integration.webhook.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_classes_received: [internal]
+    identity: "hmac-sha256-raw-body-per-repo-secret"
+    secrets: ["source-control/webhook-secret-refs"]
+    egress_hosts: []
+    has_external_state: false
+    signature_scheme: "hmac-sha256-prefixed"
+    inbox_table: "source_control_integration.webhook_inbox"
+    parameters:
+      webhook.timestamp_tolerance: { value: "300s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      webhook.secret_overlap: { value: "3600s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      webhook.vendor_ack_timeout: { value: "5s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      limits.rpm: { value: 600, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      inbox.retention: { value: "14d", formula: M-107, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "250ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{connection_public_id}:{delivery_id}"
+    degradation: fail-closed
+    user_effect: "Rejects unverified or stale-timestamp deliveries with 401 before JSON parse; deduplicates repeated deliveries into webhook_inbox."
+    kill_switch: "enable_source_control_integration"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-postgres
+    class: persistence
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "source-control-integration.repository.port"
+    adapters: [postgres]
+    trust_zone: Z0
+    data_classes_sent: [internal, confidential]
+    data_region: "cluster-local"
+    identity: "role:svc_source_control_integration, role:svc_source_control_integration_relay"
+    secrets: ["postgres/svc_source_control_integration"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "250ms", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      timeout.request: { value: "3s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{entity}:{id}:{version}"
+    degradation: fail-closed
+    user_effect: "Fails closed when PostgreSQL or RLS tenant scope is unavailable."
+    kill_switch: "enable_source_control_integration"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-secrets
+    class: cross-feature
+    status: active
+    owner_feature: source-control-integration
+    provider_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves and stores connection tokens, private keys, CA bundles, and per-repository webhook secrets as public-id references (I-83)."
+    port: "source-control-integration.secret-store.port"
+    bridge: "src/app/bridges/source_control__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [confidential]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "secret-ref:{tenant_id}:{ref}"
+    degradation: fail-closed
+    user_effect: "Blocks provider calls and degrades connections when credential references cannot be resolved for the owning tenant."
+    kill_switch: "enable_source_control_secrets_bridge"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-local-git
+    class: saas
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Executes isolated local go-git/v5 clone, fetch, checkout, pull, commit, push, and diff jobs against tenant-isolated workspaces."
+    port: "source-control-integration.git-executor.port"
+    adapters: [gitexec]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_region: "cluster-local"
+    identity: "short-lived-credential-from-secrets-management"
+    secrets: ["source-control/connection-credential-refs"]
+    egress_hosts: ["api.github.com:443", "github.com:443", "source_control_integration.tenant_allowed_hosts"]
+    has_external_state: true
+    parameters:
+      local_workspace_root: { value: "/tmp/idp-git-workspaces", formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_workspace_bytes: { value: 536870912, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_job_timeout_seconds: { value: 120, formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_log_max_bytes: { value: 1048576, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_git_poll_interval_seconds: { value: 5, formula: M-110, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      local_git_poll_batch_size: { value: 10, formula: M-110, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "5000ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{repository_id}:{idempotency_key}"
+    degradation: fail-closed
+    user_effect: "Fails closed on workspace path traversal, protected-branch writes, or SSRF-blocked remotes; captures scrubbed execution logs."
+    kill_switch: "source_control_integration.outbound_kill_switch"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
 
 processes:
   - id: "deployment-orchestrator.deploy-workload"

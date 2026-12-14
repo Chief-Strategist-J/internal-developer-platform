@@ -3,4 +3,102 @@ asyncapi: 2.6.0
 info:
   title: internal-developer-platform Events
   version: 1.0.0
-channels: {}
+channels:
+  internal-developer-platform.events.secrets-management.audit.database_role_created.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.database_role_created.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/database_role_created.json'
+  internal-developer-platform.events.secrets-management.audit.lease_issued.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_issued.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_issued.json'
+  internal-developer-platform.events.secrets-management.audit.lease_orphaned.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_orphaned.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_orphaned.json'
+  internal-developer-platform.events.secrets-management.audit.lease_renewed.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_renewed.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_renewed.json'
+  internal-developer-platform.events.secrets-management.audit.lease_retrieved.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_retrieved.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_retrieved.json'
+  internal-developer-platform.events.secrets-management.audit.lease_revocation_requested.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_revocation_requested.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_revocation_requested.json'
+  internal-developer-platform.events.secrets-management.audit.lease_revoked.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.lease_revoked.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/lease_revoked.json'
+  internal-developer-platform.events.secrets-management.audit.secret_access_denied.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_access_denied.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_access_denied.json'
+  internal-developer-platform.events.secrets-management.audit.secret_accessed.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_accessed.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_accessed.json'
+  internal-developer-platform.events.secrets-management.audit.secret_bound.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_bound.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_bound.json'
+  internal-developer-platform.events.secrets-management.audit.secret_created.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_created.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_created.json'
+  internal-developer-platform.events.secrets-management.audit.secret_revoked.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_revoked.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_revoked.json'
+  internal-developer-platform.events.secrets-management.audit.secret_version_added.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.secret_version_added.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/secret_version_added.json'
+  internal-developer-platform.events.secrets-management.audit.tenant_key_registered.v1:
+    subscribe:
+      message:
+        name: secrets-management.audit.tenant_key_registered.v1
+        contentType: application/json
+        payload:
+          $ref: './secrets-management/v1/tenant_key_registered.json'

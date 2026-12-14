@@ -1,0 +1,289 @@
+import { Result, ok, err } from "../../../shared/client-kernel/index";
+
+const BASE = "/api/v1/identity";
+
+export type UserStatus = "PENDING_APPROVAL" | "ACTIVE" | "SUSPENDED";
+
+export interface IdentityIssuer {
+  id: string;
+  publicId: string;
+  tenantId: string;
+  issuerUrl: string;
+  clientId: string;
+  jwksUri?: string;
+  allowedAlgs: readonly string[];
+  mfaRequiredProd: boolean;
+  externalParty: boolean;
+  version: number;
+}
+
+export interface RegisterIssuerInput {
+  id?: string;
+  publicId?: string;
+  tenantId?: string;
+  issuerUrl: string;
+  clientId: string;
+  jwksUri?: string;
+  allowedAlgs: readonly string[];
+  mfaRequiredProd: boolean;
+  externalParty: boolean;
+}
+
+export interface IdentityUser {
+  id: string;
+  publicId: string;
+  tenantId: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  displayName: string;
+  status: UserStatus;
+  groups: readonly string[];
+  roles: readonly string[];
+  approvedBy?: string;
+  version: number;
+}
+
+export interface IdentitySession {
+  id: string;
+  publicId: string;
+  tenantId: string;
+  userId: string;
+  issuer: string;
+  subject: string;
+  acr: string;
+  amr: readonly string[];
+  groupsSnapshot: readonly string[];
+  stepUpAt?: string;
+  revokedAt?: string;
+  revokeReason?: string;
+  expiresAt: string;
+  version: number;
+}
+
+export interface GroupRoleMapping {
+  id: string;
+  publicId: string;
+  tenantId: string;
+  groupId: string;
+  roleName: string;
+  scope: string;
+  status: string;
+  approvedBy?: string;
+  version: number;
+}
+
+export interface CreateGroupMappingInput {
+  id?: string;
+  publicId?: string;
+  tenantId?: string;
+  groupId: string;
+  roleName: string;
+  scope: string;
+  status?: string;
+}
+
+export interface IdentityAuditEvent {
+  id: string;
+  publicId: string;
+  tenantId: string;
+  actorId: string;
+  eventType: string;
+  targetRef: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface TokenExchangeRequest {
+  tenantId?: string;
+  sessionId: string;
+  agentId: string;
+  delegatingSubject: string;
+  targetAudience: string;
+  requestedTtlSec: number;
+}
+
+export interface TokenExchangeResult {
+  accessToken: string;
+  tokenType: string;
+  audience: string;
+  agentId?: string;
+  delegatingSubject?: string;
+  expiresAt: string;
+}
+
+interface Envelope<T> {
+  data?: T;
+  code?: string;
+  detail?: string;
+  traceId?: string;
+  errors?: ReadonlyArray<{ pointer?: string; detail?: string }>;
+}
+
+function decodeTenantFromJwt(token: string): string {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return "";
+    const claims = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/"))) as { tenantId?: string };
+    return claims.tenantId ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export class IdentityIntegrationHttpAdapter {
+  constructor(private readonly baseUrl: string) {}
+
+  public async listIssuers(token: string): Promise<Result<readonly IdentityIssuer[], Error>> {
+    const res = await this.call<IdentityIssuer[]>("GET", `${BASE}/issuers`, token);
+    if (!res.success) return res;
+    return ok(res.data.data ?? []);
+  }
+
+  public async registerIssuer(token: string, input: RegisterIssuerInput): Promise<Result<IdentityIssuer, Error>> {
+    const tenantId = input.tenantId || decodeTenantFromJwt(token);
+    const id = input.id || `iss_${crypto.randomUUID()}`;
+    const body = { ...input, id, publicId: input.publicId || id, tenantId, version: 1 };
+    const res = await this.call<IdentityIssuer>("POST", `${BASE}/issuers`, token, body);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing issuer in response"));
+  }
+
+  public async listUsers(token: string): Promise<Result<readonly IdentityUser[], Error>> {
+    const res = await this.call<IdentityUser[]>("GET", `${BASE}/scim/v2/Users`, token);
+    if (!res.success) return res;
+    return ok(res.data.data ?? []);
+  }
+
+  public async approveUser(token: string, userId: string, expectedVersion: number): Promise<Result<IdentityUser, Error>> {
+    const tenantId = decodeTenantFromJwt(token);
+    const res = await this.call<IdentityUser>(
+      "POST",
+      `${BASE}/users:approve`,
+      token,
+      { tenantId, userId, expectedVersion },
+      expectedVersion
+    );
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing approved user in response"));
+  }
+
+  public async listSessions(token: string, userId = ""): Promise<Result<readonly IdentitySession[], Error>> {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+    const res = await this.call<IdentitySession[]>("GET", `${BASE}/sessions${query}`, token);
+    if (!res.success) return res;
+    return ok(res.data.data ?? []);
+  }
+
+  public async revokeSession(token: string, sessionId: string): Promise<Result<{ revoked: boolean; sessionId: string }, Error>> {
+    const res = await this.call<{ revoked: boolean; sessionId: string }>("DELETE", `${BASE}/sessions/${encodeURIComponent(sessionId)}`, token);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing revocation result in response"));
+  }
+
+  public async listGroupMappings(token: string): Promise<Result<readonly GroupRoleMapping[], Error>> {
+    const res = await this.call<GroupRoleMapping[]>("GET", `${BASE}/group-mappings`, token);
+    if (!res.success) return res;
+    return ok(res.data.data ?? []);
+  }
+
+  public async createGroupMapping(token: string, input: CreateGroupMappingInput): Promise<Result<GroupRoleMapping, Error>> {
+    const tenantId = input.tenantId || decodeTenantFromJwt(token);
+    const id = input.id || `grp_${crypto.randomUUID()}`;
+    const body = {
+      ...input,
+      id,
+      publicId: input.publicId || id,
+      tenantId,
+      status: input.status ?? "PENDING",
+      version: 1
+    };
+    const res = await this.call<GroupRoleMapping>("POST", `${BASE}/group-mappings`, token, body);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing group mapping in response"));
+  }
+
+  public async approveGroupMapping(token: string, id: string, expectedVersion: number): Promise<Result<GroupRoleMapping, Error>> {
+    const tenantId = decodeTenantFromJwt(token);
+    const res = await this.call<GroupRoleMapping>(
+      "POST",
+      `${BASE}/group-mappings:approve`,
+      token,
+      { tenantId, id, expectedVersion },
+      expectedVersion
+    );
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing approved mapping in response"));
+  }
+
+  public async revokeGroupMapping(token: string, id: string, version: number): Promise<Result<{ revoked: boolean; id: string }, Error>> {
+    const res = await this.call<{ revoked: boolean; id: string }>("DELETE", `${BASE}/group-mappings/${encodeURIComponent(id)}`, token, undefined, version);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing revocation status in response"));
+  }
+
+  public async triggerReconciliation(token: string): Promise<Result<{ suspendedCount: number }, Error>> {
+    const tenantId = decodeTenantFromJwt(token);
+    const res = await this.call<{ suspendedCount: number }>("POST", `${BASE}/reconcile:trigger`, token, { tenantId });
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing reconciliation result in response"));
+  }
+
+  public async exchangeToken(token: string, req: TokenExchangeRequest): Promise<Result<TokenExchangeResult, Error>> {
+    const tenantId = req.tenantId || decodeTenantFromJwt(token);
+    const res = await this.call<TokenExchangeResult>("POST", `${BASE}/tokens:exchange`, token, { ...req, tenantId });
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing exchanged token in response"));
+  }
+
+  public async stepUpMfa(token: string, sessionId: string, amr: readonly string[]): Promise<Result<{ steppedUp: boolean; sessionId: string }, Error>> {
+    const tenantId = decodeTenantFromJwt(token);
+    const res = await this.call<{ steppedUp: boolean; sessionId: string }>("POST", `${BASE}/mfa:step-up`, token, { tenantId, sessionId, amr });
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing MFA step-up result in response"));
+  }
+
+  public async activateBreakglass(token: string, holderOne: string, holderTwo: string, reason: string): Promise<Result<{ activated: boolean }, Error>> {
+    const tenantId = decodeTenantFromJwt(token);
+    const res = await this.call<{ activated: boolean }>("POST", `${BASE}/break-glass:activate`, token, { tenantId, holderOne, holderTwo, reason });
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing break-glass status in response"));
+  }
+
+  public async listAuditLogs(token: string): Promise<Result<readonly IdentityAuditEvent[], Error>> {
+    const res = await this.call<IdentityAuditEvent[]>("GET", `${BASE}/audit-logs`, token);
+    if (!res.success) return res;
+    return ok(res.data.data ?? []);
+  }
+
+  private async call<T>(
+    method: string,
+    path: string,
+    token: string,
+    body?: unknown,
+    version?: number
+  ): Promise<Result<Envelope<T>, Error>> {
+    try {
+      const tenantId = decodeTenantFromJwt(token);
+      const isMutation = method !== "GET";
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
+          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(version ? { "If-Match": `"${version}"` } : {})
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+      });
+      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      if (response.ok && payload) return ok(payload);
+      const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
+      const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;
+      return err(new Error(payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+}

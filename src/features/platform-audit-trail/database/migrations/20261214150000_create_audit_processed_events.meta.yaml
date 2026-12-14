@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261214150000"
+feature: platform-audit-trail
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: platform_audit_trail.processed_events
+    mode: ACCESS_EXCLUSIVE
+    note: new empty table only; no existing object is locked
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+# both reviews are pending: confirm in the pull request before merge.
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

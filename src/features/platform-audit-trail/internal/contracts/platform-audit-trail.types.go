@@ -44,6 +44,20 @@ const (
 	OpRecord               = "record"
 	OpRelayPending         = "relay_pending"
 	OpListByTenant         = "list_by_tenant"
+	ListSortKey            = "occurred_at,id"
+	QueryParamLimit        = "limit"
+	QueryParamCursor       = "cursor"
+	QueryPointerPrefix     = "/query/"
+	RuleClosedSchema       = "AP-06"
+	MsgInvalidQuery        = "query parameters are invalid"
+	MsgUnknownParam        = "unsupported query parameter"
+	MsgRepeatedParam       = "query parameter must not be repeated"
+	MsgCursorSortKey       = "pagination cursor was issued for a different sort order"
+	MsgCursorNotFound      = "pagination cursor does not reference an existing event"
+	MsgDeadline            = "request deadline exceeded"
+	MsgStoreUnavailable    = "audit store unavailable"
+	MsgInternal            = "audit request failed"
+	SpanAPIList            = FeatureName + ".api.list.handler"
 	OpPruneOutbox          = "prune_outbox"
 	SpanServicePrefix      = FeatureName + ".service."
 	SpanRelayEvent         = FeatureName + ".service.relay_event"
@@ -52,12 +66,20 @@ const (
 	AttrEventID            = "audit.event_id"
 	AttrEventType          = "audit.event_type"
 	CodeInvalidEvent       = "AUDIT_EVENT_INVALID"
+	OpConsume              = "consume"
+	SpanEventsHandler      = FeatureName + ".events.handler"
+	InboundActorPrefix     = "system:"
+	SubscribeRetryInterval = 5 * time.Second
+	InboxRetention         = 30 * 24 * time.Hour
 	CodeAppendOnly         = "AUDIT_APPEND_ONLY"
 	CodeDuplicateEvent     = "AUDIT_EVENT_DUPLICATE"
 	CodeTxRequired         = "AUDIT_TX_REQUIRED"
 	CodeInternal           = "AUDIT_INTERNAL"
 	CodeStoreDisabled      = "AUDIT_STORE_DISABLED"
+	CodeCursorNotFound     = "AUDIT_CURSOR_NOT_FOUND"
 )
+
+var ListQueryParams = []string{QueryParamLimit, QueryParamCursor}
 
 type Retention = time.Duration
 
@@ -109,6 +131,7 @@ var (
 	ErrAppendOnly     error = &DomainError{Code: CodeAppendOnly, Kind: kernel.PortErrorRejected, Message: "audit records are append-only"}
 	ErrDuplicateEvent error = &DomainError{Code: CodeDuplicateEvent, Kind: kernel.PortErrorConflict, Message: "audit event already recorded"}
 	ErrTxRequired     error = &DomainError{Code: CodeTxRequired, Kind: kernel.PortErrorRejected, Message: "tier-0 audit append requires the caller transaction"}
+	ErrCursorNotFound error = &DomainError{Code: CodeCursorNotFound, Kind: kernel.PortErrorInvalid, Message: "pagination cursor does not reference an existing event"}
 	ErrStoreDisabled  error = &DomainError{Code: CodeStoreDisabled, Kind: kernel.PortErrorUnavailable, Message: "audit store is disabled by its kill switch"}
 )
 
@@ -183,4 +206,15 @@ type Row struct {
 	OccurredAtNS int64
 	Payload      string
 	Headers      string
+}
+
+type InboundEvent struct {
+	SpecVersion string
+	ID          string
+	Source      string
+	Type        string
+	Subject     string
+	TenantID    string
+	Traceparent string
+	Time        time.Time
 }

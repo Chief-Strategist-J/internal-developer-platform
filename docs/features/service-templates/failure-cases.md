@@ -1,6 +1,6 @@
 # Service Templates: Failure Modes & Recovery Catalog
 
-Failure modes, security invariants (`P0-01`..`P0-07`), edge cases (`E-01`..`E-16`), and recovery actions derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
+Failure modes, security invariants (`P0-01`..`P0-07`), edge cases (`E-01`..`E-16`), and recovery actions derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
 
 > [!NOTE]
 > `src/features/service-templates` currently contains `context.yml` only (target design). Pending blockers `D-SCM`, `D-CI`, `D-TPL`, `D-LANG`, and `D-SEC` govern concrete vendor adapters.

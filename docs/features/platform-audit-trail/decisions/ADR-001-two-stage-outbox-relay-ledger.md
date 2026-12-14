@@ -5,7 +5,7 @@
 - **Reversibility:** Costly
 
 - **Context:**
-  `business-logic.md` P0-01 says the Tier-0 audit record is written to `audit_outbox` in the same transaction as the mutation and "relayed" afterwards. P0-02 says the ledger `audit_events` rejects every `UPDATE` and `DELETE`. One table cannot be both: a pending-delivery flag needs one allowed update, an immutable ledger allows none.
+  `overview.md` P0-01 says the Tier-0 audit record is written to `audit_outbox` in the same transaction as the mutation and "relayed" afterwards. P0-02 says the ledger `audit_events` rejects every `UPDATE` and `DELETE`. One table cannot be both: a pending-delivery flag needs one allowed update, an immutable ledger allows none.
 - **Alternatives Considered:**
   1. Write `audit_events` directly in the caller transaction — **Rejected:** the hash chain (ADR-005) would lock one hot row per tenant on every mutation, and the ledger would need a mutable flag for SIEM delivery.
   2. `audit_outbox` as the only store — **Rejected:** a table whose rows get a `published_at` update cannot be made append-only.

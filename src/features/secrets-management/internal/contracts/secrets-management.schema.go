@@ -40,7 +40,8 @@ func NormalizeRef(ref SecretRef, cfg Config) (SecretRef, error) {
 	if tenantErr != nil || actorErr != nil || pathErr != nil || !pathPattern.MatchString(path) {
 		return SecretRef{}, ErrInvalid
 	}
-	return SecretRef{TenantID: tenant, Path: path, Actor: actor}, nil
+	ref.TenantID, ref.Path, ref.Actor = tenant, path, actor
+	return ref, nil
 }
 
 func NormalizeWrite(cmd WriteCommand, cfg Config) (WriteCommand, error) {
@@ -81,7 +82,7 @@ func NormalizeList(q ListQuery, cfg Config) (ListQuery, error) {
 	if err != nil {
 		return q, err
 	}
-	if q.Limit <= 0 || q.Limit > cfg.MaxListLimit {
+	if q.Limit <= 0 || q.Limit > cfg.MaxListLimit+1 {
 		q.Limit = cfg.MaxListLimit
 	}
 	q.TenantID = tenant

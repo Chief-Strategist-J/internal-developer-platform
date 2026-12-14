@@ -11,6 +11,7 @@ package contracts
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,4 +203,44 @@ func ErrorCode(err error) string {
 		return de.Code
 	}
 	return CodeInternal
+}
+
+func inboundID(in InboundEvent) string {
+	if validateID(in.ID) == nil {
+		return in.ID
+	}
+	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(in.Source+"/"+in.ID))
+	var millis [8]byte
+	binary.BigEndian.PutUint64(millis[:], uint64(in.Time.UnixMilli()))
+	copy(id[:6], millis[2:])
+	id[6] = id[6]&0x0f | 0x70
+	return id.String()
+}
+
+func inboundOutcome(verb string) string {
+	if strings.HasSuffix(verb, "_denied") || strings.HasSuffix(verb, "_rejected") {
+		return OutcomeDenied
+	}
+	return OutcomeSuccess
+}
+
+func AuditEventFromInbound(in InboundEvent) (AuditEvent, error) {
+	parts := strings.Split(in.Type, ".")
+	if in.ID == "" || in.Time.IsZero() || len(parts) != 4 || parts[1] != "audit" {
+		return AuditEvent{}, invalid("event %q has no id, time or audit type", in.Type)
+	}
+	target := in.Subject
+	if target == "" {
+		target = in.ID
+	}
+	return AuditEvent{
+		ID: inboundID(in), Source: in.Source, Type: in.Type, Time: in.Time, Subject: in.Subject,
+		TenantID: in.TenantID, CausationID: in.ID, Traceparent: in.Traceparent,
+		Data: EventData{
+			Actor:   Actor{SubjectID: InboundActorPrefix + in.Source, TenantID: in.TenantID},
+			Action:  Action{Verb: parts[2], Service: in.Source},
+			Target:  TargetResource{Type: in.Source, ResourceID: target, TenantID: in.TenantID},
+			Outcome: Outcome{Status: inboundOutcome(parts[2])},
+		},
+	}, nil
 }

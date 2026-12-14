@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT MODULE ASSEMBLY (V.3 role 15,
 
  1. Role:
     - Assembles production Postgres repository, HTTP PromQL client, HTTP PagerDuty/Jira notifier,
-      Sloth/Pyrra CRD exporter, SLOManagementService, REST handler, and router.
+    Sloth/Pyrra CRD exporter, SLOManagementService, REST handler, and router.
  2. Invariants:
     - Fails closed if DB or PolicyConfig is missing/invalid; wires fail-closed adapters when
-      PromQLConfig or NotifierConfig endpoints are unset (zero in-memory/fake fallback).
+    PromQLConfig or NotifierConfig endpoints are unset (zero in-memory/fake fallback).
     - Zero raw goroutines or tickers in BuildModule (G-11); zero inline comments below package.
 */
 package slomanagement
@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/slo-management/internal/service"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
@@ -38,6 +39,7 @@ type ModuleDeps struct {
 	PolicyConfig          PolicyConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Broker                *messaging.Publisher
 }
 
 type SLOManagementModule struct {
@@ -45,6 +47,8 @@ type SLOManagementModule struct {
 	bridge  SLOBudgetGateProvider
 	handler *restv1.SLOManagementHandler
 	router  *restv1.SLOManagementRouter
+
+	lifecycles []kernel.Lifecycle
 }
 
 type budgetGateBridgeAdapter struct {
@@ -92,7 +96,8 @@ func BuildModule(deps ModuleDeps) (*SLOManagementModule, error) {
 	}
 	handler := restv1.NewSLOManagementHandler(svc)
 	router := restv1.NewSLOManagementRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &SLOManagementModule{svc: svc, bridge: &budgetGateBridgeAdapter{svc: svc}, handler: handler, router: router}, nil
+	return &SLOManagementModule{svc: svc, bridge: &budgetGateBridgeAdapter{svc: svc}, handler: handler, router: router,
+		lifecycles: relayLifecycles(deps.DB, deps.Broker)}, nil
 }
 
 func buildPromQLPort(cfg PromQLConfig) (ports.PrometheusQueryPort, error) {
@@ -128,7 +133,7 @@ func buildCoreService(
 func (m *SLOManagementModule) Name() string                         { return "slo-management" }
 func (m *SLOManagementModule) Routes() []kernel.Route               { return nil }
 func (m *SLOManagementModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *SLOManagementModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *SLOManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *SLOManagementModule) Provides() []string                   { return nil }
 func (m *SLOManagementModule) BridgeProvider() SLOBudgetGateProvider {
 	return m.bridge

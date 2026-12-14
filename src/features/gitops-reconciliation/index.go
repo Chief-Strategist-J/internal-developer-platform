@@ -7,7 +7,17 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GITOPS RECONCILIATION INDEX (V.3 role 13, X-
 */
 package gitopsreconciliation
 
-import "context"
+import (
+	"context"
+
+	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
+)
+
+type OutboxEvent = contracts.OutboxEvent
+
+type EventPublisher interface {
+	Publish(ctx context.Context, ev OutboxEvent) error
+}
 
 type TaskLeaseRequest struct {
 	SubjectID    string

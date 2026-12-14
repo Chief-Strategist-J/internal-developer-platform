@@ -1,0 +1,982 @@
+feature: source-control-integration
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes:
+  - SourceControl
+asks:
+  - capability: secrets
+    reason: "Credentials and CA bundles are held only as secrets-management references"
+    fallback: fail-closed
+
+events:
+  produces:
+    - type: source-control-integration.audit.connection_registered.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.connection_updated.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.connection_state_changed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.repository_registered.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.repository_state_changed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_secret_rotated.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ci_binding_created.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ci_run_queued.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ci_run_state_changed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.change_opened.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_received.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_rejected.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_dispatched.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_rerun.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_failed_jobs_rerun.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.workflow_run_cancelled.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_queued.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_completed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.local_git_job_failed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_dead_lettered.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.webhook_replayed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.push_observed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ref_created.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.ref_deleted.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.pull_request_observed.v1
+      visibility: integration
+      retention: 7d
+    - type: source-control-integration.audit.installation_changed.v1
+      visibility: integration
+      retention: 7d
+  consumes: []
+
+projections: []
+
+tunables:
+  verify_timeout_seconds: 10
+  commit_timeout_seconds: 15
+  ci_timeout_seconds: 15
+  max_connections_per_tenant: 25
+  max_repositories_per_connection: 500
+  max_ci_bindings_per_repository: 20
+  max_list_limit: 100
+  webhook_max_body_bytes: 1048576
+  webhook_replay_window_seconds: 300
+  webhook_secret_overlap_seconds: 3600
+  webhook_rate_per_minute: 600
+  webhook_deadline_seconds: 5
+  inbox_retention_days: 14
+  relay_interval_seconds: 5
+  relay_batch_size: 100
+  outbox_retention_days: 7
+  ci_poll_interval_seconds: 30
+  ci_poll_batch_size: 50
+  retry_max_attempts: 3
+  retry_base_backoff_millis: 200
+  retry_max_backoff_seconds: 5
+  max_retry_after_seconds: 15
+  max_response_bytes: 4194304
+  max_diff_bytes: 1048576
+  max_log_bytes: 2097152
+  max_log_archive_bytes: 8388608
+  max_log_archive_entries: 256
+  max_log_uncompressed_bytes: 16777216
+  log_download_allowed_hosts: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
+  requests_per_second: 20
+  local_workspace_root: "/tmp/idp-git-workspaces"
+  max_workspace_bytes: 536870912
+  local_job_timeout_seconds: 120
+  local_log_max_bytes: 1048576
+  local_git_poll_interval_seconds: 5
+  local_git_poll_batch_size: 10
+  source: "decision: docs/decisions/0003-github-source-control-integration.md"
+
+persistence:
+  schema: source_control_integration
+  role: svc_source_control_integration
+  relay_role: svc_source_control_integration_relay
+  tenant_scoped: true
+  data_classes:
+    credential_refs: confidential
+    webhook_secret_ref: confidential
+    ca_bundle_ref: confidential
+    payload: internal
+    tenant_id: internal
+  erasure: crypto-shredding
+  erasure_rationale: "DC-85: Credential material is crypto-shredded via secrets-management revocation on offboarding; connection/repository metadata soft-deletes while inbox (14d) and outbox (7d) expire via retention."
+
+ports:
+  - name: repository
+    adapters: [postgres, memory]
+  - name: git-provider
+    adapters: [github]
+  - name: provider-registry
+    adapters: [registry]
+  - name: secret-store
+    adapters: [bridge]
+  - name: network-guard
+    adapters: [ssrf-guard]
+  - name: git-executor
+    adapters: [gitexec]
+  - name: event-publisher
+    adapters: [messaging]
+  - name: change-notifier
+    adapters: [noop]
+
+lifecycles:
+  - name: outbox-relay
+    roles: [worker]
+    lease: true
+  - name: webhook-inbox
+    roles: [worker]
+    lease: true
+  - name: reconciliation
+    roles: [worker]
+    lease: true
+  - name: local-git-worker
+    roles: [worker]
+    lease: true
+
+ingress:
+  rest:
+    base_path: "/api/v1/source-control"
+    openapi: "contracts/openapi/source-control-integration/v1/openapi.yaml"
+    auth: rbac
+    resource: source-control
+  webhooks:
+    - path: "/webhooks/github/v1"
+      auth: hmac-sha256-raw-body
+
+tiers: [rules, machine]
+
+inheritance_chain:
+  - class: SourceControlService
+    parents: []
+    linearization: [SourceControlService]
+    shared_ancestors: []
+    ports: []
+
+deviations:
+  - rule: F-05 / Appendix A (Go file naming <feature>_{role}.go)
+    reason: "Repository-wide convention uses dotted <feature>.<role>.go names across all active Go features"
+  - rule: DC-73
+    reason: "Tenant GUC app.current_tenant_id varchar, matching secrets-management ADR-D4 and db.BeginFeatureTx"
+waivers: []
+
+integrations:
+  - source-control-integration-github-outbound
+  - source-control-integration-github-webhooks
+  - source-control-integration-postgres
+  - source-control-integration-secrets
+
+entities:
+  - entity: tenant_ref
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: reference
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: tenant_ref
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [tenant_ref_pk, tenant_ref_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: ACTIVE
+        normalize: none
+        constraints: [tenant_ref_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every tenant-scoped entity references an existing tenant_ref with ON DELETE RESTRICT"
+        enforced_by: connections_tenant_fk
+  - entity: connections
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: master
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: connections
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [connections_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [connections_public_id_ck, connections_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [connections_pk, connections_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: provider
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [connections_provider_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [connections_tenant_name_uk]
+        mutability: mutable
+        data_class: internal
+      - name: base_url
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [connections_base_url_ck]
+        mutability: immutable
+        data_class: internal
+      - name: auth_scheme
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [connections_auth_scheme_ck]
+        mutability: immutable
+        data_class: internal
+      - name: credential_refs
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [connections_credential_refs_ck]
+        mutability: mutable
+        data_class: confidential
+      - name: state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connections_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [connections_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Connection state changes only along the connection state machine; REVOKED is terminal"
+        enforced_by: connections_guard_update
+      - text: "Base URL passes HTTPS and host policy before persistence"
+        enforced_by: ValidateBaseURL
+      - text: "Credentials are stored exclusively as secrets-management references"
+        enforced_by: CredentialRefsComplete
+  - entity: repositories
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: master
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: repositories
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [repositories_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [repositories_public_id_ck, repositories_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [repositories_pk, repositories_connection_fk]
+        mutability: immutable
+        data_class: internal
+      - name: connection_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [repositories_connection_fk]
+        mutability: immutable
+        data_class: internal
+      - name: owner
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [repositories_active_fullname_uk]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [repositories_active_fullname_uk]
+        mutability: immutable
+        data_class: internal
+      - name: default_branch
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [repositories_default_branch_ck]
+        mutability: mutable
+        data_class: internal
+      - name: branch_policy
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [repositories_branch_policy_ck]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [repositories_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [repositories_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Repository state changes only along the repository state machine; REMOVED is terminal"
+        enforced_by: repositories_guard_update
+      - text: "A protected branch is never written directly"
+        enforced_by: ChooseMode
+  - entity: ci_bindings
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: master
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: ci_bindings
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_bindings_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ci_bindings_public_id_ck, ci_bindings_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ci_bindings_pk, ci_bindings_repo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: repository_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_bindings_repo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: ci_system
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: lower
+        constraints: [ci_bindings_natural_uk]
+        mutability: immutable
+        data_class: internal
+      - name: pipeline_ref
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ci_bindings_natural_uk]
+        mutability: immutable
+        data_class: internal
+      - name: credential_ref
+        type: varchar(255)
+        null: no
+        default: ''
+        normalize: trim
+        constraints: [none]
+        mutability: immutable
+        data_class: confidential
+    invariants:
+      - text: "External CI binding endpoint passes SSRF host validation before persistence"
+        enforced_by: ValidateBaseURL
+  - entity: ci_runs
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: ci_runs
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_runs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ci_runs_public_id_ck, ci_runs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ci_runs_pk, ci_runs_binding_fk]
+        mutability: immutable
+        data_class: internal
+      - name: binding_id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_runs_binding_fk, ci_runs_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_runs_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [ci_runs_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [ci_runs_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Run state changes only forward; terminal states SUCCEEDED/FAILED/CANCELLED are immutable"
+        enforced_by: ci_runs_guard_update
+      - text: "One run exists per binding and idempotency_key"
+        enforced_by: ci_runs_key_uk
+  - entity: operation_ledger
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: operation_ledger
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [operation_ledger_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [operation_ledger_pk, operation_ledger_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: op_key
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [operation_ledger_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: params_digest
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [operation_ledger_digest_ck]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [operation_ledger_state_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One operation ledger row per tenant and op_key with immutable params_digest (H-80)"
+        enforced_by: operation_ledger_key_uk
+  - entity: external_id_map
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: reference
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: external_id_map
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [external_id_map_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [external_id_map_pk, external_id_map_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: kind
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: none
+        constraints: [external_id_map_key_uk]
+        mutability: immutable
+        data_class: internal
+      - name: external_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [external_id_map_key_uk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Maps external vendor identifiers to tenant-owned records without duplication (I-143)"
+        enforced_by: external_id_map_key_uk
+  - entity: webhook_inbox
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: webhook_inbox
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [webhook_inbox_pk, webhook_inbox_delivery_uk]
+        mutability: immutable
+        data_class: internal
+      - name: connection_public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_delivery_uk]
+        mutability: immutable
+        data_class: internal
+      - name: delivery_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_delivery_uk]
+        mutability: immutable
+        data_class: internal
+      - name: outcome
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [webhook_inbox_outcome_ck]
+        mutability: immutable
+        data_class: internal
+      - name: dead_lettered_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: last_error
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One inbox delivery per tenant, connection, and delivery_id (H-53)"
+        enforced_by: webhook_inbox_delivery_uk
+  - entity: source_control_outbox
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: source_control_outbox
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [source_control_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [source_control_outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [source_control_outbox_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [source_control_outbox_payload_ck]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox rows allow only a one-time published_at update and prune only after publication"
+        enforced_by: source_control_outbox_guard_update
+  - entity: local_workspaces
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: master
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: local_workspaces
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [local_workspaces_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_public_id_ck, local_workspaces_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_pk, local_workspaces_repo_fk]
+        mutability: immutable
+        data_class: internal
+      - name: workspace_relpath
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [local_workspaces_relpath_ck]
+        mutability: immutable
+        data_class: internal
+      - name: state
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [local_workspaces_state_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [local_workspaces_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Local workspaces isolate per-user repository paths and enforce optimistic version fencing"
+        enforced_by: local_workspaces_guard_update
+  - entity: execution_jobs
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: execution_jobs
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_public_id_ck, execution_jobs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_pk, execution_jobs_idemp_uk]
+        mutability: immutable
+        data_class: internal
+      - name: operation
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_op_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_jobs_status_ck, execution_jobs_finished_ck]
+        mutability: mutable
+        data_class: internal
+      - name: idempotency_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_jobs_idemp_uk]
+        mutability: immutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [execution_jobs_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Execution jobs enforce terminal immutability and optimistic concurrency"
+        enforced_by: execution_jobs_guard_update
+      - text: "One execution job exists per tenant, repository, and idempotency_key"
+        enforced_by: execution_jobs_idemp_uk
+  - entity: execution_logs
+    owner_feature: source-control-integration
+    criticality: critical
+    nature: ledger
+    schema: source_control_integration
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: execution_logs
+    fields:
+      - name: id
+        type: uuid
+        null: no
+        default: none
+        normalize: none
+        constraints: [execution_logs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: public_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_logs_public_id_ck, execution_logs_public_id_uk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [execution_logs_pk, execution_logs_job_fk]
+        mutability: immutable
+        data_class: internal
+      - name: seq
+        type: integer
+        null: no
+        default: 0
+        normalize: none
+        constraints: [execution_logs_seq_ck, execution_logs_job_seq_uk]
+        mutability: immutable
+        data_class: internal
+      - name: chunk
+        type: text
+        null: no
+        default: ''
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Execution logs are append-only, secret-scrubbed, and uniquely sequenced per job"
+        enforced_by: execution_logs_no_update

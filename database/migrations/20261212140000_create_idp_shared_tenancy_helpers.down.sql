@@ -1,0 +1,1 @@
+-- forward-only: policies created through these helpers reference the functions; dropping them would break every dependent policy. Retire via a new reviewed migration after features move off them.

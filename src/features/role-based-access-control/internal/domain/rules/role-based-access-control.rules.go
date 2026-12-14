@@ -34,11 +34,14 @@ var DefaultRoleDefinitions = map[rbacContracts.RoleName][]rbacContracts.Permissi
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionWrite},
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionUpdate},
 		{Resource: rbacContracts.ResourceInfrastructure, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionExecute},
 	},
 	rbacContracts.RoleViewer: {
 		{Resource: rbacContracts.ResourceAuth, Action: rbacContracts.ActionRead},
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionRead},
 		{Resource: rbacContracts.ResourceInfrastructure, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionRead},
 	},
 }
 
@@ -401,6 +404,16 @@ func ValidateJITRequest(req rbacContracts.AccessGrantRequest) error {
 	}
 	if req.ApproverRole != "PlatformAdmin" && req.ApproverRole != "SecurityLead" {
 		return errors.NewForbiddenError("JIT access grants must be approved by PlatformAdmin or SecurityLead")
+	}
+	return nil
+}
+
+func ValidateJITApprover(approver rbacContracts.Subject, req rbacContracts.AccessGrantRequest) error {
+	if err := ValidateJITRequest(req); err != nil {
+		return err
+	}
+	if req.TenantID != approver.TenantID || req.SubjectID == approver.ID || !slices.Contains(approver.Roles, rbacContracts.RoleName(req.ApproverRole)) {
+		return errors.NewForbiddenError("a JIT grant must be approved by a caller of the same tenant who holds the approver role and is not the grant subject")
 	}
 	return nil
 }
