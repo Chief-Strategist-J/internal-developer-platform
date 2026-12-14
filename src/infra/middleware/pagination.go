@@ -169,12 +169,8 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 		return nil, r, err
 	}
 	startIdx := findCursorStartIndex(items, idFn, pageReq.LastID)
-	endIdx := startIdx + pageReq.Limit
-	if endIdx > len(items) {
-		endIdx = len(items)
-	}
-	paged := make([]T, 0, endIdx-startIdx)
-	paged = append(paged, items[startIdx:endIdx]...)
+	endIdx := startIdx + min(pageReq.Limit, len(items)-startIdx)
+	paged := append([]T{}, items[startIdx:endIdx]...)
 	hasMore := endIdx < len(items)
 	nextCursor := ""
 	if hasMore && len(paged) > 0 {
