@@ -9296,6 +9296,783 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /webhooks/github/v1:
+    post:
+      operationId: receiveGitHubWebhook
+      summary: Receive GitHub webhook
+      description: Verifies X-Hub-Signature-256 in constant time over raw bytes before JSON parsing, enforces replay timestamp tolerance, resolves tenant via external_id_map, and persists to webhook_inbox.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubWebhookPayload'
+      responses:
+        '202':
+          description: Accepted webhook envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Webhook unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '413':
+          description: Payload too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/webhooks/source-control/{provider}/{connectionId}:
+    post:
+      operationId: receiveProviderWebhook
+      summary: Receive provider webhook
+      description: Provider-scoped webhook ingestion verifying signature over raw bytes before parsing and persisting to webhook_inbox.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubWebhookPayload'
+      responses:
+        '202':
+          description: Accepted webhook envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Webhook unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/providers:
+    get:
+      operationId: listSourceControlProviders
+      summary: List configured providers
+      description: Returns configured source control providers and auth schemes.
+      responses:
+        '200':
+          description: Provider list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/detect:
+    post:
+      operationId: detectSourceControlRepository
+      summary: Detect repository provider from URL
+      description: Matches a repository URL against cloud hosts or tenant allow-listed self-hosted hosts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DetectRepositoryRequest'
+      responses:
+        '200':
+          description: Detected repository coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/github/oauth/exchange:
+    post:
+      operationId: exchangeGitHubOAuthCode
+      summary: Exchange GitHub OAuth code
+      description: Exchanges a GitHub OAuth code and stores the token in secrets-management.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubOAuthExchangeRequest'
+      responses:
+        '200':
+          description: OAuth exchange metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections:
+    get:
+      operationId: listSourceControlConnections
+      summary: List source control connections
+      description: Lists tenant-owned source control connections.
+      responses:
+        '200':
+          description: Connection list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: registerSourceControlConnection
+      summary: Register source control connection
+      description: Validates host policy, resolves credentialRefs from secrets-management, verifies provider access, and persists connection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterConnectionRequest'
+      responses:
+        '201':
+          description: Created connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Credential rejected or unresolved
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}:
+    get:
+      operationId: getSourceControlConnection
+      summary: Get connection
+      description: Returns connection metadata by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    patch:
+      operationId: updateSourceControlConnection
+      summary: Update connection
+      description: Updates connection name or credentialRefs using If-Match.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConnectionRequest'
+      responses:
+        '200':
+          description: Updated connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/verify:
+    post:
+      operationId: verifySourceControlConnection
+      summary: Verify connection
+      description: Re-verifies connection credentials against GitHub.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Verified connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/suspend:
+    post:
+      operationId: suspendSourceControlConnection
+      summary: Suspend connection
+      description: Suspends an active or degraded connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Suspended connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/resume:
+    post:
+      operationId: resumeSourceControlConnection
+      summary: Resume connection
+      description: Verifies credentials and resumes a suspended connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumed connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/revoke:
+    post:
+      operationId: revokeSourceControlConnection
+      summary: Revoke connection
+      description: Permanently revokes a connection and cancels open CI runs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/orgs:
+    get:
+      operationId: listConnectionOrganizations
+      summary: List organizations for connection
+      description: Discovers accessible GitHub organizations or app installations.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Organizations envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/remote-repositories:
+    get:
+      operationId: listConnectionRemoteRepositories
+      summary: List remote repositories
+      description: Lists remote GitHub repositories visible to the connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remote repositories envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/repositories:sync:
+    post:
+      operationId: syncConnectionRepositories
+      summary: Sync remote repositories
+      description: Synchronizes accessible GitHub repositories into the tenant registry.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRepositoriesRequest'
+      responses:
+        '200':
+          description: Synced repositories envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories:
+    get:
+      operationId: listSourceControlRepositories
+      summary: List registered repositories
+      description: Lists registered repositories for the caller tenant.
+      responses:
+        '200':
+          description: Repository list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: registerSourceControlRepository
+      summary: Register repository
+      description: Verifies repository access and scope and persists the repository.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRepositoryRequest'
+      responses:
+        '201':
+          description: Created repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Repository not accessible
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}:
+    get:
+      operationId: getSourceControlRepository
+      summary: Get repository
+      description: Returns registered repository metadata by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: deleteSourceControlRepository
+      summary: Delete repository
+      description: Soft-deletes a registered repository with If-Match.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/webhook-secret/rotate:
+    post:
+      operationId: rotateRepositoryWebhookSecret
+      summary: Rotate repository webhook secret
+      description: Rotates the repository webhook secret in secrets-management and GitHub.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches:
+    get:
+      operationId: listRepositoryBranches
+      summary: List repository branches
+      description: Lists branches for a registered GitHub repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches/{branch}:
+    get:
+      operationId: getRepositoryBranch
+      summary: Get repository branch details
+      description: Returns branch commit and protection summary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch detail envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches/{branch}/protection:
+    get:
+      operationId: getRepositoryBranchProtection
+      summary: Get branch protection rules
+      description: Inspects GitHub branch protection rules for a branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch protection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits:
+    get:
+      operationId: listRepositoryCommits
+      summary: List repository commits
+      description: Lists commits on a branch of a registered GitHub repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commits list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/compare:
+    get:
+      operationId: compareRepositoryRefs
+      summary: Compare base and head refs
+      description: Compares two git refs on a registered GitHub repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Comparison envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/ci-bindings:
+    get:
+      operationId: listRepositoryCIBindings
+      summary: List CI bindings
+      description: Lists CI bindings attached to a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI binding list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createRepositoryCIBinding
+      summary: Create CI binding
+      description: Binds a CI pipeline/workflow to a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCIBindingRequest'
+      responses:
+        '201':
+          description: Created CI binding envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Pipeline not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/ci-bindings/{id}/runs:
+    get:
+      operationId: listCIBindingRuns
+      summary: List CI runs
+      description: Lists CI runs for a binding.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI runs list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: triggerCIRun
+      summary: Trigger CI run
+      description: Idempotently dispatches a CI pipeline run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriggerCIRunRequest'
+      responses:
+        '202':
+          description: Triggered CI run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/ci-runs/{id}:
+    get:
+      operationId: getCIRun
+      summary: Get CI run
+      description: Returns a CI run by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   schemas:
     Permission:
@@ -11669,3 +12446,128 @@ components:
           additionalProperties: true
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    GitHubWebhookPayload:
+      type: object
+      additionalProperties: true
+    DetectRepositoryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+      properties:
+        url:
+          type: string
+    GitHubOAuthExchangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - secretName
+      properties:
+        code:
+          type: string
+        redirectUri:
+          type: string
+        baseUrl:
+          type: string
+        secretName:
+          type: string
+    RegisterConnectionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - name
+        - authScheme
+        - credentialRefs
+      properties:
+        provider:
+          type: string
+        name:
+          type: string
+        baseUrl:
+          type: string
+        authScheme:
+          type: string
+        credentialRefs:
+          type: object
+          additionalProperties:
+            type: string
+        caBundleRef:
+          type: string
+    UpdateConnectionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        credentialRefs:
+          type: object
+          additionalProperties:
+            type: string
+    SyncRepositoriesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        org:
+          type: string
+        branchPolicy:
+          type: string
+        purposes:
+          type: array
+          items:
+            type: string
+    RegisterRepositoryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - owner
+        - name
+      properties:
+        connectionId:
+          type: string
+        owner:
+          type: string
+        name:
+          type: string
+        serviceRef:
+          type: string
+        purposes:
+          type: array
+          items:
+            type: string
+        branchPolicy:
+          type: string
+        protectedBranches:
+          type: array
+          items:
+            type: string
+    CreateCIBindingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ciSystem
+        - pipelineRef
+      properties:
+        ciSystem:
+          type: string
+        pipelineRef:
+          type: string
+        endpoint:
+          type: string
+        credentialRef:
+          type: string
+        defaultRef:
+          type: string
+    TriggerCIRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ref
+        - commitSha
+      properties:
+        ref:
+          type: string
+        commitSha:
+          type: string

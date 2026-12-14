@@ -263,3 +263,13 @@ const (
 		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
 		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`
 )
+
+const (
+	RelayReadScope  = `SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at
+	FROM environment_management.outbox
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
+)

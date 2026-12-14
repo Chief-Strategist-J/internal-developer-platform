@@ -55,10 +55,13 @@ type LeaseStore interface {
 	InsertDatabaseRole(ctx context.Context, role contracts.DatabaseRole) error
 	DatabaseRoleByName(ctx context.Context, tenantID, name string) (contracts.DatabaseRole, error)
 	InsertLease(ctx context.Context, lease contracts.Lease) error
+	LeaseByRequest(ctx context.Context, tenantID, issuedBy, requestKey string) (contracts.Lease, error)
 	LockLease(ctx context.Context, tenantID, publicID string) (contracts.Lease, error)
 	UpdateLease(ctx context.Context, lease contracts.Lease) error
 	ListLeases(ctx context.Context, q contracts.LeaseQuery) ([]contracts.Lease, error)
 	LiveLeasesByConnection(ctx context.Context, tenantID, path string) ([]contracts.Lease, error)
+	InsertRetrieval(ctx context.Context, r contracts.Retrieval, now time.Time) error
+	TakeRetrieval(ctx context.Context, tenantID, leaseID string, tokenHash []byte, now time.Time) ([]byte, error)
 }
 
 type LeaseDueQueue interface {

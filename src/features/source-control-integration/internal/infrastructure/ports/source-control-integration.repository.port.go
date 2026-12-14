@@ -64,11 +64,15 @@ type OperationStore interface {
 type ExternalIDStore interface {
 	PutExternalID(ctx context.Context, e contracts.ExternalID) error
 	FindExternalOwner(ctx context.Context, tenantID, kind, externalID string) (contracts.ExternalID, error)
+	FindExternalOwnerRelay(ctx context.Context, kind, externalID string) (contracts.ExternalID, error)
 }
 
 type InboxStore interface {
 	InsertInbox(ctx context.Context, e contracts.InboxEntry) error
 	CountInboxSince(ctx context.Context, tenantID, connectionID string, since time.Time) (int, error)
+	PendingInbox(ctx context.Context, maxAttempts, limit int) ([]contracts.InboxEntry, error)
+	MarkInboxProcessed(ctx context.Context, tenantID, id string, at time.Time) error
+	MarkInboxFailed(ctx context.Context, tenantID, id string) error
 	PruneInbox(ctx context.Context, before time.Time) error
 }
 

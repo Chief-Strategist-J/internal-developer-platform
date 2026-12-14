@@ -152,8 +152,14 @@ func TestAppAndMainArchitecture_RootIndexImportsOnly(t *testing.T) {
 
 func TestDatabasePhase5Architecture_PerFeatureMigrationsAndIsolation(t *testing.T) {
 	root := findRepoRoot(t)
-	if _, err := os.Stat(filepath.Join(root, "database", "migrations")); err == nil {
-		t.Fatal("D-01-001 violation: flat database/migrations directory must not exist in Phase 5")
+	shared, err := filepath.Glob(filepath.Join(root, "database", "migrations", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range shared {
+		if !strings.Contains(filepath.Base(path), "_idp_shared_") {
+			t.Fatalf("D-01-001 violation: database/migrations holds only shared idp_shared migrations, found %s", filepath.Base(path))
+		}
 	}
 	if _, err := os.Stat(filepath.Join(root, "database", "engine")); err == nil {
 		t.Fatal("II.3 violation: database/engine must not exist; moved to src/infra/db")

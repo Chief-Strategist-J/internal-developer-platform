@@ -35,6 +35,7 @@ secretGenerator:
       - db_password=idp_local_dev_password
       - JWT_SECRET=idp-local-polyglot-jwt-signing-key
       - API_PAGE_CURSOR_SECRET=idp-local-polyglot-cursor-hmac-secret-key
+      - API_IDEMPOTENCY_FINGERPRINT_KEY=dev-only-3ca2e865faf36730d1d473001a31d25aba35115f4d36ddcc
 patches:
   - path: otel-collector-config.patch.yaml
   - path: otel-collector-env.patch.yaml

@@ -535,6 +535,13 @@ platform_audit_trail:
   request_timeout_seconds: 2 # integrations.yml platform-audit-trail-postgres timeout.request
   enable_platform_audit_trail_store: true # kill switch: false rejects audit writes and pauses the relay (restart to apply)
 
+# Event broker (NATS JetStream). Empty url: outbox events are kept and not published. Env: MESSAGING_URL.
+messaging:
+  url: ""
+  stream: IDP_EVENTS
+  subject: internal-developer-platform.events
+  retention_hours: 168 # decision: messaging/topics/topics.yaml retention_ms
+
 secrets_management:
   # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
   max_secret_bytes: 65536
@@ -547,6 +554,7 @@ secrets_management:
   max_lease_ttl_seconds: 86400
   min_lease_ttl_seconds: 60
   issue_timeout_seconds: 60
+  retrieval_ttl_seconds: 300 # one-time password pickup window
   upstream_timeout_seconds: 10
   sweep_interval_seconds: 30
   sweep_batch_size: 50
@@ -558,14 +566,33 @@ secrets_management:
   revoke_backoff_jitter_percent: 100 # M-54 full jitter: delay uniform in (0, ceiling]; lower keeps a fixed floor
 
 source_control_integration:
-  # Tunables have no owner-sourced value yet, so they are deliberately unset (H-06, M-R2). With enable_source_control_integration: true
-  # startup fails closed until the owner supplies every key listed in docs/features/source-control-integration/adr.md D9:
-  # verify_timeout_seconds, commit_timeout_seconds, ci_timeout_seconds, max_connections_per_tenant, max_repositories_per_connection,
-  # max_ci_bindings_per_repository, max_list_limit, webhook_max_body_bytes, webhook_replay_window_seconds, webhook_secret_overlap_seconds,
-  # webhook_rate_per_minute, webhook_deadline_seconds, relay_interval_seconds, relay_batch_size, outbox_retention_days, inbox_retention_days,
-  # ci_poll_interval_seconds, ci_poll_batch_size, retry_max_attempts, retry_base_backoff_millis, retry_max_backoff_seconds,
-  # max_retry_after_seconds, max_response_bytes, requests_per_second, protected_branches, change_branch_prefix.
-  enable_source_control_integration: false # fail-closed default: false answers every route 503; true requires every key above
+  enable_source_control_integration: true # decision: docs/decisions/0003-github-source-control-integration.md
+  verify_timeout_seconds: 10
+  commit_timeout_seconds: 15
+  ci_timeout_seconds: 15
+  max_connections_per_tenant: 25
+  max_repositories_per_connection: 500
+  max_ci_bindings_per_repository: 20
+  max_list_limit: 100
+  webhook_max_body_bytes: 1048576
+  webhook_replay_window_seconds: 300
+  webhook_secret_overlap_seconds: 3600
+  webhook_rate_per_minute: 600
+  webhook_deadline_seconds: 5
+  inbox_retention_days: 14
+  relay_interval_seconds: 5
+  relay_batch_size: 100
+  outbox_retention_days: 7
+  ci_poll_interval_seconds: 30
+  ci_poll_batch_size: 50
+  retry_max_attempts: 3
+  retry_base_backoff_millis: 200
+  retry_max_backoff_seconds: 5
+  max_retry_after_seconds: 15
+  max_response_bytes: 4194304
+  requests_per_second: 20
+  protected_branches: "main,master"
+  change_branch_prefix: "idp/change-"
   outbound_kill_switch: false # true refuses every outbound provider call while stored records stay readable (restart to apply)
   allow_insecure_loopback: false # dev only: permits http and loopback hosts; never set in production
   tenant_allowed_hosts: "" # tenant=host|host;tenant=host (env SOURCE_CONTROL_TENANT_ALLOWED_HOSTS); cloud hosts of the catalogue are allowed for every tenant
@@ -578,8 +605,8 @@ source_control_integration:
       default_base_url: "https://api.github.com"
       cloud_hosts: ["api.github.com"]
       web_hosts: ["github.com"]
-      auth_schemes: [token, app]
-      auth_credential_keys: { token: [token], app: [app_id, installation_id, private_key] }
+      auth_schemes: [token, app, oauth]
+      auth_credential_keys: { token: [token], app: [app_id, installation_id, private_key], oauth: [token] }
       webhook_scheme: hmac-sha256-prefixed
       webhook_signature_header: X-Hub-Signature-256
       webhook_delivery_header: X-GitHub-Delivery
@@ -591,9 +618,19 @@ source_control_integration:
       ci_systems: [github-actions]
       endpoints:
         verify: "/user"
+        orgs: "/user/orgs"
+        app_installations: "/app/installations"
+        installation_repos: "/installation/repositories"
+        org_repos: "/orgs/{org}/repos"
+        user_repos: "/user/repos"
         repository: "/repos/{owner}/{repo}"
         branch: "/repos/{owner}/{repo}/git/ref/heads/{branch}"
         branches: "/repos/{owner}/{repo}/git/refs"
+        repo_branches: "/repos/{owner}/{repo}/branches"
+        repo_branch: "/repos/{owner}/{repo}/branches/{branch}"
+        branch_protection: "/repos/{owner}/{repo}/branches/{branch}/protection"
+        commits: "/repos/{owner}/{repo}/commits"
+        compare: "/repos/{owner}/{repo}/compare/{basehead}"
         contents: "/repos/{owner}/{repo}/contents/{path}"
         changes: "/repos/{owner}/{repo}/pulls"
         hooks: "/repos/{owner}/{repo}/hooks"

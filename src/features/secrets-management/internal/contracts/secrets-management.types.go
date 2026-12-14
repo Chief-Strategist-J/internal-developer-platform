@@ -74,6 +74,7 @@ const (
 	defaultMaxLeaseTTLSeconds   = 86400
 	defaultMinLeaseTTLSeconds   = 60
 	defaultIssueTimeoutSeconds  = 60
+	defaultRetrievalTTLSeconds  = 300
 	defaultUpstreamSeconds      = 10
 	defaultSweepSeconds         = 30
 	defaultSweepBatchSize       = 50
@@ -99,6 +100,7 @@ type Config struct {
 	MaxLeaseTTLSeconds      int      `yaml:"max_lease_ttl_seconds"`
 	MinLeaseTTLSeconds      int      `yaml:"min_lease_ttl_seconds"`
 	IssueTimeoutSeconds     int      `yaml:"issue_timeout_seconds"`
+	RetrievalTTLSeconds     int      `yaml:"retrieval_ttl_seconds"`
 	UpstreamTimeoutSeconds  int      `yaml:"upstream_timeout_seconds"`
 	SweepIntervalSeconds    int      `yaml:"sweep_interval_seconds"`
 	SweepBatchSize          int      `yaml:"sweep_batch_size"`
@@ -131,6 +133,7 @@ func (c *Config) leaseDefaults() {
 		{&c.MaxLeaseTTLSeconds, defaultMaxLeaseTTLSeconds},
 		{&c.MinLeaseTTLSeconds, defaultMinLeaseTTLSeconds},
 		{&c.IssueTimeoutSeconds, defaultIssueTimeoutSeconds},
+		{&c.RetrievalTTLSeconds, defaultRetrievalTTLSeconds},
 		{&c.UpstreamTimeoutSeconds, defaultUpstreamSeconds},
 		{&c.SweepIntervalSeconds, defaultSweepSeconds},
 		{&c.SweepBatchSize, defaultSweepBatchSize},

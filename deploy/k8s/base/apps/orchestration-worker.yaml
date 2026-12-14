@@ -35,6 +35,11 @@ spec:
                 secretKeyRef:
                   name: platform-credentials
                   key: API_PAGE_CURSOR_SECRET
+            - name: API_IDEMPOTENCY_FINGERPRINT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: platform-credentials
+                  key: API_IDEMPOTENCY_FINGERPRINT_KEY
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:

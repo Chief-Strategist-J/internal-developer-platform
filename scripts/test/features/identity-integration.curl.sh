@@ -79,8 +79,9 @@ else
 fi
 
 ID_MAP_ID=$(echo "${ID_MAP_RESP}" | grep -o '"id":"[^"]*' | head -n 1 | cut -d'"' -f4)
+ID_APPROVER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "system-admin" "sec-lead")"
 ID_MAP_APP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/group-mappings:approve" \
-  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "Authorization: Bearer ${ID_APPROVER_TOKEN}" \
   -H "X-Tenant-Id: system-admin" \
   -H "Idempotency-Key: idem-curl-mapapp-$(date +%s%N)" \
   -H "Content-Type: application/json" \

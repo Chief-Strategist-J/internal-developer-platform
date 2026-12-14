@@ -112,6 +112,7 @@ func (s *SecretsService) finishRevocation(ctx context.Context, lease contracts.L
 	failure := s.dropUpstream(ctx, lease)
 	settled, err := s.settle(ctx, contracts.LeaseKey{TenantID: lease.TenantID, PublicID: lease.PublicID}, failure)
 	if err == nil && settled.State == contracts.LeaseOrphaned {
+		observability.RecordOrphanedLease()
 		instrument.Log(ctx, observability.LogLevelError, "lease orphaned: ephemeral account needs operator removal",
 			observability.Field{Key: "lease", Value: settled.PublicID}, observability.Field{Key: "code", Value: settled.LastErrorCode})
 	}

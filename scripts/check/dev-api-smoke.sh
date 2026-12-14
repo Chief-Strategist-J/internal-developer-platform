@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end check of the audit, lease and incident APIs against scripts/run/backend-dev.sh and its Postgres.
+# End-to-end check of the audit, lease and incident APIs against scripts/run/backend-dev.sh or a deployed API.
+# Deployed API: set SECRET_DB_HOST/SECRET_DB_SSLMODE to what the API pod can reach (postgres.dev.svc / require).
+# Incident checks are skipped when INCIDENT_WEBHOOK_TOKEN is unset.
 # Usage: scripts/check/dev-api-smoke.sh write|verify   ("verify" re-reads after a backend restart)
 # Required env: INCIDENT_WEBHOOK_TOKEN (the backend needs INCIDENT_WEBHOOK_TOKENS=<tenant>:<token> and
 # SECRETS_ALLOWED_DATABASE_HOSTS=127.0.0.1). Optional: API_URL, SMOKE_TENANT, DEV_NAMESPACE, DB_HOST, DB_PORT, DB_NAME, STATE_FILE.
@@ -44,7 +46,10 @@ printf 'header = "X-Bootstrap-Secret: %s"\n' "$(credential RBAC_BOOTSTRAP_SECRET
 TOKEN="$(curl -fsS -K "${WORK}/bootstrap" -X POST "${API_URL}/api/v1/auth/token" -H "Content-Type: application/json" \
   -d "{\"subjectId\":\"smoke\",\"tenantId\":\"${TENANT}\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":600}" | jq -r '.data.token // .token // .data.accessToken')"
 printf 'header = "Authorization: Bearer %s"\n' "${TOKEN}" > "${WORK}/auth"
-printf 'header = "Authorization: Bearer %s"\n' "${INCIDENT_WEBHOOK_TOKEN:?}" > "${WORK}/hook"
+printf 'header = "Authorization: Bearer %s"\n' "${INCIDENT_WEBHOOK_TOKEN:-}" > "${WORK}/hook"
+DEV_TOKEN="$(curl -fsS -K "${WORK}/bootstrap" -X POST "${API_URL}/api/v1/auth/token" -H "Content-Type: application/json" \
+  -d "{\"subjectId\":\"smoke-dev\",\"tenantId\":\"${TENANT}\",\"roles\":[\"Developer\"],\"ttlSeconds\":600}" | jq -r '.data.token // .token // .data.accessToken')"
+printf 'header = "Authorization: Bearer %s"\n' "${DEV_TOKEN}" > "${WORK}/developer"
 
 # call <expected statuses> <method> <path> [json body] [If-Match] [auth file|none] [Idempotency-Key|none]
 call() {
@@ -62,7 +67,7 @@ call() {
   if [[ " ${expected} " == *" ${status} "* ]]; then
     echo "ok   ${status} ${method} ${path}"
   else
-    fail "${status} (want ${expected}) ${method} ${path}: $(jq -c 'del(.data.password?)' "${WORK}/body" 2>/dev/null | head -c 400)"
+    fail "${status} (want ${expected}) ${method} ${path}: $(jq -c 'del(.data.password?, .data.retrievalToken?)' "${WORK}/body" 2>/dev/null | head -c 400)"
   fi
 }
 
@@ -81,13 +86,20 @@ lease_checks() {
   printf "CREATE ROLE %s NOLOGIN;\nCREATE ROLE %s LOGIN CREATEROLE PASSWORD '%s';\nGRANT %s TO %s WITH ADMIN OPTION;\n" \
     "${READER_ROLE}" "${ADMIN_ROLE}" "${admin_password}" "${READER_ROLE}" "${ADMIN_ROLE}" | sql -f - >/dev/null
   call "201 409" POST /api/v1/secrets/tenant-key "{\"keyUri\":\"dev://${TENANT}\"}"
-  call 201 POST /api/v1/secrets "{\"path\":\"${path}\",\"value\":\"postgres://${ADMIN_ROLE}:${admin_password}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=disable\"}"
+  call 201 POST /api/v1/secrets "{\"path\":\"${path}\",\"value\":\"postgres://${ADMIN_ROLE}:${admin_password}@${SECRET_DB_HOST:-${DB_HOST}}:${DB_PORT}/${DB_NAME}?sslmode=${SECRET_DB_SSLMODE:-disable}&grant_roles=${READER_ROLE}\"}"
   secret_id="$(field '.data.publicId')"
   call 201 POST /api/v1/secrets/database-roles "{\"name\":\"${role}\",\"connectionPath\":\"${path}\",\"grantRoles\":[\"${READER_ROLE}\"],\"defaultTtlSeconds\":600,\"maxTtlSeconds\":3600}"
+  call 403 POST /api/v1/secrets/database-roles "{\"name\":\"${role}-dev\",\"connectionPath\":\"${path}\",\"grantRoles\":[\"${READER_ROLE}\"]}" "" developer
+  call 403 POST /api/v1/secrets/leases "{\"role\":\"${role}\",\"ttlSeconds\":300}" "" developer
+  call 201 POST /api/v1/secrets/database-roles "{\"name\":\"${role}-unlisted\",\"connectionPath\":\"${path}\",\"grantRoles\":[\"${ADMIN_ROLE}\"],\"defaultTtlSeconds\":600,\"maxTtlSeconds\":3600}"
+  call 422 POST /api/v1/secrets/leases "{\"role\":\"${role}-unlisted\",\"ttlSeconds\":300}"
   call 400 POST /api/v1/secrets/leases "{\"role\":\"${role}\",\"ttlSeconds\":300}" "" auth none
   call 201 POST /api/v1/secrets/leases "{\"role\":\"${role}\",\"ttlSeconds\":300}" "" auth "lease-${RUN}"
   lease_id="$(field '.data.publicId')" version="$(field '.data.version')" username="$(field '.data.username')" db="$(field '.data.database')"
+  token="$(field '.data.retrievalToken')"
+  call 200 POST /api/v1/secrets/leases:retrieve "{\"publicId\":\"${lease_id}\",\"retrievalToken\":\"${token}\"}"
   password="$(field '.data.password')"
+  call 404 POST /api/v1/secrets/leases:retrieve "{\"publicId\":\"${lease_id}\",\"retrievalToken\":\"${token}\"}"
   if [[ "$(PGPASSWORD="${password}" psql -h "${DB_HOST}" -p "${DB_PORT}" -U "${username}" -d "${db}" -qtAc 'select current_user')" == "${username}" ]]; then
     echo "ok   login as the leased account"
   else
@@ -108,7 +120,7 @@ lease_checks() {
   fi
   echo "     leased accounts left in pg_roles: $(sql -c "select count(*) from pg_roles where rolname='${username}'")"
   echo "     lease row: $(sql -c "select state||' v'||version from secrets_management.leases where public_id='${lease_id}'")"
-  echo "     audit outbox rows for this lease: $(sql -c "select count(*) from secrets_management.outbox where tenant_id='${TENANT}' and aggregate_id in (select id from secrets_management.leases where public_id='${lease_id}')")"
+  echo "     audit outbox rows for this lease: $(sql -c "select count(*) from secrets_management.secrets_outbox where tenant_id='${TENANT}' and aggregate_id in (select id from secrets_management.leases where public_id='${lease_id}')")"
   call 200 POST /api/v1/secrets:revoke "{\"publicId\":\"${secret_id}\"}" 1
   echo "LEASE_ID=${lease_id}" >> "${STATE_FILE}"
 }
@@ -148,7 +160,7 @@ if [[ "${PHASE}" == "write" ]]; then
   : > "${STATE_FILE}"
   audit_checks
   lease_checks
-  incident_checks
+  [[ -z "${INCIDENT_WEBHOOK_TOKEN:-}" ]] || incident_checks
 else
   # shellcheck disable=SC1090
   source "${STATE_FILE}"

@@ -59,7 +59,11 @@ type LegacyGit struct {
 }
 
 type Config struct {
+	Enabled                      bool
 	KillSwitch                   bool
+	OAuthTokenURL                string
+	OAuthClientID                string
+	OAuthClientSecret            string
 	VerifyTimeoutSeconds         int
 	CommitTimeoutSeconds         int
 	CITimeoutSeconds             int
@@ -117,6 +121,9 @@ func (c Config) required() []requiredValue {
 }
 
 func (c Config) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
 	var missing []string
 	for _, item := range c.required() {
 		if item.value <= 0 {

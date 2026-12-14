@@ -9,6 +9,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT POSTGRES DATABASE PROVISI
     - Driver errors are reduced to their SQLSTATE so no connection string or statement can leak.
     - Objects owned by a dropped role are reassigned to the admin account, not destroyed.
     - Cleartext sslmode in target DSN is rejected except on loopback addresses.
+    - The name is resolved once per dial and that address is dialled, so it cannot be rebound between check and connect (I-84).
     - Zero inline comments below this header.
 */
 package adapters
@@ -24,8 +25,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +49,7 @@ const (
 
 var (
 	generatedUser = regexp.MustCompile(`^` + contracts.UsernamePrefix + `[0-9a-f]{32}$`)
-	dsnOptions    = map[string]bool{"sslmode": true, "connect_timeout": true}
+	dsnOptions    = map[string]bool{grantRolesOption: true, "sslmode": true, "connect_timeout": true}
 	weakSSLModes  = map[string]bool{"disable": true, "allow": true, "prefer": true}
 )
 
@@ -106,6 +109,61 @@ func sanitize(err error) error {
 	return contracts.ErrUpstream
 }
 
+// DialableAddress keeps private ranges because target databases live there and the host allow-list is operator-owned.
+func DialableAddress(host string, addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return false
+	}
+	return !addr.IsLoopback() || host == "localhost" || host == addr.String()
+}
+
+type guardedDialer struct{ dialer net.Dialer }
+
+func (g guardedDialer) Dial(network, address string) (net.Conn, error) {
+	return g.DialContext(context.Background(), network, address)
+}
+
+func (g guardedDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return g.DialContext(ctx, network, address)
+}
+
+func (g guardedDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, contracts.ErrTargetRejected
+	}
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !DialableAddress(host, a) }) {
+		return nil, contracts.ErrTargetRejected
+	}
+	var conn net.Conn
+	for _, a := range addrs {
+		if conn, err = g.dialer.DialContext(ctx, network, net.JoinHostPort(a.Unmap().String(), port)); err == nil {
+			break
+		}
+	}
+	return conn, err
+}
+
+func openGuarded(dsn contracts.SecretValue) (*sql.DB, error) {
+	u, err := parseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	options := u.Query()
+	options.Del(grantRolesOption)
+	u.RawQuery = options.Encode()
+	connector, err := pq.NewConnector(u.String())
+	if err != nil {
+		return nil, contracts.ErrUpstream
+	}
+	connector.Dialer(guardedDialer{})
+	return sql.OpenDB(connector), nil
+}
+
 func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contracts.SecretValue, fn func(context.Context, *sql.DB) error) error {
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		if _, err := p.Target(dsn); err != nil {
@@ -113,9 +171,9 @@ func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contrac
 		}
 		ctx, cancel := context.WithTimeout(ctx, p.timeout)
 		defer cancel()
-		pool, err := sql.Open("postgres", string(dsn.Reveal()))
+		pool, err := openGuarded(dsn)
 		if err != nil {
-			return originate(contracts.ErrUpstream)
+			return originate(err)
 		}
 		defer func() { _ = pool.Close() }()
 		return originate(sanitize(fn(ctx, pool)))
@@ -132,6 +190,22 @@ func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+const grantRolesOption = "grant_roles"
+
+func allowedGrants(dsn contracts.SecretValue, grants []string) error {
+	u, err := parseDSN(dsn)
+	if err != nil {
+		return err
+	}
+	allowed := strings.Split(u.Query().Get(grantRolesOption), ",")
+	for _, g := range grants {
+		if !slices.Contains(allowed, g) {
+			return contracts.ErrGrantRejected
+		}
+	}
+	return nil
 }
 
 func checkGrant(ctx context.Context, tx *sql.Tx, role string) error {
@@ -188,6 +262,9 @@ func createStatement(account ports.DatabaseAccount) (string, error) {
 func (p *PostgresProvisioner) Create(ctx context.Context, dsn contracts.SecretValue, account ports.DatabaseAccount) error {
 	if !generatedUser.MatchString(account.Username) {
 		return contracts.ErrInvalid
+	}
+	if err := allowedGrants(dsn, account.GrantRoles); err != nil {
+		return err
 	}
 	statement, err := createStatement(account)
 	if err != nil {

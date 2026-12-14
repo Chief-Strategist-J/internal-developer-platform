@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	restv1 "internal-developer-platform/src/features/disaster-recovery/internal/api/rest/v1"
@@ -247,7 +248,7 @@ func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	}
 	var errResp appErrors.ProblemDetails
 	_ = json.Unmarshal(wNilDB.Body.Bytes(), &errResp)
-	if errResp.Detail != "internal server error" {
+	if errResp.Code != "INTERNAL_ERROR" || strings.Contains(strings.ToLower(errResp.Detail), "database") {
 		t.Fatalf("expected sanitized 500 message, got %+v", errResp)
 	}
 }

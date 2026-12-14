@@ -49,6 +49,10 @@ func (a *PostgresAdapter) InsertLease(ctx context.Context, l contracts.Lease) er
 		l.LastErrorCode, l.Version, l.Attempts, l.TTLSeconds, l.IssuedAt, l.ExpiresAt, l.MaxExpiresAt, l.DueAt, l.RevokedAt)
 }
 
+func (a *PostgresAdapter) LeaseByRequest(ctx context.Context, tenantID, issuedBy, requestKey string) (contracts.Lease, error) {
+	return first(selectRows(ctx, "db.select leases", queries.FlowSelectLeaseByRequest, scanLease, tenantID, issuedBy, requestKey))
+}
+
 func (a *PostgresAdapter) LockLease(ctx context.Context, tenantID, publicID string) (contracts.Lease, error) {
 	return first(selectRows(ctx, "db.select leases", queries.FlowLockLease, scanLease, tenantID, publicID))
 }
@@ -68,4 +72,19 @@ func (a *PostgresAdapter) LiveLeasesByConnection(ctx context.Context, tenantID, 
 
 func (a *PostgresAdapter) DueLeases(ctx context.Context, now time.Time, limit int) ([]contracts.LeaseKey, error) {
 	return selectRows(ctx, "db.select leases", queries.FlowDueLeases, scanLeaseKey, now, limit)
+}
+
+func (a *PostgresAdapter) InsertRetrieval(ctx context.Context, r contracts.Retrieval, now time.Time) error {
+	if err := exec(ctx, "db.delete lease_retrievals", queries.FlowPruneRetrievals, r.TenantID, now); err != nil {
+		return err
+	}
+	return exec(ctx, "db.insert lease_retrievals", queries.FlowInsertRetrieval, r.TenantID, r.LeaseID, r.TokenHash, r.Ciphertext, r.ExpiresAt)
+}
+
+func (a *PostgresAdapter) TakeRetrieval(ctx context.Context, tenantID, leaseID string, tokenHash []byte, now time.Time) ([]byte, error) {
+	return first(selectRows(ctx, "db.delete lease_retrievals", queries.FlowTakeRetrieval, scanCiphertext, tenantID, leaseID, tokenHash, now))
+}
+
+func scanCiphertext(row scanner) (out []byte, err error) {
+	return out, row.Scan(&out)
 }

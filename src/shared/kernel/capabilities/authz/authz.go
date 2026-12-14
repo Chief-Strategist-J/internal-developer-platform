@@ -36,6 +36,7 @@ const (
 	ResourceObservability  Resource = "observability"
 	ResourceAuditLogs      Resource = "audit-logs"
 	ResourceCustomerPII    Resource = "customer-pii"
+	ResourceSourceControl  Resource = "source-control"
 
 	ActionAll           Action = "*"
 	ActionRead          Action = "read"
@@ -45,6 +46,7 @@ const (
 	ActionScale         Action = "scale"
 	ActionExecute       Action = "execute"
 	ActionManageSecrets Action = "manage-secrets"
+	ActionIssueLease    Action = "issue-lease"
 )
 
 type Permission struct {

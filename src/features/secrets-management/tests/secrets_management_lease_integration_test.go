@@ -51,7 +51,11 @@ func smtTargetAdmin(t *testing.T) (contracts.SecretValue, string, *url.URL) {
 		_, _ = root.Exec("DROP ROLE IF EXISTS " + admin)
 	})
 	u.User = url.UserPassword(admin, "smt-admin-pass")
-	return contracts.NewSecretValue([]byte(u.String())), group, u
+	allowed := *u
+	query := allowed.Query()
+	query.Set("grant_roles", group+",pg_monitor")
+	allowed.RawQuery = query.Encode()
+	return contracts.NewSecretValue([]byte(allowed.String())), group, u
 }
 
 func smtLogin(u *url.URL, username, password string) error {

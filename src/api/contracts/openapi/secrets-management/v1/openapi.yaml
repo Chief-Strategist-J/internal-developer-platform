@@ -1300,6 +1300,175 @@ paths:
             X-Trace-Id:
               schema:
                 type: string
+  /api/v1/secrets/leases:retrieve:
+    post:
+      operationId: retrieveLeasePassword
+      summary: Retrieve a lease password once
+      description: Returns the password of a newly issued lease to its issuer. The token works one time.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - publicId
+              - retrievalToken
+              properties:
+                publicId:
+                  type: string
+                  description: Lease identifier.
+                  example: lease_9f2c
+                retrievalToken:
+                  type: string
+                  description: Token returned by lease issue.
+                  example: 3q2-7wEXAMPLE
+      responses:
+        '200':
+          description: Success envelope.
+          headers:
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - password
+                    properties:
+                      password:
+                        type: string
+                        description: Returned exactly once.
+                        example: s3cr3t-EXAMPLE
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '409':
+          description: STATE_CONFLICT or DUPLICATE_RESOURCE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '422':
+          description: RULE_VIOLATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
   /api/v1/secrets/leases:revoke:
     post:
       operationId: revokeLease
@@ -1821,7 +1990,8 @@ components:
       - version
       - expiresAt
       - maxExpiresAt
-      - password
+      - retrievalToken
+      - retrievalExpiresAt
       - host
       - port
       - database
@@ -1862,11 +2032,15 @@ components:
           format: date-time
           description: Latest possible expiry.
           example: '2026-12-13T11:00:00Z'
-        password:
+        retrievalToken:
           type: string
-          description: Returned once, never stored.
-          example: generated
-          readOnly: true
+          description: Single-use token that fetches the password once.
+          example: 3q2-7wEXAMPLE
+        retrievalExpiresAt:
+          type: string
+          format: date-time
+          description: Latest time the token works.
+          example: '2026-12-13T10:05:00Z'
         host:
           type: string
           description: Database host.

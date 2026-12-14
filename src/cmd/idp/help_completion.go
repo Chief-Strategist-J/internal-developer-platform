@@ -23,6 +23,7 @@ Commands:
   stop [stack|local [target]]        Stop cluster/forwards or local dev processes
   deploy <dir-or-image> [flags]      Build/load Dockerfile or image and deploy via orchestrator
   view [local]                       Open the Developer Portal (auto-starts local UI if needed)
+  run [script] [args]                List or run any repository script (check, test, deploy, ...)
   ai                                 Reserved for future terminal chat integration
   help [command|completion <shell>]  Show command help or generate shell autocomplete scripts
 `
@@ -98,7 +99,7 @@ const bashCompletionScript = `_idp_complete() {
   cmd="${COMP_WORDS[1]}"
   sub="${COMP_WORDS[2]}"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "install start stop deploy view ai help" -- "${cur}") )
+    COMPREPLY=( $(compgen -W "install start stop deploy view run ai help" -- "${cur}") )
     return 0
   fi
   case "${cmd}" in
@@ -120,7 +121,7 @@ const bashCompletionScript = `_idp_complete() {
       ;;
     help)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "install start stop deploy view ai completion" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "install start stop deploy view run ai completion" -- "${cur}") )
       elif [[ "${sub}" == "completion" && ${COMP_CWORD} -eq 3 ]]; then
         COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
       fi
@@ -151,7 +152,7 @@ _idp() {
         view) _values 'mode' local --help ;;
         install) _values 'flags' --force --bootstrap-gcp --help ;;
         deploy) _values 'flags' --name --env --namespace --tenant --port --replicas --strategy --help ;;
-        help) _values 'topic' install start stop deploy view ai completion ;;
+        help) _values 'topic' install start stop deploy view run ai completion ;;
       esac ;;
     tgt)
       if [[ $words[2] == "help" && $words[3] == "completion" ]]; then
@@ -165,13 +166,13 @@ compdef _idp idp
 `
 
 const fishCompletionScript = `complete -c idp -f
-complete -c idp -n '__fish_use_subcommand' -a 'install start stop deploy view ai help'
+complete -c idp -n '__fish_use_subcommand' -a 'install start stop deploy view run ai help'
 complete -c idp -n '__fish_seen_subcommand_from install' -l force -l bootstrap-gcp -l help
 complete -c idp -n '__fish_seen_subcommand_from start stop; and not __fish_seen_subcommand_from stack local' -a 'stack local'
 complete -c idp -n '__fish_seen_subcommand_from start stop; and __fish_seen_subcommand_from local' -a 'all api frontend'
 complete -c idp -n '__fish_seen_subcommand_from view' -a 'local'
 complete -c idp -n '__fish_seen_subcommand_from deploy' -l name -l env -l namespace -l tenant -l port -l replicas -l strategy -l help
-complete -c idp -n '__fish_seen_subcommand_from help; and not __fish_seen_subcommand_from completion' -a 'install start stop deploy view ai completion'
+complete -c idp -n '__fish_seen_subcommand_from help; and not __fish_seen_subcommand_from completion' -a 'install start stop deploy view run ai completion'
 complete -c idp -n '__fish_seen_subcommand_from help; and __fish_seen_subcommand_from completion' -a 'bash zsh fish'
 `
 

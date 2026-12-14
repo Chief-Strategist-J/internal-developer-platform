@@ -46,9 +46,11 @@ import (
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	slomanagement "internal-developer-platform/src/features/slo-management"
+	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
 	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	infraorch "internal-developer-platform/src/infra/orchestration"
 	"internal-developer-platform/src/shared/kernel"
@@ -81,42 +83,58 @@ type PlatformServices struct {
 	EnvironmentMgmtModule      *environmentmanagement.EnvironmentManagementModule
 	SLOManagementModule        *slomanagement.SLOManagementModule
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
+	SourceControlModule        *sourcecontrolintegration.SourceControlModule
 }
 
 type sharedMiddleware struct {
 	resCfg  resilience.ResilienceConfig
 	rbacMW  *middleware.RBACMiddleware
 	idempMW *middleware.IdempotencyMiddleware
+	broker  *messaging.Publisher
+}
+
+func newSharedMiddleware(c config.MessagingConfig, mw sharedMiddleware) (sharedMiddleware, error) {
+	broker, err := connectBroker(c)
+	mw.broker = broker
+	return mw, err
 }
 
 func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database connection is required for production persistence")
 	}
-	resConfig := resilience.DefaultResilienceConfig()
 	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.API)
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
-	mw := sharedMiddleware{resCfg: resConfig, rbacMW: rbacMW, idempMW: idempMW}
+	mw, err := newSharedMiddleware(cfg.Messaging, sharedMiddleware{resCfg: resilience.DefaultResilienceConfig(), rbacMW: rbacMW, idempMW: idempMW})
+	if err != nil {
+		return nil, err
+	}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
-	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: rbacMW})
 	if err := buildSecurityModules(db, cfg, mw, out); err != nil {
 		return nil, err
 	}
 	buildCoreDomainModules(db, cfg, mw, out)
 	buildDeliveryModules(db, cfg, mw, out)
-	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
+	if err := buildPlatformAddonModules(db, cfg, mw, out); err != nil {
 		return nil, err
 	}
 	buildOrchestratorModule(db, cfg, mw, out)
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
-		DB: db, Config: cfg, ResilienceCfg: resConfig, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
 	out.Registry = buildModuleRegistry(out)
 	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
 	out.Registry.BindOrchestration(out.WorkerManager)
 	return out, nil
+}
+
+func buildPlatformAddonModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
+	if err := buildSLOManagementModule(db, cfg, mw, out); err != nil {
+		return err
+	}
+	return buildSourceControlModule(db, cfg, mw, out)
 }
 
 // Without a key service secrets fail closed; the local key is never used in production.
@@ -138,7 +156,7 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 		MaxSecretBytes: c.MaxSecretBytes, MaxPathLength: c.MaxPathLength, MaxListLimit: c.MaxListLimit,
 		RelayIntervalSeconds: c.RelayIntervalSeconds, RelayBatchSize: c.RelayBatchSize, OutboxRetentionDays: c.OutboxRetentionDays,
 		DefaultLeaseTTLSeconds: c.DefaultLeaseTTLSeconds, MaxLeaseTTLSeconds: c.MaxLeaseTTLSeconds, MinLeaseTTLSeconds: c.MinLeaseTTLSeconds,
-		IssueTimeoutSeconds: c.IssueTimeoutSeconds, UpstreamTimeoutSeconds: c.UpstreamTimeoutSeconds,
+		IssueTimeoutSeconds: c.IssueTimeoutSeconds, RetrievalTTLSeconds: c.RetrievalTTLSeconds, UpstreamTimeoutSeconds: c.UpstreamTimeoutSeconds,
 		SweepIntervalSeconds: c.SweepIntervalSeconds, SweepBatchSize: c.SweepBatchSize,
 		MaxRevokeAttempts: c.MaxRevokeAttempts, RevokeBackoffSeconds: c.RevokeBackoffSeconds, MaxRevokeBackoffSeconds: c.MaxRevokeBackoffSeconds,
 		MaxGrantRoles: c.MaxGrantRoles, AllowedDatabaseHosts: hosts,
@@ -148,9 +166,10 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 }
 
 func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW})
 	var err error
 	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
-		DB: db, KMS: devKMS(cfg), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, KMS: devKMS(cfg), Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		Config: secretsConfig(cfg.SecretsManagement, cfg.Server.ShutdownDeadlineSeconds),
 	})
 	if err != nil {
@@ -209,6 +228,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
 	out.AutomatedRollbackModule = automatedrollback.BuildModule(automatedrollback.ModuleDeps{
 		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Publisher: rollbackEvents(mw.broker),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
 		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
@@ -217,7 +237,7 @@ func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw shared
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: db, Config: cfg, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
 		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
-		RBACMiddleware:    mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		RBACMiddleware:    mw.rbacMW, IdempotencyMiddleware: mw.idempMW, Broker: mw.broker,
 	})
 }
 
@@ -244,7 +264,7 @@ func buildModuleRegistry(s *PlatformServices) *Registry {
 		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
-		s.InfrastructureAsCodeModule,
+		s.InfrastructureAsCodeModule, s.SourceControlModule,
 	)
 }
 
@@ -283,6 +303,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.SLOManagementModule.RegisterRoutes(mux)
 	s.OrchestratorModule.RegisterRoutes(mux)
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
+	s.SourceControlModule.RegisterRoutes(mux)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 
@@ -377,6 +398,7 @@ func buildSLOManagementModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 	sc := cfg.SLOManagement
 	mod, err := slomanagement.BuildModule(slomanagement.ModuleDeps{
 		DB:                    db,
+		Broker:                mw.broker,
 		PromQLConfig:          slomanagement.PromQLConfig{BaseURL: cfg.Observability.PrometheusURL, BearerToken: sc.PromQL.BearerToken, RequestTimeout: time.Duration(sc.PromQL.TimeoutSeconds) * time.Second, Resilience: sloResilience(sc.PromQL.MaxConcurrentRequests, sc.PromQL.FailureThreshold, sc.PromQL.RecoveryTimeoutSeconds, sc.PromQL.HalfOpenMaxRequests)},
 		NotifierConfig:        sloNotifierFromConfig(cfg),
 		PolicyConfig:          sloPolicyFromConfig(sc),

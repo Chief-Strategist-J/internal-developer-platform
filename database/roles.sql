@@ -79,6 +79,7 @@ SELECT idp_shared.ensure_feature_roles('platform_audit_trail', 'platform_audit_t
 SELECT idp_shared.ensure_feature_roles('secrets_management', 'secrets_management');
 SELECT idp_shared.ensure_feature_roles('incident_management', 'incident_management');
 SELECT idp_shared.ensure_feature_roles('slo_management', 'slo_management');
+SELECT idp_shared.ensure_feature_roles('source_control_integration', 'source_control_integration');
 SELECT idp_shared.ensure_feature_roles('platform', 'platform');
 SELECT idp_shared.ensure_feature_roles('orchestration', 'orchestration');
 

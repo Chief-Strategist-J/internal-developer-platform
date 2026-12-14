@@ -2392,6 +2392,138 @@ integrations:
     runbook: "docs/features/secrets-management/failure-cases.md"
     review_due: "2027-03-12"
 
+  - id: source-control-integration-github-outbound
+    class: saas
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies GitHub App/OAuth/PAT connections, explores orgs/branches/commits/protection, opens PRs, and dispatches GitHub Actions runs."
+    port: "source-control-integration.provider.port"
+    adapters: [github]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: "external-github"
+    identity: "github-app-rs256-jwt | oauth-user-token | pat-via-secrets-management"
+    secrets: ["source-control/connection-credential-refs"]
+    egress_hosts: ["api.github.com:443", "github.com:443", "source_control_integration.tenant_allowed_hosts"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "200ms", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      limits.rps: { value: 20, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      max_response_bytes: { value: 4194304, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "1500ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{parent}:v:{integration}:{ordinal}"
+    degradation: fail-closed
+    user_effect: "Marks active connection DEGRADED on upstream 401/403 and returns 503 DEPENDENCY_UNAVAILABLE (H-31); reads of cached platform records remain available."
+    kill_switch: "source_control_integration.outbound_kill_switch"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-github-webhooks
+    class: webhook
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: inbound
+    channel: notify
+    port: "source-control-integration.webhook.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_classes_received: [internal]
+    identity: "hmac-sha256-raw-body-per-repo-secret"
+    secrets: ["source-control/webhook-secret-refs"]
+    egress_hosts: []
+    has_external_state: false
+    signature_scheme: "hmac-sha256-prefixed"
+    inbox_table: "source_control_integration.webhook_inbox"
+    parameters:
+      webhook.timestamp_tolerance: { value: "300s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      webhook.secret_overlap: { value: "3600s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      webhook.vendor_ack_timeout: { value: "5s", formula: M-112, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      limits.rpm: { value: 600, formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      inbox.retention: { value: "14d", formula: M-107, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "250ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{connection_public_id}:{delivery_id}"
+    degradation: fail-closed
+    user_effect: "Rejects unverified or stale-timestamp deliveries with 401 before JSON parse; deduplicates repeated deliveries into webhook_inbox."
+    kill_switch: "enable_source_control_integration"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-postgres
+    class: persistence
+    status: active
+    owner_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "source-control-integration.repository.port"
+    adapters: [postgres]
+    trust_zone: Z0
+    data_classes_sent: [internal, confidential]
+    data_region: "cluster-local"
+    identity: "role:svc_source_control_integration, role:svc_source_control_integration_relay"
+    secrets: ["postgres/svc_source_control_integration"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "250ms", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      timeout.request: { value: "3s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "{tenant_id}:{entity}:{id}:{version}"
+    degradation: fail-closed
+    user_effect: "Fails closed when PostgreSQL or RLS tenant scope is unavailable."
+    kill_switch: "enable_source_control_integration"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: source-control-integration-secrets
+    class: cross-feature
+    status: active
+    owner_feature: source-control-integration
+    provider_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves and stores connection tokens, private keys, CA bundles, and per-repository webhook secrets as public-id references (I-83)."
+    port: "source-control-integration.secret-store.port"
+    bridge: "src/app/bridges/source_control__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [confidential]
+    data_region: "in-process"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "2s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+      slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
+    idempotency: "secret-ref:{tenant_id}:{ref}"
+    degradation: fail-closed
+    user_effect: "Blocks provider calls and degrades connections when credential references cannot be resolved for the owning tenant."
+    kill_switch: "enable_source_control_secrets_bridge"
+    runbook: "docs/features/source-control-integration/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active

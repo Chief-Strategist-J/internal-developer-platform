@@ -487,6 +487,7 @@ type SecretsManagementConfig struct {
 	MaxLeaseTTLSeconds      int `yaml:"max_lease_ttl_seconds"`
 	MinLeaseTTLSeconds      int `yaml:"min_lease_ttl_seconds"`
 	IssueTimeoutSeconds     int `yaml:"issue_timeout_seconds"`
+	RetrievalTTLSeconds     int `yaml:"retrieval_ttl_seconds"`
 	UpstreamTimeoutSeconds  int `yaml:"upstream_timeout_seconds"`
 	SweepIntervalSeconds    int `yaml:"sweep_interval_seconds"`
 	SweepBatchSize          int `yaml:"sweep_batch_size"`
@@ -592,7 +593,15 @@ type CentralizedObservabilityConfig struct {
 	MaxBottlenecks         int    `yaml:"max_bottlenecks"`
 }
 
+type MessagingConfig struct {
+	URL            string `yaml:"url"`
+	Stream         string `yaml:"stream"`
+	Subject        string `yaml:"subject"`
+	RetentionHours int    `yaml:"retention_hours"`
+}
+
 type AppConfig struct {
+	Messaging                MessagingConfig                `yaml:"messaging"`
 	Environment              string                         `yaml:"environment"`
 	Server                   ServerConfig                   `yaml:"server"`
 	Database                 DatabaseConfig                 `yaml:"database"`
@@ -704,6 +713,8 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyAPIDefaults(cfg)
 }
 
+func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
+
 func applyIntEnvOverrides(cfg *AppConfig) {
 	bindings := []intEnvBinding{
 		{"PORT", &cfg.Server.Port},
@@ -739,6 +750,7 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 func applyCoreStringEnvOverrides(cfg *AppConfig) {
 	for _, b := range []strEnvBinding{
 		{"DATABASE_URL", &cfg.Database.URL},
+		{"MESSAGING_URL", &cfg.Messaging.URL},
 		{"REDIS_ADDR", &cfg.Redis.Address},
 		{"JWT_SECRET", &cfg.Auth.JWTSecret},
 		{"AUTH_ISSUER", &cfg.Auth.Issuer},

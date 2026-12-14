@@ -54,7 +54,7 @@ func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 		"disaster-recovery", "environment-management", "gitops-reconciliation", "health-checks",
 		"identity-integration", "image-security", "incident-management", "kubernetes-workload-provisioning", "platform-audit-trail", "platform-regime",
 		"policy-as-code", "role-based-access-control", "secrets-management", "self-service-provisioning", "service-catalog",
-		"slo-management",
+		"slo-management", "source-control-integration",
 	}
 	for _, feat := range features {
 		validateOpenAPIFile(t, filepath.Join(root, "contracts", "openapi", feat, "v1", "openapi.yaml"))

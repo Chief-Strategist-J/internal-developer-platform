@@ -150,7 +150,23 @@ func (s *SecretsService) reserveLease(ctx context.Context, cmd contracts.IssueCo
 		return lease, password, err
 	}
 	lease.Target = target.String()
-	return lease, password, s.reserve(ctx, lease)
+	if err = s.reserve(ctx, lease); errors.Is(err, contracts.ErrDuplicate) {
+		err = s.duplicateKind(ctx, cmd, ttl)
+	}
+	return lease, password, err
+}
+
+func (s *SecretsService) duplicateKind(ctx context.Context, cmd contracts.IssueCommand, ttl int) error {
+	return s.repo.RunTenant(ctx, cmd.TenantID, func(ctx context.Context) error {
+		first, err := s.repo.LeaseByRequest(ctx, cmd.TenantID, cmd.Actor, cmd.RequestKey)
+		if err != nil {
+			return err
+		}
+		if first.RoleName != cmd.Role || first.TTLSeconds != ttl {
+			return contracts.ErrKeyReused
+		}
+		return contracts.ErrDuplicate
+	})
 }
 
 func (s *SecretsService) activate(ctx context.Context, issuing contracts.Lease) (contracts.Lease, error) {
@@ -203,15 +219,16 @@ func (s *SecretsService) issue(ctx context.Context, cmd contracts.IssueCommand) 
 	if err != nil {
 		return out, err
 	}
+	defer password.Zeroize()
 	account := ports.DatabaseAccount{Username: lease.Username, Password: password, ValidUntil: lease.ExpiresAt, GrantRoles: role.GrantRoles}
 	if err = s.databases.Create(ctx, dsn, account); err != nil {
 		return out, err
 	}
 	if lease, err = s.activate(ctx, lease); err != nil {
-		password.Zeroize()
 		return out, err
 	}
-	return contracts.IssuedLease{Lease: lease, Target: target, Password: password}, nil
+	out = contracts.IssuedLease{Lease: lease, Target: target}
+	return out, s.sealRetrieval(ctx, &out, password)
 }
 
 func (s *SecretsService) IssueLease(ctx context.Context, cmd contracts.IssueCommand) (contracts.IssuedLease, error) {

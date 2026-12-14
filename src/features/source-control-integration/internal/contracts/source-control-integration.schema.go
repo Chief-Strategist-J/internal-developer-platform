@@ -325,3 +325,68 @@ type WebhookResult struct {
 	Status     string
 	DeliveryID string
 }
+
+type ExchangeOAuthCommand struct {
+	TenantID    string
+	Actor       string
+	Code        string
+	RedirectURI string
+	BaseURL     string
+	SecretName  string
+}
+
+type SyncRepositoriesCommand struct {
+	TenantID     string
+	Actor        string
+	ConnectionID string
+	Org          string
+	BranchPolicy string
+	Purposes     []string
+}
+
+type ExplorerPage struct {
+	Page    int
+	PerPage int
+}
+
+type BranchQuery struct {
+	TenantID     string
+	RepositoryID string
+	Branch       string
+	Page         ExplorerPage
+}
+
+type CommitQuery struct {
+	TenantID     string
+	RepositoryID string
+	Branch       string
+	Page         ExplorerPage
+}
+
+type CompareQuery struct {
+	TenantID     string
+	RepositoryID string
+	Base         string
+	Head         string
+}
+
+func (e *ExchangeOAuthCommand) Normalize(cfg Config) error {
+	e.Code, e.RedirectURI, e.BaseURL, e.SecretName = clean(e.Code), clean(e.RedirectURI), clean(e.BaseURL), clean(e.SecretName)
+	if e.TenantID == "" || e.Code == "" || !within(e.SecretName, maxNameLength) {
+		return invalid("tenant, code and secretName are required")
+	}
+	if e.BaseURL == "" {
+		if spec, ok := cfg.Provider("github"); ok {
+			e.BaseURL = spec.DefaultBaseURL
+		}
+	}
+	return nil
+}
+
+func (c *CompareQuery) Normalize() error {
+	c.Base, c.Head = clean(c.Base), clean(c.Head)
+	if c.TenantID == "" || c.RepositoryID == "" || !refPattern.MatchString(c.Base) || !refPattern.MatchString(c.Head) {
+		return invalid("tenant, repositoryId, base and head are required")
+	}
+	return nil
+}

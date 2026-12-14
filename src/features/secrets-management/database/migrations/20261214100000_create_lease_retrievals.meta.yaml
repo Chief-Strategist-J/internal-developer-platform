@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261214100000"
+feature: secrets-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: secrets_management.leases
+    mode: SHARE ROW EXCLUSIVE
+    note: brief, to add the foreign key from the new empty table
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+# platform-data is pending: confirm in the pull request before merge.
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

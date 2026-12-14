@@ -24,6 +24,10 @@ const (
 	FlowInsertLease = `INSERT INTO secrets_management.leases (` + leaseColumns + `)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`
 
+	FlowSelectLeaseByRequest = `SELECT ` + leaseColumns + `
+	FROM secrets_management.leases
+	WHERE tenant_id = $1 AND issued_by = $2 AND request_key = $3`
+
 	FlowLockLease = `SELECT ` + leaseColumns + `
 	FROM secrets_management.leases
 	WHERE tenant_id = $1 AND public_id = $2
@@ -72,4 +76,12 @@ const (
 	TargetDropOwned = `DROP OWNED BY %s`
 
 	TargetDropRole = `DROP ROLE %s`
+)
+
+const (
+	FlowPruneRetrievals = `DELETE FROM secrets_management.lease_retrievals WHERE tenant_id = $1 AND expires_at <= $2`
+	FlowInsertRetrieval = `INSERT INTO secrets_management.lease_retrievals (tenant_id, lease_public_id, token_hash, ciphertext, expires_at)
+VALUES ($1, $2, $3, $4, $5)`
+	FlowTakeRetrieval = `DELETE FROM secrets_management.lease_retrievals
+WHERE tenant_id = $1 AND lease_public_id = $2 AND token_hash = $3 AND expires_at > $4 RETURNING ciphertext`
 )

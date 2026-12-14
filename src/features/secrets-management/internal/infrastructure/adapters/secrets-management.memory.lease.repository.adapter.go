@@ -9,6 +9,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT MEMORY LEASE STORE (V.3 r
 package adapters
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"slices"
@@ -52,6 +53,19 @@ func (a *MemoryAdapter) InsertLease(ctx context.Context, l contracts.Lease) erro
 		}
 	}
 	return a.UpdateLease(ctx, l)
+}
+
+func (a *MemoryAdapter) LeaseByRequest(ctx context.Context, tenantID, issuedBy, requestKey string) (contracts.Lease, error) {
+	st, err := tenantState(ctx, tenantID)
+	if err != nil {
+		return contracts.Lease{}, err
+	}
+	for _, lease := range st.leases {
+		if lease.TenantID == tenantID && lease.IssuedBy == issuedBy && lease.RequestKey == requestKey {
+			return lease, nil
+		}
+	}
+	return contracts.Lease{}, contracts.ErrNotFound
 }
 
 func (a *MemoryAdapter) LockLease(ctx context.Context, tenantID, publicID string) (contracts.Lease, error) {
@@ -118,4 +132,27 @@ func (a *MemoryAdapter) DueLeases(ctx context.Context, now time.Time, limit int)
 		out = append(out, contracts.LeaseKey{TenantID: l.TenantID, PublicID: l.PublicID})
 	}
 	return out, nil
+}
+
+func (a *MemoryAdapter) InsertRetrieval(ctx context.Context, r contracts.Retrieval, _ time.Time) error {
+	st, err := tenantState(ctx, r.TenantID)
+	if err != nil {
+		return err
+	}
+	st.handles[r.TenantID+"\x00"+r.LeaseID] = r
+	return nil
+}
+
+func (a *MemoryAdapter) TakeRetrieval(ctx context.Context, tenantID, leaseID string, tokenHash []byte, now time.Time) ([]byte, error) {
+	st, err := tenantState(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	key := tenantID + "\x00" + leaseID
+	r, ok := st.handles[key]
+	if !ok || !bytes.Equal(r.TokenHash, tokenHash) || !r.ExpiresAt.After(now) {
+		return nil, contracts.ErrNotFound
+	}
+	delete(st.handles, key)
+	return r.Ciphertext, nil
 }
