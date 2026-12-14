@@ -2,7 +2,7 @@
 
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, Select, Stack, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Paper, Select, Stack, Table, TextInput, Title } from "@mantine/core";
 import { AuditEventView, PlatformAuditTrailHttpAdapter } from "../adapter/platform-audit-trail.adapter";
 
 const OUTCOME_COLOR: Record<string, string> = {
@@ -55,23 +55,26 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
     <Stack>
       {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
 
-      <Group justify="space-between">
-        <Group gap="xs">
-          <Badge variant="dot" color="green">Append-only ledger</Badge>
-          <Badge variant="dot" color="olive">Events loaded: {events.length}</Badge>
+      <Paper withBorder p="md">
+        <Group justify="space-between" wrap="wrap" gap="sm">
+          <Group gap="xs" wrap="wrap">
+            <Badge size="xs" variant="dot" color="green">Append-only ledger</Badge>
+            <Badge size="xs" variant="dot" color="olive" style={{ fontVariantNumeric: "tabular-nums" }}>Events loaded: {events.length}</Badge>
+          </Group>
+          <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
         </Group>
-        <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-      </Group>
+      </Paper>
 
-      <Fieldset legend={`Audit events (${visible.length})`}>
+      <Paper withBorder p="md">
         <Stack gap="sm">
-          <Group align="end">
-            <TextInput label="Filter events" placeholder="actor, verb, resource, event type, or outcome" flex={1} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
-            <Select label="Tier" data={[{ value: "ALL", label: "All tiers" }, { value: "0", label: "Tier 0" }, { value: "1", label: "Tier 1" }]} value={tierFilter} onChange={(v) => setTierFilter(v ?? "ALL")} w={140} />
+          <Title order={4}>Audit events ({visible.length})</Title>
+          <Group align="flex-end" wrap="wrap" gap="sm">
+            <TextInput label="Filter events" placeholder="actor, verb, resource, event type, or outcome" style={{ flex: "1 1 260px" }} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
+            <Select label="Tier" data={[{ value: "ALL", label: "All tiers" }, { value: "0", label: "Tier 0" }, { value: "1", label: "Tier 1" }]} value={tierFilter} onChange={(v) => setTierFilter(v ?? "ALL")} w={{ base: "100%", sm: 160 }} />
           </Group>
 
-          <Table.ScrollContainer minWidth={600}>
-  <Table striped>
+          <Table.ScrollContainer minWidth={780}>
+            <Table striped>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Type</Table.Th>
@@ -87,23 +90,23 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
               <Table.Tbody>
                 {visible.map((ev) => (
                   <Table.Tr key={ev.id}>
-                    <Table.Td>{ev.type}</Table.Td>
-                    <Table.Td><Badge variant="outline" color={ev.tier === 0 ? "olive" : "gray"}>Tier {ev.tier}</Badge></Table.Td>
+                    <Table.Td><Code>{ev.type}</Code></Table.Td>
+                    <Table.Td><Badge size="xs" variant="outline" color={ev.tier === 0 ? "olive" : "gray"} style={{ fontVariantNumeric: "tabular-nums" }}>Tier {ev.tier}</Badge></Table.Td>
                     <Table.Td>{ev.data.actor.subject_id}</Table.Td>
                     <Table.Td>{ev.data.action.verb}{ev.data.action.service ? ` (${ev.data.action.service})` : ""}</Table.Td>
-                    <Table.Td>{ev.data.target.type}/{ev.data.target.resource_id}</Table.Td>
-                    <Table.Td><Badge variant="light" color={OUTCOME_COLOR[ev.data.outcome.status] ?? "gray"}>{ev.data.outcome.status}</Badge></Table.Td>
-                    <Table.Td><Badge variant="light" color={ev.redacted ? "yellow" : "gray"}>{ev.redacted ? "Redacted" : "Clean"}</Badge></Table.Td>
-                    <Table.Td>{new Date(ev.time).toLocaleString()}</Table.Td>
+                    <Table.Td><Code>{ev.data.target.type}/{ev.data.target.resource_id}</Code></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={OUTCOME_COLOR[ev.data.outcome.status] ?? "gray"}>{ev.data.outcome.status}</Badge></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={ev.redacted ? "yellow" : "gray"}>{ev.redacted ? "Redacted" : "Clean"}</Badge></Table.Td>
+                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(ev.time).toLocaleString()}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!visible.length && <Text size="sm" c="dimmed">No audit events recorded for your tenant yet.</Text>}
+          {!visible.length && <Alert variant="light" color="gray">No audit events recorded for your tenant yet.</Alert>}
           {nextCursor && <Button variant="default" w="fit-content" loading={busy} onClick={() => void load(nextCursor)}>Load more</Button>}
         </Stack>
-      </Fieldset>
+      </Paper>
     </Stack>
   );
 }

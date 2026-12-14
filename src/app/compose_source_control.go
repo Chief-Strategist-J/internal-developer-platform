@@ -26,6 +26,7 @@ func buildSourceControlModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 		Publisher:             sourceControlEvents(mw.broker),
 		RBACMiddleware:        mw.rbacMW,
 		IdempotencyMiddleware: mw.idempMW,
+		SnapshotMaxAge:        time.Duration(cfg.Snapshot.MaxAgeSeconds) * time.Second,
 	})
 	if err != nil {
 		return err

@@ -38,9 +38,9 @@ export function SourcePicker({ token, value, onChange }: { token: string; value:
 
   return (
     <>
-      <Select label="Repository" searchable clearable placeholder={repos.length ? undefined : "Register one under Source Control"} data={repos.map((r) => ({ value: r.publicId, label: `${r.owner}/${r.name}` }))} value={value.repositoryId || null} onChange={(v) => void pickRepo(v ?? "")} />
-      <Select label="Branch" searchable disabled={!value.repositoryId} data={branches.map((b) => b.name)} value={value.ref || null} onChange={(v) => void pickBranch(v ?? "")} />
-      <Select label="Commit" searchable disabled={!value.ref} data={commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]!.slice(0, 60)}` }))} value={value.commitSha || null} onChange={(v) => onChange({ ...value, commitSha: v ?? "" })} />
+      <Select size="xs" w="100%" label="Repository" searchable clearable nothingFoundMessage="No registered repositories found" placeholder={repos.length ? "Select a repository" : "Register one under Source Control"} data={repos.map((r) => ({ value: r.publicId, label: `${r.owner}/${r.name}` }))} value={value.repositoryId || null} onChange={(v) => void pickRepo(v ?? "")} />
+      <Select size="xs" w="100%" label="Branch" searchable nothingFoundMessage="No branches available" placeholder={value.repositoryId ? "Select a branch" : "Select a repository first"} disabled={!value.repositoryId} data={branches.map((b) => b.name)} value={value.ref || null} onChange={(v) => void pickBranch(v ?? "")} />
+      <Select size="xs" w="100%" label="Commit" searchable nothingFoundMessage="No commits available" placeholder={value.ref ? "Select a commit" : "Select a branch first"} disabled={!value.ref} data={commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]!.slice(0, 60)}` }))} value={value.commitSha || null} onChange={(v) => onChange({ ...value, commitSha: v ?? "" })} />
     </>
   );
 }

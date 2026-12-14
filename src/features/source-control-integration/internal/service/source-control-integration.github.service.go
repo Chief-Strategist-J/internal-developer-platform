@@ -12,6 +12,8 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"internal-developer-platform/src/shared/snapshot"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
@@ -143,13 +145,17 @@ func (s *SourceControlService) ListRemoteRepositories(ctx context.Context, ref c
 		if err != nil {
 			return err
 		}
-		cctx, cancel := s.bounded(ctx, s.cfg.VerifyTimeoutSeconds)
-		defer cancel()
-		out, err = exp.ListRemoteRepositories(cctx, target, org, page)
-		if err != nil {
-			return s.noteFailure(ctx, conn, err)
-		}
-		return nil
+		key := fmt.Sprintf("remote-repositories|%s|%s|%d|%d", ref.PublicID, org, page.Page, page.PerPage)
+		out, _, err = snapshot.Cached(ctx, s.snapshots, ref.TenantID, key, func(ctx context.Context) ([]contracts.RemoteRepository, error) {
+			cctx, cancel := s.bounded(ctx, s.cfg.VerifyTimeoutSeconds)
+			defer cancel()
+			repos, err := exp.ListRemoteRepositories(cctx, target, org, page)
+			if err != nil {
+				return nil, s.noteFailure(ctx, conn, err)
+			}
+			return repos, nil
+		})
+		return err
 	})
 	return out, err
 }
@@ -157,7 +163,7 @@ func (s *SourceControlService) ListRemoteRepositories(ctx context.Context, ref c
 func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, error) {
 	var synced []contracts.Repository
 	err := s.observe(ctx, contracts.OpSyncRepositories, func(ctx context.Context) error {
-		remote, err := s.ListRemoteRepositories(ctx, contracts.Ref{TenantID: cmd.TenantID, PublicID: cmd.ConnectionID}, cmd.Org, contracts.ExplorerPage{Page: 1, PerPage: s.cfg.MaxListLimit})
+		remote, err := s.allRemoteRepositories(snapshot.WithHardRefresh(ctx), cmd)
 		if err != nil {
 			return err
 		}
@@ -175,6 +181,21 @@ func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contrac
 		return nil
 	})
 	return synced, err
+}
+
+func (s *SourceControlService) allRemoteRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.RemoteRepository, error) {
+	ref := contracts.Ref{TenantID: cmd.TenantID, PublicID: cmd.ConnectionID}
+	var all []contracts.RemoteRepository
+	for page := 1; ; page++ {
+		repos, err := s.ListRemoteRepositories(ctx, ref, cmd.Org, contracts.ExplorerPage{Page: page, PerPage: s.cfg.MaxListLimit})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, repos...)
+		if len(repos) < s.cfg.MaxListLimit {
+			return all, nil
+		}
+	}
 }
 
 func (s *SourceControlService) ListBranches(ctx context.Context, q contracts.BranchQuery) ([]contracts.BranchDetail, error) {

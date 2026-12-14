@@ -3,7 +3,7 @@
 import { RefInput } from "../../../shared/ui/ref-input";
 import { word } from "../../../shared/utils.plain";
 import React, { useState } from "react";
-import { Alert, Anchor, Autocomplete, Badge, Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Autocomplete, Badge, Button, Code, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { useMasterData } from "../../../shared/master-data";
 import { authHeaders } from "../../../shared/utils.live";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
@@ -75,7 +75,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             <RefInput label="Image digest" placeholder="sha256:..." value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} required />
             <NumberInput label="Port" min={1} max={65535} allowDecimal={false} value={port} onChange={(v) => setPort(Number(v))} required />
           </SimpleGrid>
-          <Group mt="md">
+          <Group mt="md" wrap="wrap" gap="xs">
             <Button type="submit" loading={state.isLoading} disabled={!token}>Deploy service</Button>
             <Button variant="default" disabled={state.isLoading || !token} onClick={() => void controller.fetchRuns(tenant, token)}>Refresh runs</Button>
             {!token && <Text size="xs" c="dimmed">Sign in to deploy.</Text>}
@@ -87,16 +87,16 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
 
       {state.activeRun && (
         <Paper withBorder p="md">
-          <Group justify="space-between" mb="xs">
-            <Title order={5}>Active run {state.activeRun.id}</Title>
-            <Badge variant="light">{word(state.activeRun.status)}</Badge>
+          <Group justify="space-between" wrap="wrap" gap="sm" mb="xs">
+            <Title order={5}>Active run <Code style={{ fontVariantNumeric: "tabular-nums" }}>{state.activeRun.id}</Code></Title>
+            <Badge size="xs" variant="light">{word(state.activeRun.status)}</Badge>
           </Group>
           {state.activeRun.endpoint_url && <Anchor size="sm" href={state.activeRun.endpoint_url} target="_blank" rel="noreferrer">{state.activeRun.endpoint_url}</Anchor>}
           <Table.ScrollContainer minWidth={600}>
-  <Table>
-              <Table.Thead><Table.Tr><Table.Th>Stage</Table.Th><Table.Th>Status</Table.Th><Table.Th>Time (ms)</Table.Th><Table.Th>Message</Table.Th></Table.Tr></Table.Thead>
+            <Table>
+              <Table.Thead><Table.Tr><Table.Th>Stage</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Time (ms)</Table.Th><Table.Th>Message</Table.Th></Table.Tr></Table.Thead>
               <Table.Tbody>
-                {state.activeRun.stages.map((s, idx) => <Table.Tr key={idx}><Table.Td>{s.stage}</Table.Td><Table.Td>{s.status}</Table.Td><Table.Td>{s.duration_ms}</Table.Td><Table.Td>{s.message}</Table.Td></Table.Tr>)}
+                {state.activeRun.stages.map((s, idx) => <Table.Tr key={idx}><Table.Td>{s.stage}</Table.Td><Table.Td><Badge size="xs" variant="light">{s.status}</Badge></Table.Td><Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>{s.duration_ms}</Table.Td><Table.Td>{s.message}</Table.Td></Table.Tr>)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
@@ -106,8 +106,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       <Modal opened={Boolean(again)} onClose={() => setAgain(null)} title="Roll back">
         {again && (
           <Stack>
-            <Text size="sm">Deploy {again.service_name} to {again.environment} again with image {again.image_digest.slice(0, 19)}? The running version is replaced.</Text>
-            <Group justify="end"><Button variant="default" onClick={() => setAgain(null)}>Cancel</Button><Button color="red" onClick={() => void redeploy(again)}>Roll back</Button></Group>
+            <Text size="sm">Deploy {again.service_name} to {again.environment} again with image <Code style={{ fontVariantNumeric: "tabular-nums" }}>{again.image_digest.slice(0, 19)}</Code>? The running version is replaced.</Text>
+            <Group justify="flex-end" wrap="wrap" gap="xs"><Button variant="default" onClick={() => setAgain(null)}>Cancel</Button><Button color="red" onClick={() => void redeploy(again)}>Roll back</Button></Group>
           </Stack>
         )}
       </Modal>
@@ -115,11 +115,11 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       {state.runs.length > 0 && (
         <Paper withBorder p="md">
           <Title order={5} mb="xs">Recent runs ({state.runs.length})</Title>
-          <Table.ScrollContainer minWidth={600}>
-  <Table>
-              <Table.Thead><Table.Tr><Table.Th>Service</Table.Th><Table.Th>Environment</Table.Th><Table.Th>Status</Table.Th><Table.Th>Run</Table.Th><Table.Th>Roll back</Table.Th></Table.Tr></Table.Thead>
+          <Table.ScrollContainer minWidth={640}>
+            <Table>
+              <Table.Thead><Table.Tr><Table.Th>Service</Table.Th><Table.Th>Environment</Table.Th><Table.Th>Status</Table.Th><Table.Th>Run</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
               <Table.Tbody>
-                {state.runs.map((run) => <Table.Tr key={run.id}><Table.Td>{run.service_name}</Table.Td><Table.Td>{run.environment}</Table.Td><Table.Td>{run.status}</Table.Td><Table.Td>{run.id}</Table.Td><Table.Td>{run.status === "READY" && <Button size="compact-xs" variant="default" disabled={state.isLoading} onClick={() => setAgain(run)}>Deploy this version again</Button>}</Table.Td></Table.Tr>)}
+                {state.runs.map((run) => <Table.Tr key={run.id}><Table.Td>{run.service_name}</Table.Td><Table.Td>{run.environment}</Table.Td><Table.Td><Badge size="xs" variant="light">{word(run.status)}</Badge></Table.Td><Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{run.id}</Code></Table.Td><Table.Td ta="right">{run.status === "READY" && <Button size="compact-xs" variant="default" disabled={state.isLoading} onClick={() => setAgain(run)}>Deploy this version again</Button>}</Table.Td></Table.Tr>)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>

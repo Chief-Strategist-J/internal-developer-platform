@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CONTROL PLANE HTTP ADAPTER (V.3 role 11, I-0
 
  1. Role:
     - REST-only client for GCP STS token exchange, IAMCredentials impersonation, OrgPolicy/ACM posture
-      verification, Git host PR commits, CI runner Terraform drift checks, and PAM JIT grant requests.
+    verification, Git host PR commits, CI runner Terraform drift checks, and PAM JIT grant requests.
  2. Invariants:
     - Fail-closed when disabled or unconfigured; blocks cross-host redirects (I-146); 4 MiB response cap (I-147).
     - Zero inline comments below this header; <= 30 lines per function; <= 5 parameters.
@@ -44,52 +44,53 @@ const (
 )
 
 type ControlPlaneHTTPConfig struct {
-	STSBaseURL             string
-	IAMCredentialsURL      string
-	OrgPolicyBaseURL       string
-	AccessContextBaseURL   string
-	ResourceManagerBaseURL string
-	CloudBillingBaseURL    string
-	PAMBaseURL             string
-	AssetInventoryBaseURL  string
-	IAMDenyBaseURL         string
-	ComputeBaseURL         string
-	LoggingBaseURL         string
-	IAMBaseURL             string
-	MetadataServerBaseURL  string
-	GCSBaseURL             string
-	KMSBaseURL             string
-	GKEBaseURL             string
-	CloudDNSBaseURL        string
-	IAPBaseURL             string
-	GitHostBaseURL         string
-	CIRunnerBaseURL        string
-	GitProvider            string
-	GitHubOwner            string
-	GitHubRepo             string
+	STSBaseURL              string
+	IAMCredentialsURL       string
+	OrgPolicyBaseURL        string
+	AccessContextBaseURL    string
+	ResourceManagerBaseURL  string
+	CloudBillingBaseURL     string
+	PAMBaseURL              string
+	AssetInventoryBaseURL   string
+	IAMDenyBaseURL          string
+	ComputeBaseURL          string
+	LoggingBaseURL          string
+	IAMBaseURL              string
+	MetadataServerBaseURL   string
+	GCSBaseURL              string
+	KMSBaseURL              string
+	GKEBaseURL              string
+	CloudDNSBaseURL         string
+	IAPBaseURL              string
+	GitHostBaseURL          string
+	CIRunnerBaseURL         string
+	GitProvider             string
+	GitHubOwner             string
+	GitHubRepo              string
 	GitHubBaseBranch        string
 	GitHubAppID             string
 	GitHubAppInstallationID string
 	GitHubAppPrivateKeyPEM  string
 	GitLabProjectID         string
-	CloudBuildProjectID    string
-	WIFAudience            string
-	RuntimeOIDCToken       string
-	GitHostToken           string
-	TFStateBucket          string
-	TFStateKMSKey          string
-	CloudDNSZone           string
-	CloudDNSProjectID      string
-	IAPBackendService      string
-	ServiceAccounts        map[string]string
-	BootstrapProfiles      map[string][]contracts.BootstrapSAProfile
-	TokenLifetimeSeconds   int64
-	FailMode               string
-	BearerToken            string
-	Endpoints              map[string]string
-	Timeout                time.Duration
-	K8sClient              *kubernetes.KubernetesClient
-	ArgoClient             *argocd.ArgoCDClient
+	CloudBuildProjectID     string
+	WIFAudience             string
+	RuntimeOIDCToken        string
+	GitHostToken            string
+	TFStateBucket           string
+	TFStateKMSKey           string
+	CloudDNSZone            string
+	CloudDNSProjectID       string
+	IAPBackendService       string
+	EdgeSettings            func(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error)
+	ServiceAccounts         map[string]string
+	BootstrapProfiles       map[string][]contracts.BootstrapSAProfile
+	TokenLifetimeSeconds    int64
+	FailMode                string
+	BearerToken             string
+	Endpoints               map[string]string
+	Timeout                 time.Duration
+	K8sClient               *kubernetes.KubernetesClient
+	ArgoClient              *argocd.ArgoCDClient
 }
 
 func resolveConfiguredEndpoint(endpoints map[string]string, key string, args ...any) (string, error) {
@@ -860,13 +861,13 @@ type cloudBuildBuild struct {
 }
 
 type cloudBuildOpResp struct {
-	Name     string `json:"name"`
-	ID       string `json:"id"`
-	Status   string `json:"status"`
-	ExitCode int    `json:"exitCode"`
+	Name     string   `json:"name"`
+	ID       string   `json:"id"`
+	Status   string   `json:"status"`
+	ExitCode int      `json:"exitCode"`
 	Findings []string `json:"findings"`
-	PlanHash string `json:"planHash,omitempty"`
-	PlanJSON string `json:"planJson,omitempty"`
+	PlanHash string   `json:"planHash,omitempty"`
+	PlanJSON string   `json:"planJson,omitempty"`
 	Metadata struct {
 		Build cloudBuildBuild `json:"build"`
 	} `json:"metadata"`

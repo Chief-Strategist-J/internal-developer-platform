@@ -254,8 +254,9 @@ func problem(err error) *sharedErrors.ApplicationError {
 
 func specialProblem(err error) *sharedErrors.ApplicationError {
 	switch {
-	case stderrors.Is(err, contracts.ErrCredentialRejected),
-		stderrors.Is(err, contracts.ErrProviderUnavailable),
+	case stderrors.Is(err, contracts.ErrCredentialRejected):
+		return sharedErrors.NewDownstreamUnavailableError("the provider rejected the access token; reconnect with a valid token")
+	case stderrors.Is(err, contracts.ErrProviderUnavailable),
 		stderrors.Is(err, contracts.ErrOutcomeUnknown),
 		stderrors.Is(err, contracts.ErrKillSwitch),
 		stderrors.Is(err, contracts.ErrResponseTooLarge):

@@ -61,13 +61,13 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
 
   return (
     <Popover width={360} position="bottom-end" shadow="md" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
-      <Popover.Target><Button variant="default" size="compact-sm" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</Button></Popover.Target>
+      <Popover.Target><Button variant="default" size="xs" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</Button></Popover.Target>
       <Popover.Dropdown>
         {!token ? <Text size="xs" c="dimmed">Sign in first.</Text> : (
           <form onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Stack gap="xs">
-              <PasswordInput size="xs" label="GitHub personal access token" description="Saved in Secrets as source-control/github." autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
-              <Button type="submit" size="compact-sm" loading={busy} disabled={!value.trim()}>Connect</Button>
+              <PasswordInput size="xs" w="100%" label="GitHub personal access token" description="Saved in Secrets as source-control/github." autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
+              <Button type="submit" size="xs" fullWidth loading={busy} disabled={!value.trim()}>Connect</Button>
               {status.text && <Text size="xs" c={status.bad ? "red" : "dimmed"} role="status">{status.text}</Text>}
             </Stack>
           </form>

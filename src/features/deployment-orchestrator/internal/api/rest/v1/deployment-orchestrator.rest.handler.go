@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"context"
+	"internal-developer-platform/src/shared/snapshot"
 	"net/http"
 	"strings"
 
@@ -118,6 +119,7 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 
 func (h *DeploymentOrchestratorHandler) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.workloads.handler", func(ctx context.Context) error {
+		ctx = snapshot.FromRefresh(ctx, r.URL.Query().Get("refresh"))
 		inventory, err := h.svc.ListWorkloads(ctx, ownTenant(r, ""))
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)

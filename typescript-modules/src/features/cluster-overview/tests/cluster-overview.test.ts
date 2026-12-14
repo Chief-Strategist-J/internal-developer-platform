@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { toSnapshot } from "../../../shared/cluster-inventory";
 import { kindFor, optionsFor } from "../../../shared/ref-options";
 
-const wire = { cluster: "kind", truncated: false, workloads: [{ namespace: "dev", name: "api", image: "reg/api@sha256:22", desired: 2, ready: 2, managed: true, commit_sha: "abc" }] };
+const wire = { cluster: "kind", truncated: false, scanned_at: "2026-01-01T00:00:00Z", workloads: [{ namespace: "dev", name: "api", image: "reg/api@sha256:22", desired: 2, ready: 2, managed: true, commit_sha: "abc" }] };
 
 test("the inventory keeps recorded code details", () => {
   const [app] = toSnapshot(wire).apps;

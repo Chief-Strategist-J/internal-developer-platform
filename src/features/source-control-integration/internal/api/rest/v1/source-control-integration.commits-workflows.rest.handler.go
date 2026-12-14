@@ -77,7 +77,7 @@ func paginateLocalSlice[T any](items []T, pageReq middleware.PageRequest, limit 
 }
 
 func trimUpstreamPage[T any](items []T, pageReq middleware.PageRequest, pageNum, limit int) ([]T, *types.PageMeta) {
-	hasMore := len(items) > limit
+	hasMore := len(items) >= limit
 	if hasMore {
 		items = items[:limit]
 	}
@@ -164,7 +164,7 @@ func (h *SourceControlHandler) HandleListCommitWorkflowRuns(w http.ResponseWrite
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		runs, err := h.svc.ListCommitWorkflowRuns(req.Context(), contracts.CommitRefQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), SHA: req.PathValue("sha"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), SHA: req.PathValue("sha"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
@@ -190,7 +190,7 @@ func (h *SourceControlHandler) HandleListCommitPullRequests(w http.ResponseWrite
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		prs, err := h.svc.ListCommitPullRequests(req.Context(), contracts.CommitRefQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), SHA: req.PathValue("sha"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), SHA: req.PathValue("sha"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
@@ -216,7 +216,7 @@ func (h *SourceControlHandler) HandleListWorkflows(w http.ResponseWriter, r *htt
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		wfs, err := h.svc.ListWorkflows(req.Context(), contracts.WorkflowListQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
@@ -245,7 +245,7 @@ func (h *SourceControlHandler) HandleListWorkflowRuns(w http.ResponseWriter, r *
 		runs, err := h.svc.ListWorkflowRuns(req.Context(), contracts.WorkflowRunListQuery{
 			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), WorkflowID: qv.Get("workflowId"),
 			Branch: qv.Get("branch"), Status: qv.Get("status"), Event: qv.Get("event"), HeadSHA: qv.Get("sha"),
-			Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
@@ -291,7 +291,7 @@ func (h *SourceControlHandler) HandleListWorkflowRunJobs(w http.ResponseWriter, 
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		jobs, err := h.svc.ListWorkflowRunJobs(req.Context(), contracts.WorkflowRunQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), RunID: req.PathValue("runId"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), RunID: req.PathValue("runId"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
@@ -337,7 +337,7 @@ func (h *SourceControlHandler) HandleListWorkflowRunArtifacts(w http.ResponseWri
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		artifacts, err := h.svc.ListWorkflowRunArtifacts(req.Context(), contracts.WorkflowRunQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), RunID: req.PathValue("runId"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), RunID: req.PathValue("runId"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err

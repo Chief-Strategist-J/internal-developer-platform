@@ -19,11 +19,11 @@ export function StatusTimeline({ headline, items, header }: { headline: string; 
   const done = items.filter((i) => i.state === "done").length;
   const next = items.find((i) => i.state === "failed") ?? items.find((i) => i.state === "now") ?? items.find((i) => i.state === "todo");
   return (
-    <Stack>
+    <Stack gap="sm">
       {header}
       <Paper>
         <Stack gap="xs">
-          <Group justify="space-between">
+          <Group justify="space-between" wrap="wrap">
             <Title order={3}>{headline}</Title>
             <Text size="sm" c="dimmed">{done} of {items.length} done</Text>
           </Group>
@@ -44,7 +44,7 @@ export function StatusTimeline({ headline, items, header }: { headline: string; 
               <Timeline.Item
                 key={item.title}
                 bullet={<ThemeIcon size={24} radius="xl" color={color} variant={item.state === "todo" ? "light" : "filled"}><Icon size={13} /></ThemeIcon>}
-                title={<Group gap="xs"><Text size="sm" fw={600}>{item.title}</Text><Badge size="xs" variant="light" color={color}>{label}</Badge></Group>}
+                title={<Group gap="xs" wrap="wrap"><Text size="sm" fw={600}>{item.title}</Text><Badge size="xs" variant="light" color={color}>{label}</Badge></Group>}
               >
                 <Text size="xs" c="dimmed" mt={2}>{item.detail}</Text>
                 {item.actions && item.actions.length > 0 && (

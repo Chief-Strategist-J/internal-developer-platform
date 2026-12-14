@@ -51,6 +51,7 @@ export function RefInput({ label, value, onChange, ...rest }: RefInputProps) {
   useEffect(() => { if (only && value === "") emit(only); }, [only, value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Autocomplete
+      size="xs"
       {...rest} label={label} value={value} data={options} onChange={emit} maxDropdownHeight={260}
       filter={({ options: all, search }) => {
         const items = all as { value: string; label: string }[];

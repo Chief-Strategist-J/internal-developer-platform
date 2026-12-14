@@ -14,6 +14,7 @@ package deploymentorchestrator
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
 	"time"
@@ -222,7 +223,8 @@ func resolveInventory(deps ModuleDeps) ports.WorkloadInventoryPort {
 		return nil
 	}
 	cfg := deps.Config.Kubernetes
-	return adapters.NewKubernetesInventoryAdapter(resolveKubeClient(deps), time.Duration(cfg.InventoryTimeoutSeconds)*time.Second, cfg.InventoryMaxItems)
+	live := adapters.NewKubernetesInventoryAdapter(resolveKubeClient(deps), time.Duration(cfg.InventoryTimeoutSeconds)*time.Second, cfg.InventoryMaxItems)
+	return adapters.NewCachedInventoryAdapter(live, db.NewSnapshotStore(deps.DB), time.Duration(deps.Config.Snapshot.MaxAgeSeconds)*time.Second)
 }
 
 func resolveRolloutExecutor(deps ModuleDeps) ports.RolloutExecutorPort {

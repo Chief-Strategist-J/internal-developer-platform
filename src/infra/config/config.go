@@ -48,6 +48,10 @@ const (
 	defaultMaxTokenTTLSeconds = 28800
 )
 
+type SnapshotConfig struct {
+	MaxAgeSeconds int `yaml:"max_age_seconds"`
+}
+
 type KubernetesConfig struct {
 	Endpoint                string `yaml:"endpoint"`
 	KubeconfigPath          string `yaml:"kubeconfig_path"`
@@ -628,6 +632,7 @@ type AppConfig struct {
 	Redis                    RedisConfig                    `yaml:"redis"`
 	Auth                     AuthConfig                     `yaml:"auth"`
 	Kubernetes               KubernetesConfig               `yaml:"kubernetes"`
+	Snapshot                 SnapshotConfig                 `yaml:"snapshot"`
 	ArgoCD                   ArgoCDConfig                   `yaml:"argocd"`
 	GitRevert                GitRevertConfig                `yaml:"git_revert"`
 	Rollback                 RollbackConfig                 `yaml:"rollback"`

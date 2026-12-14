@@ -80,7 +80,8 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 		return nil, err
 	}
 	provisioner := buildProvisioner(deps)
-	cp := buildControlPlane(deps)
+	edgeStore := buildEdgeStore(deps)
+	cp := buildControlPlane(deps, edgeStore)
 	wireTokenProvider(provisioner, cp)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
@@ -91,6 +92,7 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	if deps.AttestationBridge != nil {
 		regSvc.SetAttestationPort(deps.AttestationBridge)
 	}
+	regSvc.SetEdgeSettingsStore(edgeStore)
 	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
 }
 
@@ -206,7 +208,14 @@ func hasEmptyString(vals ...string) bool {
 	return false
 }
 
-func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
+func buildEdgeStore(deps ModuleDeps) ports.EdgeSettingsStore {
+	if deps.DB == nil {
+		return nil
+	}
+	return adapters.NewPostgresEdgeSettingsStore(deps.DB)
+}
+
+func buildControlPlane(deps ModuleDeps, edge ports.EdgeSettingsStore) ports.ControlPlanePort {
 	if deps.ControlPlane != nil {
 		return deps.ControlPlane
 	}
@@ -215,6 +224,9 @@ func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
 		cfg = mapControlPlaneConfig(deps.Config)
 	}
 	cfg.K8sClient, cfg.ArgoClient = resolveInfraClients(deps)
+	if edge != nil {
+		cfg.EdgeSettings = edge.LoadEdgeSettings
+	}
 	return adapters.NewControlPlaneHTTPAdapter(cfg)
 }
 

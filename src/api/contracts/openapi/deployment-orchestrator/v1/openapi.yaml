@@ -67,6 +67,12 @@ paths:
     get:
       summary: List cluster workloads visible to the tenant
       operationId: listDeploymentWorkloads
+      parameters:
+      - name: refresh
+        in: query
+        required: false
+        description: Set to hard to skip the saved copy and read the source now.
+        schema: { type: string, enum: [hard] }
       description: Read-only list of cluster deployments with the code details recorded at deploy time.
       responses:
         "200":
