@@ -1,0 +1,243 @@
+openapi: 3.1.0
+info:
+  title: Centralized Observability API
+  version: 1.0.0
+  description: Tenant-scoped, read-only access to logs (Loki) and traces (Tempo). The tenant comes from the token.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/observability/logs:
+    get:
+      operationId: searchLogs
+      summary: Search the caller's tenant logs, newest first
+      description: Unknown or repeated parameters are rejected. The default window is the hour before `to`.
+      parameters:
+        - {name: service, in: query, schema: {type: string, maxLength: 128}}
+        - {name: level, in: query, schema: {type: string, enum: [DEBUG, INFO, WARN, ERROR, FATAL, UNKNOWN]}}
+        - {name: traceId, in: query, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: q, in: query, description: Literal substring, schema: {type: string, maxLength: 256}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success: {type: boolean}
+                  statusCode: {type: integer}
+                  data: {type: array, items: {$ref: '#/components/schemas/LogRecord'}}
+                  meta: {type: object}
+        '400': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/observability/traces/{traceId}:
+    get:
+      operationId: getTrace
+      summary: One trace with its critical-path bottlenecks
+      description: Only spans of the caller's tenant are returned; a trace with none answers 404.
+      parameters:
+        - {name: traceId, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success: {type: boolean}
+                  statusCode: {type: integer}
+                  data: {$ref: '#/components/schemas/Trace'}
+                  meta: {type: object}
+        '400': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Problem details, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  schemas:
+    ProblemDetails:
+      type: object
+      description: "RFC 9457 problem details returned for every error. Never carries causes, SQL, paths or secrets."
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+          description: "URI identifying the problem type."
+          example: https://idp.internal/problems/cursor-invalid
+        title:
+          type: string
+          description: "Short human-readable summary. Untrusted text, never render as markup."
+          x-untrusted-content: true
+        status:
+          type: integer
+          description: "HTTP status code."
+          example: 400
+        detail:
+          type: string
+          description: "Explanation specific to this occurrence."
+        instance:
+          type: string
+          description: "Request path of this occurrence."
+        code:
+          type: string
+          description: "Stable machine-readable error code, for example VALIDATION_FAILED, CURSOR_INVALID, FORBIDDEN, TENANT_MISMATCH, RATE_LIMITED, INTERNAL_ERROR, DEPENDENCY_UNAVAILABLE, DEADLINE_EXCEEDED."
+          example: CURSOR_INVALID
+        retryable:
+          type: boolean
+          description: "True when repeating the identical request may succeed (503, 504, 429)."
+        traceId:
+          type: string
+          description: "Trace id, equal to the X-Trace-Id header."
+        requestId:
+          type: string
+          description: "Request id, equal to the X-Request-Id header."
+        correlationId:
+          type: string
+          description: "Caller supplied correlation id, when present."
+        retryAfter:
+          type: integer
+          description: "Seconds to wait before retrying, equal to Retry-After."
+        timestamp:
+          type: string
+          description: "Time the problem was produced, RFC 3339."
+        existing:
+          type: object
+          description: "Existing resource reference on conflicts. Not used by this operation."
+          additionalProperties: true
+        truncated:
+          type: boolean
+          description: "True when errors was cut at the configured maximum."
+        errors:
+          type: array
+          description: "Per-parameter violations."
+          items:
+            type: object
+            description: "One violation."
+            properties:
+              field:
+                type: string
+                description: "Name of the offending field."
+              pointer:
+                type: string
+                description: "JSON pointer of the offending input, for query parameters /query/<name>."
+                example: /query/limit
+              detail:
+                type: string
+                description: "What is wrong with the input."
+              issue:
+                type: string
+                description: "Short issue code."
+              rule:
+                type: string
+                description: "Contract rule id that was broken, for example AP-06."
+    ResponseMeta:
+      type: object
+      description: "Metadata of a success envelope."
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+          description: "Trace id, equal to the X-Trace-Id header."
+        requestId:
+          type: string
+          description: "Request id, equal to the X-Request-Id header."
+        correlationId:
+          type: string
+          description: "Caller supplied correlation id, when present."
+        causationId:
+          type: string
+          description: "Id of the request or event that caused this one, when present."
+        timestamp:
+          type: string
+          format: date-time
+          description: "Time the response was produced."
+        executionTimeMs:
+          type: integer
+          description: "Server processing time in milliseconds."
+        apiVersion:
+          type: string
+          description: "API version that served the request."
+          example: v1
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          description: "Suggested follow-up links. Not used by this operation."
+          items:
+            type: string
+    PageMeta:
+      type: object
+      description: "Keyset paging state. There is no total count."
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+          description: "Cursor for the next page. Present only when hasMore is true; send it unchanged in the cursor parameter."
+        hasMore:
+          type: boolean
+          description: "True when more events follow the last one on this page."
+    LogRecord:
+      type: object
+      required: [timestamp, service, level, line]
+      properties:
+        timestamp: {type: string, format: date-time}
+        service: {type: string}
+        level: {type: string}
+        traceId: {type: string}
+        spanId: {type: string}
+        line: {type: string, x-untrusted-content: true}
+    Trace:
+      type: object
+      required: [traceId, spans, bottlenecks]
+      properties:
+        traceId: {type: string}
+        spans:
+          type: array
+          items:
+            type: object
+            required: [spanId, service, name, startTime, durationNanos, failed]
+            properties:
+              spanId: {type: string}
+              parentSpanId: {type: string}
+              service: {type: string}
+              name: {type: string, x-untrusted-content: true}
+              startTime: {type: string, format: date-time}
+              durationNanos: {type: string}
+              failed: {type: boolean}
+              attributes: {type: object, additionalProperties: {type: string}, x-untrusted-content: true}
+        bottlenecks:
+          type: array
+          items:
+            type: object
+            required: [spanId, service, name, category, selfTimeNanos]
+            properties:
+              spanId: {type: string}
+              service: {type: string}
+              name: {type: string, x-untrusted-content: true}
+              category: {type: string, enum: [database, lock, service]}
+              selfTimeNanos: {type: string}

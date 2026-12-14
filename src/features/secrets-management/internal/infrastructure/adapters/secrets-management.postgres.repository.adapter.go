@@ -22,7 +22,7 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -43,15 +43,18 @@ func NewPostgresAdapter(pool *sql.DB) *PostgresAdapter { return &PostgresAdapter
 
 func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.FeatureTxScope, fn func(context.Context) error) error {
 	scope.Schema = schemaName
-	return observability.WithSpan(ctx, name, func(ctx context.Context) error {
+	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 		if err != nil {
-			return fmt.Errorf("begin secrets unit of work: %w", err)
+			return originate(fmt.Errorf("begin secrets unit of work: %w", err))
 		}
 		if err = fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
-			return errors.Join(err, tx.Rollback())
+			if rollbackErr := tx.Rollback(); rollbackErr != nil {
+				err = errors.Join(err, rollbackErr)
+			}
+			return originate(err)
 		}
-		return tx.Commit()
+		return originate(tx.Commit())
 	})
 }
 
@@ -76,7 +79,7 @@ func txFrom(ctx context.Context) (*sql.Tx, error) {
 
 func mapError(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
-		return contracts.ErrNotFound
+		return fmt.Errorf("%w: %w", contracts.ErrNotFound, err)
 	}
 	var pqErr *pq.Error
 	if !errors.As(err, &pqErr) {
@@ -84,11 +87,15 @@ func mapError(err error) error {
 	}
 	switch string(pqErr.Code) {
 	case uniqueCode:
-		return contracts.ErrDuplicate
+		return fmt.Errorf("%w: %w", contracts.ErrDuplicate, err)
 	case guardCode:
-		return contracts.ErrRevoked
+		return fmt.Errorf("%w: %w", contracts.ErrRevoked, err)
 	}
 	return err
+}
+
+func originate(err error) error {
+	return instrument.Originate(contracts.ErrorType(err), err)
 }
 
 func exec(ctx context.Context, name, query string, args ...any) error {
@@ -96,9 +103,9 @@ func exec(ctx context.Context, name, query string, args ...any) error {
 	if err != nil {
 		return err
 	}
-	return observability.WithSpan(ctx, name, func(ctx context.Context) error {
+	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		_, execErr := tx.ExecContext(ctx, query, args...)
-		return mapError(execErr)
+		return originate(mapError(execErr))
 	})
 }
 
@@ -112,20 +119,20 @@ func selectRows[T any](ctx context.Context, name, query string, scan func(scanne
 		return nil, err
 	}
 	var out []T
-	err = observability.WithSpan(ctx, name, func(ctx context.Context) error {
+	err = instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		rows, qErr := tx.QueryContext(ctx, query, args...)
 		if qErr != nil {
-			return mapError(qErr)
+			return originate(mapError(qErr))
 		}
 		defer rows.Close()
 		for rows.Next() {
 			item, scanErr := scan(rows)
 			if scanErr != nil {
-				return scanErr
+				return originate(scanErr)
 			}
 			out = append(out, item)
 		}
-		return rows.Err()
+		return originate(rows.Err())
 	})
 	return out, err
 }
@@ -147,7 +154,7 @@ func scanKey(row scanner) (k contracts.TenantKey, err error) {
 }
 
 func scanSecret(row scanner) (s contracts.Secret, err error) {
-	err = row.Scan(&s.ID, &s.TenantID, &s.Path, &s.Type, &s.State, &s.CurrentVersion, &s.CreatedAt, &s.UpdatedAt, &s.RevokedAt)
+	err = row.Scan(&s.ID, &s.PublicID, &s.TenantID, &s.Path, &s.Type, &s.State, &s.CurrentVersion, &s.CreatedAt, &s.UpdatedAt, &s.RevokedAt)
 	return s, err
 }
 
@@ -183,11 +190,15 @@ func (a *PostgresAdapter) ActiveTenantKey(ctx context.Context, tenantID string) 
 }
 
 func (a *PostgresAdapter) InsertSecret(ctx context.Context, s contracts.Secret) error {
-	return exec(ctx, "db.insert secrets", queries.FlowInsertSecret, s.ID, s.TenantID, s.Path, s.Type, s.State, s.CurrentVersion, s.CreatedAt, s.UpdatedAt)
+	return exec(ctx, "db.insert secrets", queries.FlowInsertSecret, s.ID, s.PublicID, s.TenantID, s.Path, s.Type, s.State, s.CurrentVersion, s.CreatedAt, s.UpdatedAt)
 }
 
 func (a *PostgresAdapter) GetSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error) {
 	return first(selectRows(ctx, "db.select secrets", queries.FlowSelectSecret, scanSecret, tenantID, path))
+}
+
+func (a *PostgresAdapter) SecretByPublicID(ctx context.Context, tenantID, publicID string) (contracts.Secret, error) {
+	return first(selectRows(ctx, "db.select secrets", queries.FlowSelectSecretByPublicID, scanSecret, tenantID, publicID))
 }
 
 func (a *PostgresAdapter) LockSecret(ctx context.Context, tenantID, path string) (contracts.Secret, error) {

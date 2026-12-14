@@ -41,6 +41,7 @@ type ModuleDeps struct {
 	Config                *config.AppConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Publisher             EventPublisher
 }
 
 type AutomatedRollbackModule struct {
@@ -59,6 +60,7 @@ func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 		Policy: policyFromConfig(deps.Config),
 	}
 	applySettingsDeps(&sdeps, deps.Config)
+	sdeps.Publisher = deps.Publisher
 	svc := service.NewAutomatedRollbackService(sdeps)
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)

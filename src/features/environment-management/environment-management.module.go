@@ -22,11 +22,13 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/clients/argocd"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -50,6 +52,7 @@ type ModuleDeps struct {
 	ArgoClient             *argocd.ArgoCDClient
 	RBACMiddleware         *middleware.RBACMiddleware
 	IdempotencyMiddleware  *middleware.IdempotencyMiddleware
+	Broker                 *messaging.Publisher
 }
 
 type EnvironmentManagementModule struct {
@@ -102,7 +105,7 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetInfraClients(k8s, argo)
 	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
-		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc},
+		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc),
 	}
 }
 
@@ -320,4 +323,14 @@ type environmentBridgeProvider struct {
 func (p *environmentBridgeProvider) CountTenantProjects(ctx context.Context, tenantID string) (int, error) {
 	projects, err := p.svc.ListProjects(ctx, tenantID)
 	return len(projects), err
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "environment-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

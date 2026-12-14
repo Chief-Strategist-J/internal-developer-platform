@@ -61,14 +61,14 @@ do_curl() {
 }
 
 echo "=== 0. Seed Tenant Billing Account & Fetch Admin JWT ==="
-if command -v kubectl >/dev/null 2>&1 && kubectl get pod postgres-0 -n dev >/dev/null 2>&1; then
-  kubectl exec -n dev postgres-0 -- psql -U postgres -d idp_db -c \
-    "SET app.statement_scope='platform'; INSERT INTO cost_allocation.tenant_billing_accounts (tenant_id, id, billing_account_id, currency, status) VALUES ('${TENANT_ID}', 'ba-${RUN_ID}', 'billing-acct-${RUN_ID}', 'USD', 'ACTIVE') ON CONFLICT (tenant_id) DO UPDATE SET billing_account_id=EXCLUDED.billing_account_id, status='ACTIVE';" >/dev/null
-  pass "Seeded cost_allocation.tenant_billing_accounts in dev/postgres-0"
-elif [[ -n "${DATABASE_URL:-}" ]] && command -v psql >/dev/null 2>&1; then
+if [[ -n "${DATABASE_URL:-}" ]] && command -v psql >/dev/null 2>&1; then
   psql "${DATABASE_URL}" -c \
     "SET app.statement_scope='platform'; INSERT INTO cost_allocation.tenant_billing_accounts (tenant_id, id, billing_account_id, currency, status) VALUES ('${TENANT_ID}', 'ba-${RUN_ID}', 'billing-acct-${RUN_ID}', 'USD', 'ACTIVE') ON CONFLICT (tenant_id) DO UPDATE SET billing_account_id=EXCLUDED.billing_account_id, status='ACTIVE';" >/dev/null
   pass "Seeded cost_allocation.tenant_billing_accounts via DATABASE_URL"
+elif command -v kubectl >/dev/null 2>&1 && kubectl get pod postgres-0 -n dev >/dev/null 2>&1; then
+  kubectl exec -n dev postgres-0 -- psql -U postgres -d idp_db -c \
+    "SET app.statement_scope='platform'; INSERT INTO cost_allocation.tenant_billing_accounts (tenant_id, id, billing_account_id, currency, status) VALUES ('${TENANT_ID}', 'ba-${RUN_ID}', 'billing-acct-${RUN_ID}', 'USD', 'ACTIVE') ON CONFLICT (tenant_id) DO UPDATE SET billing_account_id=EXCLUDED.billing_account_id, status='ACTIVE';" >/dev/null
+  pass "Seeded cost_allocation.tenant_billing_accounts in dev/postgres-0"
 else
   echo "[WARN] postgres-0 / DATABASE_URL not reachable; ensure ${TENANT_ID} exists in cost_allocation.tenant_billing_accounts"
 fi
@@ -80,6 +80,13 @@ TOKEN_RESP="$(curl -sS --noproxy "*" -X POST "${API_BASE}/api/v1/auth/token" \
 TOKEN="$(echo "${TOKEN_RESP}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('accessToken') or d.get('data',{}).get('accessToken',''))")"
 [[ -n "${TOKEN}" ]] || fail "Failed to issue JWT: ${TOKEN_RESP}"
 pass "Issued JWT for ${TENANT_ID}"
+
+token_for() {
+  curl -sS --noproxy "*" -X POST "${API_BASE}/api/v1/auth/token" -H "Content-Type: application/json" \
+    -H "X-Bootstrap-Secret: ${BOOTSTRAP_SECRET}" \
+    -d "{\"subjectId\":\"$1\",\"tenantId\":\"${TENANT_ID}\",\"roles\":[\"PlatformAdmin\",\"Admin\"],\"ttlSeconds\":900}" |
+    python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('accessToken') or d.get('data',{}).get('accessToken',''))"
+}
 
 echo "=== 1. Health & Legacy Project Onboarding ==="
 do_curl GET "/healthz" ""
@@ -254,7 +261,7 @@ assert_status "200" "${CURL_CODE}" "GET /v1/flows" "${CURL_BODY}"
 do_curl GET "/v1/flows/${FLOW_ID}" ""
 assert_status "200" "${CURL_CODE}" "GET /v1/flows/{id}" "${CURL_BODY}"
 
-do_curl POST "/v1/flows/${FLOW_ID}:approve" "idem-flow-app-${RUN_ID}" "{\"approver\":\"sec-approver@example.com\"}"
+TOKEN="$(token_for sec-approver@example.com)" do_curl POST "/v1/flows/${FLOW_ID}:approve" "idem-flow-app-${RUN_ID}" "{\"approver\":\"sec-approver@example.com\"}"
 [[ "${CURL_CODE}" == "200" || "${CURL_CODE}" == "404" || "${CURL_CODE}" == "503" ]] || fail "POST /v1/flows/{id}:approve HTTP ${CURL_CODE}: ${CURL_BODY}"
 pass "POST /v1/flows/{id}:approve executed (HTTP ${CURL_CODE})"
 
@@ -268,7 +275,7 @@ if [[ "${CURL_CODE}" == "422" ]]; then
   pass "POST /v1/environments/{target}/promotions fail-closed unattested digest via bridge (HTTP 422)"
   do_curl GET "/v1/promotions/nonexistent-promo-${RUN_ID}" ""
   assert_status "404" "${CURL_CODE}" "GET /v1/promotions/{id} missing (404)" "${CURL_BODY}"
-  do_curl POST "/v1/promotions/nonexistent-promo-${RUN_ID}:approve" "idem-promo-app-miss-${RUN_ID}" \
+  TOKEN="$(token_for sec-reviewer@example.com)" do_curl POST "/v1/promotions/nonexistent-promo-${RUN_ID}:approve" "idem-promo-app-miss-${RUN_ID}" \
     "{\"approver\":\"sec-reviewer@example.com\",\"approver_role\":\"PlatformAdmin\",\"plan_hash\":\"ph-curl-1\"}"
   [[ "${CURL_CODE}" == "404" || "${CURL_CODE}" == "422" ]] || fail "POST /v1/promotions/{id}:approve missing HTTP ${CURL_CODE}: ${CURL_BODY}"
   pass "POST /v1/promotions/{id}:approve route exercised (HTTP ${CURL_CODE})"
@@ -280,7 +287,7 @@ else
   PROMO_ID="$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['id'])")"
   do_curl GET "/v1/promotions/${PROMO_ID}" ""
   assert_status "200" "${CURL_CODE}" "GET /v1/promotions/{id}" "${CURL_BODY}"
-  do_curl POST "/v1/promotions/${PROMO_ID}:approve" "idem-promo-app-${RUN_ID}" \
+  TOKEN="$(token_for sec-reviewer@example.com)" do_curl POST "/v1/promotions/${PROMO_ID}:approve" "idem-promo-app-${RUN_ID}" \
     "{\"approver\":\"sec-reviewer@example.com\",\"approver_role\":\"PlatformAdmin\",\"plan_hash\":\"ph-curl-1\"}"
   [[ "${CURL_CODE}" == "200" || "${CURL_CODE}" == "422" || "${CURL_CODE}" == "503" ]] || fail "POST /v1/promotions/{id}:approve HTTP ${CURL_CODE}: ${CURL_BODY}"
   pass "POST /v1/promotions/{id}:approve executed (HTTP ${CURL_CODE})"
@@ -289,16 +296,16 @@ else
   pass "POST /v1/promotions/{id}:rollout executed (HTTP ${CURL_CODE})"
 fi
 
-do_curl POST "/v1/environments/${PRD_ENV_UID}/access-requests" "idem-acc-req-${RUN_ID}" \
+TOKEN="$(token_for oncall-dev@example.com)" do_curl POST "/v1/environments/${PRD_ENV_UID}/access-requests" "idem-acc-req-${RUN_ID}" \
   "{\"requester\":\"oncall-dev@example.com\",\"role\":\"roles/viewer\",\"justification\":\"INC-9001\",\"duration_seconds\":600,\"requires_approval\":true}"
 assert_status "201" "${CURL_CODE}" "POST /v1/environments/{env_uid}/access-requests (pending approval)" "${CURL_BODY}"
 GRANT_ID="$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['id'])")"
 
-do_curl POST "/v1/environments/${PRD_ENV_UID}/access/${GRANT_ID}:approve" "idem-acc-self-${RUN_ID}" \
+TOKEN="$(token_for oncall-dev@example.com)" do_curl POST "/v1/environments/${PRD_ENV_UID}/access/${GRANT_ID}:approve" "idem-acc-self-${RUN_ID}" \
   "{\"approver\":\"oncall-dev@example.com\"}"
 assert_status "422" "${CURL_CODE}" "POST /v1/environments/{env_uid}/access/{id}:approve (self-approval blocked)" "${CURL_BODY}"
 
-do_curl POST "/v1/environments/${PRD_ENV_UID}/access/${GRANT_ID}:approve" "idem-acc-peer-${RUN_ID}" \
+TOKEN="$(token_for sec-lead@example.com)" do_curl POST "/v1/environments/${PRD_ENV_UID}/access/${GRANT_ID}:approve" "idem-acc-peer-${RUN_ID}" \
   "{\"approver\":\"sec-lead@example.com\"}"
 [[ "${CURL_CODE}" == "200" || "${CURL_CODE}" == "422" || "${CURL_CODE}" == "502" || "${CURL_CODE}" == "503" ]] || fail "POST /v1/environments/{env_uid}/access/{id}:approve peer HTTP ${CURL_CODE}: ${CURL_BODY}"
 pass "POST /v1/environments/{env_uid}/access/{id}:approve (peer dual-control) executed (HTTP ${CURL_CODE})"

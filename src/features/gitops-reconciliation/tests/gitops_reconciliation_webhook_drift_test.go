@@ -87,7 +87,8 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	store := adapters.NewMemoryGitOpsRepositoryAdapter()
 	argoClient := NewMockFullArgoClient()
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
-	handler := restv1.NewGitOpsReconciliationHandler(svc)
+	secret := "webhook-test-secret"
+	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, secret)
 	router := restv1.NewGitOpsReconciliationRouter(handler, nil)
 
 	mux := http.NewServeMux()
@@ -104,6 +105,20 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	payloadBytes, _ := json.Marshal(webhookPayload)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
 	req.Header.Set("Content-Type", "application/json")
+	unsigned := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(unsigned, req)
+	if unsigned.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unsigned webhook, got %d: %s", unsigned.Code, unsigned.Body.String())
+	}
+	if rules.VerifyWebhookHMAC(payloadBytes, "sha256=00", "") {
+		t.Fatal("an empty secret must reject every signature")
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(payloadBytes)
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	w := httptest.NewRecorder()
 
 	middlewaretest.As(mux).ServeHTTP(w, req)

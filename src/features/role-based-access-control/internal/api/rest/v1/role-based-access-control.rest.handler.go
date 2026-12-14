@@ -258,7 +258,7 @@ func (h *RBACHandler) RequestJITAccess(w http.ResponseWriter, r *http.Request) {
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
 			return err
 		}
-		result, err := h.rbacSvc.RequestJITAccess(ctx, req)
+		result, err := h.grantAsApprover(ctx, req)
 		if err != nil {
 			h.emitFailure(w, r, err, start)
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
@@ -268,6 +268,14 @@ func (h *RBACHandler) RequestJITAccess(w http.ResponseWriter, r *http.Request) {
 		h.completeRequest(ctx, r.URL.Path, http.StatusCreated, nil)
 		return nil
 	})
+}
+
+func (h *RBACHandler) grantAsApprover(ctx context.Context, req rbacContracts.AccessGrantRequest) (*rbacContracts.AccessGrantRecord, error) {
+	sub := rbacContracts.SubjectFromAuthzContext(middleware.GetSubjectFromContext(ctx))
+	if sub == nil {
+		return nil, sharedErrors.NewUnauthorizedError("unauthenticated")
+	}
+	return h.rbacSvc.ApproveJITAccess(ctx, *sub, req)
 }
 
 func (h *RBACHandler) ListActiveGrants(w http.ResponseWriter, r *http.Request) {

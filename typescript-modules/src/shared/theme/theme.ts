@@ -4,6 +4,16 @@ const olive: MantineColorsTuple = ["#f4f9ea", "#e8f1d8", "#cfe3b0", "#b5d385", "
 const sand: MantineColorsTuple = ["#fbf7ef", "#f5eee4", "#ebe0cd", "#ddd0bd", "#cbbba3", "#b09d82", "#8a7a60", "#6b5e49", "#4d4334", "#302a20"];
 
 // Single source of design tokens for the portal: change colors, fonts and radius here.
+export const THEME_STATUS_COLOR = {
+  active: "olive",
+  info: "olive",
+  ok: "green",
+  warn: "orange",
+  pending: "yellow",
+  danger: "red",
+  neutral: "gray"
+} as const;
+
 export const theme = createTheme({
   primaryColor: "olive",
   primaryShade: { light: 7, dark: 5 },
@@ -22,11 +32,19 @@ export const theme = createTheme({
   autoContrast: true,
   components: {
     Paper: { defaultProps: { withBorder: true, p: "md" } },
+    Alert: { defaultProps: { radius: "md", p: "sm" } },
+    Fieldset: { defaultProps: { radius: "md", p: "sm" } },
     Button: { defaultProps: { size: "xs" } },
     TextInput: { defaultProps: { size: "xs" } },
+    PasswordInput: { defaultProps: { size: "xs" } },
+    Select: { defaultProps: { size: "xs" } },
     NativeSelect: { defaultProps: { size: "xs" } },
+    NumberInput: { defaultProps: { size: "xs" } },
+    Textarea: { defaultProps: { size: "xs" } },
+    JsonInput: { defaultProps: { size: "xs" } },
     Checkbox: { defaultProps: { size: "xs" } },
-    Table: { defaultProps: { verticalSpacing: "xs" } },
+    Switch: { defaultProps: { size: "xs" } },
+    Table: { defaultProps: { verticalSpacing: "xs", striped: true, highlightOnHover: true } },
     Badge: { styles: { root: { textTransform: "none" } } }
   }
 });

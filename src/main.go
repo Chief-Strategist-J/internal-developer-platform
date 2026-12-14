@@ -93,6 +93,13 @@ func executeAppCommand(ctx context.Context, command string, args []string, s *Ap
 		}
 		return chassis.ExitSuccess, true
 	}
+	if command == "local-git-worker" {
+		if err := app.RunLocalGitWorkers(ctx, s); err != nil {
+			fmt.Fprintf(os.Stderr, "local-git-worker failed: %v\n", err)
+			return chassis.ExitDependency, true
+		}
+		return chassis.ExitSuccess, true
+	}
 	fmt.Fprintf(os.Stderr, "unknown operational command: %s\n", command)
 	return chassis.ExitUsage, true
 }

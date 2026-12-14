@@ -1,6 +1,6 @@
 # Platform Audit Trail: Failure Modes & Recovery Catalog
 
-Catalog of failure modes, invariants (`P0-01`, `P0-02`), edge cases (`Case 01`, `Case 02`) and operator recovery procedures derived from [business-logic.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/platform-audit-trail/business-logic.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/platform-audit-trail/adr.md). Phase 0 is not yet implemented in code; the "System behaviour" column states the designed behaviour, and rows marked **Planned** depend on Phase 1 or later.
+Catalog of failure modes, invariants (`P0-01`, `P0-02`), edge cases (`Case 01`, `Case 02`) and operator recovery procedures derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/platform-audit-trail/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/platform-audit-trail/adr.md). Phase 0 is not yet implemented in code; the "System behaviour" column states the designed behaviour, and rows marked **Planned** depend on Phase 1 or later.
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|
@@ -44,4 +44,28 @@ Trigger: scanner error or unknown pattern class
 ├── Scanner errors ──> reject/quarantine event, never persist raw
 ├── Pattern matched ──> mask as [REDACTED_PII] + DLP alert, then hash
 └── Missed pattern found later ──> cannot edit ledger; shred the subject key, add pattern, raise incident
+
+EDGE CASE: LIST CURSOR NOT FOUND OR INVALID (FC-AT-11)
+Trigger: cursor tampered, from another tenant, filter or sort order, or its event no longer exists
+├── Bad MAC / malformed / other tenant / other filter / other sort key ──> 400 CURSOR_INVALID
+├── Valid MAC but event id absent for the tenant (memory and Postgres) ──> 400 CURSOR_INVALID, never an empty page
+└── Client restarts paging from the first page
+
+EDGE CASE: ROWS INSERTED WHILE PAGING (FC-AT-12)
+Trigger: relay appends events between two page requests
+├── Order and cursor are (occurred_at, id) with a UUIDv7 tiebreaker ──> no row returned twice
+├── Rows that existed when paging began ──> each returned exactly once
+└── Rows inserted before the cursor position during the walk ──> not returned in that walk (new data), visible on the next walk
+
+EDGE CASE: LIST QUERY ABUSE (FC-AT-13)
+Trigger: unknown parameter, repeated limit or cursor, limit 0, -1, abc or above api.page.max_limit
+├── Closed schema (AP-06) ──> 400 VALIDATION_FAILED, errors[].pointer /query/<name>
+└── Over-max limit ──> 400, never capped (API-EC-28)
+
+EDGE CASE: LIST DEPENDENCY AND UNEXPECTED FAILURES (FC-AT-14)
+Trigger: store unavailable, kill switch on, DB timeout, request deadline, or any other error
+├── Store unavailable / kill switch / DB timeout ──> 503 DEPENDENCY_UNAVAILABLE + Retry-After (fail closed, no partial page)
+├── Request deadline passed ──> 504 DEADLINE_EXCEEDED
+├── Unexpected error ──> 500 INTERNAL_ERROR with a fixed message; the cause is only in logs and traces
+└── Missing RBAC middleware at wiring time ──> route answers 503 (fail closed, AP98 test)
 ```

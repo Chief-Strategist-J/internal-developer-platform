@@ -11,6 +11,7 @@ data:
   ADMIN_PORT: "8081"
   METRICS_PORT: "9090"
   LOG_LEVEL: "info"
+  MESSAGING_URL: "nats://nats.dev.svc:4222"
   DATABASE_URL: "postgres://postgres:postgres_dev_password_123@postgres.dev.svc:5432/idp_db?sslmode=disable"
   REDIS_ADDR: "redis.dev.svc:6379"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.dev.svc:4318"
@@ -18,6 +19,10 @@ data:
   TEMPORAL_HOST_PORT: "temporal:7233"
   TEMPORAL_NAMESPACE: "default"
   default.yaml: |
+    messaging:
+      stream: IDP_EVENTS
+      subject: internal-developer-platform.events
+      retention_hours: 168
     server:
       name: "internal-developer-platform"
       port: 8080

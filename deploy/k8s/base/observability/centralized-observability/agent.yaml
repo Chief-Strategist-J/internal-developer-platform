@@ -1,0 +1,113 @@
+# Node agent (DaemonSet): container logs plus OTLP ingress, one per node.
+extensions:
+  file_storage:
+    directory: /var/lib/otel-agent
+
+receivers:
+  filelog:
+    include: [/var/log/pods/*/*/*.log]
+    exclude: [/var/log/pods/*_otel-agent-*/*/*.log]
+    include_file_path: true
+    storage: file_storage
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0
+    operators:
+      - type: container
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+connectors:
+  count/dlp:
+    logs:
+      dlp.redacted.records:
+        conditions:
+          - 'IsMatch(body, "REDACTED_SECRET")'
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Tenant comes only from the namespace label, never from what the workload sends.
+  resource/untrusted:
+    attributes:
+      - key: tenant.id
+        action: delete
+      - key: loki.resource.labels
+        action: delete
+  k8sattributes:
+    filter:
+      node_from_env_var: KUBE_NODE_NAME
+    extract:
+      metadata: [k8s.namespace.name, k8s.pod.name, k8s.container.name]
+      labels:
+        - tag_name: tenant.id
+          key: idp.io/tenant
+          from: namespace
+        - tag_name: service.name
+          key: app.kubernetes.io/name
+          from: pod
+        - tag_name: service.version
+          key: app.kubernetes.io/version
+          from: pod
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+      - sources:
+          - from: connection
+  # Runs after redaction so the raw line, nested fields included, is already clean.
+  transform/structure:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - 'set(cache, ParseJSON(body)) where IsString(body) and IsMatch(body, "^\\s*\\{.*\\}\\s*$$")'
+          - 'set(cache["raw"], body) where IsString(body) and Len(cache) == 0'
+          - 'set(cache["level"], "UNKNOWN") where IsString(body) and cache["level"] == nil'
+          - 'set(body, cache) where IsString(body)'
+          - 'set(severity_text, body["level"]) where IsMap(body) and body["level"] != nil'
+          - 'set(trace_id.string, body["trace_id"]) where IsMap(body) and body["trace_id"] != nil'
+          - 'set(span_id.string, body["span_id"]) where IsMap(body) and body["span_id"] != nil'
+      - context: resource
+        statements:
+          - 'set(attributes["loki.resource.labels"], "k8s.namespace.name,k8s.container.name,service.name,tenant.id")'
+  deltatocumulative: {}
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp/gateway:
+    endpoint: otel-collector:4317
+    tls:
+      insecure: true
+    retry_on_failure:
+      max_elapsed_time: 0
+    sending_queue:
+      storage: file_storage
+      queue_size: 1000
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    logs:
+      receivers: [filelog, otlp]
+      processors: [memory_limiter, resource/untrusted, k8sattributes, transform/redact, transform/structure, batch]
+      exporters: [otlp/gateway, count/dlp]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/untrusted, k8sattributes, transform/redact, batch]
+      exporters: [otlp/gateway]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/untrusted, k8sattributes, batch]
+      exporters: [otlp/gateway]
+    metrics/dlp:
+      receivers: [count/dlp]
+      processors: [deltatocumulative]
+      exporters: [otlp/gateway]

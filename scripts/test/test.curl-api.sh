@@ -25,6 +25,7 @@ export ADMIN_PORT="${CLI_ADMIN_PORT}"
 export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-real-curl-bootstrap-secret-32bytes}"
+export GITOPS_WEBHOOK_SECRET="${GITOPS_WEBHOOK_SECRET:-real-curl-gitops-webhook-secret}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 
@@ -116,9 +117,9 @@ API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/features/automated-rollback.curl.sh"
 # shellcheck disable=SC1091
-source "${SCRIPT_DIR}/features/autoscaling-deployment-strategies.curl.sh"
-# shellcheck disable=SC1091
 source "${SCRIPT_DIR}/features/kubernetes-smoke.curl.sh"
 sweep_all_apis "http://127.0.0.1:${CLI_PORT}" "$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "fintech-team" "sweep")" "fintech-team"
 
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/features/autoscaling-deployment-strategies.curl.sh"
 echo -e "\033[1;32m[ALL CURL SLICES PASSED]\033[0m"

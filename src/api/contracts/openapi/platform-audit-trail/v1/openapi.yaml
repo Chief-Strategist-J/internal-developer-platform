@@ -1,0 +1,407 @@
+openapi: 3.1.0
+info:
+  title: "Platform Audit Trail API"
+  version: 1.0.0
+  description: "Read-only access to the caller tenant audit ledger. Requires the audit read permission (resource audit, action read). The tenant always comes from the verified token; X-Tenant-Id, when sent, must equal it."
+security:
+- bearerAuth: []
+paths:
+  /api/v1/audit/events:
+    get:
+      operationId: listAuditEvents
+      summary: "List the caller tenant's audit events"
+      description: "Events of the tenant in the verified token, keyset paginated in ascending (occurred_at, id) order, which is the order of the index idx_audit_events_tenant_time. The query is a closed schema (AP-06): an unknown or repeated parameter, a limit outside 1..max, a cursor that is malformed, tampered, issued for another tenant, filter or sort order, or whose event does not exist all answer 400. A limit above the maximum is rejected, never capped. Rows inserted while paging are never skipped if they existed when paging began. Data is redacted before storage."
+      x-rate-limit-class: read
+      x-deadline-class: read
+      x-class-note: "provisional; the per-principal rate limit and request deadline are the platform-wide api.rate_limit and server timeouts, no audit-specific class is configured yet."
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        description: "Page size. Defaults to api.page.default_limit and must not exceed api.page.max_limit; larger values answer 400 VALIDATION_FAILED."
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+        example: 50
+      - name: cursor
+        in: query
+        required: false
+        description: "Opaque signed cursor copied from meta.page.nextCursor of the previous page. Bound to the tenant, filter and sort order (occurred_at,id) it was issued for."
+        schema:
+          type: string
+          minLength: 1
+        example: eyJ0IjoidGVuYW50LWEiLCJmIjoiYWJjIiwicyI6Im9jY3VycmVkX2F0LGlkIiwiaSI6IjAxOTMifQ.c2lnbmF0dXJl
+      - name: X-Tenant-Id
+        in: header
+        required: false
+        description: "Optional echo of the tenant. A value different from the token tenant answers 403 TENANT_MISMATCH."
+        schema:
+          type: string
+        example: tenant-a
+      responses:
+        '200':
+          description: "Success envelope. Events are in ascending (occurred_at, id) order; paging is in meta.page."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Success envelope."
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: "Always true on this response."
+                  statusCode:
+                    type: integer
+                    description: "HTTP status code, 200."
+                  data:
+                    type: array
+                    description: "One page of audit events."
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+                  meta:
+                    allOf:
+                    - $ref: '#/components/schemas/ResponseMeta'
+                    - type: object
+                      required:
+                      - traceId
+                      - page
+              example:
+                success: true
+                statusCode: 200
+                data:
+                - id: 0194f3a0-7c1e-7a55-8f0e-1d7b0c9a1b22
+                  type: platform-audit-trail.audit.recorded.v1
+                  source: platform-audit-trail
+                  subject: secret/db-password
+                  time: '2026-12-12T10:15:30.123456789Z'
+                  tier: 0
+                  correlationId: req-7f3c
+                  redacted: false
+                  data:
+                    actor: {subject_id: user-1}
+                    action: {verb: read}
+                    target: {type: secret, resource_id: db-password}
+                    outcome: {status: success}
+                meta:
+                  traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                  requestId: 6f1d2c3b-0000-4000-8000-000000000001
+                  timestamp: '2026-12-12T10:15:31Z'
+                  executionTimeMs: 4
+                  apiVersion: v1
+                  page: {hasMore: false}
+        '400':
+          description: "VALIDATION_FAILED (unknown or repeated parameter, bad or over-max limit; errors[].pointer names the parameter) or CURSOR_INVALID (malformed, tampered, other tenant, other filter or sort order, or the referenced event does not exist)."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: https://idp.internal/problems/validation-failed
+                title: "Validation failed"
+                status: 400
+                detail: query parameters are invalid
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                - {pointer: /query/offset, detail: unsupported query parameter, rule: AP-06}
+        '401':
+          description: "UNAUTHENTICATED, the bearer token is missing or invalid."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: "FORBIDDEN (no audit read permission) or TENANT_MISMATCH (X-Tenant-Id differs from the token tenant)."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '405':
+          description: "METHOD_NOT_ALLOWED, only GET is served."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            Allow:
+              description: "The permitted method, GET."
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: "RATE_LIMITED, the per-principal rate limit was exceeded; retry after Retry-After seconds."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: "INTERNAL_ERROR, an unexpected failure. The body never carries the cause."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: "DEPENDENCY_UNAVAILABLE, the audit store or the authorization capability is unavailable or disabled. Retryable."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: "DEADLINE_EXCEEDED, the request deadline passed before the page was read. Retryable."
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "Platform access token carrying the audit read permission."
+  headers:
+    TraceId:
+      description: "W3C trace id of the request, also in meta.traceId or the problem traceId."
+      schema:
+        type: string
+    RequestId:
+      description: "Request id echoed or generated by the platform."
+      schema:
+        type: string
+    CacheControl:
+      description: "Always no-store; audit data is never cached."
+      schema:
+        type: string
+        enum: [no-store]
+    RetryAfter:
+      description: "Seconds to wait before retrying."
+      schema:
+        type: integer
+        minimum: 0
+  schemas:
+    ProblemDetails:
+      type: object
+      description: "RFC 9457 problem details returned for every error. Never carries causes, SQL, paths or secrets."
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      properties:
+        type:
+          type: string
+          description: "URI identifying the problem type."
+          example: https://idp.internal/problems/cursor-invalid
+        title:
+          type: string
+          description: "Short human-readable summary. Untrusted text, never render as markup."
+          x-untrusted-content: true
+        status:
+          type: integer
+          description: "HTTP status code."
+          example: 400
+        detail:
+          type: string
+          description: "Explanation specific to this occurrence."
+        instance:
+          type: string
+          description: "Request path of this occurrence."
+        code:
+          type: string
+          description: "Stable machine-readable error code, for example VALIDATION_FAILED, CURSOR_INVALID, FORBIDDEN, TENANT_MISMATCH, RATE_LIMITED, INTERNAL_ERROR, DEPENDENCY_UNAVAILABLE, DEADLINE_EXCEEDED."
+          example: CURSOR_INVALID
+        retryable:
+          type: boolean
+          description: "True when repeating the identical request may succeed (503, 504, 429)."
+        traceId:
+          type: string
+          description: "Trace id, equal to the X-Trace-Id header."
+        requestId:
+          type: string
+          description: "Request id, equal to the X-Request-Id header."
+        correlationId:
+          type: string
+          description: "Caller supplied correlation id, when present."
+        retryAfter:
+          type: integer
+          description: "Seconds to wait before retrying, equal to Retry-After."
+        timestamp:
+          type: string
+          description: "Time the problem was produced, RFC 3339."
+        existing:
+          type: object
+          description: "Existing resource reference on conflicts. Not used by this operation."
+          additionalProperties: true
+        truncated:
+          type: boolean
+          description: "True when errors was cut at the configured maximum."
+        errors:
+          type: array
+          description: "Per-parameter violations."
+          items:
+            type: object
+            description: "One violation."
+            properties:
+              field:
+                type: string
+                description: "Name of the offending field."
+              pointer:
+                type: string
+                description: "JSON pointer of the offending input, for query parameters /query/<name>."
+                example: /query/limit
+              detail:
+                type: string
+                description: "What is wrong with the input."
+              issue:
+                type: string
+                description: "Short issue code."
+              rule:
+                type: string
+                description: "Contract rule id that was broken, for example AP-06."
+    ResponseMeta:
+      type: object
+      description: "Metadata of a success envelope."
+      additionalProperties: false
+      required:
+      - requestId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+          description: "Trace id, equal to the X-Trace-Id header."
+        requestId:
+          type: string
+          description: "Request id, equal to the X-Request-Id header."
+        correlationId:
+          type: string
+          description: "Caller supplied correlation id, when present."
+        causationId:
+          type: string
+          description: "Id of the request or event that caused this one, when present."
+        timestamp:
+          type: string
+          format: date-time
+          description: "Time the response was produced."
+        executionTimeMs:
+          type: integer
+          description: "Server processing time in milliseconds."
+        apiVersion:
+          type: string
+          description: "API version that served the request."
+          example: v1
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          description: "Suggested follow-up links. Not used by this operation."
+          items:
+            type: string
+    PageMeta:
+      type: object
+      description: "Keyset paging state. There is no total count."
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+          description: "Cursor for the next page. Present only when hasMore is true; send it unchanged in the cursor parameter."
+        hasMore:
+          type: boolean
+          description: "True when more events follow the last one on this page."
+    AuditEvent:
+      type: object
+      description: "One immutable, redacted audit record in CloudEvents style."
+      required:
+      - id
+      - type
+      - source
+      - time
+      - tier
+      - redacted
+      - data
+      properties:
+        id:
+          type: string
+          description: "UUIDv7 event id, unique per tenant. Ties on time are ordered by it."
+          example: 0194f3a0-7c1e-7a55-8f0e-1d7b0c9a1b22
+        type:
+          type: string
+          description: "Event type, <feature>.audit.<verb_past>.v<n>."
+          example: platform-audit-trail.audit.recorded.v1
+        source:
+          type: string
+          description: "Feature that emitted the event."
+          example: platform-audit-trail
+        subject:
+          type: string
+          description: "Optional subject the event is about."
+        time:
+          type: string
+          format: date-time
+          description: "When the event occurred, UTC with nanoseconds. Primary sort key."
+          example: '2026-12-12T10:15:30.123456789Z'
+        tier:
+          type: integer
+          enum: [0, 1]
+          description: "0 is written in the caller transaction and never dropped; 1 is best effort."
+        correlationId:
+          type: string
+          description: "Correlation id of the originating request, when present."
+        redacted:
+          type: boolean
+          description: "True when a redaction rule masked a value before storage."
+        data:
+          type: object
+          description: "Actor, action, target and outcome of the event, already redacted. Untrusted content."
+          additionalProperties: true
+          x-untrusted-content: true

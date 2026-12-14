@@ -199,3 +199,177 @@ problems:
     retryable: true
     log_level: ERROR
     client_action: "Resend unchanged; nothing was done"
+  SCI_INVALID:
+    status: 400
+    title: "Source control request is invalid"
+    retryable: false
+    log_level: WARN
+    client_action: "Fix every listed field and resend"
+  SCI_UNSUPPORTED_PROVIDER:
+    status: 400
+    title: "Source control provider is not supported"
+    retryable: false
+    log_level: WARN
+    client_action: "Choose a provider listed by /api/v1/source-control/providers"
+  SCI_UNSUPPORTED_AUTH:
+    status: 400
+    title: "Authentication scheme is not supported by provider"
+    retryable: false
+    log_level: WARN
+    client_action: "Use an authScheme supported by the provider"
+  SCI_UNSUPPORTED_CI:
+    status: 400
+    title: "CI system is not supported"
+    retryable: false
+    log_level: WARN
+    client_action: "Choose a supported CI system from the catalogue"
+  SCI_WEBHOOK_UNAUTHORIZED:
+    status: 401
+    title: "Webhook signature or timestamp rejected"
+    retryable: false
+    log_level: WARN
+    client_action: "Verify the webhook secret and clock alignment"
+  SCI_HOST_NOT_ALLOWED:
+    status: 403
+    title: "Provider host is blocked by tenant egress policy"
+    retryable: false
+    log_level: WARN
+    client_action: "Use an HTTPS allow-listed cloud or tenant host"
+  SCI_NOT_FOUND:
+    status: 404
+    title: "Source control resource not found"
+    retryable: false
+    log_level: WARN
+    client_action: "Check the resource identifier"
+  SCI_DUPLICATE:
+    status: 409
+    title: "Source control resource already exists"
+    retryable: false
+    log_level: WARN
+    client_action: "Use the existing resource"
+  SCI_VERSION_CONFLICT:
+    status: 412
+    title: "Source control resource version changed concurrently"
+    retryable: false
+    log_level: WARN
+    client_action: "Re-read the resource and resend with the latest ETag"
+  SCI_ILLEGAL_TRANSITION:
+    status: 409
+    title: "Source control state transition is not permitted"
+    retryable: false
+    log_level: WARN
+    client_action: "Re-read the resource state before retrying"
+  SCI_STALE_BASE:
+    status: 409
+    title: "Target branch moved and change could not be applied"
+    retryable: false
+    log_level: WARN
+    client_action: "Re-read the base branch and submit a new change"
+  SCI_CONNECTION_INACTIVE:
+    status: 409
+    title: "Source control connection is not active"
+    retryable: false
+    log_level: WARN
+    client_action: "Verify or resume the connection first"
+  SCI_ALREADY_TERMINAL:
+    status: 409
+    title: "Source control resource is already in a terminal state"
+    retryable: false
+    log_level: WARN
+    client_action: "Create a new resource instead"
+  SCI_WEBHOOK_TOO_LARGE:
+    status: 413
+    title: "Webhook payload exceeds size limit"
+    retryable: false
+    log_level: WARN
+    client_action: "Reduce webhook event payload size"
+  SCI_SECRET_UNRESOLVED:
+    status: 422
+    title: "Credential reference did not resolve in secrets-management"
+    retryable: false
+    log_level: WARN
+    client_action: "Ensure the secret reference exists for your tenant"
+  SCI_CREDENTIAL_REJECTED:
+    status: 422
+    title: "Provider rejected the connection credential"
+    retryable: false
+    log_level: WARN
+    client_action: "Rotate or update the credential reference and re-verify"
+  SCI_REPOSITORY_NOT_ACCESSIBLE:
+    status: 422
+    title: "Repository is not accessible with the connection credential"
+    retryable: false
+    log_level: WARN
+    client_action: "Grant repository access to the connection credential"
+  SCI_INSUFFICIENT_SCOPE:
+    status: 422
+    title: "Connection credential lacks required capability"
+    retryable: false
+    log_level: WARN
+    client_action: "Grant the required GitHub App or token permissions"
+  SCI_PROTECTED_BRANCH:
+    status: 422
+    title: "Direct write to a protected branch is forbidden"
+    retryable: false
+    log_level: WARN
+    client_action: "Enable open-pr purpose or target a non-protected branch"
+  SCI_LIMIT_REACHED:
+    status: 422
+    title: "Source control resource limit reached"
+    retryable: false
+    log_level: WARN
+    client_action: "Remove unused resources or raise tenant limits"
+  SCI_REPOSITORY_NOT_REGISTERED:
+    status: 422
+    title: "Target repository is not registered"
+    retryable: false
+    log_level: WARN
+    client_action: "Register the repository before executing operations"
+  SCI_PIPELINE_NOT_FOUND:
+    status: 422
+    title: "CI pipeline or workflow was not found on provider"
+    retryable: false
+    log_level: WARN
+    client_action: "Check the workflow file or pipeline reference"
+  SCI_IDEMPOTENCY_REUSED:
+    status: 422
+    title: "Operation ledger key reused with different parameters"
+    retryable: false
+    log_level: WARN
+    client_action: "Use a new Idempotency-Key for distinct parameters"
+  SCI_THROTTLED:
+    status: 429
+    title: "Provider rate limit reached"
+    retryable: true
+    log_level: WARN
+    client_action: "Wait for Retry-After before retrying"
+  SCI_WEBHOOK_THROTTLED:
+    status: 429
+    title: "Webhook rate limit reached"
+    retryable: true
+    log_level: WARN
+    client_action: "Back off and retry webhook delivery"
+  SCI_PROVIDER_UNAVAILABLE:
+    status: 503
+    title: "Source control provider is unavailable"
+    retryable: true
+    log_level: ERROR
+    client_action: "Wait for Retry-After and retry unchanged"
+  SCI_OUTCOME_UNKNOWN:
+    status: 503
+    title: "Source control provider outcome is unknown"
+    retryable: true
+    log_level: ERROR
+    client_action: "Retry with the same Idempotency-Key so lookup resolves the outcome"
+  SCI_KILL_SWITCH:
+    status: 503
+    title: "Source control integration outbound calls are disabled"
+    retryable: true
+    log_level: WARN
+    client_action: "Re-enable source_control_integration outbound calls and retry"
+  SCI_RESPONSE_TOO_LARGE:
+    status: 503
+    title: "Source control provider response exceeded size ceiling"
+    retryable: true
+    log_level: ERROR
+    client_action: "Narrow pagination or query filters and retry"

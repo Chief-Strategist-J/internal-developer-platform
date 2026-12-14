@@ -2,13 +2,14 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: API CONTRACT V2.0 PART IX VERIFICATION SUITE
 
 1. Purpose:
-   - Verifies outer HTTP contract chain precedence (504 > 431 > 429 > 406 > 400), panic redaction (500),
-     CORS headers, strict JSON bounds (body/depth/array), all-4-header principal matching (403 TENANT_MISMATCH),
-     fenced storage-backed idempotency (400/409/422/202 pending_confirmation), HMAC signed cursor pagination
-     (400 CURSOR_INVALID / limit bounds), ProblemDetails fields, Cache-Control: no-store, and 405 Allow headers.
+  - Verifies outer HTTP contract chain precedence (504 > 431 > 429 > 406 > 400), panic redaction (500),
+    CORS headers, strict JSON bounds (body/depth/array), all-4-header principal matching (403 TENANT_MISMATCH),
+    fenced storage-backed idempotency (400/409/422/202 pending_confirmation), HMAC signed cursor pagination
+    (400 CURSOR_INVALID / limit bounds), ProblemDetails fields, Cache-Control: no-store, and 405 Allow headers.
+
 2. Invariants:
-   - Restores default API config on test cleanup so suite execution stays order-independent.
-   - Zero inline comments inside function bodies (C-01).
+  - Restores default API config on test cleanup so suite execution stays order-independent.
+  - Zero inline comments inside function bodies (C-01).
 */
 package middleware
 
@@ -53,6 +54,11 @@ func (s *stubAuthz) VerifyImpersonation(_ context.Context, _ bool, _ bool, _ boo
 
 func (s *stubAuthz) VerifyDelegationScope(_ context.Context, _ bool, _, _ string) error {
 	return nil
+}
+
+func asTenant(r *http.Request, tenant string) *http.Request {
+	r.Header.Set(constants.HeaderAuthorization, constants.BearerPrefix+"token")
+	return r.WithContext(context.WithValue(r.Context(), SubjectContextKey, &authz.SubjectContext{ID: "u1", TenantID: tenant}))
 }
 
 func TestContractChain_Precedence_And_Safety(t *testing.T) {
@@ -101,11 +107,16 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 		t.Fatalf("expected 204 CORS preflight for allowed origin, got %d hdr=%v", corsRec.Code, corsRec.Header())
 	}
 
+	rbac := NewRBACMiddleware(&stubAuthz{subject: &authz.SubjectContext{ID: "u1", TenantID: "t1"}})
+	authed := ContractChain(cfg, rbac.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, func(w http.ResponseWriter, r *http.Request) {
+		WriteSuccessEnvelope(w, r, http.StatusOK, nil)
+	}))
+
 	badAcceptReq := httptest.NewRequest(http.MethodGet, "/api/v1/deployments", nil)
 	badAcceptReq.RemoteAddr = "10.0.0.11:1234"
 	badAcceptReq.Header.Set("Accept", "application/xml")
 	badAcceptRec := httptest.NewRecorder()
-	okHandler.ServeHTTP(badAcceptRec, badAcceptReq)
+	authed.ServeHTTP(badAcceptRec, asTenant(badAcceptReq, "t1"))
 	if badAcceptRec.Code != http.StatusNotAcceptable {
 		t.Fatalf("expected 406 NOT_ACCEPTABLE, got %d", badAcceptRec.Code)
 	}
@@ -114,7 +125,7 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 	badCTReq.RemoteAddr = "10.0.0.15:1234"
 	badCTReq.Header.Set("Content-Type", "text/plain")
 	badCTRec := httptest.NewRecorder()
-	okHandler.ServeHTTP(badCTRec, badCTReq)
+	authed.ServeHTTP(badCTRec, asTenant(badCTReq, "t1"))
 	if badCTRec.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("expected 415 UNSUPPORTED_MEDIA_TYPE, got %d", badCTRec.Code)
 	}
@@ -132,7 +143,7 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 	badVerReq.RemoteAddr = "10.0.0.13:1234"
 	badVerReq.Header.Set("X-Api-Version", "2.0")
 	badVerRec := httptest.NewRecorder()
-	okHandler.ServeHTTP(badVerRec, badVerReq)
+	authed.ServeHTTP(badVerRec, asTenant(badVerReq, "t1"))
 	if badVerRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 VALIDATION_FAILED for mismatched X-Api-Version, got %d (%s)", badVerRec.Code, badVerRec.Body.String())
 	}
@@ -365,7 +376,7 @@ func TestPagination_SignedCursor_And_LimitValidation(t *testing.T) {
 	fh := BuildFilterHash("tenant=t1")
 
 	r1 := httptest.NewRequest(http.MethodGet, "/api/v1/plans?limit=2", nil)
-	r1.Header.Set(constants.HeaderXTenantID, "t1")
+	r1 = asTenant(r1, "t1")
 	page1, req1, err := PaginateSlice(r1, items, func(s string) string { return s }, fh)
 	if err != nil || len(page1) != 2 || page1[0] != "id-1" || page1[1] != "id-2" {
 		t.Fatalf("unexpected page1: %v err=%v", page1, err)
@@ -376,7 +387,7 @@ func TestPagination_SignedCursor_And_LimitValidation(t *testing.T) {
 	}
 
 	r2 := httptest.NewRequest(http.MethodGet, "/api/v1/plans?limit=2&cursor="+pm1.NextCursor, nil)
-	r2.Header.Set(constants.HeaderXTenantID, "t1")
+	r2 = asTenant(r2, "t1")
 	page2, req2, err := PaginateSlice(r2, items, func(s string) string { return s }, fh)
 	if err != nil || len(page2) != 2 || page2[0] != "id-3" || page2[1] != "id-4" {
 		t.Fatalf("unexpected page2: %v err=%v", page2, err)
@@ -386,13 +397,13 @@ func TestPagination_SignedCursor_And_LimitValidation(t *testing.T) {
 	}
 
 	tampered := httptest.NewRequest(http.MethodGet, "/api/v1/plans?cursor="+pm1.NextCursor+"tampered", nil)
-	tampered.Header.Set(constants.HeaderXTenantID, "t1")
+	tampered = asTenant(tampered, "t1")
 	if _, _, err := PaginateSlice(tampered, items, func(s string) string { return s }, fh); err == nil {
 		t.Fatalf("expected CURSOR_INVALID for tampered cursor")
 	}
 
 	wrongTenant := httptest.NewRequest(http.MethodGet, "/api/v1/plans?cursor="+pm1.NextCursor, nil)
-	wrongTenant.Header.Set(constants.HeaderXTenantID, "t2")
+	wrongTenant = asTenant(wrongTenant, "t2")
 	_, _, wtErr := PaginateSlice(wrongTenant, items, func(s string) string { return s }, fh)
 	appErr, ok := sharedErrors.AsApplicationError(wtErr)
 	if !ok || appErr.CanonicalCode != constants.ErrCodeCursorInvalid {
@@ -400,7 +411,7 @@ func TestPagination_SignedCursor_And_LimitValidation(t *testing.T) {
 	}
 
 	badLimit := httptest.NewRequest(http.MethodGet, "/api/v1/plans?limit=999", nil)
-	badLimit.Header.Set(constants.HeaderXTenantID, "t1")
+	badLimit = asTenant(badLimit, "t1")
 	_, _, limErr := PaginateSlice(badLimit, items, func(s string) string { return s }, fh)
 	if limErr == nil {
 		t.Fatalf("expected VALIDATION_FAILED when limit > max_limit")
@@ -414,7 +425,7 @@ func TestIdempotencyMiddleware_FailsClosedOnPostgresError(t *testing.T) {
 	}
 	_ = db.Close()
 
-	mw := NewIdempotencyMiddlewareWithStores(db, "", config.DefaultAPIConfig())
+	mw := NewIdempotencyMiddlewareWithStores(db, config.DefaultAPIConfig())
 	called := false
 	h := mw.WrapRequired("/api/v1/plans", func(w http.ResponseWriter, r *http.Request) {
 		called = true
@@ -423,7 +434,7 @@ func TestIdempotencyMiddleware_FailsClosedOnPostgresError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/plans", strings.NewReader(`{"a":1}`))
 	req.Header.Set("Idempotency-Key", "k-db-down")
 	rec := httptest.NewRecorder()
-	h(rec, req)
+	h(rec, asTenant(req, "t1"))
 	if called || rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), constants.ErrCodeDependencyUnavailable) {
 		t.Fatalf("expected fail-closed 503 DEPENDENCY_UNAVAILABLE without handler call, got called=%v status=%d body=%s", called, rec.Code, rec.Body.String())
 	}

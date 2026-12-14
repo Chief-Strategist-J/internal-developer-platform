@@ -13,6 +13,24 @@ import (
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 )
 
+func TestValidateJITApprover_RejectsSelfAndForeignApproval(t *testing.T) {
+	approver := rbacContracts.Subject{ID: "admin-1", TenantID: "tenant-a", Roles: []rbacContracts.RoleName{rbacContracts.RolePlatformAdmin}}
+	req := rbacContracts.AccessGrantRequest{
+		ID: "grant-1", TenantID: "tenant-a", SubjectID: "dev-1", Role: "Developer", TargetNamespace: "payments",
+		DurationSeconds: 600, Reason: "incident 4211 debugging", ApproverRole: "PlatformAdmin",
+	}
+	if err := rules.ValidateJITApprover(approver, req); err != nil {
+		t.Fatalf("expected approval, got %v", err)
+	}
+	self, foreign, unheld := req, req, req
+	self.SubjectID, foreign.TenantID, unheld.ApproverRole = approver.ID, "tenant-b", "SecurityLead"
+	for name, bad := range map[string]rbacContracts.AccessGrantRequest{"self": self, "foreign tenant": foreign, "role not held": unheld} {
+		if err := rules.ValidateJITApprover(approver, bad); err == nil {
+			t.Fatalf("%s: expected the grant to be refused", name)
+		}
+	}
+}
+
 type mockRBACOutbox struct {
 	events []rbacContracts.RBACAuditEvent
 	fail   bool

@@ -1,0 +1,15 @@
+feature: secrets-management
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/secrets
+  - /api/v1/secrets:put-version
+  - /api/v1/secrets:revoke
+  - /api/v1/secrets/tenant-key
+tiers: []
+deviations: []
+waivers: []

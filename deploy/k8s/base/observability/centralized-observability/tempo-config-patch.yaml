@@ -1,0 +1,64 @@
+# Replaces tempo.yaml: the gateway now derives RED and service-graph metrics before sampling,
+# so Tempo must not derive them again from the sampled traces.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tempo-config
+  labels:
+    app.kubernetes.io/name: tempo
+data:
+  tempo.yaml: |
+    server:
+      http_listen_port: 3200
+
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: "0.0.0.0:4317"
+            http:
+              endpoint: "0.0.0.0:4318"
+
+    ingester:
+      trace_idle_period: 10s
+      max_block_bytes: 1000000
+      max_block_duration: 5m
+
+    compactor:
+      compaction:
+        compaction_window: 1h
+        max_block_bytes: 100000000
+        block_retention: 1h
+        compacted_block_retention: 10m
+
+    storage:
+      trace:
+        backend: local
+        local:
+          path: /tmp/tempo/traces
+        wal:
+          path: /tmp/tempo/wal
+
+    metrics_generator:
+      registry:
+        collection_interval: 15s
+        external_labels:
+          cluster: "idp-cluster"
+      storage:
+        path: /tmp/tempo/generator/wal
+        remote_write:
+          - url: http://prometheus.dev.svc:9090/api/v1/write
+            send_exemplars: true
+      traces_storage:
+        path: /tmp/tempo/generator/traces
+      processor:
+        local_blocks:
+          flush_to_storage: true
+          filter_server_spans: false
+
+    overrides:
+      defaults:
+        metrics_generator:
+          processors:
+            - local-blocks

@@ -33,6 +33,7 @@ type AuditService struct {
 	outbox   ports.AuditOutboxPort
 	store    ports.AuditEventStorePort
 	uow      ports.UnitOfWork
+	inbox    ports.InboxPort
 	redactor *rules.Redactor
 	rt       contracts.Runtime
 	limits   contracts.Limits
@@ -48,6 +49,11 @@ func (s *AuditService) WithLimits(limits contracts.Limits) *AuditService {
 		limits.MaxPayloadBytes = s.limits.MaxPayloadBytes
 	}
 	s.limits = limits
+	return s
+}
+
+func (s *AuditService) WithInbox(inbox ports.InboxPort) *AuditService {
+	s.inbox = inbox
 	return s
 }
 
@@ -186,19 +192,38 @@ func (s *AuditService) PruneOutbox(ctx context.Context, retention contracts.Rete
 	var removed int64
 	err := s.observe(ctx, contracts.OpPruneOutbox, func(ctx context.Context) error {
 		return portErr(s.uow.Run(ctx, func(txCtx context.Context) (err error) {
-			removed, err = s.outbox.PruneOutbox(txCtx, retention)
+			if removed, err = s.outbox.PruneOutbox(txCtx, retention); err != nil || s.inbox == nil {
+				return err
+			}
+			_, err = s.inbox.PruneProcessed(txCtx, contracts.InboxRetention)
 			return err
 		}))
 	})
 	return removed, err
 }
 
-func (s *AuditService) ListByTenant(ctx context.Context, tenantID string, limit int) ([]contracts.AuditEvent, error) {
+func (s *AuditService) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
 	var out []contracts.AuditEvent
 	err := s.observe(ctx, contracts.OpListByTenant, func(ctx context.Context) error {
 		var listErr error
-		out, listErr = s.store.ListByTenant(ctx, tenantID, limit)
+		out, listErr = s.store.ListByTenant(ctx, tenantID, afterID, limit)
 		return portErr(listErr)
 	})
 	return out, err
+}
+
+func (s *AuditService) Consume(ctx context.Context, in contracts.InboundEvent) error {
+	return s.observe(ctx, contracts.OpConsume, func(ctx context.Context) error {
+		ev, err := contracts.AuditEventFromInbound(in)
+		if err != nil {
+			return portErr(err)
+		}
+		return portErr(s.inbox.RunTenant(ctx, ev.TenantID, func(tx *sql.Tx) error {
+			fresh, err := s.inbox.MarkProcessed(ctx, tx, in)
+			if err != nil || !fresh {
+				return err
+			}
+			return s.Record(ctx, tx, ev)
+		}))
+	})
 }
