@@ -36,6 +36,35 @@ export function toScmError(status: number, problem: Problem | null, retryAfter: 
   return new ScmError(message, kind, status, code, retryable, problem?.traceId ?? "", wait, problem?.errors ?? []);
 }
 
+interface ProviderWire { Type: string; DisplayName: string; DefaultBaseURL: string; AuthSchemes: string[] | null; Capabilities: string[] | null; CISystems: string[] | null }
+interface ConnectionWire { connectionId: string; provider: string; name: string; baseUrl: string; authScheme: string; scopes?: string[]; state: Connection["state"]; version: number; verifiedAt?: string }
+
+const toProvider = (p: ProviderWire): Provider => ({
+  type: p.Type, displayName: p.DisplayName, authSchemes: p.AuthSchemes ?? [], capabilities: p.Capabilities ?? [], ciSystems: p.CISystems ?? [],
+  baseUrlTemplate: p.DefaultBaseURL, selfHosted: !p.DefaultBaseURL
+});
+
+const toConnection = (c: ConnectionWire): Connection => ({
+  publicId: c.connectionId, name: c.name, providerType: c.provider, baseUrl: c.baseUrl, authScheme: c.authScheme,
+  state: c.state, scopes: c.scopes ?? [], lastVerifiedAt: c.verifiedAt ?? "", version: String(c.version)
+});
+
+export interface RemoteRepository { owner: string; name: string }
+interface RepositoryWire { repositoryId: string; connectionId: string; owner: string; name: string; purposes: string[] | null; state: string; version: number }
+
+const toRepository = (r: RepositoryWire): Repository => ({
+  publicId: r.repositoryId, connectionId: r.connectionId, owner: r.owner, name: r.name, purposes: r.purposes ?? [],
+  capabilities: r.purposes ?? [], webhookStatus: "", state: r.state, version: String(r.version)
+});
+
+interface BindingWire { bindingId: string; repositoryId: string; ciSystem: string; pipelineRef: string; version: number }
+interface RunWire { runId: string; bindingId: string; ref: string; commitSha: string; state: CiRun["state"]; updatedAt: string }
+
+const toBinding = (b: BindingWire): CiBinding => ({ publicId: b.bindingId, repositoryId: b.repositoryId, ciSystem: b.ciSystem, pipelineRef: b.pipelineRef, version: String(b.version) });
+const toRun = (r: RunWire): CiRun => ({ publicId: r.runId, bindingId: r.bindingId, ref: r.ref, commitSha: r.commitSha, state: r.state, history: [], updatedAt: r.updatedAt });
+
+const map = <A, B>(res: Result<A, ScmError>, to: (a: A) => B): Result<B, ScmError> => (res.success ? ok(to(res.data)) : res);
+
 const enc = encodeURIComponent;
 const query = (params: Record<string, string | undefined>): string => {
   const q = new URLSearchParams();
@@ -47,39 +76,45 @@ const query = (params: Record<string, string | undefined>): string => {
 export class SourceControlHttpAdapter {
   constructor(private readonly baseUrl: string) {}
 
-  public providers(token: string): Promise<Result<Provider[], ScmError>> {
-    return this.listAll<Provider>(token, `${API_BASE}/providers`);
+  public async providers(token: string): Promise<Result<Provider[], ScmError>> {
+    const res = await this.send<{ providers: ProviderWire[] }>(token, "GET", `${API_BASE}/providers`);
+    return map(res, (d) => d.providers.map(toProvider));
   }
 
   public detect(token: string, url: string): Promise<Result<Detection, ScmError>> {
     return this.send<Detection>(token, "POST", `${API_BASE}/detect`, { url });
   }
 
-  public connections(token: string): Promise<Result<Connection[], ScmError>> {
-    return this.listAll<Connection>(token, `${API_BASE}/connections`);
+  public async connections(token: string): Promise<Result<Connection[], ScmError>> {
+    return map(await this.listAll<ConnectionWire>(token, `${API_BASE}/connections`), (items) => items.map(toConnection));
   }
 
-  public connection(token: string, id: string): Promise<Result<Connection, ScmError>> {
-    return this.send<Connection>(token, "GET", `${API_BASE}/connections/${enc(id)}`);
+  public async connection(token: string, id: string): Promise<Result<Connection, ScmError>> {
+    return map(await this.send<ConnectionWire>(token, "GET", `${API_BASE}/connections/${enc(id)}`), toConnection);
   }
 
-  public createConnection(token: string, d: ConnectionDraft): Promise<Result<Connection, ScmError>> {
-    const { name, providerType, authScheme, baseUrl, credentialRef } = d;
-    return this.send<Connection>(token, "POST", `${API_BASE}/connections`, { name, providerType, authScheme, baseUrl, credentialRef });
+  public async createConnection(token: string, d: ConnectionDraft): Promise<Result<Connection, ScmError>> {
+    const { name, providerType: provider, authScheme, baseUrl, credentialRef } = d;
+    const body = { name, provider, authScheme, baseUrl, credentialRefs: { token: credentialRef } };
+    return map(await this.send<ConnectionWire>(token, "POST", `${API_BASE}/connections`, body), toConnection);
   }
 
-  public act(token: string, c: Connection, action: ConnectionAction): Promise<Result<Connection, ScmError>> {
+  public async act(token: string, c: Connection, action: ConnectionAction): Promise<Result<Connection, ScmError>> {
     const path = `${API_BASE}/connections/${enc(c.publicId)}/${action}`;
-    return this.send<Connection>(token, "POST", path, {}, c.version);
+    return map(await this.send<ConnectionWire>(token, "POST", path, {}, c.version), toConnection);
   }
 
-  public repositories(token: string, connectionId = ""): Promise<Result<Repository[], ScmError>> {
-    return this.listAll<Repository>(token, `${API_BASE}/repositories${query({ connectionId })}`);
+  public async repositories(token: string, connectionId = ""): Promise<Result<Repository[], ScmError>> {
+    return map(await this.listAll<RepositoryWire>(token, `${API_BASE}/repositories${query({ connectionId })}`), (items) => items.map(toRepository));
   }
 
-  public registerRepository(token: string, d: RepositoryDraft): Promise<Result<Repository, ScmError>> {
+  public remoteRepositories(token: string, connectionId: string): Promise<Result<RemoteRepository[], ScmError>> {
+    return this.listAll<RemoteRepository>(token, `${API_BASE}/connections/${enc(connectionId)}/remote-repositories`);
+  }
+
+  public async registerRepository(token: string, d: RepositoryDraft): Promise<Result<Repository, ScmError>> {
     const { connectionId, owner, name, purposes } = d;
-    return this.send<Repository>(token, "POST", `${API_BASE}/repositories`, { connectionId, owner, name, purposes });
+    return map(await this.send<RepositoryWire>(token, "POST", `${API_BASE}/repositories`, { connectionId, owner, name, purposes }), toRepository);
   }
 
   public deleteRepository(token: string, r: Repository): Promise<Result<null, ScmError>> {
@@ -205,22 +240,22 @@ export class SourceControlHttpAdapter {
     return this.send<DeadLetterItem>(token, "POST", `${API_BASE}/webhooks/dead-letter/${enc(id)}/replay`, {});
   }
 
-  public ciBindings(token: string, repositoryId: string): Promise<Result<CiBinding[], ScmError>> {
-    return this.listAll<CiBinding>(token, `${API_BASE}/repositories/${enc(repositoryId)}/ci-bindings`);
+  public async ciBindings(token: string, repositoryId: string): Promise<Result<CiBinding[], ScmError>> {
+    return map(await this.listAll<BindingWire>(token, `${API_BASE}/repositories/${enc(repositoryId)}/ci-bindings`), (items) => items.map(toBinding));
   }
 
-  public bindCi(token: string, repositoryId: string, d: BindingDraft): Promise<Result<CiBinding, ScmError>> {
+  public async bindCi(token: string, repositoryId: string, d: BindingDraft): Promise<Result<CiBinding, ScmError>> {
     const { ciSystem, pipelineRef } = d;
-    return this.send<CiBinding>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/ci-bindings`, { ciSystem, pipelineRef });
+    return map(await this.send<BindingWire>(token, "POST", `${API_BASE}/repositories/${enc(repositoryId)}/ci-bindings`, { ciSystem, pipelineRef }), toBinding);
   }
 
-  public trigger(token: string, b: CiBinding, d: TriggerDraft): Promise<Result<CiRun, ScmError>> {
+  public async trigger(token: string, b: CiBinding, d: TriggerDraft): Promise<Result<CiRun, ScmError>> {
     const { ref, commitSha } = d;
-    return this.send<CiRun>(token, "POST", `${API_BASE}/repositories/${enc(b.repositoryId)}/ci-bindings/${enc(b.publicId)}/trigger`, { ref, commitSha });
+    return map(await this.send<RunWire>(token, "POST", `${API_BASE}/repositories/${enc(b.repositoryId)}/ci-bindings/${enc(b.publicId)}/trigger`, { ref, commitSha }), toRun);
   }
 
-  public runs(token: string, b: CiBinding): Promise<Result<CiRun[], ScmError>> {
-    return this.listAll<CiRun>(token, `${API_BASE}/repositories/${enc(b.repositoryId)}/ci-bindings/${enc(b.publicId)}/runs`);
+  public async runs(token: string, b: CiBinding): Promise<Result<CiRun[], ScmError>> {
+    return map(await this.listAll<RunWire>(token, `${API_BASE}/repositories/${enc(b.repositoryId)}/ci-bindings/${enc(b.publicId)}/runs`), (items) => items.map(toRun));
   }
 
   private async listAll<T>(token: string, path: string): Promise<Result<T[], ScmError>> {

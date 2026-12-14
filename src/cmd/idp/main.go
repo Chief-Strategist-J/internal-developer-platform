@@ -69,6 +69,9 @@ type deployRequest struct {
 	Replicas        int    `json:"replicas"`
 	Strategy        string `json:"strategy"`
 	Wait            bool   `json:"wait"`
+	RepositoryID    string `json:"repository_id,omitempty"`
+	Ref             string `json:"ref,omitempty"`
+	CommitSHA       string `json:"commit_sha,omitempty"`
 }
 
 type stageResult struct {
@@ -428,7 +431,7 @@ func parseDeployArgs(args []string) (string, deployRequest, error) {
 	fs.StringVar(&req.ServiceName, "name", "", "Service name")
 	fs.StringVar(&req.Environment, "env", "staging", "Target environment")
 	fs.StringVar(&req.Namespace, "namespace", "", "Target namespace")
-	fs.StringVar(&req.TenantID, "tenant", "default", "Tenant ID")
+	fs.StringVar(&req.TenantID, "tenant", config.LoadCLISettings().TenantID, "Tenant ID (default: IDP_TENANT_ID or DEV_TENANT_ID)")
 	fs.IntVar(&req.Port, "port", 0, "Container port (default: EXPOSE in the Dockerfile)")
 	fs.IntVar(&req.Replicas, "replicas", 1, "Replica count")
 	fs.StringVar(&req.Strategy, "strategy", "rolling", "Deployment strategy")
@@ -495,6 +498,8 @@ func runDeploy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	source := detectSource(ctx, target)
+	applySource(ctx, token, &payload, source)
 	printDeployPlan(payload)
 	run, err := submitDeployment(ctx, token, payload)
 	if err != nil {

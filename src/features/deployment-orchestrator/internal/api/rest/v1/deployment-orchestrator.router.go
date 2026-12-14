@@ -45,11 +45,22 @@ func (r *DeploymentOrchestratorRouter) wrapUnsafe(next http.HandlerFunc) http.Ha
 	return r.idempMiddle.WrapRequired(constants.EndpointDeployments, next)
 }
 
+func onlyGet(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
+			return
+		}
+		next(w, req)
+	}
+}
+
 func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateDeployment))
 	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
 	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
 
+	mux.HandleFunc(constants.EndpointDeploymentWorkloads, onlyGet(r.guard(authz.ActionWrite, r.handler.HandleListWorkloads)))
 	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			create(w, req)
@@ -72,6 +83,7 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 
 func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentWorkloads, Handler: http.HandlerFunc(r.handler.HandleListWorkloads)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleCreateDeployment)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleListDeployments)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleGetDeploymentByID)},

@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -203,8 +204,8 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                 <TextInput label="DR region" required value={drRegion} onChange={(e) => setDrRegion(e.currentTarget.value)} />
               </Group>
               <Group grow>
-                <TextInput label="Primary cluster" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
-                <TextInput label="DR cluster" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
+                <RefInput label="Primary cluster" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
+                <RefInput label="DR cluster" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
               </Group>
               <SimpleGrid cols={{ base: 1, sm: 3 }}>
                 <Select label="Topology" value={topology} onChange={(v) => setTopology((v as DRTopology) || "WARM_STANDBY")} data={["ACTIVE_ACTIVE", "WARM_STANDBY", "PILOT_LIGHT", "RESTORE_TO_NEW"]} />

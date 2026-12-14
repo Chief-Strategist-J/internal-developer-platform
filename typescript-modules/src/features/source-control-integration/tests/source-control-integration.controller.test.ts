@@ -56,16 +56,16 @@ test("detection pre-fills a known provider and host, and ignores an unknown one"
   assert.equal(applyDetection(EMPTY_CONNECTION_DRAFT, providers, { providerType: "zzz", baseUrl: "https://x", owner: "o", name: "n" }), EMPTY_CONNECTION_DRAFT);
 });
 
-const active = { publicId: "c1", state: "ACTIVE" } as Connection;
+const active = { publicId: "c1", state: "ACTIVE", scopes: ["read"] } as unknown as Connection;
 
 test("repository validation needs an active connection, clean names and offered purposes", () => {
-  assert.equal(hasProblems(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["read"] }, active, cloud)), false);
-  assert.ok(validateRepository({ connectionId: "", owner: "o", name: "n", purposes: ["read"] }, undefined, undefined).connectionId);
-  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["read"] }, { ...active, state: "SUSPENDED" }, cloud).connectionId);
-  assert.ok(validateRepository({ connectionId: "c1", owner: "a b", name: "x/y", purposes: [] }, active, cloud).owner);
-  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "x/y", purposes: ["read"] }, active, cloud).name);
-  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: [] }, active, cloud).purposes);
-  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["webhook"] }, active, own).purposes);
+  assert.equal(hasProblems(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["read"] }, active)), false);
+  assert.ok(validateRepository({ connectionId: "", owner: "o", name: "n", purposes: ["read"] }, undefined).connectionId);
+  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["read"] }, { ...active, state: "SUSPENDED" }).connectionId);
+  assert.ok(validateRepository({ connectionId: "c1", owner: "a b", name: "x/y", purposes: [] }, active).owner);
+  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "x/y", purposes: ["read"] }, active).name);
+  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: [] }, active).purposes);
+  assert.ok(validateRepository({ connectionId: "c1", owner: "o", name: "n", purposes: ["webhook"] }, active).purposes);
 });
 
 test("binding and trigger validation", () => {

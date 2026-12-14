@@ -6,7 +6,7 @@ import {
   Alert, Badge, Button, Checkbox, Code, Fieldset, Group, Modal, Select, Stack, Table, Tabs, Text, Textarea, TextInput
 } from "@mantine/core";
 import { SecretsManagementHttpAdapter } from "../../secrets-management/index";
-import { SourceControlHttpAdapter } from "../adapter/source-control-integration.adapter";
+import { SourceControlHttpAdapter, type RemoteRepository } from "../adapter/source-control-integration.adapter";
 import {
   ACTION_LABEL, ACTION_WARNING, Branch, BranchProtection, CiBinding, CiRun, Commit, CommitDetail, CommitDiff,
   CommitFile, CommitPullRequest, CompareResult, Connection, ConnectionAction, ConnectionDraft, ConnectionState,
@@ -285,6 +285,11 @@ export function SourceControlIntegrationViewComponent({ token, baseUrl, onSignIn
 
         <Tabs.Panel value="repositories" pt="md">
           <RepositoriesPanel connections={connections} providers={providers} repos={repos} busy={busy}
+            loadRemote={async (connectionId) => {
+              const res = await api.remoteRepositories(token, connectionId);
+              if (!res.success) { fail(res.error); return []; }
+              return res.data;
+            }}
             onRegister={async (draft) => {
               setBusy(true);
               const res = await api.registerRepository(token, draft);
@@ -317,7 +322,7 @@ export function SourceControlIntegrationViewComponent({ token, baseUrl, onSignIn
           {!repo ? <Text size="sm" c="dimmed">Open a repository from the Repositories tab to manage its CI.</Text> : (
             <Stack>
               <CiPanel repo={repo} provider={providerOf(providers, connections.find((c) => c.publicId === repo.connectionId)?.providerType ?? "")}
-                bindings={bindings} runs={runs} binding={binding} busy={busy} branches={branches} picked={picked} onSelect={setSelectedBinding}
+                bindings={bindings} runs={runs} binding={binding} busy={busy} branches={branches} workflows={workflows} picked={picked} onSelect={setSelectedBinding}
                 onBind={async (d) => {
                   const res = await api.bindCi(token, repo.publicId, d);
                   if (res.success) { setBindings((bs) => mergeById(bs, res.data)); setNotice({ ok: true, text: "CI bound." }); } else fail(res.error);
@@ -362,7 +367,7 @@ export function SourceControlIntegrationViewComponent({ token, baseUrl, onSignIn
 
         <Tabs.Panel value="local" pt="md">
           {!repo ? <Text size="sm" c="dimmed">Open a repository from the Repositories tab to run local Git operations.</Text> : (
-            <LocalGitPanel repo={repo} status={localStatus} jobs={localJobs} selectedJob={selectedJobDetail}
+            <LocalGitPanel branches={branches.map((b) => b.name)} repo={repo} status={localStatus} jobs={localJobs} selectedJob={selectedJobDetail}
               protectedBranches={branches.filter((b) => b.protected).map((b) => b.name)} busy={busy}
               onRefresh={() => void loadLocal()}
               onInspectJob={async (jobId) => {
@@ -410,25 +415,37 @@ function RepositoriesPanel(p: {
   connections: readonly Connection[]; providers: readonly Provider[]; repos: readonly Repository[]; busy: boolean;
   onRegister: (d: { connectionId: string; owner: string; name: string; purposes: readonly string[] }) => void;
   onDelete: (r: Repository) => void; onOpen: (r: Repository) => void;
+  loadRemote: (connectionId: string) => Promise<readonly RemoteRepository[]>;
 }) {
   const [draft, setDraft] = useState({ connectionId: "", owner: "", name: "", purposes: [] as string[] });
   const [shown, setShown] = useState(false);
   const connection = p.connections.find((c) => c.publicId === draft.connectionId);
-  const provider = providerOf(p.providers, connection?.providerType ?? "");
-  const problems = validateRepository(draft, connection, provider);
+  const problems = validateRepository(draft, connection);
   const e = (k: keyof typeof draft) => (shown ? problems[k] : undefined);
+  const [remote, setRemote] = useState<readonly RemoteRepository[]>([]);
+  const [loading, setLoading] = useState(false);
+  const pickConnection = async (connectionId: string) => {
+    setDraft({ ...draft, connectionId, owner: "", name: "", purposes: [] });
+    setRemote([]);
+    if (!connectionId) return;
+    setLoading(true);
+    setRemote(await p.loadRemote(connectionId));
+    setLoading(false);
+  };
+  const owners = [...new Set(remote.map((r) => r.owner))];
+  const names = remote.filter((r) => r.owner === draft.owner).map((r) => r.name);
   return (
     <Stack>
       <Fieldset legend="Register repository">
         <form noValidate onSubmit={(ev) => { ev.preventDefault(); setShown(true); if (!hasProblems(problems)) p.onRegister(draft); }}>
           <Stack>
-            <Select label="Connection" required error={e("connectionId")} data={p.connections.map((c) => ({ value: c.publicId, label: `${c.name} (${STATE_LABEL[c.state]})` }))} value={draft.connectionId || null} onChange={(v) => setDraft({ ...draft, connectionId: v ?? "", purposes: [] })} />
+            <Select label="Connection" required error={e("connectionId")} data={p.connections.map((c) => ({ value: c.publicId, label: `${c.name} (${STATE_LABEL[c.state]})` }))} value={draft.connectionId || null} onChange={(v) => void pickConnection(v ?? "")} />
             <Group grow>
-              <TextInput label="Owner or group" required error={e("owner")} value={draft.owner} onChange={(ev) => setDraft({ ...draft, owner: ev.currentTarget.value })} />
-              <TextInput label="Repository name" required error={e("name")} value={draft.name} onChange={(ev) => setDraft({ ...draft, name: ev.currentTarget.value })} />
+              <Select label="Owner or group" required searchable error={e("owner")} disabled={loading} placeholder={loading ? "Loading…" : undefined} data={owners} value={draft.owner || null} onChange={(v) => setDraft({ ...draft, owner: v ?? "", name: "" })} />
+              <Select label="Repository name" required searchable error={e("name")} disabled={!draft.owner} data={names} value={draft.name || null} onChange={(v) => setDraft({ ...draft, name: v ?? "" })} />
             </Group>
             <Checkbox.Group label="Purposes" error={e("purposes")} value={draft.purposes} onChange={(v) => setDraft({ ...draft, purposes: v })}>
-              <Group mt="xs">{(provider?.capabilities ?? []).map((c) => <Checkbox key={c} value={c} label={c} />)}</Group>
+              <Group mt="xs">{(connection?.scopes ?? []).map((c) => <Checkbox key={c} value={c} label={c} />)}</Group>
             </Checkbox.Group>
             <Group><Button type="submit" loading={p.busy}>Register</Button></Group>
           </Stack>
@@ -459,6 +476,7 @@ function RepositoriesPanel(p: {
 }
 
 function CiPanel(p: {
+  workflows: readonly Workflow[];
   repo: Repository; provider: Provider | undefined; bindings: readonly CiBinding[]; runs: readonly CiRun[]; binding: CiBinding | undefined; busy: boolean;
   branches: readonly Branch[]; picked: { ref: string; commitSha: string } | null;
   onSelect: (id: string) => void; onBind: (d: { ciSystem: string; pipelineRef: string }) => void; onTrigger: (d: { ref: string; commitSha: string }) => void;
@@ -476,7 +494,9 @@ function CiPanel(p: {
         <form noValidate onSubmit={(e) => { e.preventDefault(); setShown(true); if (!hasProblems(bp)) p.onBind(bind); }}>
           <Group align="end">
             <Select label="CI system" required error={shown ? bp.ciSystem : undefined} data={(p.provider?.ciSystems ?? []).map((s) => ({ value: s, label: s }))} value={bind.ciSystem || null} onChange={(v) => setBind({ ...bind, ciSystem: v ?? "" })} />
-            <TextInput label="Pipeline or workflow" required error={shown ? bp.pipelineRef : undefined} value={bind.pipelineRef} onChange={(e) => setBind({ ...bind, pipelineRef: e.currentTarget.value })} />
+            {p.workflows.length
+              ? <Select label="Pipeline or workflow" required searchable error={shown ? bp.pipelineRef : undefined} data={p.workflows.map((w) => ({ value: w.path.split("/").pop() ?? w.path, label: `${w.name} (${w.path})` }))} value={bind.pipelineRef || null} onChange={(v) => setBind({ ...bind, pipelineRef: v ?? "" })} />
+              : <TextInput label="Pipeline or workflow" description="No workflow found in this repository." required error={shown ? bp.pipelineRef : undefined} value={bind.pipelineRef} onChange={(e) => setBind({ ...bind, pipelineRef: e.currentTarget.value })} />}
             <Button type="submit">Bind</Button>
           </Group>
         </form>
@@ -750,6 +770,7 @@ export function WorkflowExplorerPanel(p: {
 }
 
 export function LocalGitPanel(p: {
+  branches?: readonly string[];
   repo: Repository;
   status: LocalGitStatus | null;
   jobs: readonly LocalGitJobView[];
@@ -764,6 +785,7 @@ export function LocalGitPanel(p: {
   const [shown, setShown] = useState(false);
   const problems = validateLocalGitDraft(draft, p.protectedBranches);
   const err = (k: keyof LocalGitDraft) => (shown ? problems[k] : undefined);
+  const branchNames = [...(p.branches ?? [])];
 
   return (
     <Stack>
@@ -789,15 +811,17 @@ export function LocalGitPanel(p: {
             <Select label="Operation" allowDeselect={false} data={LOCAL_GIT_OPS.map((op) => ({ value: op, label: op }))} value={draft.operation}
               onChange={(v) => setDraft({ ...draft, operation: (v ?? "clone") as LocalGitOp })} />
             {(draft.operation === "clone" || draft.operation === "checkout" || draft.operation === "pull" || draft.operation === "commit" || draft.operation === "push") && (
-              <TextInput label="Branch" error={err("branch")} value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.currentTarget.value })} />
+              draft.createBranch && draft.operation === "checkout"
+              ? <TextInput label="New branch name" error={err("branch")} value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.currentTarget.value })} />
+              : <Select label="Branch" searchable clearable error={err("branch")} data={branchNames} value={draft.branch || null} onChange={(v) => setDraft({ ...draft, branch: v ?? "" })} />
             )}
             {draft.operation === "checkout" && (
               <Checkbox label="Create branch if missing" checked={draft.createBranch} onChange={(e) => setDraft({ ...draft, createBranch: e.currentTarget.checked })} />
             )}
             {draft.operation === "compare" && (
               <Group grow>
-                <TextInput label="Base branch" required error={err("baseBranch")} value={draft.baseBranch} onChange={(e) => setDraft({ ...draft, baseBranch: e.currentTarget.value })} />
-                <TextInput label="Head branch" required error={err("headBranch")} value={draft.headBranch} onChange={(e) => setDraft({ ...draft, headBranch: e.currentTarget.value })} />
+                <Select label="Base branch" required searchable error={err("baseBranch")} data={branchNames} value={draft.baseBranch || null} onChange={(v) => setDraft({ ...draft, baseBranch: v ?? "" })} />
+                <Select label="Head branch" required searchable error={err("headBranch")} data={branchNames} value={draft.headBranch || null} onChange={(v) => setDraft({ ...draft, headBranch: v ?? "" })} />
               </Group>
             )}
             {draft.operation === "commit" && (

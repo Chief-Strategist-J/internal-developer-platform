@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
@@ -300,7 +301,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
             <form onSubmit={(e) => void handleRequestException(e)}>
               <SimpleGrid cols={{ base: 1, sm: 4 }}>
                 <TextInput label="Workload ID" required value={excWorkload} onChange={(e) => setExcWorkload(e.currentTarget.value)} />
-                <TextInput label="Namespace" required value={excNamespace} onChange={(e) => setExcNamespace(e.currentTarget.value)} />
+                <RefInput label="Namespace" required value={excNamespace} onChange={(e) => setExcNamespace(e.currentTarget.value)} />
                 <TextInput label="Approver ID" required value={excApprover} onChange={(e) => setExcApprover(e.currentTarget.value)} />
                 <TextInput label="Justification (10+ chars)" required value={excJustification} onChange={(e) => setExcJustification(e.currentTarget.value)} />
               </SimpleGrid>
@@ -317,7 +318,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
         <form onSubmit={(e) => void handleEvaluate(e)}>
           <Stack gap="sm">
             <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
               <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
               <TextInput label="Caller role" required value={callerRole} onChange={(e) => setCallerRole(e.currentTarget.value)} />
             </SimpleGrid>

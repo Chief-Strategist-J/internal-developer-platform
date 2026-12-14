@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -164,7 +165,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
           <form onSubmit={(e) => void handleProvisionCluster(e)}>
             <Stack gap="xs">
               <Group grow>
-                <TextInput label="Cluster ID" placeholder="gke-prod-us-c1" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
+                <RefInput label="Cluster ID" placeholder="gke-prod-us-c1" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
                 <TextInput label="Project ID" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
               </Group>
               <Group grow>
@@ -186,7 +187,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
               <TextInput label="GSA email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
               <Group grow>
                 <TextInput label="KSA name" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
-                <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
               </Group>
               <SimpleGrid cols={{ base: 1, sm: 3 }}>
                 <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />

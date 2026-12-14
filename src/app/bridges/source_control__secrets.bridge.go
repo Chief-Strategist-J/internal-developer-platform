@@ -5,6 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL <-> SECRETS MANAGEMENT BRIDGE
     - Implements sourcecontrolintegration.SecretStore over secretsmanagement.Secrets via root index imports only.
  2. Invariants:
     - Fail-closed when Secrets capability is nil, disabled by kill switch, or deadline-exhausted.
+    - Only secrets under source-control/ are granted to the service account before a read; the grant is audited.
     - Zeroizes retrieved SecretValue bytes immediately after copying into redacted Credential. Zero inline comments below this header.
 */
 package bridges
@@ -110,16 +111,36 @@ func (b *SourceControlSecretsBridge) Resolve(ctx context.Context, tenantID, ref 
 		if err != nil {
 			return sourcecontrolintegration.Credential{}, err
 		}
-		val, err := b.secrets.ReadSecret(callCtx, secretsmanagement.AccessCommand{
-			SecretRef: secretsmanagement.SecretRef{TenantID: tenantID, Path: path, Actor: sciSecretActor},
-			Subject:   sciServiceSubject(),
-		})
-		if err != nil {
+		return b.readGranted(callCtx, tenantID, path)
+	})
+}
+
+func (b *SourceControlSecretsBridge) readGranted(ctx context.Context, tenantID, path string) (sourcecontrolintegration.Credential, error) {
+	if strings.HasPrefix(path, sciSecretPathPrefix) {
+		if err := b.grant(ctx, tenantID, path); err != nil {
 			return sourcecontrolintegration.Credential{}, err
 		}
-		defer val.Zeroize()
-		return sourcecontrolintegration.NewCredential(string(val.Reveal())), nil
+	}
+	val, err := b.secrets.ReadSecret(ctx, secretsmanagement.AccessCommand{
+		SecretRef: secretsmanagement.SecretRef{TenantID: tenantID, Path: path, Actor: sciSecretActor},
+		Subject:   sciServiceSubject(),
 	})
+	if err != nil {
+		return sourcecontrolintegration.Credential{}, err
+	}
+	defer val.Zeroize()
+	return sourcecontrolintegration.NewCredential(string(val.Reveal())), nil
+}
+
+func (b *SourceControlSecretsBridge) grant(ctx context.Context, tenantID, path string) error {
+	err := b.secrets.BindSubject(ctx, secretsmanagement.AccessCommand{
+		SecretRef: secretsmanagement.SecretRef{TenantID: tenantID, Path: path, Actor: sciSecretActor},
+		Subject:   sciServiceSubject(),
+	})
+	if isSecretConflict(err) {
+		return nil
+	}
+	return err
 }
 
 func isSecretConflict(err error) bool {
@@ -141,14 +162,7 @@ func (b *SourceControlSecretsBridge) writeOrRotate(ctx context.Context, tenantID
 	if err != nil {
 		return err
 	}
-	bindErr := b.secrets.BindSubject(ctx, secretsmanagement.AccessCommand{
-		SecretRef: secretsmanagement.SecretRef{TenantID: tenantID, Path: path, Actor: sciSecretActor},
-		Subject:   sciServiceSubject(),
-	})
-	if isSecretConflict(bindErr) {
-		return nil
-	}
-	return bindErr
+	return b.grant(ctx, tenantID, path)
 }
 
 func (b *SourceControlSecretsBridge) Store(ctx context.Context, tenantID, name string, value sourcecontrolintegration.Credential) (string, error) {

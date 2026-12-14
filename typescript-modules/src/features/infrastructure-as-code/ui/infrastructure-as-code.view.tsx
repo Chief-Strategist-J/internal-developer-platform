@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
 import {
@@ -171,7 +172,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             <Stack gap="xs">
               <Group grow>
                 <Select label="Cloud" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
-                <TextInput label="Environment" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
+                <RefInput label="Environment" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
               </Group>
               <Group grow>
                 <Select

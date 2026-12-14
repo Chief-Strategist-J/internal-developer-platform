@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useState } from "react";
 import { Alert, Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
@@ -42,7 +43,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
         <form onSubmit={handleLogin}>
           <SimpleGrid cols={{ base: 1, md: 3 }}>
             <TextInput label="Subject ID" value={subjectId} onChange={(e) => setSubjectId(e.currentTarget.value)} required />
-            <TextInput label="Tenant ID" value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} required />
+            <RefInput label="Tenant ID" value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} required />
             <Select label="Role" data={["Developer", "PlatformAdmin", "Viewer"]} value={role} onChange={(v) => setRole(v ?? "Developer")} allowDeselect={false} />
           </SimpleGrid>
           <Button type="submit" mt="md">Issue token</Button>

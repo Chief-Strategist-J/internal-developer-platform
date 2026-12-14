@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Code, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
@@ -202,8 +203,8 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
           <Stack gap="sm">
             <SimpleGrid cols={{ base: 1, sm: 4 }}>
               <TextInput label="SLO name" placeholder="availability-99-9" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-              <TextInput label="Service" required value={serviceName} onChange={(e) => setServiceName(e.currentTarget.value)} />
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+              <RefInput label="Service" required value={serviceName} onChange={(e) => setServiceName(e.currentTarget.value)} />
+              <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
               <TextInput label="Owner group" required value={ownerGroup} onChange={(e) => setOwnerGroup(e.currentTarget.value)} />
             </SimpleGrid>
             <SimpleGrid cols={{ base: 2, sm: 5 }}>
@@ -279,7 +280,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
         <Fieldset legend="Error budget gate">
           <Stack gap="xs">
             <SimpleGrid cols={2}>
-              <TextInput label="Service name" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
+              <RefInput label="Service name" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
               <Select label="Deployment type" data={["FEATURE", "RELIABILITY", "HOTFIX", "BUGFIX", "ROLLBACK"]} value={gateType} onChange={(v) => setGateType((v as DeploymentType) ?? "FEATURE")} />
             </SimpleGrid>
             <SimpleGrid cols={2}>

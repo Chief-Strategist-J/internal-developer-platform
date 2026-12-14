@@ -56,14 +56,14 @@ export function validateConnection(d: ConnectionDraft, providers: readonly Provi
   return out;
 }
 
-export function validateRepository(d: RepositoryDraft, connection: Connection | undefined, provider: Provider | undefined): Problems<keyof RepositoryDraft> {
+export function validateRepository(d: RepositoryDraft, connection: Connection | undefined): Problems<keyof RepositoryDraft> {
   const out: Problems<keyof RepositoryDraft> = {};
   if (!connection) out.connectionId = "Choose a connection.";
   else if (connection.state !== "ACTIVE") out.connectionId = "Only an active connection can register repositories.";
   if (!SEGMENT.test(d.owner)) out.owner = "Enter the owner or group without spaces or slashes.";
   if (!SEGMENT.test(d.name)) out.name = "Enter the repository name without spaces or slashes.";
   if (!d.purposes.length) out.purposes = "Choose at least one purpose.";
-  else if (provider && d.purposes.some((x) => !provider.capabilities.includes(x))) out.purposes = "This provider does not offer one of the chosen purposes.";
+  else if (connection && d.purposes.some((x) => !connection.scopes.includes(x))) out.purposes = "This connection's token does not allow one of the chosen purposes.";
   return out;
 }
 

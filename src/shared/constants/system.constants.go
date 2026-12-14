@@ -331,6 +331,7 @@ const (
 
 	EndpointDeployments                  = "/api/v1/deployments"
 	EndpointDeploymentsPrefix            = "/api/v1/deployments/"
+	EndpointDeploymentWorkloads          = "/api/v1/deployments/workloads"
 	EndpointDeploymentStrategiesPlans    = "/api/v1/deployment-strategies/plans"
 	EndpointDeploymentStrategiesRollouts = "/api/v1/deployment-strategies/rollouts"
 	EndpointDeploymentStrategiesPrefix   = "/api/v1/deployment-strategies/rollouts/"

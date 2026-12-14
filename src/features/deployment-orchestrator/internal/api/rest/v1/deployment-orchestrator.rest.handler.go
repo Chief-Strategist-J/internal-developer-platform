@@ -116,6 +116,19 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 	})
 }
 
+func (h *DeploymentOrchestratorHandler) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.workloads.handler", func(ctx context.Context) error {
+		inventory, err := h.svc.ListWorkloads(ctx, ownTenant(r, ""))
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, inventory)
+		return nil
+	})
+}
+
 func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.get.handler", func(ctx context.Context) error {
 		runID := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)

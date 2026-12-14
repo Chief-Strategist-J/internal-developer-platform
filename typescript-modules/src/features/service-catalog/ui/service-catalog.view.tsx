@@ -1,5 +1,6 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import { word } from "../../../shared/utils.plain";
 import React, { useState } from "react";
 import { Alert, Badge, Button, Group, Loader, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
@@ -82,7 +83,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
         <Title order={4} mb="sm">Register a service</Title>
         <form onSubmit={handleRegister}>
           <SimpleGrid cols={{ base: 1, md: 2 }}>
-            <TextInput label="Service ID" placeholder="my-service" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
+            <RefInput label="Service ID" placeholder="my-service" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
             <TextInput label="Display name" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
             <TextInput label="Owner email" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
             <Select label="Stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
