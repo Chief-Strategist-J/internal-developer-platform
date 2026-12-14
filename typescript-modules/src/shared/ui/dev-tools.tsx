@@ -20,9 +20,14 @@ function Secret({ value }: { value: string }) {
 
 function Row({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   return (
-    <Group gap="xs" wrap="nowrap">
-      <Text size="xs" c="dimmed" w={64}>{label}</Text>
-      {secret ? <Secret value={value} /> : <Group gap={4} wrap="nowrap"><Text size="xs" ff="monospace">{value}</Text><CopyButton value={value}>{({ copied, copy }) => <Button size="compact-xs" variant="subtle" onClick={copy}>{copied ? "Copied" : "Copy"}</Button>}</CopyButton></Group>}
+    <Group gap="xs" wrap="nowrap" align="flex-start">
+      <Text size="xs" c="dimmed" w={64} style={{ flexShrink: 0 }}>{label}</Text>
+      {secret ? <Secret value={value} /> : (
+        <Group gap={4} wrap="nowrap" miw={0} style={{ flex: 1 }}>
+          <Text size="xs" ff="monospace" miw={0} style={{ flex: 1, overflowWrap: "anywhere" }}>{value}</Text>
+          <CopyButton value={value}>{({ copied, copy }) => <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>}</CopyButton>
+        </Group>
+      )}
     </Group>
   );
 }
@@ -42,7 +47,7 @@ export function DevTools() {
   };
   return (
     <Popover width={360} position="bottom-end" shadow="md" onChange={(opened) => void open(opened)}>
-      <Popover.Target><Button variant="default" size="compact-sm" leftSection={<IconTools size={14} />}>Dev tools</Button></Popover.Target>
+      <Popover.Target><Button variant="default" size="xs" leftSection={<IconTools size={14} />}>Dev tools</Button></Popover.Target>
       <Popover.Dropdown>
         {load.state === "loading" && <Loader size="xs" />}
         {load.state === "unavailable" && <Text size="xs" c="dimmed">Tool logins are only shown by the local dev portal (scripts/run/portal-dev.sh).</Text>}

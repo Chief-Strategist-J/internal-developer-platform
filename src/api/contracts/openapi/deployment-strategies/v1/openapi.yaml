@@ -4,6 +4,23 @@ info:
   version: 1.0.0
 paths:
   /api/v1/deployment-strategies/plans:
+    get:
+      summary: List deployment strategy plans
+      description: Lists the caller tenant's newest rollout plans.
+      operationId: listDeploymentStrategyPlans
+      responses:
+        '200':
+          description: Strategy plans
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Create deployment strategy plan
       description: Creates a canary or blue-green deployment strategy plan.

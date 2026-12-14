@@ -1,8 +1,9 @@
 "use client";
 
 import { RefInput } from "../../../shared/ui/ref-input";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Fieldset, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
 import {
   ClusterPostureReportModel,
   ClusterStatus,
@@ -146,11 +147,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   };
 
   if (!token) {
-    return (
-      <Alert title="Sign in to provision clusters and cloud resources">
-        <Button onClick={onSignIn}>Sign in</Button>
-      </Alert>
-    );
+    return <SignInRequired title="Sign in to provision clusters and cloud resources" onSignIn={onSignIn} />;
   }
 
   return (
@@ -164,16 +161,16 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         <Fieldset legend="Provision hardened GKE cluster">
           <form onSubmit={(e) => void handleProvisionCluster(e)}>
             <Stack gap="xs">
-              <Group grow>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <RefInput label="Cluster ID" placeholder="gke-prod-us-c1" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
                 <TextInput label="Project ID" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
-              </Group>
-              <Group grow>
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label="Location" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
                 <Select label="Release channel" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
-              </Group>
+              </SimpleGrid>
               <TextInput label="Etcd KMS key" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
-              <Group>
+              <Group wrap="wrap" gap="md">
                 <Switch label="Private nodes & endpoint" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
                 <Switch label="Backup for GKE" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
               </Group>
@@ -185,10 +182,10 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
           <form onSubmit={(e) => void handleProvisionResource(e)}>
             <Stack gap="xs">
               <TextInput label="GSA email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
-              <Group grow>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label="KSA name" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
                 <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              </Group>
+              </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 3 }}>
                 <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
                 <TextInput label="Owner" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
@@ -199,53 +196,65 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
           </form>
         </Fieldset>
       </SimpleGrid>
-      <Group justify="space-between">
-        <Text fw={700}>Clusters ({clusters.length})</Text>
-        <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-      </Group>
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr><Table.Th>Cluster</Table.Th><Table.Th>Project</Table.Th><Table.Th>Location</Table.Th><Table.Th>Status</Table.Th><Table.Th>Posture</Table.Th><Table.Th /></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {clusters.map((c) => (
-              <Table.Tr key={c.spec.clusterId}>
-                <Table.Td>{c.spec.clusterId}</Table.Td>
-                <Table.Td>{c.spec.projectId}</Table.Td>
-                <Table.Td>{c.spec.location}</Table.Td>
-                <Table.Td><Badge variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
-                <Table.Td><Badge variant="light" color={c.posture.compliant ? "green" : "red"}>{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
-                <Table.Td>
-                  <Button size="compact-xs" variant="default" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</Button>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!clusters.length && <Text size="sm" c="dimmed">No clusters provisioned yet.</Text>}
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>Clusters ({clusters.length})</Title>
+            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
+          </Group>
+          <Table.ScrollContainer minWidth={700}>
+            <Table striped highlightOnHover>
+              <Table.Thead>
+                <Table.Tr><Table.Th>Cluster</Table.Th><Table.Th>Project</Table.Th><Table.Th>Location</Table.Th><Table.Th>Status</Table.Th><Table.Th>Posture</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {clusters.map((c) => (
+                  <Table.Tr key={c.spec.clusterId}>
+                    <Table.Td><Code>{c.spec.clusterId}</Code></Table.Td>
+                    <Table.Td>{c.spec.projectId}</Table.Td>
+                    <Table.Td>{c.spec.location}</Table.Td>
+                    <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={c.posture.compliant ? "green" : "red"} style={{ fontVariantNumeric: "tabular-nums" }}>{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
+                    <Table.Td ta="right">
+                      <Button size="compact-xs" variant="default" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!clusters.length && <Alert variant="light" color="gray">No clusters provisioned yet.</Alert>}
+        </Stack>
+      </Paper>
       {posture && (
         <Alert color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
-          <Text size="sm">Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
+          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
         </Alert>
       )}
       {manifest && (
-        <Fieldset legend={`Generated KCC manifest (${manifest.resource_id})`}>
-          <Code block>{manifest.manifest_yaml}</Code>
-        </Fieldset>
+        <Paper withBorder p="md">
+          <Stack gap="xs">
+            <Title order={5}>Generated KCC manifest (<Code>{manifest.resource_id}</Code>)</Title>
+            <ScrollArea.Autosize mah={320}>
+              <Code block>{manifest.manifest_yaml}</Code>
+            </ScrollArea.Autosize>
+          </Stack>
+        </Paper>
       )}
-      <Fieldset legend="Reconcile cloud resource ledger">
-        <form onSubmit={(e) => void handleReconcile(e)}>
-          <Group align="end">
-            <TextInput label="Active workload IDs (comma-separated)" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} flex={1} />
-            <Button type="submit" variant="default" loading={busy}>Reconcile ledger</Button>
-          </Group>
-        </form>
-        {ledgerReport && (
-          <Text size="sm" mt="xs">Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
-        )}
-      </Fieldset>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Reconcile cloud resource ledger</Title>
+          <form onSubmit={(e) => void handleReconcile(e)}>
+            <Group align="flex-end" wrap="wrap" gap="sm">
+              <TextInput label="Active workload IDs (comma-separated)" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} style={{ flex: "1 1 260px" }} />
+              <Button type="submit" variant="default" loading={busy}>Reconcile ledger</Button>
+            </Group>
+          </form>
+          {ledgerReport && (
+            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
+          )}
+        </Stack>
+      </Paper>
     </Stack>
   );
 }

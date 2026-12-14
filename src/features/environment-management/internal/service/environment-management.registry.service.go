@@ -32,6 +32,7 @@ import (
 )
 
 type EnvironmentRegistryService struct {
+	edge         ports.EdgeSettingsStore
 	repo         ports.EnvironmentRegistryRepositoryPort
 	controlPlane ports.ControlPlanePort
 	billing      ports.TenantBillingPort
@@ -1660,4 +1661,26 @@ func (s *EnvironmentRegistryService) BootstrapGCPControlPlane(ctx context.Contex
 		}
 		return s.controlPlane.BootstrapGCPControlPlane(ctx, req)
 	})
+}
+
+func (s *EnvironmentRegistryService) SetEdgeSettingsStore(store ports.EdgeSettingsStore) {
+	s.edge = store
+}
+
+func (s *EnvironmentRegistryService) PreviewEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {
+	if s.edge == nil {
+		return contracts.EdgeSettings{}, sharedErrors.NewDownstreamUnavailableError("saving preview settings needs a database")
+	}
+	return s.edge.LoadEdgeSettings(ctx, tenantRef)
+}
+
+func (s *EnvironmentRegistryService) SavePreviewEdgeSettings(ctx context.Context, tenantRef, actor string, in contracts.EdgeSettings) (contracts.EdgeSettings, error) {
+	clean, err := in.Normalized()
+	if err != nil {
+		return clean, sharedErrors.NewValidationError(err.Error())
+	}
+	if s.edge == nil {
+		return clean, sharedErrors.NewDownstreamUnavailableError("saving preview settings needs a database")
+	}
+	return clean, s.edge.SaveEdgeSettings(ctx, tenantRef, actor, clean)
 }

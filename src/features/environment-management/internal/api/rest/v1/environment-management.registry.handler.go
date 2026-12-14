@@ -773,3 +773,28 @@ func (h *EnvironmentRegistryHandler) handlePromotionRollout(w http.ResponseWrite
 	}
 	writeEnvelope(w, r, http.StatusOK, promo)
 }
+
+func (h *EnvironmentRegistryHandler) HandlePreviewEdgeSettings(w http.ResponseWriter, r *http.Request) {
+	subject := middleware.GetSubjectFromContext(r.Context())
+	var out contracts.EdgeSettings
+	var err error
+	switch r.Method {
+	case http.MethodGet:
+		out, err = h.svc.PreviewEdgeSettings(r.Context(), subject.TenantID)
+	case http.MethodPut:
+		var in contracts.EdgeSettings
+		if st, code, decodeErr := decodeStrictJSON(r, &in); decodeErr != nil {
+			writeProblem(w, r, st, code, decodeErr.Error())
+			return
+		}
+		out, err = h.svc.SavePreviewEdgeSettings(r.Context(), subject.TenantID, subject.ID, in)
+	default:
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPut)
+		return
+	}
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, out)
+}

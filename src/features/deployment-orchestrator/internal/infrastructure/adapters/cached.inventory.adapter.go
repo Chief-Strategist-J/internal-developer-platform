@@ -1,0 +1,40 @@
+package adapters
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/shared/snapshot"
+)
+
+const inventorySnapshotKey = "cluster-inventory"
+
+type CachedInventoryAdapter struct {
+	next   ports.WorkloadInventoryPort
+	store  snapshot.Store
+	maxAge time.Duration
+}
+
+func NewCachedInventoryAdapter(next ports.WorkloadInventoryPort, store snapshot.Store, maxAge time.Duration) *CachedInventoryAdapter {
+	return &CachedInventoryAdapter{next: next, store: store, maxAge: maxAge}
+}
+
+func (a *CachedInventoryAdapter) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
+	inventory, at, err := snapshot.Cached(ctx, snapshot.Policy{Store: a.store, MaxAge: a.maxAge}, tenantID, inventorySnapshotKey, func(ctx context.Context) (contracts.WorkloadInventory, error) {
+		return a.next.ListWorkloads(ctx, tenantID)
+	})
+	inventory.ScannedAt = at
+	return inventory, err
+}
+
+func (a *CachedInventoryAdapter) Invalidate(ctx context.Context, tenantID string) {
+	if a.store == nil {
+		return
+	}
+	if err := a.store.Expire(context.WithoutCancel(ctx), tenantID, inventorySnapshotKey); err != nil {
+		slog.WarnContext(ctx, "cluster snapshot not expired", "error", err)
+	}
+}

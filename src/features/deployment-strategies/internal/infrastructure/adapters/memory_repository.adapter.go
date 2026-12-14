@@ -57,6 +57,18 @@ func (m *MemoryRepositoryAdapter) GetPlan(_ context.Context, tenantID, planID st
 	return &copied, nil
 }
 
+func (m *MemoryRepositoryAdapter) ListPlans(_ context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []contracts.RolloutPlan{}
+	for _, plan := range m.plans {
+		if plan.TenantID == tenantID {
+			out = append(out, plan)
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryRepositoryAdapter) CreateExecution(_ context.Context, execution contracts.RolloutExecution) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -4,6 +4,37 @@ info:
   version: 1.0.0
 paths:
   /api/v1/workloads:
+    get:
+      summary: List the tenant's workload provisions
+      description: Newest provisioned workloads of the caller's tenant, at most 100.
+      operationId: listWorkloadProvisions
+      responses:
+        '200':
+          description: Workload provision records.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        '400':
+          description: Tenant missing.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Provision Kubernetes Workload
       operationId: provisionKubernetesWorkload

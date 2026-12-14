@@ -140,6 +140,11 @@ export class KubernetesWorkloadProvisioningHttpAdapter {
     return this.call<WorkloadProvisionRecordModel>(token, "GET", `${WORKLOADS_PATH}/${encodeURIComponent(workloadId)}`);
   }
 
+  public async listWorkloads(token: string): Promise<Result<readonly WorkloadProvisionRecordModel[], Error>> {
+    const res = await this.call<WorkloadProvisionRecordModel[]>(token, "GET", WORKLOADS_PATH);
+    return res.success ? ok(res.data ?? []) : res;
+  }
+
   public async listTimelineEvents(token: string, workloadId = ""): Promise<Result<readonly IncidentTimelineEventModel[], Error>> {
     const path = workloadId ? `${TIMELINE_PATH}?workloadId=${encodeURIComponent(workloadId)}` : TIMELINE_PATH;
     const res = await this.call<IncidentTimelineEventModel[]>(token, "GET", path);

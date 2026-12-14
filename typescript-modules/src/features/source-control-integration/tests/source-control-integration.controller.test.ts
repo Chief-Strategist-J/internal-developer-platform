@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  actionsFor, applyDetection, baseUrlProblem, commitAuthorOf, commitDateOf, EMPTY_CONNECTION_DRAFT,
-  EMPTY_LOCAL_GIT_DRAFT, formatArtifactBytes, hasProblems, isSafeRelativeFilePath, isTerminal, isWorkflowRunActive,
-  mergeById, parseWorkflowInputsText, removeDeadLetterById, runTimeline, selectProvider, validateBinding,
-  validateCompare, validateConnection, validateLocalGitDraft, validateRepository, validateTrigger, validateWorkflowDispatch
+  actionsFor, applyDetection, baseUrlProblem, commitAuthorOf, commitDateOf, computeKpiSummary,
+  EMPTY_CONNECTION_DRAFT, EMPTY_LOCAL_GIT_DRAFT, formatArtifactBytes, hasProblems, isSafeRelativeFilePath,
+  isTerminal, isWorkflowRunActive, mergeById, parseScmUrlParams, parseUnifiedDiff, parseWorkflowInputsText,
+  removeDeadLetterById, resolveRepositoryLabel, runTimeline, selectProvider, serializeScmUrlParams,
+  stripAnsiAndFormatLog, validateBinding, validateCompare, validateConnection, validateConnectionUpdate,
+  validateLocalGitDraft, validateOAuthExchange, validateRepository, validateTrigger, validateWorkflowDispatch
 } from "../controller/source-control-integration.controller";
 import {
   CiRun, Connection, CONNECTION_STATES, DeadLetterItem, Provider, Workflow
 } from "../models/source-control-integration.model";
+import { SourceControlIntegrationState } from "../state/source-control-integration.state";
 
 const cloud: Provider = { type: "p-cloud", displayName: "Cloud", authSchemes: ["token"], capabilities: ["read", "webhook"], ciSystems: ["ci-a"], baseUrlTemplate: "https://cloud.example", selfHosted: false };
 const own: Provider = { type: "p-own", displayName: "Own", authSchemes: ["token", "app"], capabilities: ["read"], ciSystems: [], baseUrlTemplate: "", selfHosted: true };
 const providers = [cloud, own];
-const secrets = ["team/git-token"];
+const secrets = ["team/git-token", "certs/corp-ca"];
 const good = { name: "main", providerType: "p-cloud", authScheme: "token", baseUrl: "https://cloud.example", credentialRef: "team/git-token" };
 
 test("a complete draft is valid", () => assert.equal(hasProblems(validateConnection(good, providers, secrets)), false));
@@ -26,6 +29,21 @@ test("an empty draft names every missing field", () => {
 test("a pasted token is not a known secret and is rejected", () => {
   const p = validateConnection({ ...good, credentialRef: "ghp_abcdefghijklmnop" }, providers, secrets);
   assert.match(p.credentialRef ?? "", /Tokens cannot be typed/);
+});
+
+test("CA bundle validation requires an active secret path when provided", () => {
+  assert.equal(hasProblems(validateConnection({ ...good, caBundleRef: "certs/corp-ca" }, providers, secrets)), false);
+  assert.ok(validateConnection({ ...good, caBundleRef: "missing-ca" }, providers, secrets).caBundleRef);
+});
+
+test("OAuth exchange and connection update validation", () => {
+  assert.ok(validateOAuthExchange({ code: "", redirectUri: "", baseUrl: "http://bad", secretName: "" }).code);
+  assert.ok(validateOAuthExchange({ code: "c", redirectUri: "", baseUrl: "http://bad", secretName: "s" }).baseUrl);
+  assert.equal(hasProblems(validateOAuthExchange({ code: "c", redirectUri: "", baseUrl: "https://api.github.com", secretName: "s" })), false);
+
+  assert.ok(validateConnectionUpdate({ name: "", credentialRef: "" }, secrets).name);
+  assert.ok(validateConnectionUpdate({ name: "x", credentialRef: "bad-ref" }, secrets).credentialRef);
+  assert.equal(hasProblems(validateConnectionUpdate({ name: "x", credentialRef: "team/git-token" }, secrets)), false);
 });
 
 test("unsupported auth scheme and provider are rejected", () => {
@@ -128,7 +146,63 @@ test("local git validation rejects traversal paths and direct writes to protecte
   assert.deepEqual(Object.keys(validateLocalGitDraft({ ...EMPTY_LOCAL_GIT_DRAFT, operation: "compare" }, ["main"])).sort(), ["baseBranch", "headBranch"]);
 });
 
-test("workflow run activity, 64-bit byte formatting, commit fallbacks, and DLQ replay helper", () => {
+test("parseUnifiedDiff extracts files, line numbers, and +/- counts", () => {
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -10,3 +10,3 @@",
+    " const x = 1;",
+    "-const y = 2;",
+    "+const y = 3;",
+    " export { x, y };"
+  ].join("\n");
+  const parsed = parseUnifiedDiff(diff);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0]?.path, "src/a.ts");
+  assert.equal(parsed[0]?.additions, 1);
+  assert.equal(parsed[0]?.deletions, 1);
+  const delLine = parsed[0]?.lines.find((l) => l.kind === "del");
+  const addLine = parsed[0]?.lines.find((l) => l.kind === "add");
+  assert.equal(delLine?.oldLine, 11);
+  assert.equal(addLine?.newLine, 11);
+});
+
+test("stripAnsiAndFormatLog strips escape codes and detects redacted credentials", () => {
+  const lines = stripAnsiAndFormatLog("\u001b[32mStep 1 ok\u001b[0m\nAuthorization: [REDACTED_CREDENTIAL]");
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0]?.text, "Step 1 ok");
+  assert.equal(lines[0]?.hasRedaction, false);
+  assert.equal(lines[1]?.hasRedaction, true);
+});
+
+test("URL deep-link allowlist strips tokens/secrets and validates scmTab", () => {
+  const parsed = parseScmUrlParams("?scmTab=commits&scmRepo=scr_1&scmBranch=main&token=secret123&code=abc");
+  assert.equal(parsed.tab, "commits");
+  assert.equal(parsed.repo, "scr_1");
+  assert.equal(parsed.branch, "main");
+  assert.equal(parseScmUrlParams("?scmTab=invalid").tab, "overview");
+
+  const qs = serializeScmUrlParams({ tab: "actions", repo: "scr_1" }, "?token=ghp_123&code=xyz&state=csrf999&password=123");
+  assert.ok(qs.includes("scmTab=actions"));
+  assert.ok(qs.includes("scmRepo=scr_1"));
+  assert.ok(!qs.includes("token="));
+  assert.ok(!qs.includes("code="));
+  assert.ok(!qs.includes("state="));
+  assert.ok(!qs.includes("password="));
+});
+
+test("KPI summary, repository label resolver, 64-bit byte formatting, and DLQ helpers", () => {
+  const state = new SourceControlIntegrationState();
+  state.connections = [{ ...active, name: "gh", providerType: "github", baseUrl: "https://api.github.com", authScheme: "token", lastVerifiedAt: "", version: "1" }];
+  state.repos = [{ publicId: "scr_1", connectionId: "c1", owner: "acme", name: "svc", purposes: ["read"], capabilities: ["read"], webhookStatus: "active", state: "ACTIVE", version: "1" }];
+  state.protection = { branch: "main", enforceAdmins: true, requiredApprovals: 2, requireCodeOwnerReview: true, requiredStatusChecks: [], allowForcePushes: false, allowDeletions: false };
+  const kpi = computeKpiSummary(state);
+  assert.equal(kpi.activeConnections, 1);
+  assert.equal(kpi.branchProtected, true);
+  assert.equal(kpi.requiredApprovals, 2);
+  assert.equal(resolveRepositoryLabel(state.repos, "scr_1"), "acme/svc");
+
   assert.equal(isWorkflowRunActive({ status: "in_progress" }), true);
   assert.equal(isWorkflowRunActive({ status: "completed" }), false);
   assert.equal(formatArtifactBytes("512"), "512 B");

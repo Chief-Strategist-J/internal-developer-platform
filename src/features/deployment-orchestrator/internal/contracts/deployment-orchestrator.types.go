@@ -66,6 +66,7 @@ type WorkloadInventory struct {
 	Cluster   string     `json:"cluster"`
 	Workloads []Workload `json:"workloads"`
 	Truncated bool       `json:"truncated"`
+	ScannedAt time.Time  `json:"scanned_at"`
 }
 
 type StageResult struct {

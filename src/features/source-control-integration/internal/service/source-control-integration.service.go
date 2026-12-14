@@ -14,6 +14,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"internal-developer-platform/src/shared/snapshot"
 	"strings"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
@@ -32,6 +33,7 @@ type Deps struct {
 	Notifier  ports.ChangeNotifier
 	Runtime   contracts.Runtime
 	Config    contracts.Config
+	Snapshots snapshot.Policy
 }
 
 type SourceControlService struct {
@@ -44,11 +46,13 @@ type SourceControlService struct {
 	notifier  ports.ChangeNotifier
 	rt        contracts.Runtime
 	cfg       contracts.Config
+	snapshots snapshot.Policy
 }
 
 func NewSourceControlService(d Deps) *SourceControlService {
 	return &SourceControlService{
-		repo: d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
+		snapshots: d.Snapshots,
+		repo:      d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
 		publisher: d.Publisher, notifier: d.Notifier, rt: d.Runtime, cfg: d.Config,
 	}
 }

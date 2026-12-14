@@ -80,6 +80,12 @@ func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenan
 	return s.inventory.ListWorkloads(ctx, tenantID)
 }
 
+func (s *DeploymentOrchestratorService) invalidateInventory(ctx context.Context, tenantID string) {
+	if saved, ok := s.inventory.(interface{ Invalidate(context.Context, string) }); ok {
+		saved.Invalidate(ctx, tenantID)
+	}
+}
+
 func (s *DeploymentOrchestratorService) WithFinalizeTimeout(d time.Duration) *DeploymentOrchestratorService {
 	s.finalizeTimeout = d
 	return s
@@ -120,6 +126,7 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 }
 
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
 		req, err := rules.NormalizeAndValidate(rawReq)
 		if err != nil {

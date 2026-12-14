@@ -806,3 +806,7 @@ centralized_observability:
   max_attributes_per_span: 0
   max_attribute_value_bytes: 0
   max_bottlenecks: 0
+
+# Saved copies of slow external reads (cluster workloads, repository lists).
+snapshot:
+  max_age_seconds: 86400 # decision: rescan daily; "hard refresh" scans on demand

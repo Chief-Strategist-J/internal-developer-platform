@@ -1,8 +1,10 @@
 "use client";
 
 import { RefInput } from "../../../shared/ui/ref-input";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
+import { PreviewEdgeSettingsForm } from "./preview-edge-settings";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Fieldset, Grid, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import {
   CrossEnvFlowModel,
   EnvironmentManagementHttpAdapter,
@@ -190,11 +192,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   };
 
   if (!token) {
-    return (
-      <Alert title="Sign in to manage environments">
-        <Button onClick={onSignIn}>Sign in</Button>
-      </Alert>
-    );
+    return <SignInRequired title="Sign in to manage environments" onSignIn={onSignIn} />;
   }
 
   return (
@@ -204,15 +202,16 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           {notice.text}
         </Alert>
       )}
+      <PreviewEdgeSettingsForm api={api} token={token} />
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Fieldset legend="Plan or create environment">
           <form onSubmit={(e) => void handleCreateEnv(e)}>
             <Stack gap="xs">
-              <Group grow>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <RefInput label="Tenant ref" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
                 <TextInput label="App ref" placeholder="payments" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
-              </Group>
-              <Group grow>
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput
                   label="Environment type"
                   placeholder={envTypes[0]?.id ?? "staging"}
@@ -229,9 +228,9 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     { value: "adopt", label: "Adopt existing" }
                   ]}
                 />
-              </Group>
+              </SimpleGrid>
               <TextInput label="Regions (comma-separated)" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
-              <Group>
+              <Group wrap="wrap" gap="xs">
                 <Button type="button" variant="default" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</Button>
                 <Button type="submit" loading={busy}>Create environment</Button>
               </Group>
@@ -261,82 +260,104 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
         </Alert>
       )}
-      <Group justify="space-between">
-        <Text fw={700}>Environments ({envs.length})</Text>
-        <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-      </Group>
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Env UID</Table.Th>
-              <Table.Th>App</Table.Th>
-              <Table.Th>Type</Table.Th>
-              <Table.Th>Regions</Table.Th>
-              <Table.Th>State</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {envs.map((env) => (
-              <Table.Tr key={env.env_uid}>
-                <Table.Td>{env.env_uid}</Table.Td>
-                <Table.Td>{env.app_ref}</Table.Td>
-                <Table.Td>{env.type_ref}</Table.Td>
-                <Table.Td>{env.regions.join(", ")}</Table.Td>
-                <Table.Td>
-                  <Badge variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
-                </Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="end">
-                    <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</Button>
-                    <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</Button>
-                    <Button size="compact-xs" variant="light" color="red" onClick={() => void handleEnvAction(env.env_uid, "retire")}>Retire</Button>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!envs.length && <Text size="sm" c="dimmed">No environments registered yet.</Text>}
-      <Fieldset legend="Request cross-environment flow">
-        <form onSubmit={(e) => void handleCreateFlow(e)}>
-          <Group align="end">
-            <RefInput label="Source env" placeholder="env-dev" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
-            <RefInput label="Target env" placeholder="env-stg" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
-            <Select
-              label="Kind"
-              value={flowKind}
-              onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
-              data={["promotion", "shared-service", "replication", "read-only-data"]}
-            />
-            <NumberInput label="TTL (s)" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} w={110} />
-            <Button type="submit" loading={busy}>Request flow</Button>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>Environments ({envs.length})</Title>
+            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
           </Group>
-        </form>
-      </Fieldset>
-      {flows.length > 0 && (
-        <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-            <Table.Thead>
-              <Table.Tr><Table.Th>Flow ID</Table.Th><Table.Th>Source → Target</Table.Th><Table.Th>Kind</Table.Th><Table.Th>State</Table.Th><Table.Th /></Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {flows.map((fl) => (
-                <Table.Tr key={fl.id}>
-                  <Table.Td>{fl.id}</Table.Td>
-                  <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
-                  <Table.Td>{fl.kind}</Table.Td>
-                  <Table.Td><Badge variant="light">{fl.state}</Badge></Table.Td>
-                  <Table.Td>
-                    <Button size="compact-xs" variant="light" color="red" onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}>Revoke</Button>
-                  </Table.Td>
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Env UID</Table.Th>
+                  <Table.Th>App</Table.Th>
+                  <Table.Th>Type</Table.Th>
+                  <Table.Th>Regions</Table.Th>
+                  <Table.Th>State</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+              </Table.Thead>
+              <Table.Tbody>
+                {envs.map((env) => (
+                  <Table.Tr key={env.env_uid}>
+                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{env.env_uid}</Code></Table.Td>
+                    <Table.Td>{env.app_ref}</Table.Td>
+                    <Table.Td>{env.type_ref}</Table.Td>
+                    <Table.Td>{env.regions.join(", ")}</Table.Td>
+                    <Table.Td>
+                      <Badge size="xs" variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
+                    </Table.Td>
+                    <Table.Td ta="right">
+                      <Group gap="xs" justify="flex-end" wrap="nowrap">
+                        <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</Button>
+                        <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</Button>
+                        <Button size="compact-xs" variant="light" color="red" onClick={() => void handleEnvAction(env.env_uid, "retire")}>Retire</Button>
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!envs.length && <Alert variant="light" color="gray">No environments registered yet.</Alert>}
+        </Stack>
+      </Paper>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Request cross-environment flow</Title>
+          <form onSubmit={(e) => void handleCreateFlow(e)}>
+            <Grid align="flex-end" gutter="sm">
+              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                <RefInput label="Source env" placeholder="env-dev" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                <RefInput label="Target env" placeholder="env-stg" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <Select
+                  label="Kind"
+                  value={flowKind}
+                  onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
+                  data={["promotion", "shared-service", "replication", "read-only-data"]}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <NumberInput label="TTL (s)" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <Button type="submit" fullWidth loading={busy}>Request flow</Button>
+              </Grid.Col>
+            </Grid>
+          </form>
+        </Stack>
+      </Paper>
+      {flows.length > 0 && (
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Title order={4}>Cross-environment flows ({flows.length})</Title>
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped>
+                <Table.Thead>
+                  <Table.Tr><Table.Th>Flow ID</Table.Th><Table.Th>Source → Target</Table.Th><Table.Th>Kind</Table.Th><Table.Th>State</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {flows.map((fl) => (
+                    <Table.Tr key={fl.id}>
+                      <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{fl.id}</Code></Table.Td>
+                      <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
+                      <Table.Td>{fl.kind}</Table.Td>
+                      <Table.Td><Badge size="xs" variant="light">{fl.state}</Badge></Table.Td>
+                      <Table.Td ta="right">
+                        <Button size="compact-xs" variant="light" color="red" onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}>Revoke</Button>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </Stack>
+        </Paper>
       )}
       {projects.length > 0 && (
         <Text size="xs" c="dimmed">Onboarded GCP projects: {projects.map((p) => `${p.gcpProjectId} (${p.status})`).join(", ")}</Text>

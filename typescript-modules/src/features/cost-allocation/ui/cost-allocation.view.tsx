@@ -2,7 +2,7 @@
 
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title } from "@mantine/core";
 import {
   Allocation,
   AllocationRun,
@@ -158,76 +158,88 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
     <Stack>
       {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
 
-      <Group justify="space-between">
-        <Text fw={700}>Published statement lines ({lines.length})</Text>
-        <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
-      </Group>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>Published statement lines ({lines.length})</Title>
+            <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
+          </Group>
 
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-          <Table.Thead>
-            <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th>Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {lines.map((line, idx) => (
-              <Table.Tr key={`${line.serviceId}-${line.costType}-${idx}`}>
-                <Table.Td><Badge variant="light">{line.kind}</Badge></Table.Td>
-                <Table.Td>{line.serviceId || "—"}</Table.Td>
-                <Table.Td>{line.costCenter}</Table.Td>
-                <Table.Td>{line.invoiceMonth}</Table.Td>
-                <Table.Td>{line.costType}</Table.Td>
-                <Table.Td>{line.netMinor}</Table.Td>
-                <Table.Td>{line.currency}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!lines.length && <Text size="sm" c="dimmed">No published statement lines for your tenant yet.</Text>}
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped>
+              <Table.Thead>
+                <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th ta="right">Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {lines.map((line, idx) => (
+                  <Table.Tr key={`${line.serviceId}-${line.costType}-${idx}`}>
+                    <Table.Td><Badge size="xs" variant="light">{line.kind}</Badge></Table.Td>
+                    <Table.Td>{line.serviceId || "—"}</Table.Td>
+                    <Table.Td><Code>{line.costCenter}</Code></Table.Td>
+                    <Table.Td style={{ fontVariantNumeric: "tabular-nums" }}>{line.invoiceMonth}</Table.Td>
+                    <Table.Td>{line.costType}</Table.Td>
+                    <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>{line.netMinor}</Table.Td>
+                    <Table.Td>{line.currency}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!lines.length && <Alert variant="light" color="gray">No published statement lines for your tenant yet.</Alert>}
+        </Stack>
+      </Paper>
 
-      <Fieldset legend="Inspect, replay, or publish a run (operator)">
-        <Group align="end">
-          <TextInput label="Run ID" placeholder="run_123" flex={1} value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
-          <Button variant="default" loading={busy} onClick={() => void handleInspectRun(lookupRunId)}>Fetch run</Button>
-          <Button variant="default" loading={busy} disabled={!lookupRunId.trim()} onClick={() => void handleReplay(lookupRunId.trim())}>Replay</Button>
-          <Button loading={busy} disabled={!lookupRunId.trim()} onClick={() => void handlePublish(lookupRunId.trim())}>Publish</Button>
-        </Group>
-        {lastAllocation && (
-          <Alert mt="sm" color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
-            <Text size="sm">Allocated: {lastAllocation.allocatedMinor} {lastAllocation.currency} · Invoice: {lastAllocation.invoiceMinor} · Diff: {lastAllocation.differenceMinor} · Violations: {lastAllocation.violations.length}</Text>
-            <Text size="xs" c="dimmed">Result hash: {lastAllocation.resultHash}</Text>
-          </Alert>
-        )}
-        {replayReport && (
-          <Alert mt="sm" color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
-            <Text size="xs">Stored: {replayReport.storedHash} · Replay: {replayReport.replayHash}</Text>
-          </Alert>
-        )}
-        {inspectedRun && (
-          <Text size="xs" c="dimmed" mt="xs">Input source: {inspectedRun.input.source} · Input lines: {inspectedRun.input.lines.length}</Text>
-        )}
-      </Fieldset>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Inspect, replay, or publish a run (operator)</Title>
+          <Group align="flex-end" wrap="wrap" gap="sm">
+            <TextInput label="Run ID" placeholder="run_123" style={{ flex: "1 1 220px" }} value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
+            <Group gap="xs" wrap="wrap">
+              <Button variant="default" loading={busy} onClick={() => void handleInspectRun(lookupRunId)}>Fetch run</Button>
+              <Button variant="default" loading={busy} disabled={!lookupRunId.trim()} onClick={() => void handleReplay(lookupRunId.trim())}>Replay</Button>
+              <Button loading={busy} disabled={!lookupRunId.trim()} onClick={() => void handlePublish(lookupRunId.trim())}>Publish</Button>
+            </Group>
+          </Group>
+          {lastAllocation && (
+            <Alert color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
+              <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Allocated: {lastAllocation.allocatedMinor} {lastAllocation.currency} · Invoice: {lastAllocation.invoiceMinor} · Diff: {lastAllocation.differenceMinor} · Violations: {lastAllocation.violations.length}</Text>
+              <Text size="xs" c="dimmed">Result hash: <Code style={{ fontVariantNumeric: "tabular-nums" }}>{lastAllocation.resultHash}</Code></Text>
+            </Alert>
+          )}
+          {replayReport && (
+            <Alert color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
+              <Text size="xs">Stored: <Code>{replayReport.storedHash}</Code> · Replay: <Code>{replayReport.replayHash}</Code></Text>
+            </Alert>
+          )}
+          {inspectedRun && (
+            <Text size="xs" c="dimmed" style={{ fontVariantNumeric: "tabular-nums" }}>Input source: {inspectedRun.input.source} · Input lines: {inspectedRun.input.lines.length}</Text>
+          )}
+        </Stack>
+      </Paper>
 
-      <Fieldset legend="Create allocation run (operator)">
-        <form onSubmit={(e) => void handleCreateRun(e)}>
-          <Stack gap="sm">
-            <SimpleGrid cols={{ base: 1, sm: 4 }}>
-              <TextInput label="Run ID (optional)" placeholder="auto-generated" value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
-              <TextInput label="Invoice month" required value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
-              <Select label="Source" data={["EXPORT", "ESTIMATE"]} value={source} onChange={(v) => setSource((v as SourceKind) ?? "EXPORT")} />
-              <TextInput label="Platform cost center" required value={platformCostCenter} onChange={(e) => setPlatformCostCenter(e.currentTarget.value)} />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 1, sm: 4 }}>
-              <TextInput label="Rule version" required value={ruleVersion} onChange={(e) => setRuleVersion(e.currentTarget.value)} />
-              <Select label="Idle spread" data={["BY_REQUEST_SHARE", "PLATFORM"]} value={idleSpread} onChange={(v) => setIdleSpread((v as IdleSpread) ?? "BY_REQUEST_SHARE")} />
-              <TextInput label="Invoice net minor" required value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
-              <TextInput label="Currency" required value={currency} onChange={(e) => setCurrency(e.currentTarget.value)} />
-            </SimpleGrid>
-            <Textarea label="Billing lines JSON" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
-            <Group justify="end"><Button type="submit" loading={busy}>Run allocation</Button></Group>
-          </Stack>
-        </form>
-      </Fieldset>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Create allocation run (operator)</Title>
+          <form onSubmit={(e) => void handleCreateRun(e)}>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+                <TextInput label="Run ID (optional)" placeholder="auto-generated" value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
+                <TextInput label="Invoice month" required value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
+                <Select label="Source" data={["EXPORT", "ESTIMATE"]} value={source} onChange={(v) => setSource((v as SourceKind) ?? "EXPORT")} />
+                <TextInput label="Platform cost center" required value={platformCostCenter} onChange={(e) => setPlatformCostCenter(e.currentTarget.value)} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+                <TextInput label="Rule version" required value={ruleVersion} onChange={(e) => setRuleVersion(e.currentTarget.value)} />
+                <Select label="Idle spread" data={["BY_REQUEST_SHARE", "PLATFORM"]} value={idleSpread} onChange={(v) => setIdleSpread((v as IdleSpread) ?? "BY_REQUEST_SHARE")} />
+                <TextInput label="Invoice net minor" required value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
+                <TextInput label="Currency" required value={currency} onChange={(e) => setCurrency(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Textarea label="Billing lines JSON" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
+              <Group justify="flex-end"><Button type="submit" loading={busy}>Run allocation</Button></Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Paper>
     </Stack>
   );
 }
