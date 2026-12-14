@@ -128,12 +128,27 @@ func sciApplySchema(t *testing.T, pool *sql.DB) {
 	}
 }
 
+func sciNewPrefixed(t *testing.T, prefix string) (string, string) {
+	t.Helper()
+	id, err := contracts.DefaultRuntime().IDs.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubSuffix, err := contracts.DefaultRuntime().IDs.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, prefix + strings.ReplaceAll(pubSuffix, "-", "")
+}
+
 func TestPG_RLSFailClosedRestrictAndConstraints(t *testing.T) {
 	pool := sciOpenPostgres(t)
 	sciApplySchema(t, pool)
 	pg := adapters.NewPostgresAdapter(pool)
 	ctx := context.Background()
-	tenantA, tenantB := "sci-pg-a", "sci-pg-b"
+	id, pub := sciNewPrefixed(t, contracts.IDPrefixConnection)
+	suffix := pub[len(pub)-8:]
+	tenantA, tenantB := "sci-pg-a-"+suffix, "sci-pg-b-"+suffix
 	if err := pg.EnsureTenantRef(ctx, tenantA); err != nil {
 		t.Fatalf("EnsureTenantRef A: %v", err)
 	}
@@ -141,8 +156,7 @@ func TestPG_RLSFailClosedRestrictAndConstraints(t *testing.T) {
 		t.Fatalf("EnsureTenantRef B: %v", err)
 	}
 	now := time.Now().UTC()
-	id, pub := "01950000-0000-7000-8000-000000000001", "scn_01950000000070008000000000000001"
-	conn := contracts.Connection{ID: id, PublicID: pub, TenantID: tenantA, Provider: "github", Name: "pg-corp", BaseURL: "https://api.github.com", AuthScheme: "token", CredentialRefs: map[string]string{"token": "sec_1"}, State: contracts.ConnectionActive, Version: 1, CreatedAt: now, UpdatedAt: now}
+	conn := contracts.Connection{ID: id, PublicID: pub, TenantID: tenantA, Provider: "github", Name: "pg-corp-" + suffix, BaseURL: "https://api.github.com", AuthScheme: "token", CredentialRefs: map[string]string{"token": "sec_1"}, State: contracts.ConnectionActive, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := pg.RunTenant(ctx, tenantA, func(ctx context.Context) error { return pg.InsertConnection(ctx, conn) }); err != nil {
 		t.Fatalf("InsertConnection: %v", err)
 	}
@@ -163,24 +177,28 @@ func TestPG_RLSFailClosedRestrictAndConstraints(t *testing.T) {
 func sciAssertLocalGitTablesRLSAndRestrict(t *testing.T, pool *sql.DB, pg *adapters.PostgresAdapter, tenantA, tenantB, connPub string, now time.Time) {
 	t.Helper()
 	ctx := context.Background()
+	repoID, repoPub := sciNewPrefixed(t, contracts.IDPrefixRepository)
+	wsID, wsPub := sciNewPrefixed(t, contracts.IDPrefixWorkspace)
+	jobID, jobPub := sciNewPrefixed(t, contracts.IDPrefixJob)
+	logID, logPub := sciNewPrefixed(t, contracts.IDPrefixLog)
 	repo := contracts.Repository{
-		ID: "01950000-0000-7000-8000-000000000010", PublicID: "scr_01950000000070008000000000000010",
-		TenantID: tenantA, ConnectionID: connPub, Owner: "acme", Name: "svc", DefaultBranch: "main",
+		ID: repoID, PublicID: repoPub,
+		TenantID: tenantA, ConnectionID: connPub, Owner: "acme", Name: "svc-" + repoPub[4:10], DefaultBranch: "main",
 		BranchPolicy: contracts.BranchPolicyPROnly, State: contracts.RepositoryActive, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	ws := contracts.LocalWorkspace{
-		ID: "01950000-0000-7000-8000-000000000011", PublicID: "scw_01950000000070008000000000000011",
+		ID: wsID, PublicID: wsPub,
 		TenantID: tenantA, RepositoryID: repo.PublicID, OwnerSubjectID: "alice", RelPath: tenantA + "/alice/" + repo.PublicID,
 		State: contracts.WorkspaceReady, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	job := contracts.ExecutionJob{
-		ID: "01950000-0000-7000-8000-000000000012", PublicID: "scj_01950000000070008000000000000012",
+		ID: jobID, PublicID: jobPub,
 		TenantID: tenantA, WorkspaceID: ws.PublicID, RepositoryID: repo.PublicID, ActorSubjectID: "alice",
-		Operation: contracts.LocalOpClone, Status: contracts.JobQueued, IdempotencyKey: "k-pg-1",
+		Operation: contracts.LocalOpClone, Status: contracts.JobQueued, IdempotencyKey: "k-pg-" + jobPub,
 		ParamsDigest: strings.Repeat("b", 64), Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	logRow := contracts.ExecutionLog{
-		ID: "01950000-0000-7000-8000-000000000013", PublicID: "scl_01950000000070008000000000000013",
+		ID: logID, PublicID: logPub,
 		TenantID: tenantA, JobID: job.PublicID, Seq: 0, Stream: contracts.StreamSystem, Chunk: "cloned", CreatedAt: now,
 	}
 	if err := pg.RunTenant(ctx, tenantA, func(ctx context.Context) error {
@@ -253,20 +271,33 @@ func sciAssertUnsetTenantFailsOnTable(t *testing.T, pool *sql.DB, table string) 
 func sciAssertExternalIDAndLedgerConstraints(t *testing.T, pg *adapters.PostgresAdapter, tenant string, now time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	ext := contracts.ExternalID{ID: "01950000-0000-7000-8000-000000000002", TenantID: tenant, OwnerKind: contracts.OwnerConnection, OwnerID: "scn_1", System: "github", Kind: contracts.ExternalInstall, ExternalID: "9001", CreatedAt: now}
+	ids := contracts.DefaultRuntime().IDs
+	extID1, err := ids.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extID2, err := ids.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opID, err := ids.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext := contracts.ExternalID{ID: extID1, TenantID: tenant, OwnerKind: contracts.OwnerConnection, OwnerID: "scn_1", System: "github", Kind: contracts.ExternalInstall, ExternalID: "9001-" + tenant, CreatedAt: now}
 	if err := pg.RunTenant(ctx, tenant, func(ctx context.Context) error {
 		if err := pg.PutExternalID(ctx, ext); err != nil {
 			return err
 		}
 		dup := ext
-		dup.ID = "01950000-0000-7000-8000-000000000003"
+		dup.ID = extID2
 		dup.OwnerID = "scn_2"
 		return pg.PutExternalID(ctx, dup)
 	}); !errors.Is(err, contracts.ErrDuplicate) {
 		t.Fatalf("expected ErrDuplicate on external_id_map conflict, got %v", err)
 	}
 	if err := pg.RunTenant(ctx, tenant, func(ctx context.Context) error {
-		_, _, err := pg.ReserveOperation(ctx, contracts.Operation{ID: "01950000-0000-7000-8000-000000000004", TenantID: tenant, Key: "op:1", IntegrationID: "github", Ordinal: 1, ParamsDigest: strings.Repeat("a", 64), State: "BAD_STATE", CreatedAt: now, UpdatedAt: now})
+		_, _, err := pg.ReserveOperation(ctx, contracts.Operation{ID: opID, TenantID: tenant, Key: "op:1", IntegrationID: "github", Ordinal: 1, ParamsDigest: strings.Repeat("a", 64), State: "BAD_STATE", CreatedAt: now, UpdatedAt: now})
 		return err
 	}); !errors.Is(err, contracts.ErrInvalid) {
 		t.Fatalf("expected ErrInvalid on bad operation_ledger state, got %v", err)

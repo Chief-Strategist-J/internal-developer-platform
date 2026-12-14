@@ -37,12 +37,12 @@ const (
 	FlowLockConnection = FlowGetConnection + ` FOR UPDATE`
 
 	FlowUpdateConnection = `UPDATE source_control_integration.connections
-	SET name = $3, credential_refs = $4::jsonb, scopes = $5::jsonb, state = $6, state_reason = $7, version = $8, verified_at = $9, updated_at = $10
-	WHERE tenant_id = $1 AND public_id = $2 AND version = $8 - 1 AND deleted_at IS NULL`
+	SET name = $3, credential_refs = $4::jsonb, scopes = $5::jsonb, state = $6, state_reason = $7, version = $8::bigint, verified_at = $9, updated_at = $10
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $8::bigint - 1 AND deleted_at IS NULL`
 
 	FlowListConnections = `SELECT ` + connCols + `
 	FROM source_control_integration.connections
-	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL AND ($3 = '' OR state = $3)
+	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL AND ($3::text = '' OR state = $3::text)
 	ORDER BY public_id LIMIT $4`
 
 	FlowCountConnections = `SELECT COUNT(*)
@@ -55,9 +55,9 @@ const (
 
 	FlowInsertRepository = `INSERT INTO source_control_integration.repositories
 	(id, public_id, tenant_id, connection_id, connection_public_id, owner, name, default_branch, service_ref, purposes, branch_policy, protected_branches, state, state_reason, webhook_id, webhook_secret_ref, prev_secret_ref, secret_rotated_at, secret_generation, version, created_at, updated_at)
-	SELECT $1::uuid, $2, $3, c.id, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+	SELECT $1::uuid, $2, $3::text, c.id, $4::text, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
 	FROM source_control_integration.connections c
-	WHERE c.tenant_id = $3 AND c.public_id = $4 AND c.deleted_at IS NULL`
+	WHERE c.tenant_id = $3::text AND c.public_id = $4::text AND c.deleted_at IS NULL`
 
 	FlowGetRepository = `SELECT ` + repoCols + `
 	FROM source_control_integration.repositories
@@ -66,14 +66,14 @@ const (
 	FlowLockRepository = FlowGetRepository + ` FOR UPDATE`
 
 	FlowUpdateRepository = `UPDATE source_control_integration.repositories
-	SET default_branch = $3, state = $4, state_reason = $5, webhook_secret_ref = $6, prev_secret_ref = $7, secret_rotated_at = $8, secret_generation = $9, version = $10, updated_at = $11,
-	deleted_at = CASE WHEN $4 = 'REMOVED' THEN COALESCE(deleted_at, $11) ELSE deleted_at END
-	WHERE tenant_id = $1 AND public_id = $2 AND version = $10 - 1 AND deleted_at IS NULL`
+	SET default_branch = $3, state = $4::text, state_reason = $5, webhook_secret_ref = $6, prev_secret_ref = $7, secret_rotated_at = $8, secret_generation = $9, version = $10::bigint, updated_at = $11::timestamptz,
+	deleted_at = CASE WHEN $4::text = 'REMOVED' THEN COALESCE(deleted_at, $11::timestamptz) ELSE deleted_at END
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $10::bigint - 1 AND deleted_at IS NULL`
 
 	FlowListRepositories = `SELECT ` + repoCols + `
 	FROM source_control_integration.repositories
 	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL AND state <> 'REMOVED'
-	AND ($3 = '' OR connection_public_id = $3) AND ($4 = '' OR service_ref = $4) AND ($5 = '' OR state = $5)
+	AND ($3::text = '' OR connection_public_id = $3::text) AND ($4::text = '' OR service_ref = $4::text) AND ($5::text = '' OR state = $5::text)
 	ORDER BY public_id LIMIT $6`
 
 	FlowCountRepositories = `SELECT COUNT(*)
@@ -86,9 +86,9 @@ const (
 
 	FlowInsertBinding = `INSERT INTO source_control_integration.ci_bindings
 	(id, public_id, tenant_id, repository_id, repository_public_id, ci_system, pipeline_ref, endpoint, credential_ref, default_ref, version, created_at, updated_at)
-	SELECT $1::uuid, $2, $3, r.id, $4, $5, $6, $7, $8, $9, $10, $11, $11
+	SELECT $1::uuid, $2, $3::text, r.id, $4::text, $5, $6, $7, $8, $9, $10, $11::timestamptz, $11::timestamptz
 	FROM source_control_integration.repositories r
-	WHERE r.tenant_id = $3 AND r.public_id = $4 AND r.deleted_at IS NULL`
+	WHERE r.tenant_id = $3::text AND r.public_id = $4::text AND r.deleted_at IS NULL`
 
 	FlowGetBinding = `SELECT ` + bindingCols + `
 	FROM source_control_integration.ci_bindings
@@ -96,7 +96,7 @@ const (
 
 	FlowListBindings = `SELECT ` + bindingCols + `
 	FROM source_control_integration.ci_bindings
-	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL AND ($3 = '' OR repository_public_id = $3)
+	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL AND ($3::text = '' OR repository_public_id = $3::text)
 	ORDER BY public_id LIMIT $4`
 
 	FlowCountBindings = `SELECT COUNT(*)
@@ -105,9 +105,9 @@ const (
 
 	FlowInsertRun = `INSERT INTO source_control_integration.ci_runs
 	(id, public_id, tenant_id, binding_id, binding_public_id, repository_id, repository_public_id, ref, commit_sha, idempotency_key, provider_run_id, url, state, version, created_at, updated_at, finished_at)
-	SELECT $1::uuid, $2, $3, b.id, $4, b.repository_id, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+	SELECT $1::uuid, $2, $3::text, b.id, $4::text, b.repository_id, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
 	FROM source_control_integration.ci_bindings b
-	WHERE b.tenant_id = $3 AND b.public_id = $4 AND b.deleted_at IS NULL`
+	WHERE b.tenant_id = $3::text AND b.public_id = $4::text AND b.deleted_at IS NULL`
 
 	FlowGetRun = `SELECT ` + runCols + `
 	FROM source_control_integration.ci_runs
@@ -116,13 +116,13 @@ const (
 	FlowLockRun = FlowGetRun + ` FOR UPDATE`
 
 	FlowUpdateRun = `UPDATE source_control_integration.ci_runs
-	SET provider_run_id = $3, url = $4, state = $5, version = $6, updated_at = $7, finished_at = $8
-	WHERE tenant_id = $1 AND public_id = $2 AND version = $6 - 1 AND deleted_at IS NULL`
+	SET provider_run_id = $3, url = $4, state = $5, version = $6::bigint, updated_at = $7, finished_at = $8
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $6::bigint - 1 AND deleted_at IS NULL`
 
 	FlowListRuns = `SELECT ` + runCols + `
 	FROM source_control_integration.ci_runs
 	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL
-	AND ($3 = '' OR binding_public_id = $3) AND ($4 = '' OR repository_public_id = $4) AND ($5 = '' OR state = $5)
+	AND ($3::text = '' OR binding_public_id = $3::text) AND ($4::text = '' OR repository_public_id = $4::text) AND ($5::text = '' OR state = $5::text)
 	ORDER BY public_id LIMIT $6`
 
 	FlowFindRunByKey = `SELECT ` + runCols + `
@@ -179,7 +179,7 @@ const (
 	ORDER BY received_at, id LIMIT $2`
 
 	FlowMarkInboxProcessed = `UPDATE source_control_integration.webhook_inbox
-	SET processed_at = $3, last_error = '', updated_at = $3
+	SET processed_at = $3::timestamptz, last_error = '', updated_at = $3::timestamptz
 	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
 
 	FlowMarkInboxFailed = `UPDATE source_control_integration.webhook_inbox
@@ -212,7 +212,7 @@ const (
 	inboxCols = `id, tenant_id, connection_public_id, repository_public_id, delivery_id, event_type, outcome, payload::text, traceparent, received_at, processed_at, attempts, dead_lettered_at, last_error`
 
 	FlowMarkInboxDeadLetter = `UPDATE source_control_integration.webhook_inbox
-	SET dead_lettered_at = $4, last_error = $3, updated_at = $4
+	SET dead_lettered_at = $4::timestamptz, last_error = $3, updated_at = $4::timestamptz
 	WHERE tenant_id = $1 AND id = $2::uuid AND deleted_at IS NULL`
 
 	FlowListDeadLetters = `SELECT ` + inboxCols + `
@@ -235,9 +235,9 @@ const (
 
 	FlowUpsertWorkspace = `INSERT INTO source_control_integration.local_workspaces
 	(id, public_id, tenant_id, repository_id, repository_public_id, owner_subject_id, workspace_relpath, current_branch, head_sha, state, state_reason, last_used_at, version, created_at, updated_at)
-	SELECT $1::uuid, $2, $3, r.id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+	SELECT $1::uuid, $2, $3::text, r.id, $4::text, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12::bigint, $13::timestamptz, $14::timestamptz
 	FROM source_control_integration.repositories r
-	WHERE r.tenant_id = $3 AND r.public_id = $4 AND r.deleted_at IS NULL
+	WHERE r.tenant_id = $3::text AND r.public_id = $4::text AND r.deleted_at IS NULL
 	ON CONFLICT (tenant_id, owner_subject_id, repository_id) WHERE deleted_at IS NULL DO NOTHING
 	RETURNING ` + wsCols
 
@@ -252,14 +252,14 @@ const (
 	FlowLockWorkspace = FlowGetWorkspace + ` FOR UPDATE`
 
 	FlowUpdateWorkspace = `UPDATE source_control_integration.local_workspaces
-	SET current_branch = $3, head_sha = $4, state = $5, state_reason = $6, last_used_at = $7, version = $8, updated_at = $9
-	WHERE tenant_id = $1 AND public_id = $2 AND version = $8 - 1 AND deleted_at IS NULL`
+	SET current_branch = $3, head_sha = $4, state = $5, state_reason = $6, last_used_at = $7, version = $8::bigint, updated_at = $9
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $8::bigint - 1 AND deleted_at IS NULL`
 
 	FlowInsertJob = `INSERT INTO source_control_integration.execution_jobs
 	(id, public_id, tenant_id, workspace_id, workspace_public_id, repository_id, repository_public_id, actor_subject_id, operation, status, idempotency_key, params_digest, params_json, result_json, error_code, error_message, traceparent, version, created_at, updated_at, started_at, finished_at)
-	SELECT $1::uuid, $2, $3, w.id, $4, w.repository_id, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16, $17, $18, $19, $20
+	SELECT $1::uuid, $2, $3::text, w.id, $4::text, w.repository_id, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16::bigint, $17::timestamptz, $18::timestamptz, $19::timestamptz, $20::timestamptz
 	FROM source_control_integration.local_workspaces w
-	WHERE w.tenant_id = $3 AND w.public_id = $4 AND w.deleted_at IS NULL`
+	WHERE w.tenant_id = $3::text AND w.public_id = $4::text AND w.deleted_at IS NULL`
 
 	FlowGetJob = `SELECT ` + jobCols + `
 	FROM source_control_integration.execution_jobs
@@ -268,13 +268,13 @@ const (
 	FlowLockJob = FlowGetJob + ` FOR UPDATE`
 
 	FlowUpdateJob = `UPDATE source_control_integration.execution_jobs
-	SET status = $3, result_json = $4::jsonb, error_code = $5, error_message = $6, version = $7, updated_at = $8, started_at = $9, finished_at = $10
-	WHERE tenant_id = $1 AND public_id = $2 AND version = $7 - 1 AND deleted_at IS NULL`
+	SET status = $3, result_json = $4::jsonb, error_code = $5, error_message = $6, version = $7::bigint, updated_at = $8, started_at = $9, finished_at = $10
+	WHERE tenant_id = $1 AND public_id = $2 AND version = $7::bigint - 1 AND deleted_at IS NULL`
 
 	FlowListJobs = `SELECT ` + jobCols + `
 	FROM source_control_integration.execution_jobs
 	WHERE tenant_id = $1 AND public_id > $2 AND deleted_at IS NULL
-	AND ($3 = '' OR repository_public_id = $3) AND ($4 = '' OR status = $4)
+	AND ($3::text = '' OR repository_public_id = $3::text) AND ($4::text = '' OR status = $4::text)
 	ORDER BY public_id LIMIT $5`
 
 	FlowFindJobByKey = `SELECT ` + jobCols + `
@@ -297,9 +297,9 @@ const (
 
 	FlowAppendLog = `INSERT INTO source_control_integration.execution_logs
 	(id, public_id, tenant_id, job_id, job_public_id, seq, stream, chunk, created_at)
-	SELECT $1::uuid, $2, $3, j.id, $4, $5, $6, $7, $8
+	SELECT $1::uuid, $2, $3::text, j.id, $4::text, $5, $6, $7, $8
 	FROM source_control_integration.execution_jobs j
-	WHERE j.tenant_id = $3 AND j.public_id = $4 AND j.deleted_at IS NULL`
+	WHERE j.tenant_id = $3::text AND j.public_id = $4::text AND j.deleted_at IS NULL`
 
 	FlowListJobLogs = `SELECT ` + logCols + `
 	FROM source_control_integration.execution_logs
