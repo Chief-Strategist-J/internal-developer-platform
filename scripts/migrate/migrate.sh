@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS platform.schema_migrations (
 
 echo -e "\033[1;34m[INFO]\033[0m Executing chronological per-feature migrations on ${DB_HOST}:${DB_PORT}/${DB_NAME}..."
 mapfile -t MIGRATION_FILES < <(
-  find "${REPO_ROOT}/src/features" -path "*/database/migrations/*.up.sql" -type f \
+  find "${REPO_ROOT}/database/migrations" "${REPO_ROOT}/src/features" -path "*/database/migrations/*.up.sql" -type f \
     | awk -F/ '{print $NF "\t" $0}' \
     | sort -k1,1 \
     | cut -f2-
@@ -31,6 +31,7 @@ mapfile -t MIGRATION_FILES < <(
 
 for sql_file in "${MIGRATION_FILES[@]}"; do
     rel_path="${sql_file#"${REPO_ROOT}/"}"
+    rel_path="${rel_path/#database\/migrations\//platform/}"
     already_applied=$(psql -tAc "SELECT 1 FROM platform.schema_migrations WHERE filename = '${rel_path}' LIMIT 1;" -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}")
     if [[ "${already_applied}" == "1" ]]; then
         continue

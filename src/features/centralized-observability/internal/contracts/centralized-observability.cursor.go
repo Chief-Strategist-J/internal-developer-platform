@@ -12,6 +12,7 @@ package contracts
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -37,7 +38,7 @@ func ParseLogPosition(raw string) (LogPosition, error) {
 	last, okLast := parseNanos(parts[2])
 	skip, okSkip := parseNanos(parts[4])
 	pos := LogPosition{FromNanos: from, ToNanos: to, LastNanos: last, LastKey: parts[3], Skip: int(skip)}
-	if !okFrom || !okTo || !okLast || !okSkip || from >= to || last < from || last >= to || !isLowerHex(pos.LastKey, RecordKeyLength) {
+	if !okFrom || !okTo || !okLast || !okSkip || skip > math.MaxInt32 || from >= to || last < from || last >= to || !isLowerHex(pos.LastKey, RecordKeyLength) {
 		return LogPosition{}, ErrCursor
 	}
 	return pos, nil
