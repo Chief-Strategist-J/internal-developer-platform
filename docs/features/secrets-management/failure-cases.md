@@ -27,3 +27,12 @@ Catalog of cryptographic, lease lifecycle, node mount, and rotation failure mode
 | Shutdown mid-tick | Cancellation stops the loop between leases; the revocation in flight finishes and commits within `upstream_timeout_seconds`, below the stop deadline | None |
 | Many failures at once | Retry times are spread by jitter instead of aligning on the ceiling | None |
 | Attempts reach `max_revoke_attempts` | Lease is `orphaned` and logged; the upstream is never called more often than the cap | Remove the account by hand, then re-run `RevokeLease` |
+
+## Runbook: orphaned lease
+
+Alert `SecretsLeaseOrphaned`: every revocation attempt failed, so the database account may still exist.
+
+1. Find it: `GET /api/v1/secrets/leases` and look for state `orphaned`. The service log line `lease orphaned` carries the lease id and error code.
+2. Fix the cause named by the code (database down, admin credential rotated, missing grant).
+3. Retry: `POST /api/v1/secrets/leases:revoke` with the lease `publicId` and its current version in `If-Match`. The lease is queued again and ends `revoked`.
+4. If the target database is gone for good, drop the account `idp_l_...` by hand if it still exists, and record that in the incident ticket.

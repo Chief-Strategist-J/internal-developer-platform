@@ -30,6 +30,8 @@ type (
 	EventPublisher = ports.EventPublisher
 )
 
+func NewSecretValue(raw []byte) SecretValue { return contracts.NewSecretValue(raw) }
+
 type Secrets interface {
 	RegisterTenantKey(ctx context.Context, cmd KeyCommand) error
 	CreateSecret(ctx context.Context, cmd WriteCommand) (Secret, error)

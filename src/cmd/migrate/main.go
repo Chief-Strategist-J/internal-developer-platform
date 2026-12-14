@@ -22,6 +22,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
 )
 
@@ -55,7 +56,7 @@ func run(args []string) error {
 	case "lock":
 		return writeLock(*root)
 	case "up", "seeds":
-		return runDatabase(args[0], fsys, *dsn, *env, *operator, *seedSet, *retries, *backoff, *roles)
+		return runDatabase(databaseRun{args[0], fsys, *dsn, *env, *operator, *seedSet, *retries, *backoff, *roles})
 	}
 	return fmt.Errorf("unknown subcommand %q", args[0])
 }
@@ -72,33 +73,49 @@ func writeLock(root string) error {
 	return os.WriteFile(root+"/database/schema.lock", raw, 0o644)
 }
 
-func runDatabase(cmd string, fsys fs.FS, dsn, env, operator, seedSet string, retries int, backoff time.Duration, applyRoles bool) error {
-	if dsn == "" || env == "" || (cmd == "up" && operator == "") {
+type databaseRun struct {
+	cmd      string
+	fsys     fs.FS
+	dsn      string
+	env      string
+	operator string
+	seedSet  string
+	retries  int
+	backoff  time.Duration
+	roles    bool
+}
+
+func runDatabase(in databaseRun) error {
+	if in.dsn == "" || in.env == "" || (in.cmd == "up" && in.operator == "") {
 		return fmt.Errorf("-dsn and -env are required (and -operator for up)")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	conn, err := sql.Open("postgres", dsn)
+	conn, err := sql.Open("postgres", in.dsn)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	runner := &db.Runner{DB: conn, FS: fsys, Opts: db.RunnerOptions{
-		Env: env, Operator: operator, LockRetries: retries, LockBackoff: backoff,
+	runner := &db.Runner{DB: conn, FS: in.fsys, Opts: db.RunnerOptions{
+		Env: in.env, Operator: in.operator, LockRetries: in.retries, LockBackoff: in.backoff,
 		Logf: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
 	}}
-	if cmd == "seeds" {
-		files, seedErr := runner.ApplySeeds(ctx, seedSet)
+	if in.cmd == "seeds" {
+		files, seedErr := runner.ApplySeeds(ctx, in.seedSet)
 		fmt.Printf("[SEEDS] applied %d files\n", len(files))
 		return seedErr
 	}
-	if applyRoles {
-		raw, readErr := fs.ReadFile(fsys, "database/roles.sql")
+	return migrateUp(ctx, runner, in)
+}
+
+func migrateUp(ctx context.Context, runner *db.Runner, in databaseRun) error {
+	if in.roles {
+		raw, readErr := fs.ReadFile(in.fsys, "database/roles.sql")
 		if readErr != nil {
 			return readErr
 		}
 		runner.Opts.RolesSQL = string(raw)
-		runner.Opts.RolesConfig = map[string]string{"idp.gateway_password": os.Getenv("IDP_DEV_GATEWAY_PASSWORD")}
+		runner.Opts.RolesConfig = map[string]string{"idp.gateway_password": config.DevGatewayPassword()}
 	}
 	done, upErr := runner.Up(ctx)
 	fmt.Printf("[MIGRATE] applied %d migrations\n", len(done))

@@ -70,6 +70,7 @@ var (
 	forwardOnlyRe    = regexp.MustCompile(`(?m)^\s*--\s*forward-only:\s*(\S.*)$`)
 	lockTimeoutRe    = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?lock_timeout\s*(?:=|TO)\s*'([^']+)'`)
 	stmtTimeoutRe    = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?statement_timeout\s*(?:=|TO)\s*'([^']+)'`)
+	ownTxRe          = regexp.MustCompile(`(?mi)^(?:BEGIN|COMMIT);[ \t]*$`)
 	concurrentIdxRe  = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?("?[\w]+"?\."?[\w]+"?)`)
 	unqualifiedIdxRe = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?\w+"?\s+ON`)
 	roleIdentifierRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
@@ -193,26 +194,11 @@ func scanMigrationDir(fsys fs.FS, dir, feature string) ([]FeatureMigration, erro
 		}
 		return nil, err
 	}
-	ups := map[string]bool{}
-	for _, f := range files {
-		if !f.IsDir() && strings.HasSuffix(f.Name(), ".up.sql") {
-			ups[strings.TrimSuffix(f.Name(), ".up.sql")] = true
-		}
+	ups, err := collectUps(dir, files)
+	if err != nil {
+		return nil, err
 	}
 	var out []FeatureMigration
-	for _, f := range files {
-		if f.IsDir() {
-			continue
-		}
-		name := f.Name()
-		if match := versionPattern.FindStringSubmatch(name); match == nil && !metaPattern.MatchString(name) {
-			return nil, fmt.Errorf("%w: %s/%s does not match {yyyymmddhhmmss}_{verb}_{object}.(up|down|check).sql|.meta.yaml", ErrInvalidMeta, dir, name)
-		}
-		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".up.sql"), ".down.sql"), ".check.sql"), ".meta.yaml")
-		if !ups[base] {
-			return nil, fmt.Errorf("%w: %s/%s has no matching .up.sql", ErrInvalidMeta, dir, name)
-		}
-	}
 	for base := range ups {
 		m, loadErr := loadMigration(fsys, dir, feature, base)
 		if loadErr != nil {
@@ -223,20 +209,45 @@ func scanMigrationDir(fsys fs.FS, dir, feature string) ([]FeatureMigration, erro
 	return out, nil
 }
 
+func collectUps(dir string, files []fs.DirEntry) (map[string]bool, error) {
+	ups := map[string]bool{}
+	for _, f := range files {
+		if !f.IsDir() && strings.HasSuffix(f.Name(), ".up.sql") {
+			ups[strings.TrimSuffix(f.Name(), ".up.sql")] = true
+		}
+	}
+	for _, f := range files {
+		if f.IsDir() {
+			continue
+		}
+		name := f.Name()
+		if !versionPattern.MatchString(name) && !metaPattern.MatchString(name) {
+			return nil, fmt.Errorf("%w: %s/%s does not match {yyyymmddhhmmss}_{verb}_{object}.(up|down|check).sql|.meta.yaml", ErrInvalidMeta, dir, name)
+		}
+		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".up.sql"), ".down.sql"), ".check.sql"), ".meta.yaml")
+		if !ups[base] {
+			return nil, fmt.Errorf("%w: %s/%s has no matching .up.sql", ErrInvalidMeta, dir, name)
+		}
+	}
+	return ups, nil
+}
+
+func readBundleFile(fsys fs.FS, dir, name string, m *FeatureMigration) (string, bool, error) {
+	raw, err := fs.ReadFile(fsys, path.Join(dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	m.Files[m.Feature+"/"+name] = sha256Hex(raw)
+	return string(raw), true, nil
+}
+
 func loadMigration(fsys fs.FS, dir, feature, base string) (FeatureMigration, error) {
 	m := FeatureMigration{Feature: feature, Filename: base + ".up.sql", Version: base[:14], Files: map[string]string{}}
 	m.Path = path.Join(dir, m.Filename)
-	read := func(suffix string) (string, bool, error) {
-		raw, err := fs.ReadFile(fsys, path.Join(dir, base+suffix))
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", false, nil
-		}
-		if err != nil {
-			return "", false, err
-		}
-		m.Files[feature+"/"+base+suffix] = sha256Hex(raw)
-		return string(raw), true, nil
-	}
+	read := func(suffix string) (string, bool, error) { return readBundleFile(fsys, dir, base+suffix, &m) }
 	var err error
 	if m.Up, _, err = read(".up.sql"); err != nil {
 		return m, err
@@ -386,38 +397,59 @@ func validateBundle(m FeatureMigration, legacyUntil string) error {
 		}
 		return fail("version is after legacy_until=%s and has no .meta.yaml with format: %s", legacyUntil, MetaFormat)
 	}
+	for _, violation := range []string{identityViolation(m), operationalViolation(m.Meta), reviewViolation(m.Meta)} {
+		if violation != "" {
+			return fail("%s", violation)
+		}
+	}
+	return validateBundleFiles(m, fail)
+}
+
+func identityViolation(m FeatureMigration) string {
 	meta := m.Meta
 	switch {
 	case meta.Format != MetaFormat:
-		return fail("format must be %s", MetaFormat)
+		return "format must be " + MetaFormat
 	case meta.Migration != m.Version:
-		return fail("migration %q must equal version %s", meta.Migration, m.Version)
+		return fmt.Sprintf("migration %q must equal version %s", meta.Migration, m.Version)
 	case meta.Feature != m.Feature:
-		return fail("feature %q must equal %s", meta.Feature, m.Feature)
+		return fmt.Sprintf("feature %q must equal %s", meta.Feature, m.Feature)
 	case meta.ContractRev != ContractRev:
-		return fail("contract_rev must be %q", ContractRev)
+		return fmt.Sprintf("contract_rev must be %q", ContractRev)
+	}
+	return ""
+}
+
+func operationalViolation(meta *MigrationMeta) string {
+	switch {
 	case meta.Transactional == nil:
-		return fail("transactional is required")
+		return "transactional is required"
 	case meta.LockTimeout == "" || meta.StatementTimeout == "":
-		return fail("lock_timeout and statement_timeout are required")
+		return "lock_timeout and statement_timeout are required"
 	case !lockImpacts[meta.LockImpact]:
-		return fail("lock_impact must be none|low|medium|high")
+		return "lock_impact must be none|low|medium|high"
 	case len(meta.Locks) == 0:
-		return fail("locks needs at least one entry (mode: none when the change takes no lock)")
+		return "locks needs at least one entry (mode: none when the change takes no lock)"
 	case meta.ReplicaImpact.WAL == "" || meta.ReplicaImpact.ReplayLag == "":
-		return fail("replica_impact.wal and replica_impact.replay_lag are required")
+		return "replica_impact.wal and replica_impact.replay_lag are required"
 	case meta.Backfill == "":
-		return fail("backfill is required (none or a workflow reference)")
+		return "backfill is required (none or a workflow reference)"
 	case meta.Compatibility != "n_minus_1":
-		return fail("compatibility must be n_minus_1")
+		return "compatibility must be n_minus_1"
+	}
+	return ""
+}
+
+func reviewViolation(meta *MigrationMeta) string {
+	switch {
 	case meta.Author == "":
-		return fail("author is required")
+		return "author is required"
 	case meta.RunAs != "" && !roleIdentifierRe.MatchString(meta.RunAs):
-		return fail("run_as must be a role identifier")
+		return "run_as must be a role identifier"
 	}
 	for _, lock := range meta.Locks {
 		if lock.Object == "" || lock.Mode == "" {
-			return fail("every lock needs object and mode")
+			return "every lock needs object and mode"
 		}
 	}
 	reviewers := map[string]bool{}
@@ -427,9 +459,9 @@ func validateBundle(m FeatureMigration, legacyUntil string) error {
 		}
 	}
 	if len(reviewers) < 2 {
-		return fail("at least two distinct reviewers are required (DC-19)")
+		return "at least two distinct reviewers are required (DC-19)"
 	}
-	return validateBundleFiles(m, fail)
+	return ""
 }
 
 func validateBundleFiles(m FeatureMigration, fail func(string, ...any) error) error {
@@ -467,56 +499,46 @@ func SplitStatements(src string) []string {
 		cur.Reset()
 	}
 	for i := 0; i < len(src); {
-		c := src[i]
-		switch {
-		case c == '-' && strings.HasPrefix(src[i:], "--"):
-			end := strings.IndexByte(src[i:], '\n')
-			if end < 0 {
-				end = len(src) - i
-			}
-			cur.WriteString(src[i : i+end])
-			i += end
-		case c == '/' && strings.HasPrefix(src[i:], "/*"):
-			end := strings.Index(src[i+2:], "*/")
-			if end < 0 {
-				end = len(src) - i - 2
-			} else {
-				end += 2
-			}
-			cur.WriteString(src[i : i+2+end])
-			i += 2 + end
-		case c == '\'' || c == '"':
-			end := closingQuote(src, i, c)
-			cur.WriteString(src[i:end])
-			i = end
-		case c == '$':
-			tag := dollarTag(src[i:])
-			if tag == "" {
-				cur.WriteByte(c)
-				i++
-				continue
-			}
-			end := strings.Index(src[i+len(tag):], tag)
-			if end < 0 {
-				end = len(src) - i - len(tag)
-			}
-			stop := i + len(tag) + end + len(tag)
-			if stop > len(src) {
-				stop = len(src)
-			}
-			cur.WriteString(src[i:stop])
-			i = stop
-		case c == ';':
-			cur.WriteByte(c)
+		end := tokenEnd(src, i)
+		cur.WriteString(src[i:end])
+		if src[i] == ';' {
 			flush()
-			i++
-		default:
-			cur.WriteByte(c)
-			i++
 		}
+		i = end
 	}
 	flush()
 	return out
+}
+
+func tokenEnd(src string, i int) int {
+	switch c := src[i]; {
+	case strings.HasPrefix(src[i:], "--"):
+		if end := strings.IndexByte(src[i:], '\n'); end >= 0 {
+			return i + end
+		}
+		return len(src)
+	case strings.HasPrefix(src[i:], "/*"):
+		if end := strings.Index(src[i+2:], "*/"); end >= 0 {
+			return i + end + 4
+		}
+		return len(src)
+	case c == '\'' || c == '"':
+		return closingQuote(src, i, c)
+	case c == '$':
+		return dollarEnd(src, i)
+	}
+	return i + 1
+}
+
+func dollarEnd(src string, i int) int {
+	tag := dollarTag(src[i:])
+	if tag == "" {
+		return i + 1
+	}
+	if end := strings.Index(src[i+len(tag):], tag); end >= 0 {
+		return i + 2*len(tag) + end
+	}
+	return len(src)
 }
 
 func closingQuote(src string, start int, quote byte) int {
@@ -566,7 +588,7 @@ func (r *Runner) logf(format string, args ...any) {
 	}
 }
 
-func (r *Runner) Up(ctx context.Context) ([]string, error) {
+func (r *Runner) bundles() ([]FeatureMigration, error) {
 	lock, err := readLock(r.FS)
 	if err != nil {
 		return nil, err
@@ -582,6 +604,14 @@ func (r *Runner) Up(ctx context.Context) ([]string, error) {
 		if err := validateBundle(m, lock.LegacyUntil); err != nil {
 			return nil, err
 		}
+	}
+	return migs, nil
+}
+
+func (r *Runner) Up(ctx context.Context) ([]string, error) {
+	migs, err := r.bundles()
+	if err != nil {
+		return nil, err
 	}
 	conn, err := r.DB.Conn(ctx)
 	if err != nil {
@@ -601,6 +631,10 @@ func (r *Runner) Up(ctx context.Context) ([]string, error) {
 	defer func() {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, queries.MigrationLockName)
 	}()
+	return r.applyPending(ctx, conn, migs)
+}
+
+func (r *Runner) applyPending(ctx context.Context, conn *sql.Conn, migs []FeatureMigration) ([]string, error) {
 	if err := r.applyRoles(ctx, conn); err != nil {
 		return nil, err
 	}
@@ -689,28 +723,33 @@ func normalizeLegacyKey(filename string) string {
 	return feature + "/" + tail
 }
 
-func loadApplied(ctx context.Context, conn *sql.Conn) (map[string]appliedRow, error) {
+type appliedRecord struct {
+	name string
+	row  appliedRow
+}
+
+func selectApplied(ctx context.Context, conn *sql.Conn) ([]appliedRecord, error) {
 	rows, err := conn.QueryContext(ctx, queries.SelectAppliedSQL)
 	if err != nil {
 		return nil, err
 	}
-	type rec struct {
-		name string
-		row  appliedRow
-	}
-	var recs []rec
+	defer func() { _ = rows.Close() }()
+	var recs []appliedRecord
 	for rows.Next() {
-		var rc rec
+		var rc appliedRecord
 		if err := rows.Scan(&rc.name, &rc.row.Checksum); err != nil {
-			_ = rows.Close()
 			return nil, err
 		}
 		recs = append(recs, rc)
 	}
-	if err := rows.Err(); err != nil {
+	return recs, rows.Err()
+}
+
+func loadApplied(ctx context.Context, conn *sql.Conn) (map[string]appliedRow, error) {
+	recs, err := selectApplied(ctx, conn)
+	if err != nil {
 		return nil, err
 	}
-	_ = rows.Close()
 	out := map[string]appliedRow{}
 	for _, rc := range recs {
 		key := normalizeLegacyKey(rc.name)
@@ -718,6 +757,9 @@ func loadApplied(ctx context.Context, conn *sql.Conn) (map[string]appliedRow, er
 			if _, err := conn.ExecContext(ctx, queries.RenameAppliedSQL, key, rc.name); err != nil {
 				return nil, err
 			}
+		}
+		if prev, ok := out[key]; ok && prev.Checksum.Valid {
+			continue
 		}
 		out[key] = rc.row
 	}
@@ -780,7 +822,7 @@ func (r *Runner) applyOne(ctx context.Context, conn *sql.Conn, m FeatureMigratio
 		rows, err := r.attempt(ctx, conn, m)
 		resetSession(ctx, conn)
 		if err == nil {
-			return r.record(ctx, conn, m, time.Since(started), attempt, rows)
+			return r.record(ctx, conn, m, applyOutcome{time.Since(started), attempt, rows})
 		}
 		if !isLockNotAvailable(err) {
 			return err
@@ -835,7 +877,7 @@ func (r *Runner) attemptTx(ctx context.Context, conn *sql.Conn, m FeatureMigrati
 			return 0, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, m.Up); err != nil {
+	if _, err := tx.ExecContext(ctx, ownTxRe.ReplaceAllString(m.Up, "")); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, queries.ResetRoleSQL); err != nil {
@@ -927,12 +969,18 @@ func recordTx(ctx context.Context, tx *sql.Tx, m FeatureMigration, operator stri
 	return err
 }
 
-func (r *Runner) record(ctx context.Context, conn *sql.Conn, m FeatureMigration, took time.Duration, retries int, rows int64) error {
+type applyOutcome struct {
+	took    time.Duration
+	retries int
+	rows    int64
+}
+
+func (r *Runner) record(ctx context.Context, conn *sql.Conn, m FeatureMigration, out applyOutcome) error {
 	if m.Transactional() {
-		_, err := conn.ExecContext(ctx, queries.FinishAppliedSQL, took.Milliseconds(), retries, m.Key())
+		_, err := conn.ExecContext(ctx, queries.FinishAppliedSQL, out.took.Milliseconds(), out.retries, m.Key())
 		return err
 	}
-	_, err := conn.ExecContext(ctx, queries.InsertAppliedSQL, m.Key(), m.Version, m.SHA256, took.Milliseconds(), retries, rows, r.Opts.Operator)
+	_, err := conn.ExecContext(ctx, queries.InsertAppliedSQL, m.Key(), m.Version, m.SHA256, out.took.Milliseconds(), out.retries, out.rows, r.Opts.Operator)
 	return err
 }
 

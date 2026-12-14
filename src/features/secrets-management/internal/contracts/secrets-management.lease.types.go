@@ -23,6 +23,7 @@ type Instant = time.Time
 const (
 	OpCreateDatabaseRole = "create_database_role"
 	OpIssueLease         = "issue_lease"
+	OpRetrieveLease      = "retrieve_lease"
 	OpRenewLease         = "renew_lease"
 	OpRevokeLease        = "revoke_lease"
 	OpListLeases         = "list_leases"
@@ -35,6 +36,7 @@ const (
 	EventLeaseRevocationRequested = eventPrefix + "lease_revocation_requested" + eventSuffix
 	EventLeaseRevoked             = eventPrefix + "lease_revoked" + eventSuffix
 	EventLeaseOrphaned            = eventPrefix + "lease_orphaned" + eventSuffix
+	EventLeaseRetrieved           = eventPrefix + "lease_retrieved" + eventSuffix
 
 	AggregateDatabaseRole = "database_role"
 	AggregateLease        = "lease"
@@ -140,15 +142,32 @@ func (t DatabaseTarget) String() string {
 }
 
 type IssuedLease struct {
-	Lease    Lease
-	Target   DatabaseTarget
-	Password SecretValue
+	Lease              Lease
+	Target             DatabaseTarget
+	RetrievalToken     SecretValue
+	RetrievalExpiresAt time.Time
+}
+
+type Retrieval struct {
+	TenantID   string
+	LeaseID    string
+	TokenHash  []byte
+	Ciphertext []byte
+	ExpiresAt  time.Time
+}
+
+type RetrieveCommand struct {
+	TenantID string
+	Actor    string
+	PublicID string
+	Token    SecretValue
 }
 
 var (
 	ErrLeaseNotActive = domainError("LEASE_NOT_ACTIVE", kernel.PortErrorRejected, "lease is not in a state that allows this change")
 	ErrLeaseAtMax     = domainError("LEASE_MAX_TTL", kernel.PortErrorRejected, "lease reached its maximum lifetime")
 	ErrTargetRejected = domainError("LEASE_TARGET_REJECTED", kernel.PortErrorRejected, "database connection target is not permitted")
+	ErrKeyReused      = domainError("LEASE_KEY_REUSED", kernel.PortErrorConflict, "request key was already used for a different request")
 	ErrGrantRejected  = domainError("LEASE_GRANT_REJECTED", kernel.PortErrorRejected, "a granted database role is missing or privileged")
 	ErrUpstream       = domainError("LEASE_UPSTREAM_UNAVAILABLE", kernel.PortErrorUnavailable, "target database operation failed")
 )

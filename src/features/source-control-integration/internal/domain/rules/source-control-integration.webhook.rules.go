@@ -108,6 +108,28 @@ func verifyTimestamped(sig Signature, value, secret string) bool {
 	return equalHex(mac(secret, []byte(strconv.FormatInt(stamp, 10)+"."), sig.Body), digest)
 }
 
+func VerifyWebhookTimestamp(headers map[string]string, now contracts.Instant, window contracts.Span) bool {
+	if window <= 0 {
+		return true
+	}
+	for _, key := range []string{"x-github-hook-timestamp", "x-signature-timestamp", "date"} {
+		raw := strings.TrimSpace(headers[key])
+		if raw == "" {
+			continue
+		}
+		ts, ok := contracts.ParseWebhookTime(raw)
+		if !ok {
+			return false
+		}
+		skew := now.Sub(ts)
+		if skew < 0 {
+			skew = -skew
+		}
+		return skew <= window
+	}
+	return true
+}
+
 func WebhookSecretRefs(repo contracts.Repository, now contracts.Instant, overlap contracts.Span) []string {
 	refs := []string{repo.WebhookSecretRef}
 	if repo.PrevSecretRef != "" && repo.SecretRotatedAt != nil && now.Before(repo.SecretRotatedAt.Add(overlap)) {

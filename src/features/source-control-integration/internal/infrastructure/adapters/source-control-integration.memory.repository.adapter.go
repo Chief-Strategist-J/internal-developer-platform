@@ -29,6 +29,12 @@ type outboxRow struct {
 	at        time.Time
 }
 
+type InboxItem struct {
+	entry     contracts.InboxEntry
+	processed bool
+	attempts  int
+}
+
 type memData struct {
 	connections  map[string]contracts.Connection
 	repositories map[string]contracts.Repository
@@ -36,7 +42,7 @@ type memData struct {
 	runs         map[string]contracts.CIRun
 	operations   map[string]contracts.Operation
 	externals    map[string]contracts.ExternalID
-	inbox        map[string]contracts.InboxEntry
+	inbox        map[string]InboxItem
 	outbox       []outboxRow
 }
 
@@ -44,7 +50,7 @@ func newMemData() memData {
 	return memData{
 		connections: map[string]contracts.Connection{}, repositories: map[string]contracts.Repository{},
 		bindings: map[string]contracts.CIBinding{}, runs: map[string]contracts.CIRun{},
-		operations: map[string]contracts.Operation{}, externals: map[string]contracts.ExternalID{}, inbox: map[string]contracts.InboxEntry{},
+		operations: map[string]contracts.Operation{}, externals: map[string]contracts.ExternalID{}, inbox: map[string]InboxItem{},
 	}
 }
 

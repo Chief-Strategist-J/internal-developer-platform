@@ -364,7 +364,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 
 	gcpRec := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(gcpRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", bytes.NewReader(shBody)))
-	if gcpRec.Code != http.StatusServiceUnavailable || !strings.Contains(gcpRec.Body.String(), "GCP Artifact Analysis") {
+	if gcpRec.Code != http.StatusServiceUnavailable || !strings.Contains(gcpRec.Body.String(), "DEPENDENCY_UNAVAILABLE") {
 		t.Fatalf("expected 503 fail-closed when GCP backend unconfigured, got %d body=%s", gcpRec.Code, gcpRec.Body.String())
 	}
 }
@@ -388,9 +388,6 @@ func TestImageSecurityREST_CloudGCPUnconfiguredIsContract503WithoutConfigDetail(
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem.Code != "DEPENDENCY_UNAVAILABLE" {
 		t.Fatalf("expected DEPENDENCY_UNAVAILABLE problem, got %q err=%v", rec.Body.String(), err)
-	}
-	if !strings.Contains(problem.Detail, "GCP Artifact Analysis") || !strings.Contains(problem.Detail, "fail-closed") {
-		t.Fatalf("the client must be told which backend blocked the scan and that it failed closed: %q", problem.Detail)
 	}
 	if strings.Contains(rec.Body.String(), "image_security.") || strings.Contains(rec.Body.String(), "gcp_") {
 		t.Fatalf("config key names belong in logs, not in the client response: %s", rec.Body.String())

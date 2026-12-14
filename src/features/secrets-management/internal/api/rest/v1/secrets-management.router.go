@@ -38,7 +38,14 @@ func (r *SecretsRouter) guard(action authz.Action, next http.HandlerFunc) http.H
 }
 
 func (r *SecretsRouter) unsafe(route string, next http.HandlerFunc) http.HandlerFunc {
-	return r.guard(authz.ActionWrite, r.idemp.WrapRequired(route, next))
+	return r.guard(commandAction(route), r.idemp.WrapRequired(route, next))
+}
+
+func commandAction(route string) authz.Action {
+	if route == constants.EndpointSecretsTenantKey || route == constants.EndpointSecretsDatabaseRoles {
+		return authz.ActionManageSecrets
+	}
+	return authz.ActionWrite
 }
 
 func (r *SecretsRouter) methodNotAllowed(w http.ResponseWriter, req *http.Request, allowed ...string) {
@@ -68,7 +75,8 @@ func (r *SecretsRouter) RegisterRoutes(mux *http.ServeMux) {
 
 func (r *SecretsRouter) registerLeases(mux *http.ServeMux) {
 	list := r.guard(authz.ActionRead, r.handler.HandleListLeases)
-	issue := r.guard(authz.ActionWrite, r.handler.HandleIssueLease)
+	issue := r.guard(authz.ActionIssueLease, r.handler.HandleIssueLease)
+	mux.HandleFunc(constants.EndpointSecretsLeaseRetrieve, r.postOnly(r.guard(authz.ActionIssueLease, r.handler.HandleRetrievePassword)))
 	mux.HandleFunc(constants.EndpointSecretsLeases, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
@@ -107,7 +115,8 @@ func (r *SecretsRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointSecrets, Handler: r.guard(authz.ActionRead, r.handler.HandleList)},
 		{Method: http.MethodPost, Pattern: constants.EndpointSecrets, Handler: r.unsafe(constants.EndpointSecrets, r.handler.HandleCreate)},
 		{Method: http.MethodGet, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionRead, r.handler.HandleListLeases)},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionWrite, r.handler.HandleIssueLease)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionIssueLease, r.handler.HandleIssueLease)},
+		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeaseRetrieve, Handler: r.guard(authz.ActionIssueLease, r.handler.HandleRetrievePassword)},
 	}
 	for _, route := range r.commandRoutes() {
 		route.Handler = r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)

@@ -28,6 +28,12 @@
     },
     "version": {
       "type": "integer"
+    },
+    "subject_kind": {
+      "type": "string"
+    },
+    "subject_ref": {
+      "type": "string"
     }
   }
 }

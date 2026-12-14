@@ -51,3 +51,13 @@ type NetworkGuard interface {
 type ChangeNotifier interface {
 	Notify(ctx context.Context, tenantID string, event contracts.WebhookEvent) error
 }
+
+type GitExplorer interface {
+	ListOrganizations(ctx context.Context, t contracts.ProviderTarget) ([]contracts.Organization, error)
+	ListRemoteRepositories(ctx context.Context, t contracts.ProviderTarget, org string, page contracts.ExplorerPage) ([]contracts.RemoteRepository, error)
+	ListBranches(ctx context.Context, t contracts.ProviderTarget, owner, name string, page contracts.ExplorerPage) ([]contracts.BranchDetail, error)
+	GetBranch(ctx context.Context, t contracts.ProviderTarget, owner, name, branch string) (contracts.BranchDetail, error)
+	ListCommits(ctx context.Context, t contracts.ProviderTarget, owner, name, branch string) ([]contracts.CommitSummary, error)
+	CompareRefs(ctx context.Context, t contracts.ProviderTarget, q contracts.CompareQuery, owner, name string) (contracts.CompareResult, error)
+	GetBranchProtection(ctx context.Context, t contracts.ProviderTarget, owner, name, branch string) (contracts.BranchProtection, error)
+}

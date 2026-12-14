@@ -308,7 +308,7 @@ func (s *SourceControlService) launch(ctx context.Context, c ciContext, cmd cont
 	if err != nil {
 		return contracts.CIRun{}, err
 	}
-	return s.recordRun(ctx, c, cmd, key, result, op)
+	return s.recordRun(ctx, c, cmd, result, op)
 }
 
 func (s *SourceControlService) dispatch(ctx context.Context, c ciContext, req contracts.TriggerRequest) (contracts.RunResult, error) {
@@ -336,7 +336,8 @@ func (s *SourceControlService) dispatch(ctx context.Context, c ciContext, req co
 	return found, nil
 }
 
-func (s *SourceControlService) recordRun(ctx context.Context, c ciContext, cmd contracts.TriggerRun, key string, result contracts.RunResult, op contracts.Operation) (contracts.CIRun, error) {
+func (s *SourceControlService) recordRun(ctx context.Context, c ciContext, cmd contracts.TriggerRun, result contracts.RunResult, op contracts.Operation) (contracts.CIRun, error) {
+	key := rules.RunKey(c.repo.PublicID, cmd.Ref, cmd.CommitSHA, c.binding.PipelineRef)
 	id, public, err := s.newID(contracts.IDPrefixRun)
 	if err != nil {
 		return contracts.CIRun{}, err

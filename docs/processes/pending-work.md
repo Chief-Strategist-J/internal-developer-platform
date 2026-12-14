@@ -5,6 +5,53 @@ This checkpoint was committed **without a build, vet, test or contract run**, on
 
 **The pre-commit hook was skipped (`--no-verify`) on the owner's explicit instruction.** The hook ran `go mod verify` (passed) and the contract gate, which **failed with 14 violations** (full list in section 4). The partly written files that cause them are committed as they were left: `src/features/source-control-integration/**` (no `context.yml`), `src/cmd/migrate/**`, `src/cmd/idp/installer_migrate.go`, `src/infra/db/db.migration-runner.go`, `src/features/centralized-observability/centralized-observability.module.go`. Do not push further work on top of this commit without fixing the gate first; CI will fail on it.
 
+## Update 2026-12-14
+
+Fixed and verified (build, vet, `go test -race` on infra, cmd, app, centralized-observability, source-control-integration; kustomize on the three overlays): the build and test compile errors, 13 of the 14 contract violations, the schema lock and the observability OpenAPI schemas. The build error and violation list in sections 0 and 4 are out of date. Not committed.
+
+Remaining gate failure: `src/features/source-control-integration/context.yml` is missing (DC-10).
+
+Owner decisions (2026-12-14):
+1. Outbox naming: follow the contract (H-112). Not started.
+2. Incident webhook: waiver recorded (incident-management-W001). I-51 is non-waivable per the Integration Contract.
+3. `provisional` values: use industry-standard defaults, configurable through config and API. Not started.
+4. Observability rule register: approved, not yet written. Raw metric retention 6h (set in Prometheus manifests, not deployed).
+5. Source control: GitHub first, then GitLab and other providers.
+6. Temporal: deploy it. Not started.
+
+Still open: plaintext lease password response.
+
+Checked later on 2026-12-14: the section 3A middleware items are done; secrets S1-3 is fixed with a guarded dialer (private ranges stay allowed for operator-allowlisted hosts, narrower than the review's ask); lease issue already sends `no-store`; the observability response cap already matches the 4 MiB policy.
+
+Owner decisions, same day:
+- Migration reviewers: Jaydeep Vagh and `platform-data` (pending; confirm in the pull request before merge).
+- Secrets events go to a NATS JetStream broker. Done: `src/infra/messaging`, `deploy/k8s/base/messaging`.
+- Lease password: redesigned to a one-time retrieval token (`POST /api/v1/secrets/leases:retrieve`). The second call still returns the password, so AP-21 is narrowed, not fully met.
+
+Verified on the kind cluster: migration applied, NATS and Temporal running, lease issue/retrieve/renew/revoke, no unpublished secrets events (`check/dev-api-smoke write`, 27 calls). `idp run` now runs every script.
+
+Secrets, later the same day: all 14 events have schemas registered in `contracts/asyncapi/v1.yaml` (with a test); orphaned leases raise `SecretsLeaseOrphaned` and have a runbook (manual retry is `leases:revoke`). Not yet deployed. Still open in secrets: grant-role allowlist and `leases:issue` (F20), DDL forms (F-08), sweeper policy (F-02), H-81, H-40, remaining test gaps.
+
+Audit trail: the per-tenant hash chain is now written on insert (data F-23), verified against the cluster database (31 chains). Not yet deployed. Still open: Merkle roots and durable WORM anchor, retention/erasure, `Recorder` has no caller (features' events are not consumed from the broker yet), `occurred_at_ns` above 2^53. `TestAPEC25_*Postgres` can fail when a running API relays from the same database.
+
+Secrets F20: a connection string lists what may be granted (`grant_roles=a,b`; none listed means nothing can be granted), tenant key and database role creation need `secrets:manage-secrets`, lease issue and retrieve need `secrets:issue-lease`. The API and worker images were redeployed with this; A live call confirmed a developer gets 403 on database role creation and lease issue. Storing a secret on the cluster returns 503: it runs with `APP_ENV=production`, which ignores `SECRETS_DEV_KMS_KEY`, and no real KMS is configured, so the allowlist is unchecked live. In-cluster lease issue also needs TLS on Postgres (`ssl=off` today, and `sslmode=disable` is refused for non-loopback hosts). Also open: `database/migrations/` still holds `20261212140000_create_idp_shared_tenancy_helpers`, which fails `TestDatabasePhase5Architecture_PerFeatureMigrationsAndIsolation`.
+
+Later the same day, on the local kind cluster: the dev overlay now sets `APP_ENV=development`, a dev KMS key, `SECRETS_ALLOWED_DATABASE_HOSTS=postgres.dev.svc` and TLS on Postgres (enabled on the running pod by config reload, without a restart). Live API: lease issue, one-time retrieval, login, revoke and the grant allowlist all passed; this supersedes the 503 note above. `source-control-integration/context.yml` added (status draft), contract checks pass. Postgres data is on `emptyDir`, so any pod restart wipes it. Open decision: the Phase 5 test forbids `database/migrations/`, which the migration runner uses on purpose.
+
+Curl verification, same day: `scripts/check/dev-api-smoke.sh` passes against the deployed API (21 calls; incidents skipped, no webhook token there). `scripts/test/test.curl-api.sh` needs an empty database; on one, 278 checks and a sweep of 80 GET endpoints pass with the `deployment-orchestrator` section left out. Fixed on the way: fresh-database migrations failed on a self-transactional `policy-as-code` file; three stale approval calls; seeding into a hard-coded database; the suite stopping its server before the sweep. Open: `POST /api/v1/deployments` for a service with no SLO fails the run and answers 404 (decide: reject clearly, or allow a first deploy).
+
+Deployed-cluster verification, same day: smoke (31 + 5 calls after an API restart) and a GET sweep of 80 endpoints pass; 183 migrations applied with matching checksums. `automated-rollback` never had a publisher; fixed, 284 queued events delivered. Still open: no outbox relay in `environment-management`, `service-templates`, `slo-management` (rows stay unpublished); nothing consumes the broker, so the audit trail is empty; 35 tables with `tenant_id` lack row security (some are empty `public` copies); paging fails (no PagerDuty configured); ArgoCD tracks GitHub `HEAD`, so these changes show as drift until merged (do not sync: Postgres would restart and lose its data).
+
+Later the same day: outbox relays added for `environment-management` and `slo-management` (verified delivering on the cluster); 7 stale tests updated; the migration runner no longer fails on a database that also holds records under the old `src/features/...` names. Correction: the "183 migrations" above are about 92 migrations plus 91 duplicate records under old names, written when `scripts/migrate/migrate.sh` re-ran them; that script still records the old names (decide: make it call `src/cmd/migrate`). `service-templates` is not built into the platform at all (no routes, no relay). `source-control-integration` is being written by another agent session and does not compile yet. The portal-facing 503 for an unconfigured image scanner no longer names the backend (generic 5xx text by design). `gofmt -l src` lists many unformatted files.
+
+Checks run 2026-12-14, about 12:40 to 13:00 (before the source-control work was finished): `go test -race` on a fresh database (57 packages), contracts, `go vet`, `go mod verify`, three `kubectl kustomize` builds and portal typecheck and tests (22) pass. Curl suite: 278 pass without the deployment-orchestrator section; with it, `POST /api/v1/deployments` for a service with no SLO still returns 404. API tenant isolation holds on the cluster; database row security is not active because the API connects as `postgres`. Published secrets events (159) carry their schemas' required fields; `automated-rollback`, `environment-management` and `slo-management` events have no published schema.
+
+Found while deploying, still open:
+- `idp install` stops when the private portal image is missing locally (workaround: build `Dockerfile.typescript` first).
+- `idp install` turns on ArgoCD auto-sync with self-heal, which reverts local changes to what is on GitHub.
+- The IMG-02 admission policy denies the volume helper pod, so no new volume can be created; dev NATS uses temporary storage.
+- External-secrets needs `internal-developer-platform-prod-api-idempotency-fingerprint-key` created in the production secret store.
+
 ## 0. First thing to do when you resume
 
 1. `git status` / `git log --oneline -5`. Nothing is running: all five fix/feature agents were stopped mid-edit, so **some files may be half written**.

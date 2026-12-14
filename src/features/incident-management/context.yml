@@ -61,11 +61,18 @@ lifecycles:
 tiers: [rules, machine]
 
 deviations:
-  - rule: I-51
-    note: "Alertmanager cannot sign payloads or send a signed timestamp; a per-tenant bearer credential is verified instead (docs/features/incident-management/adr.md)"
   - rule: DC-73
     note: "Tenant GUC app.current_tenant_id varchar, as secrets-management ADR-D4"
-waivers: []
+waivers:
+  - id: incident-management-W001
+    rule: I-51
+    reason: "Alertmanager cannot sign payloads or send a signed timestamp; a per-tenant bearer credential is verified instead. The Integration Contract marks I-51 non-waivable: this records an owner-accepted risk and does not make the feature compliant."
+    owner: "@platform-core"
+    approvers: ["Jaydeep Vagh"]
+    granted: 2026-12-14
+    expires: 2027-03-14
+    renewals: 0
+    tracking: docs/features/incident-management/adr.md
 
 integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie]
 

@@ -33,6 +33,7 @@ const (
 type LeasesPort interface {
 	CreateDatabaseRole(ctx context.Context, cmd contracts.RoleCommand) (contracts.DatabaseRole, error)
 	IssueLease(ctx context.Context, cmd contracts.IssueCommand) (contracts.IssuedLease, error)
+	RetrievePassword(ctx context.Context, cmd contracts.RetrieveCommand) (contracts.SecretValue, error)
 	RenewLease(ctx context.Context, ref contracts.LeaseRef) (contracts.Lease, error)
 	RevokeLease(ctx context.Context, ref contracts.LeaseRef) (contracts.Lease, error)
 	ListLeases(ctx context.Context, q contracts.LeaseQuery) ([]contracts.Lease, error)
@@ -77,16 +78,28 @@ type leaseView struct {
 
 type issuedView struct {
 	leaseView
+	RetrievalToken     string    `json:"retrievalToken"`
+	RetrievalExpiresAt time.Time `json:"retrievalExpiresAt"`
+	Host               string    `json:"host"`
+	Port               int       `json:"port"`
+	Database           string    `json:"database"`
+}
+
+type retrieveBody struct {
+	PublicID       string `json:"publicId"`
+	RetrievalToken string `json:"retrievalToken"`
+}
+
+type passwordView struct {
 	Password string `json:"password"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Database string `json:"database"`
 }
 
 func leaseProblem(err error) *sharedErrors.ApplicationError {
 	switch {
 	case stderrors.Is(err, contracts.ErrLeaseNotActive), stderrors.Is(err, contracts.ErrLeaseAtMax):
 		return sharedErrors.NewConflictError("lease does not allow this change")
+	case stderrors.Is(err, contracts.ErrKeyReused):
+		return sharedErrors.NewIdempotencyKeyReusedError("Idempotency-Key was already used for a different lease request")
 	case stderrors.Is(err, contracts.ErrTargetRejected):
 		return sharedErrors.NewRuleViolationError(ruleTarget, "database connection target is not permitted")
 	case stderrors.Is(err, contracts.ErrGrantRejected):
@@ -124,10 +137,10 @@ func (h *SecretsHandler) issue(r *http.Request) func(context.Context, contracts.
 		if err != nil {
 			return reply{}, err
 		}
-		defer out.Password.Zeroize()
+		defer out.RetrievalToken.Zeroize()
 		data := issuedView{
-			leaseView: viewLease(out.Lease), Password: string(out.Password.Reveal()),
-			Host: out.Target.Host, Port: out.Target.Port, Database: out.Target.Database,
+			leaseView: viewLease(out.Lease), RetrievalToken: string(out.RetrievalToken.Reveal()),
+			RetrievalExpiresAt: out.RetrievalExpiresAt, Host: out.Target.Host, Port: out.Target.Port, Database: out.Target.Database,
 		}
 		return reply{data: data, version: out.Lease.Version}, nil
 	}
@@ -199,6 +212,27 @@ func (h *SecretsHandler) HandleIssueLease(w http.ResponseWriter, r *http.Request
 		req := r.WithContext(ctx)
 		w.Header().Set("Cache-Control", "no-store")
 		return serve(w, req, http.StatusCreated, h.issue(req))
+	})
+}
+
+func (h *SecretsHandler) retrieve(ctx context.Context, ref contracts.SecretRef, body retrieveBody) (reply, error) {
+	if err := requireID(body.PublicID); err != nil {
+		return reply{}, err
+	}
+	password, err := h.svc.RetrievePassword(ctx, contracts.RetrieveCommand{
+		TenantID: ref.TenantID, Actor: ref.Actor, PublicID: body.PublicID, Token: contracts.NewSecretValue([]byte(body.RetrievalToken)),
+	})
+	if err != nil {
+		return reply{}, err
+	}
+	defer password.Zeroize()
+	return reply{data: passwordView{Password: string(password.Reveal())}}, nil
+}
+
+func (h *SecretsHandler) HandleRetrievePassword(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), spanPrefix+"retrieve_lease.handler", func(ctx context.Context) error {
+		w.Header().Set("Cache-Control", "no-store")
+		return serve(w, r.WithContext(ctx), http.StatusOK, h.retrieve)
 	})
 }
 

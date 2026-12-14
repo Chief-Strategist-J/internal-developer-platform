@@ -25,6 +25,8 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/queries"
 )
 
+var cobLimits = contracts.Limits{DefaultLookback: time.Hour, MaxLookback: 24 * time.Hour, MaxSearchLength: 256, MaxServiceLength: 128}
+
 var cobGrandfathered = []string{
 	"SSPDataClassDeletionWithoutDecision", "SSPSecretsInRepositoryDetected",
 	"CanaryPreTrafficHealthFailure", "CanaryRolloutAbortedOnMetricBreach",
@@ -92,12 +94,12 @@ func TestSchema_SearchParametersAreClosedAndBounded(t *testing.T) {
 	now := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	for _, raw := range []string{"tenant_id=b", "level=nope", "traceId=zz", "from=yesterday", "from=2025-01-01T00:00:00Z", "q=a&q=b"} {
 		values, _ := url.ParseQuery(raw)
-		if _, err := contracts.FromQuery(values, now, contracts.DefaultMaxLookback); err == nil {
+		if _, err := contracts.FromQuery(values, now, cobLimits, nil); err == nil {
 			t.Errorf("%s accepted", raw)
 		}
 	}
-	q, err := contracts.FromQuery(url.Values{"level": {"error"}}, now, contracts.DefaultMaxLookback)
-	if err != nil || q.Level != "ERROR" || q.To.Sub(q.From) != contracts.DefaultLookback {
+	q, err := contracts.FromQuery(url.Values{"level": {"error"}}, now, cobLimits, nil)
+	if err != nil || q.Level != "ERROR" || q.To.Sub(q.From) != cobLimits.DefaultLookback {
 		t.Fatalf("defaults: %+v %v", q, err)
 	}
 }
@@ -113,7 +115,7 @@ func TestTraces_ForeignSpansInvisibleAndCriticalPathRanked(t *testing.T) {
 	if len(own) != 4 || len(rules.OwnSpans(spans, "")) != 0 {
 		t.Fatalf("visibility: %d", len(own))
 	}
-	path := rules.Bottlenecks(own, contracts.MaxBottlenecks)
+	path := rules.Bottlenecks(own, cobBounds.MaxBottlenecks)
 	if len(path) != 3 || path[0].SpanID != "slow" || path[0].SelfNanos != 70 || path[1].SelfNanos != 20 || path[2].SelfNanos != 10 {
 		t.Fatalf("path: %+v", path)
 	}

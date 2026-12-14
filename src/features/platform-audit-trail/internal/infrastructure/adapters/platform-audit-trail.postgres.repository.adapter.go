@@ -258,7 +258,12 @@ func (a *PostgresAdapter) Insert(ctx context.Context, ev contracts.AuditEvent) (
 		return false, err
 	}
 	return traced(ctx, a.timeout, "db.insert audit_events", func(ctx context.Context) (bool, error) {
-		res, e := tx.ExecContext(ctx, queries.FlowInsertAuditEvent, eventArgs(ev, row)...)
+		link, e := nextLink(ctx, tx, ev, row)
+		if e != nil {
+			return false, mapError(e)
+		}
+		args := append(eventArgs(ev, row), link.Seq, link.PrevHash[:], link.Hash[:], link.Nonce)
+		res, e := tx.ExecContext(ctx, queries.FlowInsertAuditEvent, args...)
 		if e != nil {
 			return false, mapError(e)
 		}

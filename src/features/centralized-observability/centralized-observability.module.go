@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -46,8 +47,8 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	}
 	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes}
 	svc := service.NewObservabilityService(
-		adapters.NewLokiAdapter(cfg.LokiURL, orDefault(deps.LokiClient), opts),
-		adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient), opts),
+		adapters.NewLokiAdapter(cfg.LokiURL, orDefault(deps.LokiClient, cfg), opts),
+		adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient, cfg), opts),
 		cfg.Bounds(),
 	)
 	kill := contracts.NewKillSwitch(cfg.Enabled)
@@ -55,9 +56,9 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	return &CentralizedObservabilityModule{router: restv1.NewObservabilityRouter(handler, deps.RBACMiddleware, kill), kill: kill}, nil
 }
 
-func orDefault(client *http.Client) *http.Client {
+func orDefault(client *http.Client, cfg Config) *http.Client {
 	if client == nil {
-		return &http.Client{}
+		return resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout})
 	}
 	return client
 }

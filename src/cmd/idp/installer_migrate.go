@@ -53,6 +53,10 @@ func applyDatabaseMigrations() error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
+	return runEmbeddedMigrations(conn)
+}
+
+func runEmbeddedMigrations(conn *sql.DB) error {
 	rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql")
 	if err != nil {
 		return err

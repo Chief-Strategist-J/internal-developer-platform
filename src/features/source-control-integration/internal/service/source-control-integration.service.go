@@ -14,6 +14,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
@@ -84,7 +85,7 @@ func (s *SourceControlService) audit(ctx context.Context, r auditRecord) error {
 
 func (s *SourceControlService) newID(prefix string) (id, public string, err error) {
 	id, err = s.rt.IDs.NewID()
-	return id, prefix + id, err
+	return id, prefix + strings.ReplaceAll(id, "-", ""), err
 }
 
 func (s *SourceControlService) outbound() error {

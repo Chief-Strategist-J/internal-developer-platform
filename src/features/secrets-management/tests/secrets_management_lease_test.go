@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	smtAdminDSN   = "postgres://admin:admin-pass@db.internal:5432/app"
+	smtAdminDSN   = "postgres://admin:admin-pass@db.internal:5432/app?grant_roles=app_read"
 	smtSweepLimit = 1000
 	smtHour       = 3600
 )
@@ -133,11 +133,28 @@ func smtLeaseIssueRenewExpire(t *testing.T, repo ports.Repository) {
 	f, ctx := smtLeaseFixture(t, repo), context.Background()
 	out, err := f.issue("k1")
 	smtMust(t, err)
-	if f.db.accounts[out.Lease.Username] != string(out.Password.Reveal()) || out.Password.Len() == 0 {
+	retrieve := contracts.RetrieveCommand{TenantID: f.tenant, Actor: "admin", PublicID: out.Lease.PublicID, Token: out.RetrievalToken}
+	other := retrieve
+	other.Actor = "someone-else"
+	if _, err := f.svc.RetrievePassword(context.Background(), other); err == nil {
+		t.Fatal("another actor retrieved the password")
+	}
+	password, err := f.svc.RetrievePassword(context.Background(), retrieve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RetrievePassword(context.Background(), retrieve); err == nil {
+		t.Fatal("password retrieved twice")
+	}
+	if f.db.accounts[out.Lease.Username] != string(password.Reveal()) || password.Len() == 0 {
 		t.Fatal("issued password does not match the account")
 	}
 	if _, err = f.issue("k1"); !errors.Is(err, contracts.ErrDuplicate) || len(f.db.accounts) != 1 {
 		t.Fatalf("repeated request key must have one effect: %v", err)
+	}
+	changed := contracts.IssueCommand{TenantID: f.tenant, Actor: "admin", Role: "reader", RequestKey: "k1", TTLSeconds: out.Lease.TTLSeconds - 1}
+	if _, err = f.svc.IssueLease(ctx, changed); !errors.Is(err, contracts.ErrKeyReused) || len(f.db.accounts) != 1 {
+		t.Fatalf("request key reused for a different request: %v", err)
 	}
 	foreign := f.change(out.Lease)
 	foreign.TenantID = smtUnique(t, "other")

@@ -12,7 +12,9 @@ package contracts
 
 import (
 	"crypto/rand"
-	"encoding/hex"
+	"encoding/binary"
+	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -342,11 +344,17 @@ type Runtime struct {
 type randomIDs struct{}
 
 func (randomIDs) NewID() (string, error) {
-	buf := make([]byte, idBytes)
-	if _, err := rand.Read(buf); err != nil {
+	var buf [idBytes]byte
+	if _, err := rand.Read(buf[:]); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(buf), nil
+	ms := uint64(time.Now().UnixMilli())
+	var ts [8]byte
+	binary.BigEndian.PutUint64(ts[:], ms)
+	copy(buf[0:6], ts[2:8])
+	buf[6] = (buf[6] & 0x0f) | 0x70
+	buf[8] = (buf[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", buf[0:4], buf[4:6], buf[6:8], buf[8:10], buf[10:16]), nil
 }
 
 type systemClock struct{}
@@ -361,11 +369,109 @@ func Millis(n int) Span { return time.Duration(n) * time.Millisecond }
 
 func Days(n int) Span { return time.Duration(n) * secondsPerDay * time.Second }
 
+func ParseWebhookTime(raw string) (Instant, bool) {
+	if unixSec, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		return time.Unix(unixSec, 0).UTC(), true
+	}
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts.UTC(), true
+	}
+	if ts, err := time.Parse(time.RFC1123, raw); err == nil {
+		return ts.UTC(), true
+	}
+	if ts, err := time.Parse(time.RFC1123Z, raw); err == nil {
+		return ts.UTC(), true
+	}
+	return Instant{}, false
+}
+
 type RunKey struct {
 	TenantID string
 	PublicID string
 }
 
 const (
-	EndpointPipeline = "pipeline"
+	EndpointPipeline         = "pipeline"
+	EndpointOrgs             = "orgs"
+	EndpointAppInstallations = "app_installations"
+	EndpointInstallRepos     = "installation_repos"
+	EndpointOrgRepos         = "org_repos"
+	EndpointUserRepos        = "user_repos"
+	EndpointRepoBranches     = "repo_branches"
+	EndpointRepoBranch       = "repo_branch"
+	EndpointBranchProtection = "branch_protection"
+	EndpointCommits          = "commits"
+	EndpointCompare          = "compare"
+
+	OpListOrgs          = "list_orgs"
+	OpListRemoteRepos   = "list_remote_repos"
+	OpSyncRepositories  = "sync_repositories"
+	OpListBranches      = "list_branches"
+	OpGetBranch         = "get_branch"
+	OpListCommits       = "list_commits"
+	OpCompareRefs       = "compare_refs"
+	OpGetProtection     = "get_branch_protection"
+	OpExchangeOAuth     = "exchange_oauth"
+	OpProcessInbox      = "process_webhook_inbox"
+	ExternalInstall     = "github_installation"
+	ExternalGitHubRepo  = "github_repository"
+	OwnerConnection     = "connection"
+	SpanInboxRun        = FeatureName + ".lifecycle.webhook_inbox.run"
+	EventRepoSynced     = eventPrefix + "repositories_synced" + eventSuffix
+	EventOAuthExchanged = eventPrefix + "oauth_exchanged" + eventSuffix
 )
+
+type Organization struct {
+	Login       string `json:"login"`
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+	AvatarURL   string `json:"avatarUrl,omitempty"`
+}
+
+type RemoteRepository struct {
+	Owner         string `json:"owner"`
+	Name          string `json:"name"`
+	FullName      string `json:"fullName"`
+	DefaultBranch string `json:"defaultBranch"`
+	Private       bool   `json:"private"`
+	HTMLURL       string `json:"htmlUrl,omitempty"`
+}
+
+type BranchDetail struct {
+	Name      string `json:"name"`
+	CommitSHA string `json:"commitSha"`
+	Protected bool   `json:"protected"`
+}
+
+type CommitSummary struct {
+	SHA        string `json:"sha"`
+	Message    string `json:"message"`
+	AuthorName string `json:"authorName"`
+	AuthoredAt string `json:"authoredAt"`
+	HTMLURL    string `json:"htmlUrl,omitempty"`
+}
+
+type CompareResult struct {
+	Status       string          `json:"status"`
+	AheadBy      int             `json:"aheadBy"`
+	BehindBy     int             `json:"behindBy"`
+	TotalCommits int             `json:"totalCommits"`
+	HTMLURL      string          `json:"htmlUrl,omitempty"`
+	Commits      []CommitSummary `json:"commits"`
+}
+
+type BranchProtection struct {
+	Branch                 string   `json:"branch"`
+	EnforceAdmins          bool     `json:"enforceAdmins"`
+	RequiredApprovals      int      `json:"requiredApprovals"`
+	RequireCodeOwnerReview bool     `json:"requireCodeOwnerReview"`
+	RequiredStatusChecks   []string `json:"requiredStatusChecks"`
+	AllowForcePushes       bool     `json:"allowForcePushes"`
+	AllowDeletions         bool     `json:"allowDeletions"`
+}
+
+type OAuthExchangeResult struct {
+	Provider      string `json:"provider"`
+	Login         string `json:"login"`
+	CredentialRef string `json:"credentialRef"`
+}

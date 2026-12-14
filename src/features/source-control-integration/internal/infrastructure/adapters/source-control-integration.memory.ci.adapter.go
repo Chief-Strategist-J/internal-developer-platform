@@ -177,6 +177,18 @@ func (m *MemoryAdapter) FindExternalOwner(ctx context.Context, tenantID, kind, e
 	return e, nil
 }
 
+func (m *MemoryAdapter) FindExternalOwnerRelay(ctx context.Context, kind, externalID string) (contracts.ExternalID, error) {
+	if err := requireUnit(ctx); err != nil {
+		return contracts.ExternalID{}, err
+	}
+	for _, e := range m.data.externals {
+		if e.Kind == kind && e.ExternalID == externalID {
+			return e, nil
+		}
+	}
+	return contracts.ExternalID{}, contracts.ErrNotFound
+}
+
 func (m *MemoryAdapter) InsertInbox(ctx context.Context, e contracts.InboxEntry) error {
 	if err := requireUnit(ctx); err != nil {
 		return err
@@ -185,7 +197,7 @@ func (m *MemoryAdapter) InsertInbox(ctx context.Context, e contracts.InboxEntry)
 	if _, taken := m.data.inbox[key]; taken {
 		return contracts.ErrDuplicate
 	}
-	m.data.inbox[key] = e
+	m.data.inbox[key] = InboxItem{entry: e}
 	return nil
 }
 
@@ -194,20 +206,59 @@ func (m *MemoryAdapter) CountInboxSince(ctx context.Context, tenantID, connectio
 		return 0, err
 	}
 	count := 0
-	for _, e := range m.data.inbox {
-		if e.TenantID == tenantID && e.ConnectionID == connectionID && !e.ReceivedAt.Before(since) {
+	for _, item := range m.data.inbox {
+		if item.entry.TenantID == tenantID && item.entry.ConnectionID == connectionID && !item.entry.ReceivedAt.Before(since) {
 			count++
 		}
 	}
 	return count, nil
 }
 
+func (m *MemoryAdapter) PendingInbox(ctx context.Context, maxAttempts, limit int) ([]contracts.InboxEntry, error) {
+	if err := requireUnit(ctx); err != nil {
+		return nil, err
+	}
+	var out []contracts.InboxEntry
+	for _, item := range m.data.inbox {
+		if !item.processed && item.attempts < maxAttempts && (limit <= 0 || len(out) < limit) {
+			out = append(out, item.entry)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryAdapter) MarkInboxProcessed(ctx context.Context, tenantID, id string, _ time.Time) error {
+	if err := requireUnit(ctx); err != nil {
+		return err
+	}
+	for key, item := range m.data.inbox {
+		if item.entry.TenantID == tenantID && item.entry.ID == id {
+			item.processed = true
+			m.data.inbox[key] = item
+		}
+	}
+	return nil
+}
+
+func (m *MemoryAdapter) MarkInboxFailed(ctx context.Context, tenantID, id string) error {
+	if err := requireUnit(ctx); err != nil {
+		return err
+	}
+	for key, item := range m.data.inbox {
+		if item.entry.TenantID == tenantID && item.entry.ID == id {
+			item.attempts++
+			m.data.inbox[key] = item
+		}
+	}
+	return nil
+}
+
 func (m *MemoryAdapter) PruneInbox(ctx context.Context, before time.Time) error {
 	if err := requireUnit(ctx); err != nil {
 		return err
 	}
-	for key, e := range m.data.inbox {
-		if e.ReceivedAt.Before(before) {
+	for key, item := range m.data.inbox {
+		if item.entry.ReceivedAt.Before(before) {
 			delete(m.data.inbox, key)
 		}
 	}

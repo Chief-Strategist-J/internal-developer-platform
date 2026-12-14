@@ -160,7 +160,7 @@ func executeTracedCLI(sub string, subArgs []string, settings config.CLISettings)
 }
 
 func dispatchCommand(ctx context.Context, sub string, args []string) error {
-	if hasHelpFlag(args) {
+	if sub != "run" && hasHelpFlag(args) {
 		return printCommandHelp(sub)
 	}
 	switch sub {
@@ -174,6 +174,8 @@ func dispatchCommand(ctx context.Context, sub string, args []string) error {
 		return runDeploy(ctx, args)
 	case "view":
 		return runViewWithArgs(args)
+	case "run":
+		return runScript(ctx, args)
 	case "ai":
 		fmt.Println("idp ai is reserved for future terminal chat integration.")
 		return nil
