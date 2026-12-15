@@ -1,10 +1,11 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { Autocomplete, type AutocompleteProps, type ComboboxStringData } from "@mantine/core";
-import { authHeaders } from "../utils.live";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { type ComboboxStringData } from "@mantine/core";
 import { toSnapshot, type InventoryWire } from "../cluster-inventory";
 import { kindFor, optionsFor, type RefSources } from "../ref-options";
+import { authHeaders } from "../utils.live";
+import { AppAutocomplete, type AppAutocompleteProps } from "./inputs";
 
 const EMPTY: RefSources = { tenant: "", snapshot: null, services: [], repositories: [] };
 const RefContext = createContext<RefSources>(EMPTY);
@@ -38,21 +39,29 @@ export function RefDataProvider({ token, baseUrl, children }: { token: string; b
 }
 
 type Change = { currentTarget: { value: string }; target: { value: string } };
-export type RefInputProps = Omit<AutocompleteProps, "onChange" | "data"> & { onChange?: (event: Change) => void; data?: ComboboxStringData };
+export type RefInputProps = Omit<AppAutocompleteProps, "onChange" | "data"> & { onChange?: (event: Change) => void; data?: ComboboxStringData };
 
-// Same props as TextInput; the label decides which live values are offered. Typing stays possible for new values.
-export function RefInput({ label, value, onChange, ...rest }: RefInputProps) {
+export function RefInput({ label, value, onChange, monospace, ...rest }: RefInputProps) {
   const sources = useContext(RefContext);
   const kind = typeof label === "string" ? kindFor(label) : null;
   const options = optionsFor(kind, sources);
-  const emit = (next: string) => onChange?.({ currentTarget: { value: next }, target: { value: next } });
-  // Only one possible answer: fill it in.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const emit = (next: string) => onChangeRef.current?.({ currentTarget: { value: next }, target: { value: next } });
   const only = (kind === "cluster" || kind === "tenant") && options.length === 1 ? options[0]! : "";
-  useEffect(() => { if (only && value === "") emit(only); }, [only, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (only && value === "") onChangeRef.current?.({ currentTarget: { value: only }, target: { value: only } });
+  }, [only, value]);
   return (
-    <Autocomplete
-      size="xs"
-      {...rest} label={label} value={value} data={options} onChange={emit} maxDropdownHeight={260}
+    <AppAutocomplete
+      clearable
+      {...rest}
+      label={label}
+      value={value}
+      data={options}
+      monospace={monospace ?? (kind === "serviceId" || kind === "imageDigest")}
+      onChange={emit}
+      dropdownMaxHeight={260}
       filter={({ options: all, search }) => {
         const items = all as { value: string; label: string }[];
         const q = search.trim().toLowerCase();

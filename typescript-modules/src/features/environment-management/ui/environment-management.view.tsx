@@ -1,10 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
-import { PreviewEdgeSettingsForm } from "./preview-edge-settings";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Fieldset, Grid, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   CrossEnvFlowModel,
   EnvironmentManagementHttpAdapter,
@@ -18,6 +20,7 @@ import {
   OnboardingMode,
   TenantProjectModel
 } from "../adapter/environment-management.adapter";
+import { PreviewEdgeSettingsForm } from "./preview-edge-settings";
 
 const ENV_COLORS: Record<EnvironmentState, string> = {
   REQUESTED: "olive",
@@ -196,82 +199,97 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
       <PreviewEdgeSettingsForm api={api} token={token} />
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Fieldset legend="Plan or create environment">
-          <form onSubmit={(e) => void handleCreateEnv(e)}>
-            <Stack gap="xs">
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <RefInput label="Tenant ref" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
-                <TextInput label="App ref" placeholder="payments" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <TextInput
-                  label="Environment type"
-                  placeholder={envTypes[0]?.id ?? "staging"}
-                  required
-                  value={typeRef}
-                  onChange={(e) => setTypeRef(e.currentTarget.value)}
-                />
-                <Select
-                  label="Mode"
-                  value={mode}
-                  onChange={(v) => setMode((v as EnvironmentMode) || "create")}
-                  data={[
-                    { value: "create", label: "Create new" },
-                    { value: "adopt", label: "Adopt existing" }
-                  ]}
-                />
-              </SimpleGrid>
-              <TextInput label="Regions (comma-separated)" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
-              <Group wrap="wrap" gap="xs">
-                <Button type="button" variant="default" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</Button>
-                <Button type="submit" loading={busy}>Create environment</Button>
-              </Group>
-            </Stack>
-          </form>
-        </Fieldset>
-        <Fieldset legend="Onboard GCP project">
-          <form onSubmit={(e) => void handleInitProject(e)}>
-            <Stack gap="xs">
-              <TextInput label="GCP project ID" placeholder="idp-tenant-prod-01" required value={gcpProjectId} onChange={(e) => setGcpProjectId(e.currentTarget.value)} />
-              <Select
-                label="Onboarding mode"
-                value={onboardingMode}
-                onChange={(v) => setOnboardingMode((v as OnboardingMode) || "CREATE_NEW")}
-                data={[
-                  { value: "CREATE_NEW", label: "Create new project" },
-                  { value: "ATTACH_EXISTING", label: "Attach existing project" }
-                ]}
-              />
-              <Button type="submit" variant="default" loading={busy} w="fit-content">Initialize project</Button>
-            </Stack>
-          </form>
-        </Fieldset>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Plan or create environment" />
+            <form onSubmit={(e) => void handleCreateEnv(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
+                  <AppTextInput
+                    clearable
+                    label="Environment type"
+                    description="Environment class template defining guardrails and quotas"
+                    placeholder={envTypes[0]?.id}
+                    required
+                    value={typeRef}
+                    onChange={(e) => setTypeRef(e.currentTarget.value)}
+                  />
+                  <AppSelect
+                    searchable
+                    label="Mode"
+                    description="Provision a new environment or adopt an existing one"
+                    value={mode}
+                    onChange={(v) => setMode((v as EnvironmentMode) || "create")}
+                    data={[
+                      { value: "create", label: "Create new" },
+                      { value: "adopt", label: "Adopt existing" }
+                    ]}
+                  />
+                </SimpleGrid>
+                <AppTextInput clearable label="Regions (comma-separated)" description="Cloud regions where environment workloads are allowed" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
+                <Group wrap="wrap" gap={8} justify="flex-end">
+                  <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</AppButton>
+                  <AppButton type="submit" loading={busy}>Create environment</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Onboard Google Cloud project" />
+            <form onSubmit={(e) => void handleInitProject(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Google Cloud project ID" description="Cloud project identifier bound to this tenant" required value={gcpProjectId} onChange={(e) => setGcpProjectId(e.currentTarget.value)} />
+                  <AppSelect
+                    searchable
+                    label="Onboarding mode"
+                    description="Create a fresh cloud project or attach an existing one"
+                    value={onboardingMode}
+                    onChange={(v) => setOnboardingMode((v as OnboardingMode) || "CREATE_NEW")}
+                    data={[
+                      { value: "CREATE_NEW", label: "Create new project" },
+                      { value: "ATTACH_EXISTING", label: "Attach existing project" }
+                    ]}
+                  />
+                </SimpleGrid>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy}>Initialize project</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
       </SimpleGrid>
       {planResult && (
-        <Alert color="olive" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
+        <Alert p={8} color="olive" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
           <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
         </Alert>
       )}
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>Environments ({envs.length})</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Environments"
+            count={envs.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Env UID</Table.Th>
-                  <Table.Th>App</Table.Th>
+                  <Table.Th>Environment UID</Table.Th>
+                  <Table.Th>Application</Table.Th>
                   <Table.Th>Type</Table.Th>
                   <Table.Th>Regions</Table.Th>
                   <Table.Th>State</Table.Th>
@@ -281,7 +299,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               <Table.Tbody>
                 {envs.map((env) => (
                   <Table.Tr key={env.env_uid}>
-                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{env.env_uid}</Code></Table.Td>
+                    <Table.Td><Code className="tabular-nums">{env.env_uid}</Code></Table.Td>
                     <Table.Td>{env.app_ref}</Table.Td>
                     <Table.Td>{env.type_ref}</Table.Td>
                     <Table.Td>{env.regions.join(", ")}</Table.Td>
@@ -289,10 +307,19 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                       <Badge size="xs" variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
                     </Table.Td>
                     <Table.Td ta="right">
-                      <Group gap="xs" justify="flex-end" wrap="nowrap">
-                        <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</Button>
-                        <Button size="compact-xs" variant="default" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</Button>
-                        <Button size="compact-xs" variant="light" color="red" onClick={() => void handleEnvAction(env.env_uid, "retire")}>Retire</Button>
+                      <Group gap={8} justify="flex-end" wrap="nowrap">
+                        <AppButton compact intent="secondary" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</AppButton>
+                        <AppButton compact intent="secondary" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</AppButton>
+                        <AppButton
+                          compact
+                          intent="danger"
+                          confirmTitle="Retire environment"
+                          confirmMessage={`Retire environment ${env.env_uid}? Workloads and network access will be torn down while retaining snapshots.`}
+                          confirmLabel="Retire environment"
+                          onClick={() => void handleEnvAction(env.env_uid, "retire")}
+                        >
+                          Retire
+                        </AppButton>
                       </Group>
                     </Table.Td>
                   </Table.Tr>
@@ -300,56 +327,73 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!envs.length && <Alert variant="light" color="gray">No environments registered yet.</Alert>}
+          {!envs.length && <Alert p={8} variant="light" color="gray">No environments registered yet.</Alert>}
         </Stack>
       </Paper>
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Title order={4}>Request cross-environment flow</Title>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Request cross-environment flow" />
           <form onSubmit={(e) => void handleCreateFlow(e)}>
-            <Grid align="flex-end" gutter="sm">
+            <Grid align="flex-end" gutter={8}>
               <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                <RefInput label="Source env" placeholder="env-dev" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
+                <RefInput label="Source environment" description="Environment initiating cross-environment traffic" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                <RefInput label="Target env" placeholder="env-stg" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
+                <RefInput label="Target environment" description="Destination environment receiving traffic" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <Select
+                <AppSelect
+                  searchable
                   label="Kind"
+                  description="Relationship governing allowed access rules"
                   value={flowKind}
                   onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
                   data={["promotion", "shared-service", "replication", "read-only-data"]}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <NumberInput label="TTL (s)" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
+                <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the cross-environment grant expires" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <Button type="submit" fullWidth loading={busy}>Request flow</Button>
+                <AppButton type="submit" fullWidth loading={busy}>Request flow</AppButton>
               </Grid.Col>
             </Grid>
           </form>
         </Stack>
       </Paper>
       {flows.length > 0 && (
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Cross-environment flows ({flows.length})</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Cross-environment flows" count={flows.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped>
+              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
                 <Table.Thead>
-                  <Table.Tr><Table.Th>Flow ID</Table.Th><Table.Th>Source → Target</Table.Th><Table.Th>Kind</Table.Th><Table.Th>State</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+                  <Table.Tr>
+                    <Table.Th>Flow ID</Table.Th>
+                    <Table.Th>Source → Target</Table.Th>
+                    <Table.Th>Kind</Table.Th>
+                    <Table.Th>State</Table.Th>
+                    <Table.Th ta="right">Actions</Table.Th>
+                  </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {flows.map((fl) => (
                     <Table.Tr key={fl.id}>
-                      <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{fl.id}</Code></Table.Td>
+                      <Table.Td><Code className="tabular-nums">{fl.id}</Code></Table.Td>
                       <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
                       <Table.Td>{fl.kind}</Table.Td>
                       <Table.Td><Badge size="xs" variant="light">{fl.state}</Badge></Table.Td>
                       <Table.Td ta="right">
-                        <Button size="compact-xs" variant="light" color="red" onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}>Revoke</Button>
+                        <AppButton
+                          compact
+                          intent="danger"
+                          confirmTitle="Revoke cross-environment flow"
+                          confirmMessage={`Revoke cross-environment flow ${fl.id}? Active connections between ${fl.source_env} and ${fl.target_env} will stop.`}
+                          confirmLabel="Revoke flow"
+                          onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}
+                        >
+                          Revoke
+                        </AppButton>
                       </Table.Td>
                     </Table.Tr>
                   ))}
@@ -360,7 +404,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
         </Paper>
       )}
       {projects.length > 0 && (
-        <Text size="xs" c="dimmed">Onboarded GCP projects: {projects.map((p) => `${p.gcpProjectId} (${p.status})`).join(", ")}</Text>
+        <Text size="sm" c="dimmed">Onboarded GCP projects: {projects.map((p) => `${p.gcpProjectId} (${p.status})`).join(", ")}</Text>
       )}
     </Stack>
   );

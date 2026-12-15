@@ -1,10 +1,14 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
 import React, { useState } from "react";
-import { Alert, Badge, Button, Code, Group, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
-import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
+import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { IconLock, IconShieldCheck, IconUserCheck } from "@tabler/icons-react";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
+import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
 
 export interface RBACViewProps {
   state: RoleBasedAccessControlState;
@@ -12,11 +16,11 @@ export interface RBACViewProps {
 }
 
 export function RoleBasedAccessControlViewComponent({ state, controller }: RBACViewProps) {
-  const [subjectId, setSubjectId] = useState("developer-sarah");
-  const [tenantId, setTenantId] = useState("tenant-fintech");
+  const [subjectId, setSubjectId] = useState("");
+  const [tenantId, setTenantId] = useState("");
   const [role, setRole] = useState("Developer");
 
-  const [evalResource, setEvalResource] = useState("service-catalog");
+  const [evalResource, setEvalResource] = useState("");
   const [evalAction, setEvalAction] = useState("write");
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -35,88 +39,114 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
 
   if (!state.token) {
     return (
-      <Paper withBorder p="md">
-        <Group justify="space-between" mb="sm" wrap="wrap" gap="sm">
-          <Title order={4}>Sign in</Title>
-          <Badge size="xs" variant="dot" color="gray">Not signed in</Badge>
-        </Group>
-        <form onSubmit={handleLogin}>
-          <SimpleGrid cols={{ base: 1, md: 3 }}>
-            <TextInput label="Subject ID" value={subjectId} onChange={(e) => setSubjectId(e.currentTarget.value)} required />
-            <RefInput label="Tenant ID" value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} required />
-            <Select label="Role" data={["Developer", "PlatformAdmin", "Viewer"]} value={role} onChange={(v) => setRole(v ?? "Developer")} allowDeselect={false} />
-          </SimpleGrid>
-          <Button type="submit" mt="md">Issue token</Button>
-        </form>
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader
+            title="Sign in"
+            icon={<IconLock size={15} aria-hidden="true" />}
+            badge={<Badge size="xs" variant="dot" color="gray">Not signed in</Badge>}
+          />
+          <form onSubmit={handleLogin}>
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
+                <AppTextInput clearable label="Subject ID" value={subjectId} onChange={(e) => setSubjectId(e.currentTarget.value)} required />
+                <RefInput label="Tenant ID" value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} required />
+                <AppSelect searchable label="Role" data={["Developer", "PlatformAdmin", "Viewer"]} value={role} onChange={(v) => setRole(v ?? "Developer")} allowDeselect={false} />
+              </SimpleGrid>
+              <Group justify="flex-end" gap={8}>
+                <AppButton type="submit" lifecycle={state.isLoading ? "loading" : state.hasError ? "error" : "idle"}>Issue token</AppButton>
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
       </Paper>
     );
   }
 
   return (
-    <Stack>
-      <Paper withBorder p="md">
-        <Group justify="space-between" mb="sm" wrap="wrap" gap="sm">
-          <Title order={4}>Your identity</Title>
-          <Badge size="xs" variant="dot" color="green">Signed in</Badge>
-        </Group>
-        <SimpleGrid cols={{ base: 1, md: 3 }}>
-          <div><Text size="xs" c="dimmed">Subject ID</Text><Code>{state.identity?.subjectId}</Code></div>
-          <div><Text size="xs" c="dimmed">Tenant ID</Text><Code>{state.identity?.tenantId}</Code></div>
-          <div><Text size="xs" c="dimmed">Roles</Text><Group gap={4} wrap="wrap">{state.identity?.roles.map((r) => <Badge key={r} size="xs" variant="light">{r}</Badge>)}</Group></div>
-        </SimpleGrid>
+    <Stack gap={16} w="100%">
+      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+        <Stack gap={16}>
+          <SectionHeader
+            title="Your identity"
+            icon={<IconUserCheck size={15} aria-hidden="true" />}
+            badge={<Badge size="xs" variant="dot" color="green">Signed in</Badge>}
+          />
+          <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
+            <div><Text size="sm" c="dimmed">Subject ID</Text><Code className="tabular-nums">{state.identity?.subjectId}</Code></div>
+            <div><Text size="sm" c="dimmed">Tenant ID</Text><Code className="tabular-nums">{state.identity?.tenantId}</Code></div>
+            <div><Text size="sm" c="dimmed">Roles</Text><Group gap={8} wrap="wrap">{state.identity?.roles.map((r) => <Badge key={r} size="xs" variant="light">{r}</Badge>)}</Group></div>
+          </SimpleGrid>
+        </Stack>
       </Paper>
 
-      <Paper withBorder p="md">
-        <Title order={4} mb="sm">Check a permission</Title>
-        <form onSubmit={handleEvaluate}>
-          <Group align="flex-end" wrap="wrap" gap="sm">
-            <Select w={{ base: "100%", sm: 220 }} label="Resource" data={[{ value: "service-catalog", label: "Service catalog" }, { value: "infrastructure", label: "Infrastructure" }, { value: "*", label: "Everything" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
-            <Select w={{ base: "100%", sm: 180 }} label="Action" data={[{ value: "read", label: "Read" }, { value: "write", label: "Write" }, { value: "admin", label: "Admin" }]} value={evalAction} onChange={(v) => setEvalAction(v ?? "read")} allowDeselect={false} />
-            <Button type="submit">Check</Button>
-          </Group>
-        </form>
-        {state.lastEvaluation && (
-          <Alert mt="sm" color={state.lastEvaluation.granted ? "green" : "red"} title={state.lastEvaluation.granted ? "Granted" : "Denied"}>
-            {state.lastEvaluation.reason}
-          </Alert>
-        )}
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader title="Check a permission" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
+          <form onSubmit={handleEvaluate}>
+            <Grid gutter={8} align="flex-end">
+              <Grid.Col span={{ base: 12, sm: 5 }}>
+                <AppSelect searchable label="Resource" description="Platform resource area being checked for authorization" data={[{ value: "service-catalog", label: "Service catalog" }, { value: "infrastructure", label: "Infrastructure" }, { value: "*", label: "Everything" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 5 }}>
+                <AppSelect searchable label="Action" description="Operation level tested against your assigned roles" data={[{ value: "read", label: "Read" }, { value: "write", label: "Write" }, { value: "admin", label: "Admin" }]} value={evalAction} onChange={(v) => setEvalAction(v ?? "read")} allowDeselect={false} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 2 }}>
+                <AppButton type="submit" fullWidth lifecycle={state.isLoading ? "loading" : "idle"}>Check</AppButton>
+              </Grid.Col>
+            </Grid>
+          </form>
+          {state.lastEvaluation && (
+            <Alert p={8} color={state.lastEvaluation.granted ? "green" : "red"} title={state.lastEvaluation.granted ? "Granted" : "Denied"}>
+              {state.lastEvaluation.reason}
+            </Alert>
+          )}
+        </Stack>
       </Paper>
 
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Title order={4}>Temporary access and governance</Title>
-          <Group wrap="wrap" gap="xs">
-            <Button
-              onClick={() => void controller.requestJITAccess({
-                tenantId: state.identity?.tenantId ?? tenantId,
-                subjectId: state.identity?.subjectId ?? subjectId,
-                targetNamespace: "prod-core",
-                role: "PlatformAdmin",
-                reason: "incident break-glass elevation",
-                durationSeconds: 1800,
-                approverRole: "PlatformAdmin",
-                idempotencyKey: `jit-${Date.now()}`
-              })}
-            >
-              Request temporary grant
-            </Button>
-            <Button variant="default" onClick={() => void controller.validateRoleHierarchy({ PlatformAdmin: ["Developer"], Developer: ["Viewer"] })}>
-              Validate role hierarchy
-            </Button>
-            <Button
-              variant="default"
-              onClick={() => void controller.analyzeLeastPrivilege({
-                roles: { Developer: [{ resource: "service-catalog", action: "read" }] },
-                usage: [],
-                staleWindowHours: 24
-              })}
-            >
-              Analyze least privilege
-            </Button>
-          </Group>
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader
+            title="Temporary access and governance"
+            count={state.activeGrants.length}
+            icon={<IconLock size={15} aria-hidden="true" />}
+            actions={
+              <Group wrap="wrap" gap={8}>
+                <AppButton
+                  compact
+                  onClick={() => void controller.requestJITAccess({
+                    tenantId: state.identity?.tenantId ?? tenantId,
+                    subjectId: state.identity?.subjectId ?? subjectId,
+                    targetNamespace: "prod-core",
+                    role: "PlatformAdmin",
+                    reason: "incident break-glass elevation",
+                    durationSeconds: 1800,
+                    approverRole: "PlatformAdmin",
+                    idempotencyKey: `jit-${Date.now()}`
+                  })}
+                >
+                  Request temporary grant
+                </AppButton>
+                <AppButton compact intent="secondary" onClick={() => void controller.validateRoleHierarchy({ PlatformAdmin: ["Developer"], Developer: ["Viewer"] })}>
+                  Validate role hierarchy
+                </AppButton>
+                <AppButton
+                  compact
+                  intent="secondary"
+                  onClick={() => void controller.analyzeLeastPrivilege({
+                    roles: { Developer: [{ resource: "service-catalog", action: "read" }] },
+                    usage: [],
+                    staleWindowHours: 24
+                  })}
+                >
+                  Analyze least privilege
+                </AppButton>
+              </Group>
+            }
+          />
           {state.activeGrants.length > 0 && (
             <Table.ScrollContainer minWidth={500}>
-              <Table striped>
+              <Table striped highlightOnHover fz="sm">
                 <Table.Thead>
                   <Table.Tr><Table.Th>Role</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
                 </Table.Thead>
@@ -127,7 +157,17 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
                       <Table.Td><Code>{grant.targetNamespace}</Code></Table.Td>
                       <Table.Td><Badge size="xs" variant="dot" color={grant.status === "ACTIVE" ? "green" : "gray"}>{grant.status}</Badge></Table.Td>
                       <Table.Td ta="right">
-                        <Button size="compact-xs" variant="subtle" color="red" onClick={() => void controller.revokeJITAccess(grant.id)}>Revoke</Button>
+                        <AppButton
+                          compact
+                          intent="ghost"
+                          color="red"
+                          confirmTitle="Revoke temporary access grant"
+                          confirmMessage={`Revoke temporary ${grant.role} access in ${grant.targetNamespace}?`}
+                          confirmLabel="Revoke grant"
+                          onClick={() => void controller.revokeJITAccess(grant.id)}
+                        >
+                          Revoke
+                        </AppButton>
                       </Table.Td>
                     </Table.Tr>
                   ))}
@@ -136,7 +176,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
             </Table.ScrollContainer>
           )}
           {state.hierarchyValid !== null && <Text size="sm">Role hierarchy: {state.hierarchyValid ? "valid" : "invalid"}</Text>}
-          {state.leastPrivilegeReport && <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Least privilege findings: {state.leastPrivilegeReport.findings.length}</Text>}
+          {state.leastPrivilegeReport && <Text size="sm" className="tabular-nums">Least privilege findings: {state.leastPrivilegeReport.findings.length}</Text>}
         </Stack>
       </Paper>
     </Stack>

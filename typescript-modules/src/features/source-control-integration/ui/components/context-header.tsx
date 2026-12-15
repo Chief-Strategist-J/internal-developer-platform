@@ -1,8 +1,10 @@
 "use client";
 
 import React from "react";
-import { ActionIcon, Badge, CopyButton, Grid, Group, Paper, Select, Tooltip } from "@mantine/core";
+import { Badge, CopyButton, Grid, Group, Paper, Tooltip } from "@mantine/core";
 import { IconCheck, IconLink, IconLock, IconRefresh } from "@tabler/icons-react";
+import { AppActionIcon } from "../../../../shared/ui/action-button";
+import { AppSelect } from "../../../../shared/ui/inputs";
 import { Branch, Connection, Repository, STATE_LABEL } from "../../models/source-control-integration.model";
 
 export interface ContextHeaderProps {
@@ -41,17 +43,17 @@ export function ContextHeader(p: ContextHeaderProps) {
   return (
     <Paper
       withBorder
-      p="sm"
+      w="100%"
+      p={8}
       bg="var(--bg-surface-elevated)"
       pos="sticky"
-      top={52}
+      top={48}
       style={{ zIndex: 10 }}
     >
-      <Grid gutter="xs" align="flex-end">
+      <Grid gutter={8} align="flex-end">
         <Grid.Col span={{ base: 12, sm: 4, md: 3 }}>
-          <Select
-            size="xs"
-            w="100%"
+          <AppSelect
+            compact
             label="Connection / Org"
             placeholder="Choose connection"
             searchable
@@ -62,9 +64,8 @@ export function ContextHeader(p: ContextHeaderProps) {
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 4, md: 4 }}>
-          <Select
-            size="xs"
-            w="100%"
+          <AppSelect
+            compact
             label="Repository"
             placeholder="Choose repository"
             searchable
@@ -75,9 +76,8 @@ export function ContextHeader(p: ContextHeaderProps) {
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 4, md: 3 }}>
-          <Select
-            size="xs"
-            w="100%"
+          <AppSelect
+            compact
             label="Branch"
             placeholder="Choose branch"
             searchable
@@ -89,35 +89,33 @@ export function ContextHeader(p: ContextHeaderProps) {
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 2 }}>
-          <Group gap="xs" h={30} justify="flex-end" align="center" wrap="nowrap">
+          <Group gap={8} mih={40} justify="flex-end" align="center" wrap="nowrap">
             {activeBranch?.protected && (
               <Badge size="xs" variant="light" color="orange" leftSection={<IconLock size={10} aria-hidden="true" />}>
                 Protected
               </Badge>
             )}
             <Tooltip label="Refresh active context">
-              <ActionIcon
+              <AppActionIcon
                 variant="default"
-                size="input-xs"
                 aria-label="Refresh active context"
                 loading={p.loading}
                 onClick={p.onRefresh}
               >
                 <IconRefresh size={14} aria-hidden="true" />
-              </ActionIcon>
+              </AppActionIcon>
             </Tooltip>
             <CopyButton value={p.deepLinkUrl} timeout={1800}>
               {({ copied, copy }) => (
                 <Tooltip label={copied ? "Deep link copied" : "Copy deep link"}>
-                  <ActionIcon
+                  <AppActionIcon
                     variant={copied ? "light" : "default"}
                     color={copied ? "green" : undefined}
-                    size="input-xs"
                     aria-label="Copy deep link"
                     onClick={copy}
                   >
                     {copied ? <IconCheck size={14} aria-hidden="true" /> : <IconLink size={14} aria-hidden="true" />}
-                  </ActionIcon>
+                  </AppActionIcon>
                 </Tooltip>
               )}
             </CopyButton>

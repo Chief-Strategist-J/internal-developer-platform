@@ -15,13 +15,13 @@ const FROM_LIST: Readonly<Record<string, readonly [string, readonly string[]]>> 
   servicename: [SERVICES, ["name"]], appname: [SERVICES, ["name"]], appref: [SERVICES, ["name"]], workloadname: [SERVICES, ["name"]],
   typeref: ["/v1/env-types", ["name", "id"]], classref: ["/v1/env-classes", ["name", "id"]],
   sourceenv: [ENVIRONMENTS, ["env_uid", "uid", "id"]], targetenv: [ENVIRONMENTS, ["env_uid", "uid", "id"]],
+  environment: [ENVIRONMENTS, ["type_ref"]], targetenvironment: [ENVIRONMENTS, ["type_ref"]],
   planid: ["/api/v1/dr/plans", ["planId", "id"]]
 };
 
 const FROM_MASTER: Readonly<Record<string, MasterKey>> = {
-  environment: "environments", targetenvironment: "environments",
   region: "regions", regions: "regions", location: "regions", primaryregion: "regions", drregion: "regions", allowedregions: "regions", dataresidencyregions: "regions",
-  strategy: "strategies", approverrole: "approverRoles", approverroles: "approverRoles", requesterroles: "approverRoles", reason: "reasons"
+  approverrole: "approverRoles", approverroles: "approverRoles", requesterroles: "approverRoles"
 };
 
 // Asking for a list that has no read API only produces errors in the browser.

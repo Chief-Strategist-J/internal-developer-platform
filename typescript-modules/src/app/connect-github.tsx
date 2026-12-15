@@ -1,22 +1,24 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Button, PasswordInput, Popover, Stack, Text } from "@mantine/core";
+import { Popover, Stack, Text } from "@mantine/core";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { SecretsManagementHttpAdapter, type SecretModel } from "../features/secrets-management/index";
 import { SourceControlHttpAdapter } from "../features/source-control-integration/index";
+import { ActionLifecycle, AppButton } from "../shared/ui/action-button";
+import { AppSecretInput } from "../shared/ui/inputs/secret-input";
 
 const SECRET_PATH = "source-control/github";
 const CONNECTION = { name: "github", providerType: "github", authScheme: "token", baseUrl: "", credentialRef: SECRET_PATH };
 
-// The token is stored in Secrets; the connection only keeps the secret's path.
 export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: string }) {
   const api = useMemo(() => new SourceControlHttpAdapter(baseUrl), [baseUrl]);
   const secrets = useMemo(() => new SecretsManagementHttpAdapter(baseUrl), [baseUrl]);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
   const [status, setStatus] = useState<{ text: string; bad?: boolean }>({ text: "" });
-  const fail = (e: Error) => setStatus({ text: e.message, bad: true });
+  const fail = (e: Error) => { setLifecycle("error"); setStatus({ text: e.message, bad: true }); };
 
   const current = async () => {
     const res = await api.connections(token);
@@ -43,6 +45,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
 
   const connect = async () => {
     setBusy(true);
+    setLifecycle("loading");
     try {
       const stored = await findSecret();
       if (stored instanceof Error) return fail(stored);
@@ -53,6 +56,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
       const res = existing ? await api.act(token, existing, "verify") : await api.createConnection(token, CONNECTION);
       if (!res.success) return fail(res.error);
       setValue("");
+      setLifecycle("created");
       setStatus({ text: `Connection "${res.data.name}" is ${res.data.state.toLowerCase()}.` });
     } finally {
       setBusy(false);
@@ -60,15 +64,32 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
   };
 
   return (
-    <Popover width={360} position="bottom-end" shadow="md" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
-      <Popover.Target><Button variant="default" size="xs" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</Button></Popover.Target>
-      <Popover.Dropdown>
-        {!token ? <Text size="xs" c="dimmed">Sign in first.</Text> : (
+    <Popover width={360} position="bottom-end" shadow="none" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
+      <Popover.Target><AppButton compact intent="secondary" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</AppButton></Popover.Target>
+      <Popover.Dropdown p={16}>
+        {!token ? <Text size="sm" c="dimmed">Sign in first.</Text> : (
           <form onSubmit={(e) => { e.preventDefault(); void connect(); }}>
-            <Stack gap="xs">
-              <PasswordInput size="xs" w="100%" label="GitHub personal access token" description="Saved in Secrets as source-control/github." autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
-              <Button type="submit" size="xs" fullWidth loading={busy} disabled={!value.trim()}>Connect</Button>
-              {status.text && <Text size="xs" c={status.bad ? "red" : "dimmed"} role="status">{status.text}</Text>}
+            <Stack gap={8}>
+              <AppSecretInput
+                label="GitHub personal access token"
+                description="Saved in Secrets as source-control/github."
+                autoComplete="off"
+                value={value}
+                onChange={(e) => { setLifecycle("idle"); setValue(e.currentTarget.value); }}
+              />
+              <AppButton
+                type="submit"
+                fullWidth
+                loading={busy}
+                lifecycle={lifecycle}
+                loadingText="Connecting…"
+                createdText="Connected"
+                errorText="Retry connect"
+                disabled={!value.trim()}
+              >
+                Connect
+              </AppButton>
+              {status.text && <Text size="sm" c={status.bad ? "red" : "dimmed"} role="status">{status.text}</Text>}
             </Stack>
           </form>
         )}

@@ -1,9 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Grid, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   DeploymentStrategy,
   extractWorkloadDefaults,
@@ -41,7 +44,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
 
   const [tenantId, setTenantId] = useState(() => extractWorkloadDefaults(token).tenantId);
   const [serviceId, setServiceId] = useState("");
-  const [namespace, setNamespace] = useState("payments");
+  const [namespace, setNamespace] = useState("");
   const [workloadName, setWorkloadName] = useState("");
   const [image, setImage] = useState("");
   const [replicas, setReplicas] = useState(2);
@@ -158,84 +161,88 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Title order={4}>Provision hardened Kubernetes workload</Title>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Provision hardened Kubernetes workload" />
           <form onSubmit={(e) => void handleProvision(e)}>
-            <Stack gap="sm">
-              <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                <RefInput label="Tenant ID" required value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} />
-                <RefInput label="Service ID" placeholder="payments-api" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
-                <RefInput label="Namespace" placeholder="payments" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                <RefInput label="Workload name" placeholder="payments-worker" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
-                <TextInput label="Container image" placeholder="ghcr.io/org/app@sha256:..." required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
-                <NumberInput label="Replicas" min={1} max={100} value={replicas} onChange={(v) => setReplicas(Number(v) || 1)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 2, sm: 4 }}>
-                <TextInput label="CPU request" required value={cpuRequest} onChange={(e) => setCpuRequest(e.currentTarget.value)} />
-                <TextInput label="CPU limit" required value={cpuLimit} onChange={(e) => setCpuLimit(e.currentTarget.value)} />
-                <TextInput label="Memory request" required value={memoryRequest} onChange={(e) => setMemoryRequest(e.currentTarget.value)} />
-                <TextInput label="Memory limit" required value={memoryLimit} onChange={(e) => setMemoryLimit(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
-                <Select
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+                <RefInput label="Tenant ID" description="Tenant identifier owning this workload" required value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} />
+                <RefInput label="Service ID" description="Catalog service identifier mapped to this workload" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
+                <RefInput label="Namespace" description="Kubernetes namespace isolating the deployment" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <RefInput label="Workload name" description="Kubernetes Deployment name for the workload" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
+                <AppTextInput clearable label="Container image" description="Digest-pinned container image reference" required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
+                <AppNumberInput showStepper label="Replicas" description="Desired pod replica count for the workload" min={1} max={100} value={replicas} onChange={(v) => setReplicas(Number(v) || 1)} />
+                <AppSelect
+                  searchable
                   label="Strategy"
+                  description="Rollout strategy used when updating pod revisions"
                   value={strategy}
                   onChange={(v) => setStrategy((v as DeploymentStrategy) || "Canary")}
                   data={["Canary", "RollingUpdate", "Recreate"]}
                 />
-                <Select
+                <AppSelect
+                  searchable
                   label="Incident tier"
+                  description="Reliability tier determining pager and runbook requirements"
                   value={incidentTier}
                   onChange={(v) => setIncidentTier((v as IncidentTier) || "TIER_2")}
                   data={["TIER_0", "TIER_1", "TIER_2", "TIER_3"]}
                 />
-                <TextInput label="On-call pager (required T0/T1)" value={onCallPager} onChange={(e) => setOnCallPager(e.currentTarget.value)} />
-                <TextInput label="Runbook URL" placeholder="https://runbooks.internal/..." value={runbookUrl} onChange={(e) => setRunbookUrl(e.currentTarget.value)} />
+                <AppTextInput clearable label="CPU request" description="Guaranteed processor allocation per pod" required value={cpuRequest} onChange={(e) => setCpuRequest(e.currentTarget.value)} />
+                <AppTextInput clearable label="CPU limit" description="Maximum processor ceiling per pod" required value={cpuLimit} onChange={(e) => setCpuLimit(e.currentTarget.value)} />
+                <AppTextInput clearable label="Memory request" description="Guaranteed memory reservation per pod" required value={memoryRequest} onChange={(e) => setMemoryRequest(e.currentTarget.value)} />
+                <AppTextInput clearable label="Memory limit" description="Maximum memory ceiling per pod" required value={memoryLimit} onChange={(e) => setMemoryLimit(e.currentTarget.value)} />
               </SimpleGrid>
-              <Group justify="flex-end">
-                <Button type="submit" loading={busy}>Provision workload</Button>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <AppTextInput clearable label="On-call pager (required for Tier 0 and Tier 1)" description="Escalation target notified for high-tier workload alerts" value={onCallPager} onChange={(e) => setOnCallPager(e.currentTarget.value)} />
+                <AppTextInput clearable label="Runbook web address" description="Operational recovery guide linked in alert payloads" value={runbookUrl} onChange={(e) => setRunbookUrl(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Group justify="flex-end" gap={8}>
+                <AppButton type="submit" loading={busy}>Provision workload</AppButton>
               </Group>
             </Stack>
           </form>
         </Stack>
       </Paper>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={5}>Inspect workload by ID</Title>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Inspect workload by ID" />
             <form onSubmit={(e) => void handleLookup(e)}>
-              <Group align="flex-end" wrap="wrap" gap="sm">
-                <Select label="Workload" required searchable data={workloadOptions} nothingFoundMessage="Provision a workload first" value={lookupId || null} onChange={(v) => setLookupId(v ?? "")} style={{ flex: "1 1 220px" }} />
-                <Button type="submit" variant="default" loading={busy}>Fetch</Button>
-              </Group>
+              <Grid align="flex-end" gutter={8}>
+                <Grid.Col span={{ base: 12, sm: 9 }}>
+                  <AppSelect label="Workload" description="Provisioned workload to inspect" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={lookupId || null} onChange={(v) => setLookupId(v ?? "")} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 3 }}>
+                  <AppButton type="submit" intent="secondary" fullWidth loading={busy}>Fetch</AppButton>
+                </Grid.Col>
+              </Grid>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={5}>Record timeline event</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Record timeline event" />
             <form onSubmit={(e) => void handleRecordEvent(e)}>
-              <Grid align="flex-end" gutter="sm">
+              <Grid align="flex-end" gutter={8}>
                 <Grid.Col span={{ base: 12, sm: 4 }}>
-                  <Select label="Workload" required searchable data={workloadOptions} nothingFoundMessage="Provision a workload first" value={eventWorkloadId || null} onChange={(v) => setEventWorkloadId(v ?? "")} />
+                  <AppSelect label="Workload" description="Target workload associated with this event" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={eventWorkloadId || null} onChange={(v) => setEventWorkloadId(v ?? "")} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 3 }}>
-                  <TextInput label="Type" required value={eventType} onChange={(e) => setEventType(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Type" description="Short event classification code" required value={eventType} onChange={(e) => setEventType(e.currentTarget.value)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 3 }}>
-                  <TextInput label="Description" required value={eventDescription} onChange={(e) => setEventDescription(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Description" description="Summary of what happened during the incident" required value={eventDescription} onChange={(e) => setEventDescription(e.currentTarget.value)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 2 }}>
-                  <Button type="submit" variant="default" fullWidth loading={busy}>Record</Button>
+                  <AppButton type="submit" intent="secondary" fullWidth loading={busy}>Record</AppButton>
                 </Grid.Col>
               </Grid>
             </form>
@@ -243,48 +250,55 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         </Paper>
       </SimpleGrid>
       {inspected && (
-        <Alert color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
-          <Group wrap="wrap" gap="sm">
+        <Alert p={8} color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
+          <Group wrap="wrap" gap={8}>
             <Badge size="xs" variant="dot" color={STATUS_COLORS[inspected.status]}>{inspected.status}</Badge>
-            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Namespace: {inspected.namespace} · Strategy: {inspected.strategy} · Replicas: {inspected.replicas}</Text>
+            <Text size="sm" className="tabular-nums">Namespace: {inspected.namespace} · Strategy: {inspected.strategy} · Replicas: {inspected.replicas}</Text>
           </Group>
         </Alert>
       )}
       {provisioned && (
-        <Paper withBorder p="md">
-          <Stack gap="xs">
-            <Title order={5}>Generated Deployment YAML</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Generated Deployment YAML" />
             <ScrollArea.Autosize mah={320}>
               <Code block>{provisioned.manifests.deploymentYaml}</Code>
             </ScrollArea.Autosize>
           </Stack>
         </Paper>
       )}
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>Incident timeline events ({timeline.length})</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void loadTimeline()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Incident timeline events"
+            count={timeline.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void loadTimeline()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={680}>
-            <Table striped>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
-                <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Event</Table.Th><Table.Th>Description</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Time</Table.Th></Table.Tr>
+                <Table.Tr>
+                  <Table.Th>Workload</Table.Th>
+                  <Table.Th>Event</Table.Th>
+                  <Table.Th>Description</Table.Th>
+                  <Table.Th>Actor</Table.Th>
+                  <Table.Th>Time</Table.Th>
+                </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {timeline.map((ev) => (
                   <Table.Tr key={ev.id}>
-                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{ev.workloadId}</Code></Table.Td>
+                    <Table.Td><Code className="tabular-nums">{ev.workloadId}</Code></Table.Td>
                     <Table.Td><Badge size="xs" variant="light">{ev.eventType}</Badge></Table.Td>
                     <Table.Td>{ev.description}</Table.Td>
                     <Table.Td>{ev.actor}</Table.Td>
-                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
+                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!timeline.length && <Alert variant="light" color="gray">No timeline events recorded yet.</Alert>}
+          {!timeline.length && <Alert p={8} variant="light" color="gray">No timeline events recorded yet.</Alert>}
         </Stack>
       </Paper>
     </Stack>

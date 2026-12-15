@@ -2,18 +2,20 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Alert, Badge, Button, Code, Drawer, Fieldset, Grid, Group, Modal, Paper, SegmentedControl, Select,
-  Skeleton, Stack, Table, Text, TextInput
+  Alert, Badge, Code, Drawer, Fieldset, Grid, Group, Modal, Paper, Skeleton, Stack, Table, Text
 } from "@mantine/core";
 import { IconBrandGithub, IconEdit, IconKey, IconPlugConnected, IconRefresh } from "@tabler/icons-react";
-import {
-  ACTION_LABEL, ACTION_WARNING, Connection, ConnectionAction, ConnectionDraft, ConnectionUpdateDraft,
-  Detection, GitHubOAuthExchangeDraft, Provider
-} from "../../models/source-control-integration.model";
+import { AppButton } from "../../../../shared/ui/action-button";
+import { AppSegmentedControl, AppSelect, AppTextInput } from "../../../../shared/ui/inputs";
+import { SectionHeader } from "../../../../shared/ui/section-header";
 import {
   actionsFor, applyDetection, EMPTY_CONNECTION_DRAFT, EMPTY_OAUTH_EXCHANGE_DRAFT, hasProblems, providerOf,
   selectProvider, validateConnection, validateConnectionUpdate, validateOAuthExchange
 } from "../../controller/source-control-integration.controller";
+import {
+  ACTION_LABEL, ACTION_WARNING, Connection, ConnectionAction, ConnectionDraft, ConnectionUpdateDraft,
+  Detection, GitHubOAuthExchangeDraft, Provider
+} from "../../models/source-control-integration.model";
 import { StateBadge } from "./state-badge";
 
 const fmtDate = (v?: string): string => (v ? new Date(v).toLocaleString() : "never");
@@ -56,55 +58,49 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
           if (!hasProblems(problems)) onSubmit(draft);
         }}
       >
-        <Stack gap="sm">
-          <Stack gap={4}>
-            <Grid gutter="xs" align="flex-end">
+        <Stack gap={8}>
+          <Stack gap={8}>
+            <Grid gutter={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 9 }}>
-                <TextInput
-                  size="xs"
-                  w="100%"
+                <AppTextInput
+                  clearable
                   label="Repository address (optional)"
-                  placeholder="https://git.example.com/acme/service"
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.currentTarget.value)}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 3 }}>
-                <Button
+                <AppButton
                   type="button"
-                  size="xs"
-                  variant="default"
+                  intent="secondary"
                   fullWidth
                   onClick={() => void detect()}
                 >
                   Detect
-                </Button>
+                </AppButton>
               </Grid.Col>
             </Grid>
-            <Text size="xs" c="dimmed">Paste a repository URL to pre-fill the provider and host.</Text>
+            <Text size="sm" c="dimmed">Paste a repository URL to pre-fill the provider and host.</Text>
           </Stack>
           {detectNote && (
-            <Text size="xs" c="dimmed" role="status">
+            <Text size="sm" c="dimmed" role="status">
               {detectNote}
             </Text>
           )}
-          <Grid gutter="sm" align="flex-start">
-            <Grid.Col span={{ base: 12, sm: 6 }}>
-              <TextInput
-                size="xs"
-                w="100%"
+          <Grid gutter={8} align="flex-start">
+            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+              <AppTextInput
+                clearable
                 label="Name"
                 required
-                placeholder="corp-git"
                 error={err("name")}
                 value={draft.name}
                 onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })}
               />
             </Grid.Col>
-            <Grid.Col span={{ base: 12, sm: 6 }}>
-              <Select
-                size="xs"
-                w="100%"
+            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+              <AppSelect
+                searchable
                 label="Provider"
                 required
                 error={err("providerType")}
@@ -113,10 +109,9 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
                 onChange={(v) => setDraft(selectProvider(draft, providers, v ?? ""))}
               />
             </Grid.Col>
-            <Grid.Col span={{ base: 12, sm: 6 }}>
-              <Select
-                size="xs"
-                w="100%"
+            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+              <AppSelect
+                searchable
                 label="Sign-in method"
                 required
                 error={err("authScheme")}
@@ -126,10 +121,8 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
                 onChange={(v) => setDraft({ ...draft, authScheme: v ?? "" })}
               />
             </Grid.Col>
-            <Grid.Col span={{ base: 12, sm: 6 }}>
-              <TextInput
-                size="xs"
-                w="100%"
+            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+              <AppTextInput
                 label="Host address"
                 required
                 error={err("baseUrl")}
@@ -140,9 +133,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
               />
             </Grid.Col>
             <Grid.Col span={{ base: 12, sm: provider?.selfHosted ? 6 : 12 }}>
-              <Select
-                size="xs"
-                w="100%"
+              <AppSelect
                 label="Credential (stored secret)"
                 required
                 searchable
@@ -155,9 +146,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
             </Grid.Col>
             {provider?.selfHosted && (
               <Grid.Col span={{ base: 12, sm: 6 }}>
-                <Select
-                  size="xs"
-                  w="100%"
+                <AppSelect
                   label="CA bundle secret (optional)"
                   searchable
                   clearable
@@ -170,8 +159,8 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
               </Grid.Col>
             )}
           </Grid>
-          <Group justify="flex-end">
-            <Button type="submit" size="xs" loading={busy}>Verify and connect</Button>
+          <Group justify="flex-end" gap={8}>
+            <AppButton type="submit" loading={busy}>Verify and connect</AppButton>
           </Group>
         </Stack>
       </form>
@@ -254,23 +243,25 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
   };
 
   return (
-    <Stack gap="md">
-      <Paper withBorder p="sm" bg="var(--bg-surface-elevated)">
-        <Group justify="space-between" mb="sm" wrap="wrap">
-          <div>
-            <Text fw={600} size="sm">Connect source control provider</Text>
-            <Text size="xs" c="dimmed">Credentials live exclusively in Secrets; raw tokens are never stored in browser state.</Text>
-          </div>
-          <SegmentedControl
-            size="xs"
-            value={onboardingMode}
-            onChange={(v) => setOnboardingMode(v as "oauth" | "secrets")}
-            data={[
-              { value: "secrets", label: "Secrets-Managed" },
-              { value: "oauth", label: "GitHub OAuth" }
-            ]}
+    <Stack gap={16} w="100%">
+      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+        <Stack gap={16}>
+          <SectionHeader
+            title="Connect source control provider"
+            subtitle="Credentials live exclusively in Secrets; raw tokens are never stored in browser state."
+            icon={<IconKey size={15} aria-hidden="true" />}
+            actions={
+              <AppSegmentedControl
+                compact
+                value={onboardingMode}
+                onChange={(v) => setOnboardingMode(v as "oauth" | "secrets")}
+                data={[
+                  { value: "secrets", label: "Secrets-Managed" },
+                  { value: "oauth", label: "GitHub OAuth" }
+                ]}
+              />
+            }
           />
-        </Group>
 
         {onboardingMode === "secrets" ? (
           <ConnectionWizard
@@ -294,17 +285,16 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 }
               }}
             >
-              <Stack gap="sm">
+              <Stack gap={8}>
                 {oauthNotice && (
-                  <Alert role="status" variant="light" color="olive" icon={<IconBrandGithub size={14} aria-hidden="true" />}>
+                  <Alert p={8} role="status" variant="light" color="olive" icon={<IconBrandGithub size={14} aria-hidden="true" />}>
                     {oauthNotice}
                   </Alert>
                 )}
-                <Grid gutter="sm" align="flex-start">
-                  <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      size="xs"
-                      w="100%"
+                <Grid gutter={8} align="flex-start">
+                  <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                    <AppTextInput
+                      clearable
                       label="OAuth authorization code"
                       required
                       placeholder="Returned from GitHub OAuth callback"
@@ -313,10 +303,9 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                       onChange={(e) => setOauthDraft({ ...oauthDraft, code: e.currentTarget.value })}
                     />
                   </Grid.Col>
-                  <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      size="xs"
-                      w="100%"
+                  <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                    <AppTextInput
+                      clearable
                       label="Target secret path"
                       required
                       description="Exchanged token is saved here in Secrets."
@@ -325,10 +314,9 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                       onChange={(e) => setOauthDraft({ ...oauthDraft, secretName: e.currentTarget.value })}
                     />
                   </Grid.Col>
-                  <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      size="xs"
-                      w="100%"
+                  <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                    <AppTextInput
+                      clearable
                       label="GitHub API base URL"
                       placeholder="https://api.github.com"
                       error={oauthShown ? oauthProblems.baseUrl : undefined}
@@ -336,47 +324,46 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                       onChange={(e) => setOauthDraft({ ...oauthDraft, baseUrl: e.currentTarget.value })}
                     />
                   </Grid.Col>
-                  <Grid.Col span={{ base: 12, sm: 6 }}>
-                    <TextInput
-                      size="xs"
-                      w="100%"
+                  <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                    <AppTextInput
+                      clearable
                       label="Redirect URI (optional)"
-                      placeholder="https://portal.internal/callback"
                       value={oauthDraft.redirectUri}
                       onChange={(e) => setOauthDraft({ ...oauthDraft, redirectUri: e.currentTarget.value })}
                     />
                   </Grid.Col>
                 </Grid>
-                <Group justify="flex-end" gap="xs">
-                  <Button type="button" size="xs" variant="default" onClick={prepareOAuthState}>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="button" intent="secondary" onClick={prepareOAuthState}>
                     Generate CSRF state
-                  </Button>
-                  <Button type="submit" size="xs" loading={p.busy} leftSection={<IconKey size={13} aria-hidden="true" />}>
+                  </AppButton>
+                  <AppButton type="submit" loading={p.busy} leftSection={<IconKey size={13} aria-hidden="true" />}>
                     Exchange OAuth code
-                  </Button>
+                  </AppButton>
                 </Group>
               </Stack>
             </form>
           </Fieldset>
         )}
+        </Stack>
       </Paper>
 
-      <Paper withBorder p="sm">
-        <Group justify="space-between" mb="xs">
-          <Group gap="xs">
-            <IconPlugConnected size={15} aria-hidden="true" />
-            <Text fw={600} size="sm">Configured connections ({p.connections.length})</Text>
-          </Group>
-        </Group>
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader
+            title="Configured connections"
+            count={p.connections.length}
+            icon={<IconPlugConnected size={15} aria-hidden="true" />}
+          />
 
         {p.loading && p.connections.length === 0 ? (
-          <Stack gap="xs">
+          <Stack gap={8}>
             <Skeleton height={34} />
             <Skeleton height={34} />
           </Stack>
         ) : (
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Name</Table.Th>
@@ -392,36 +379,35 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 {p.connections.map((c) => (
                   <Table.Tr key={c.publicId}>
                     <Table.Td>
-                      <Button variant="subtle" size="compact-xs" px={4} ml={-4} onClick={() => openDrawer(c)}>
+                      <AppButton intent="ghost" compact px={8} onClick={() => openDrawer(c)}>
                         {c.name}
-                      </Button>
+                      </AppButton>
                     </Table.Td>
                     <Table.Td>{providerOf(p.providers, c.providerType)?.displayName ?? c.providerType}</Table.Td>
                     <Table.Td><Text size="xs" className="mono-id" truncate maw={220}>{c.baseUrl}</Text></Table.Td>
                     <Table.Td><Badge size="xs" variant="outline">{c.authScheme}</Badge></Table.Td>
                     <Table.Td><StateBadge state={c.state} /></Table.Td>
                     <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{fmtDate(c.lastVerifiedAt)}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" justify="end" wrap="nowrap">
+                    <Table.Td ta="right">
+                      <Group gap={8} justify="flex-end" wrap="nowrap">
                         {actionsFor(c).map((a) => (
-                          <Button
+                          <AppButton
                             key={a}
-                            size="compact-xs"
-                            variant={a === "revoke" ? "light" : "default"}
-                            color={a === "revoke" ? "red" : undefined}
+                            compact
+                            intent={a === "revoke" ? "danger" : "secondary"}
                             onClick={() => openActionModal(c, a)}
                           >
                             {ACTION_LABEL[a]}
-                          </Button>
+                          </AppButton>
                         ))}
-                        <Button
-                          size="compact-xs"
-                          variant="default"
+                        <AppButton
+                          compact
+                          intent="secondary"
                           leftSection={<IconEdit size={12} aria-hidden="true" />}
                           onClick={() => openDrawer(c)}
                         >
                           Edit
-                        </Button>
+                        </AppButton>
                       </Group>
                     </Table.Td>
                   </Table.Tr>
@@ -430,12 +416,13 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
             </Table>
           </Table.ScrollContainer>
         )}
-        {!p.connections.length && !p.loading && <Text size="sm" c="dimmed" mt="xs">No connections yet.</Text>}
+        {!p.connections.length && !p.loading && <Text size="sm" c="dimmed">No connections yet.</Text>}
         {p.hasMore && p.onLoadMore && (
-          <Button size="xs" variant="default" mt="sm" loading={p.loading} onClick={p.onLoadMore}>
+          <AppButton compact intent="secondary" loading={p.loading} onClick={p.onLoadMore}>
             Load more connections
-          </Button>
+          </AppButton>
         )}
+        </Stack>
       </Paper>
 
       <Drawer
@@ -448,10 +435,10 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
         closeOnEscape
       >
         {drawerConn && (
-          <Stack gap="sm">
+          <Stack gap={16}>
             <Group justify="space-between">
               <StateBadge state={drawerConn.state} />
-              <Badge size="xs" variant="outline">v{drawerConn.version}</Badge>
+              <Badge size="xs" variant="outline" className="tabular-nums">v{drawerConn.version}</Badge>
             </Group>
             <Table withTableBorder withColumnBorders>
               <Table.Tbody>
@@ -462,29 +449,28 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
               </Table.Tbody>
             </Table>
             {drawerConn.stateReason && (
-              <Alert role="status" color="orange" variant="light">
+              <Alert p={16} role="status" color="orange" variant="light">
                 {drawerConn.stateReason}
               </Alert>
             )}
-            <Group gap="xs">
-              <Button
-                size="xs"
-                variant="default"
+            <Group gap={8}>
+              <AppButton
+                compact
+                intent="secondary"
                 leftSection={<IconRefresh size={12} aria-hidden="true" />}
                 onClick={() => p.onReloadConnection(drawerConn.publicId)}
               >
                 Reload latest connection
-              </Button>
+              </AppButton>
               {actionsFor(drawerConn).map((a) => (
-                <Button
+                <AppButton
                   key={a}
-                  size="xs"
-                  variant={a === "revoke" ? "light" : "default"}
-                  color={a === "revoke" ? "red" : undefined}
+                  compact
+                  intent={a === "revoke" ? "danger" : "secondary"}
                   onClick={() => openActionModal(drawerConn, a)}
                 >
                   {ACTION_LABEL[a]}
-                </Button>
+                </AppButton>
               ))}
             </Group>
             <Fieldset legend="Update connection (If-Match)">
@@ -500,18 +486,15 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                   }
                 }}
               >
-                <Stack gap="sm">
-                  <TextInput
-                    size="xs"
-                    w="100%"
+                <Stack gap={16}>
+                  <AppTextInput
+                    clearable
                     label="Connection name"
                     error={editShown ? editProblems.name : undefined}
                     value={editDraft.name}
                     onChange={(e) => setEditDraft({ ...editDraft, name: e.currentTarget.value })}
                   />
-                  <Select
-                    size="xs"
-                    w="100%"
+                  <AppSelect
                     label="Rotate credential reference (optional)"
                     searchable
                     clearable
@@ -520,8 +503,8 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                     value={editDraft.credentialRef || null}
                     onChange={(v) => setEditDraft({ ...editDraft, credentialRef: v ?? "" })}
                   />
-                  <Group justify="flex-end">
-                    <Button type="submit" size="xs" loading={p.busy}>Save changes</Button>
+                  <Group justify="flex-end" gap={8}>
+                    <AppButton type="submit" compact loading={p.busy}>Save changes</AppButton>
                   </Group>
                 </Stack>
               </form>
@@ -538,12 +521,10 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
         closeOnEscape
       >
         {pending && (
-          <Stack gap="sm">
+          <Stack gap={16}>
             <Text size="sm">{ACTION_WARNING[pending.action]}</Text>
             {pending.action === "revoke" && (
-              <TextInput
-                size="xs"
-                w="100%"
+              <AppTextInput
                 label={`Type "${pending.connection.name}" to confirm permanent revocation`}
                 required
                 data-autofocus
@@ -551,12 +532,12 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 onChange={(e) => setRevokeConfirmText(e.currentTarget.value)}
               />
             )}
-            <Group justify="flex-end">
-              <Button variant="default" size="xs" data-autofocus={pending.action !== "revoke" ? true : undefined} onClick={() => setPending(null)}>
+            <Group justify="flex-end" gap={8}>
+              <AppButton intent="secondary" compact data-autofocus={pending.action !== "revoke" ? true : undefined} onClick={() => setPending(null)}>
                 Cancel
-              </Button>
-              <Button
-                size="xs"
+              </AppButton>
+              <AppButton
+                compact
                 color={pending.action === "revoke" ? "red" : undefined}
                 loading={p.busy}
                 disabled={pending.action === "revoke" && revokeConfirmText !== pending.connection.name}
@@ -567,7 +548,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 }}
               >
                 {ACTION_LABEL[pending.action]}
-              </Button>
+              </AppButton>
             </Group>
           </Stack>
         )}

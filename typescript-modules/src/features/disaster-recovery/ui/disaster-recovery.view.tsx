@@ -1,9 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Autocomplete, Badge, Button, Code, Grid, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppAutocomplete, AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   DisasterRecoveryHttpAdapter,
   DisasterScope,
@@ -49,13 +52,13 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   const [targetRpoSeconds, setTargetRpoSeconds] = useState(60);
   const [dataStoreType, setDataStoreType] = useState<DRDataStoreType>("CLOUD_SQL");
   const [secretSyncSource, setSecretSyncSource] = useState<DRSecretSyncSource>("GOOGLE_SECRET_MANAGER");
-  const [primaryClusterId, setPrimaryClusterId] = useState("gke-primary-01");
-  const [drClusterId, setDrClusterId] = useState("gke-dr-01");
+  const [primaryClusterId, setPrimaryClusterId] = useState("");
+  const [drClusterId, setDrClusterId] = useState("");
 
   const [opPlanId, setOpPlanId] = useState("");
   const [incidentScope, setIncidentScope] = useState<DisasterScope>("REGION");
-  const [declarer, setDeclarer] = useState("sre-lead");
-  const [evidenceLink, setEvidenceLink] = useState("https://grafana.internal/d/dr");
+  const [declarer, setDeclarer] = useState("");
+  const [evidenceLink, setEvidenceLink] = useState("");
   const [incidentId, setIncidentId] = useState("");
   const [failoverMode, setFailoverMode] = useState<FailoverMode>("SWITCHOVER");
   const [syntheticOnly, setSyntheticOnly] = useState(true);
@@ -198,94 +201,106 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
-      <Alert color="yellow" title="Simulated results">
-        No cloud provider is connected for disaster recovery. Readiness, live RPO, drills and failover are simulated and do not show the state of real clusters or databases.
+      <Alert p={8} color="yellow" title="Simulated results">
+        No cloud provider is connected for disaster recovery. Readiness, live Recovery Point Objective, drills and failover are simulated and do not show the state of real clusters or databases.
       </Alert>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Create DR plan</Title>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Create Disaster Recovery plan" />
             <form onSubmit={(e) => void handleCreatePlan(e)}>
-              <Stack gap="xs">
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <TextInput label="Plan name" placeholder="payments-core-dr" required value={planName} onChange={(e) => setPlanName(e.currentTarget.value)} />
-                  <Select label="Incident tier" value={incidentTier} onChange={(v) => setIncidentTier((v as "TIER_0" | "TIER_1" | "TIER_2") || "TIER_1")} data={["TIER_0", "TIER_1", "TIER_2"]} />
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Plan name" description="Unique name for this failover and backup plan" required value={planName} onChange={(e) => setPlanName(e.currentTarget.value)} />
+                  <AppSelect searchable label="Incident tier" description="Criticality tier governing recovery objectives" value={incidentTier} onChange={(v) => setIncidentTier((v as "TIER_0" | "TIER_1" | "TIER_2") || "TIER_1")} data={["TIER_0", "TIER_1", "TIER_2"]} />
+                  <AppAutocomplete clearable label="Primary region" description="Region serving normal production traffic" required data={regions} value={primaryRegion} onChange={setPrimaryRegion} />
+                  <AppAutocomplete clearable label="Disaster Recovery region" description="Standby region receiving traffic during failover" required data={regions} value={drRegion} onChange={setDrRegion} />
+                  <RefInput label="Primary cluster" description="Active Kubernetes cluster in the primary region" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
+                  <RefInput label="Disaster Recovery cluster" description="Standby Kubernetes cluster in the recovery region" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <Autocomplete label="Primary region" required data={regions} value={primaryRegion} onChange={setPrimaryRegion} />
-                  <Autocomplete label="DR region" required data={regions} value={drRegion} onChange={setDrRegion} />
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                  <AppSelect searchable label="Topology" description="Replication and standby capacity model" value={topology} onChange={(v) => setTopology((v as DRTopology) || "WARM_STANDBY")} data={["ACTIVE_ACTIVE", "WARM_STANDBY", "PILOT_LIGHT", "RESTORE_TO_NEW"]} />
+                  <AppSelect searchable label="Data store" description="Managed database engine protected by this plan" value={dataStoreType} onChange={(v) => setDataStoreType((v as DRDataStoreType) || "CLOUD_SQL")} data={["CLOUD_SQL", "ALLOYDB", "SPANNER", "SELF_MANAGED"]} />
+                  <AppSelect searchable label="Secrets sync" description="Source keeping standby secrets synchronized" value={secretSyncSource} onChange={(v) => setSecretSyncSource((v as DRSecretSyncSource) || "GOOGLE_SECRET_MANAGER")} data={["GOOGLE_SECRET_MANAGER", "VAULT_REPLICATED"]} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <RefInput label="Primary cluster" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
-                  <RefInput label="DR cluster" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppNumberInput showStepper label="Target Recovery Time Objective (seconds)" description="Maximum acceptable recovery duration after declaration" min={0} value={targetRtoSeconds} onChange={(v) => setTargetRtoSeconds(Number(v) || 0)} />
+                  <AppNumberInput showStepper label="Target Recovery Point Objective (seconds)" description="Maximum acceptable data replication lag window" min={0} value={targetRpoSeconds} onChange={(v) => setTargetRpoSeconds(Number(v) || 0)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                  <Select label="Topology" value={topology} onChange={(v) => setTopology((v as DRTopology) || "WARM_STANDBY")} data={["ACTIVE_ACTIVE", "WARM_STANDBY", "PILOT_LIGHT", "RESTORE_TO_NEW"]} />
-                  <Select label="Data store" value={dataStoreType} onChange={(v) => setDataStoreType((v as DRDataStoreType) || "CLOUD_SQL")} data={["CLOUD_SQL", "ALLOYDB", "SPANNER", "SELF_MANAGED"]} />
-                  <Select label="Secrets sync" value={secretSyncSource} onChange={(v) => setSecretSyncSource((v as DRSecretSyncSource) || "GOOGLE_SECRET_MANAGER")} data={["GOOGLE_SECRET_MANAGER", "VAULT_REPLICATED"]} />
-                </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <NumberInput label="Target RTO (s)" min={0} value={targetRtoSeconds} onChange={(v) => setTargetRtoSeconds(Number(v) || 0)} />
-                  <NumberInput label="Target RPO (s)" min={0} value={targetRpoSeconds} onChange={(v) => setTargetRpoSeconds(Number(v) || 0)} />
-                </SimpleGrid>
-                <Group justify="flex-end">
-                  <Button type="submit" loading={busy}>Create DR plan</Button>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" loading={busy}>Create Disaster Recovery plan</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Incident declaration &amp; failover</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Incident declaration & failover" />
             <form onSubmit={(e) => void handleDeclareIncident(e)}>
-              <Stack gap="xs">
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <Select label="Plan" required searchable data={plans.map((p) => ({ value: p.id || p.publicId, label: `${p.planName} (${p.primaryRegion} → ${p.drRegion})` }))} nothingFoundMessage="Create a DR plan first" value={opPlanId || null} onChange={(v) => setOpPlanId(v ?? "")} />
-                  <Select label="Scope" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "TRUST_ANCHOR_COMPROMISE"]} />
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppSelect label="Plan" description="Disaster Recovery plan invoked for this incident" required searchable clearable data={plans.map((p) => ({ value: p.id || p.publicId, label: `${p.planName} (${p.primaryRegion} → ${p.drRegion})` }))} emptyMessage="Create a Disaster Recovery plan first" value={opPlanId || null} onChange={(v) => setOpPlanId(v ?? "")} />
+                  <AppSelect searchable label="Scope" description="Blast radius of the service disruption" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "TRUST_ANCHOR_COMPROMISE"]} />
+                  <AppTextInput clearable label="Declarer" description="Operator authorizing the incident declaration" required value={declarer} onChange={(e) => setDeclarer(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Evidence link" description="Dashboard or runbook link documenting the outage" required value={evidenceLink} onChange={(e) => setEvidenceLink(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <TextInput label="Declarer" required value={declarer} onChange={(e) => setDeclarer(e.currentTarget.value)} />
-                  <TextInput label="Evidence link" required value={evidenceLink} onChange={(e) => setEvidenceLink(e.currentTarget.value)} />
-                </SimpleGrid>
-                <Group justify="flex-end">
-                  <Button type="submit" variant="default" loading={busy}>Declare incident</Button>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy}>Declare incident</AppButton>
                 </Group>
               </Stack>
             </form>
             <form onSubmit={(e) => void handleInitiateFailover(e)}>
-              <Grid align="flex-end" gutter="sm">
+              <Grid align="flex-end" gutter={8}>
                 <Grid.Col span={{ base: 12, sm: 5 }}>
-                  <TextInput label="Incident ID" placeholder="inc-..." required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Incident ID" description="Declared incident identifier authorizing failover" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 3 }}>
-                  <Select label="Mode" value={failoverMode} onChange={(v) => setFailoverMode((v as FailoverMode) || "SWITCHOVER")} data={["SWITCHOVER", "FAILOVER"]} />
+                  <AppSelect searchable label="Mode" description="Planned switchover or emergency failover" value={failoverMode} onChange={(v) => setFailoverMode((v as FailoverMode) || "SWITCHOVER")} data={["SWITCHOVER", "FAILOVER"]} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 4 }}>
-                  <Button type="submit" color="orange" fullWidth loading={busy}>Initiate failover</Button>
+                  <AppButton
+                    type="submit"
+                    color="orange"
+                    fullWidth
+                    loading={busy}
+                    confirmTitle="Initiate disaster recovery failover"
+                    confirmMessage="Shift traffic to the standby Disaster Recovery cluster for this incident?"
+                    confirmLabel="Initiate failover"
+                  >
+                    Initiate failover
+                  </AppButton>
                 </Grid.Col>
               </Grid>
             </form>
-            <Switch label="Synthetic-only drills" checked={syntheticOnly} onChange={(e) => setSyntheticOnly(e.currentTarget.checked)} />
+            <AppSwitch label="Synthetic-only drills" description="Run validation drills against synthetic probes without affecting live data" checked={syntheticOnly} onChange={(e) => setSyntheticOnly(e.currentTarget.checked)} />
           </Stack>
         </Paper>
       </SimpleGrid>
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>DR plans ({plans.length})</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Disaster Recovery plans"
+            count={plans.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
-                <Table.Tr><Table.Th>Plan</Table.Th><Table.Th>Tier</Table.Th><Table.Th>Regions</Table.Th><Table.Th ta="right">RTO / RPO</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+                <Table.Tr>
+                  <Table.Th>Plan</Table.Th>
+                  <Table.Th>Tier</Table.Th>
+                  <Table.Th>Regions</Table.Th>
+                  <Table.Th ta="right">Recovery Time / Point Objective</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
+                </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {plans.map((p) => {
@@ -295,13 +310,13 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                       <Table.Td><Code>{p.planName}</Code></Table.Td>
                       <Table.Td>{p.incidentTier}</Table.Td>
                       <Table.Td>{p.primaryRegion} → {p.drRegion}</Table.Td>
-                      <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{p.targetRtoSeconds}s / {p.targetRpoSeconds}s</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{p.targetRtoSeconds}s / {p.targetRpoSeconds}s</Table.Td>
                       <Table.Td><Badge size="xs" variant="dot" color={statusColor(p.status)}>{p.status}</Badge></Table.Td>
                       <Table.Td ta="right">
-                        <Group gap="xs" justify="flex-end" wrap="nowrap">
-                          <Button size="compact-xs" variant="default" onClick={() => void handleReadiness(id)}>Readiness</Button>
-                          <Button size="compact-xs" variant="default" onClick={() => void handleRpo(id)}>Live RPO</Button>
-                          <Button size="compact-xs" variant="light" onClick={() => void handleRunDrill(id)}>Run drill</Button>
+                        <Group gap={8} justify="flex-end" wrap="nowrap">
+                          <AppButton compact intent="secondary" onClick={() => void handleReadiness(id)}>Readiness</AppButton>
+                          <AppButton compact intent="secondary" onClick={() => void handleRpo(id)}>Live Recovery Point Objective</AppButton>
+                          <AppButton compact intent="subtle" onClick={() => void handleRunDrill(id)}>Run drill</AppButton>
                         </Group>
                       </Table.Td>
                     </Table.Tr>
@@ -310,17 +325,17 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!plans.length && <Alert variant="light" color="gray">No DR plans configured yet.</Alert>}
+          {!plans.length && <Alert p={8} variant="light" color="gray">No Disaster Recovery plans configured yet.</Alert>}
         </Stack>
       </Paper>
       {readiness && (
-        <Alert color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>
+        <Alert p={8} color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>
           <Text size="sm">Probes: {readiness.dependencyProbes.map((pr) => `${pr.dependencyName}: ${pr.status}`).join(" · ")}</Text>
         </Alert>
       )}
       {liveRpo && (
-        <Alert color={liveRpo.withinSla ? "green" : "red"} title={`Live RPO: ${liveRpo.planName}`} withCloseButton onClose={() => setLiveRpo(null)}>
-          <Text size="sm">Current lag: {liveRpo.currentLagSecs}s / Target: {liveRpo.targetRpoSecs}s ({liveRpo.withinSla ? "Within SLA" : "SLA breached"})</Text>
+        <Alert p={8} color={liveRpo.withinSla ? "green" : "red"} title={`Live Recovery Point Objective: ${liveRpo.planName}`} withCloseButton onClose={() => setLiveRpo(null)}>
+          <Text size="sm" className="tabular-nums">Current lag: {liveRpo.currentLagSecs}s / Target: {liveRpo.targetRpoSecs}s ({liveRpo.withinSla ? "Within Service Level Agreement" : "Service Level Agreement breached"})</Text>
         </Alert>
       )}
     </Stack>

@@ -1,9 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   IaCCostSummaryModel,
   IaCDriftFindingModel,
@@ -147,36 +150,36 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
       {cost && (
-        <Alert color={cost.warning ? "orange" : "olive"} title="Tenant IaC cost posture">
-          <Group wrap="wrap" gap="md">
-            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
-            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
-            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Headroom: <b>${cost.headroomUsd.toFixed(2)}</b></Text>
+        <Alert p={8} color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
+          <Group wrap="wrap" gap={16}>
+            <Text size="sm" className="tabular-nums">Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
+            <Text size="sm" className="tabular-nums">Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
+            <Text size="sm" className="tabular-nums">Headroom: <b>${cost.headroomUsd.toFixed(2)}</b></Text>
             {cost.warning && <Badge size="xs" color="orange">Budget warning</Badge>}
           </Group>
         </Alert>
       )}
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Plan &amp; request infrastructure run</Title>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Plan & request infrastructure run" />
             <form onSubmit={(e) => void handleCreateRun(e)}>
-              <Stack gap="xs">
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <Select label="Cloud" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
-                  <RefInput label="Environment" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
-                </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <Select
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
+                  <AppSelect searchable label="Cloud" description="Target cloud provider for the infrastructure module" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
+                  <RefInput label="Environment" description="Target environment receiving the provisioned resources" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
+                  <AppSelect
                     label="Module"
+                    description="Approved infrastructure module from the catalog"
                     searchable
+                    clearable
                     placeholder="Select module"
                     value={moduleName || null}
                     onChange={(v) => {
@@ -186,29 +189,29 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                     }}
                     data={modules.map((m) => ({ value: m.name, label: `${m.name} (${m.version})` }))}
                   />
-                  <TextInput label="Version" required value={moduleVersion} onChange={(e) => setModuleVersion(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Version" description="Semantic version of the selected module" required value={moduleVersion} onChange={(e) => setModuleVersion(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Size class" description="Capacity sizing preset passed to module inputs" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Region" description="Cloud region where resources will be created" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <TextInput label="Size class" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
-                  <TextInput label="Region" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
-                </SimpleGrid>
-                <Group wrap="wrap" gap="xs">
-                  <Button type="button" variant="default" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</Button>
-                  <Button type="submit" loading={busy}>Create run</Button>
+                <Group wrap="wrap" gap={8} justify="flex-end">
+                  <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</AppButton>
+                  <AppButton type="submit" loading={busy}>Create run</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Budget &amp; approval threshold settings</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Budget & approval threshold settings" />
             <form onSubmit={(e) => void handleSaveSettings(e)}>
-              <Stack gap="xs">
-                <NumberInput label="Monthly budget (USD)" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
-                <NumberInput label="Approval threshold (USD)" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
-                <Group justify="flex-end">
-                  <Button type="submit" variant="default" loading={busy} disabled={!settings}>Save settings</Button>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppNumberInput showStepper label="Monthly budget (United States Dollars)" description="Soft monthly spend ceiling triggering cost alerts" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
+                  <AppNumberInput showStepper label="Approval threshold (United States Dollars)" description="Monthly cost delta above which operator approval is required" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
+                </SimpleGrid>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy} disabled={!settings}>Save settings</AppButton>
                 </Group>
               </Stack>
             </form>
@@ -216,36 +219,44 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Paper>
       </SimpleGrid>
       {preview && (
-        <Alert color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
-          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
+        <Alert p={8} color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
+          <Text size="sm" className="tabular-nums">Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
         </Alert>
       )}
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>IaC runs ({runs.length})</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Infrastructure as Code runs"
+            count={runs.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
-                <Table.Tr><Table.Th>Run ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Target</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Delta</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+                <Table.Tr>
+                  <Table.Th>Run ID</Table.Th>
+                  <Table.Th>Module</Table.Th>
+                  <Table.Th>Target</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th ta="right">Delta</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
+                </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {runs.map((r) => (
                   <Table.Tr key={r.id}>
-                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{r.id}</Code></Table.Td>
+                    <Table.Td><Code className="tabular-nums">{r.id}</Code></Table.Td>
                     <Table.Td>{r.module}@{r.moduleVersion}</Table.Td>
                     <Table.Td>{r.cloud} / {r.env}</Table.Td>
                     <Table.Td><Badge size="xs" variant="dot" color={runBadgeColor(r.status)}>{r.status}</Badge></Table.Td>
-                    <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
+                    <Table.Td ta="right" className="tabular-nums" style={{ whiteSpace: "nowrap" }}>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
                     <Table.Td ta="right">
-                      <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <Group gap={8} justify="flex-end" wrap="nowrap">
                         {r.status === "AWAITING_APPROVAL" && r.planHash && (
-                          <Button size="compact-xs" color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</Button>
+                          <AppButton compact color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</AppButton>
                         )}
                         {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                          <Button size="compact-xs" variant="light" color="red" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</Button>
+                          <AppButton compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
                         )}
                       </Group>
                     </Table.Td>
@@ -254,25 +265,31 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!runs.length && <Alert variant="light" color="gray">No IaC runs yet.</Alert>}
+          {!runs.length && <Alert p={8} variant="light" color="gray">No IaC runs yet.</Alert>}
         </Stack>
       </Paper>
       {resources.length > 0 && (
-        <Paper withBorder p="md">
-          <Stack gap="sm">
-            <Title order={4}>Managed resources ({resources.length})</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Managed resources" count={resources.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped>
+              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
                 <Table.Thead>
-                  <Table.Tr><Table.Th>Resource ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Cloud / Env</Table.Th><Table.Th ta="right">Monthly</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
+                  <Table.Tr>
+                    <Table.Th>Resource ID</Table.Th>
+                    <Table.Th>Module</Table.Th>
+                    <Table.Th>Cloud / Env</Table.Th>
+                    <Table.Th ta="right">Monthly</Table.Th>
+                    <Table.Th>Status</Table.Th>
+                  </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {resources.map((res) => (
                     <Table.Tr key={res.id}>
-                      <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{res.id}</Code></Table.Td>
+                      <Table.Td><Code className="tabular-nums">{res.id}</Code></Table.Td>
                       <Table.Td>{res.module}</Table.Td>
                       <Table.Td>{res.cloud} / {res.env}</Table.Td>
-                      <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>${res.monthlyUsd.toFixed(2)}</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">${res.monthlyUsd.toFixed(2)}</Table.Td>
                       <Table.Td><Badge size="xs" variant="light" color={res.status === "ACTIVE" ? "green" : "gray"}>{res.status}</Badge></Table.Td>
                     </Table.Tr>
                   ))}
@@ -283,21 +300,21 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Paper>
       )}
       {savings.length > 0 && (
-        <Group wrap="wrap" gap="sm">
+        <Group wrap="wrap" gap={16}>
           {savings.map((s) => (
-            <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
-              <Button size="compact-xs" onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</Button>
+            <Alert key={s.id} p={8} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
+              <AppButton compact onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</AppButton>
             </Alert>
           ))}
         </Group>
       )}
       {drift.length > 0 && (
-        <Group wrap="wrap" gap="sm">
+        <Group wrap="wrap" gap={16}>
           {drift.map((d) => (
-            <Alert key={d.id} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
-              <Group gap="xs" wrap="wrap">
-                <Button size="compact-xs" variant="default" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</Button>
-                <Button size="compact-xs" variant="default" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</Button>
+            <Alert key={d.id} p={8} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
+              <Group gap={8} wrap="wrap">
+                <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</AppButton>
+                <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</AppButton>
               </Group>
             </Alert>
           ))}

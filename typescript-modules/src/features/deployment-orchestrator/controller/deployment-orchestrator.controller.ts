@@ -1,3 +1,4 @@
+import type { Result } from "../../../shared/client-kernel/index";
 import { DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
 import { DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
@@ -12,16 +13,26 @@ export class DeploymentOrchestratorController {
     this.state.isLoading = true;
     this.state.hasError = false;
     this.state.errorMessage = null;
+    this.state.errorCode = "";
     const res = await this.api.triggerDeployment(input, token);
     this.state.isLoading = false;
     if (!res.success) {
       this.state.hasError = true;
       this.state.errorMessage = res.error.message;
+      this.state.errorCode = (res.error as Error & { code?: string }).code ?? "";
       return null;
     }
     this.state.activeRun = res.data;
     this.state.runs = [res.data, ...this.state.runs.filter(r => r.id !== res.data.id)];
     return res.data;
+  }
+
+  public getRun(id: string, tenantId: string, token: string): Promise<Result<DeploymentRunModel, Error>> {
+    return this.api.getDeploymentById(id, tenantId, token);
+  }
+
+  public rollbackRun(id: string, reason: string, token: string): Promise<Result<DeploymentRunModel, Error>> {
+    return this.api.rollbackDeployment(id, reason, token);
   }
 
   public async fetchRuns(tenantId: string, token: string): Promise<DeploymentRunModel[]> {

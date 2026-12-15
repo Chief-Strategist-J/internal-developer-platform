@@ -11,11 +11,11 @@ ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION HTTP ADAPTER (v3.0 OpenAPI v1
 */
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import {
-  ActionOutcome, API_BASE, BindingDraft, Branch, BranchProtection, CiBinding, CiRun, Commit, CommitDetail,
+  ActionOutcome, API_BASE, BindingDraft, BuildWorkflowProposal, Branch, BranchProtection, RepositoryService, RepositoryServicePage, CiBinding, CiRun, Commit, CommitDetail,
   CommitDiff, CommitFile, CommitFilters, CommitPage, CommitPullRequest, CompareResult, Connection,
-  ConnectionAction, ConnectionDraft, ConnectionUpdateDraft, CursorPage, DeadLetterItem, Detection, ErrorKind,
+  ConnectionAction, ConnectionDraft, ConnectionUpdateDraft, CursorPage, DeadLetterItem, Detection, DockerfileInspection, ErrorKind,
   FieldProblem, GitHubOAuthExchangeDraft, GitHubOAuthExchangeResult, LocalGitDraft, LocalGitJobDetail,
-  LocalGitJobView, LocalGitStatus, Organization, PROBLEM_TEXT, Provider, RemoteRepository, Repository,
+  LocalGitJobView, LocalGitStatus, Organization, PROBLEM_TEXT, Provider, RemoteRepository, Repository, RepositoryDockerfile,
   RepositoryDraft, ScmError, SyncRepositoriesDraft, TriggerDraft, Workflow, WorkflowArtifact, WorkflowJob,
   WorkflowLogsResult, WorkflowRunDetail, WorkflowRunFilters
 } from "../models/source-control-integration.model";
@@ -29,6 +29,10 @@ export interface EnvelopeMeta {
   page?: {
     nextCursor?: string;
     hasMore?: boolean;
+    /** Recursive discovery stopped early (omitted when false). */
+    partial?: boolean;
+    /** Why discovery stopped early, at most 10 (omitted when empty). */
+    warnings?: string[];
   };
 }
 
@@ -691,6 +695,78 @@ export class SourceControlHttpAdapter {
   ): Promise<Result<CommitPage, ScmError>> {
     const res = await this.commitsPage(token, repositoryId, { branch, cursor }, signal);
     return mapResult(res, (page) => ({ items: page.items, nextCursor: page.nextCursor }));
+  }
+
+  public async dockerfiles(
+    token: string,
+    repositoryId: string,
+    ref: string,
+    signal?: AbortSignal
+  ): Promise<Result<readonly RepositoryDockerfile[], ScmError>> {
+    const res = await this.call<RepositoryDockerfile[]>(
+      token,
+      "GET",
+      `${API_BASE}/repositories/${enc(repositoryId)}/dockerfiles${buildQueryString({ ref })}`,
+      undefined,
+      undefined,
+      signal
+    );
+    return mapResult(res, (env) => env.data ?? []);
+  }
+
+  public async services(
+    token: string,
+    repositoryId: string,
+    ref: string,
+    query = "",
+    signal?: AbortSignal
+  ): Promise<Result<RepositoryServicePage, ScmError>> {
+    const res = await this.call<RepositoryService[]>(
+      token,
+      "GET",
+      `${API_BASE}/repositories/${enc(repositoryId)}/services${buildQueryString({ ref, q: query })}`,
+      undefined,
+      undefined,
+      signal
+    );
+    return mapResult(res, (env) => {
+      const page = extractCursorPage(env, (s) => s);
+      return { items: page.items, hasMore: page.hasMore, partial: Boolean(env.meta?.page?.partial), warnings: env.meta?.page?.warnings ?? [] };
+    });
+  }
+
+  public proposeBuildWorkflow(
+    token: string,
+    repositoryId: string,
+    baseBranch: string,
+    signal?: AbortSignal
+  ): Promise<Result<BuildWorkflowProposal, ScmError>> {
+    return this.send<BuildWorkflowProposal>(
+      token,
+      "POST",
+      `${API_BASE}/repositories/${enc(repositoryId)}/build-workflow/proposal`,
+      { baseBranch },
+      undefined,
+      signal
+    );
+  }
+
+  public async inspectDockerfile(
+    token: string,
+    repositoryId: string,
+    ref: string,
+    path: string,
+    signal?: AbortSignal
+  ): Promise<Result<DockerfileInspection | undefined, ScmError>> {
+    const res = await this.call<DockerfileInspection>(
+      token,
+      "GET",
+      `${API_BASE}/repositories/${enc(repositoryId)}/dockerfiles/inspect${buildQueryString({ ref, path })}`,
+      undefined,
+      undefined,
+      signal
+    );
+    return mapResult(res, (env) => env.data);
   }
 
   public commitDetail(

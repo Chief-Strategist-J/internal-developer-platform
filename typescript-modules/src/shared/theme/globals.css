@@ -3,10 +3,19 @@
   --bg-surface: var(--mantine-color-sand-0);
   --bg-surface-elevated: var(--mantine-color-sand-2);
   --border-subtle: var(--mantine-color-sand-3);
+  --bg-input: #ffffff;
+  --bg-input-hover: #fffdf9;
+  --bg-input-disabled: var(--bg-surface-elevated);
+  --border-input: var(--mantine-color-sand-4);
+  --border-input-hover: var(--mantine-color-sand-5);
+  --ease-ui: cubic-bezier(0.2, 0, 0, 1);
+  --mantine-color-body: var(--mantine-color-sand-1);
+  --mantine-color-default: var(--mantine-color-sand-0);
   --text-primary: var(--mantine-color-text);
   --text-secondary: var(--mantine-color-dimmed);
   --text-muted: var(--mantine-color-dimmed);
   --color-primary: var(--mantine-primary-color-filled);
+  --color-primary-soft: var(--mantine-color-olive-0);
   --color-success: var(--mantine-color-green-8);
   --color-warning: var(--mantine-color-orange-8);
   --color-danger: var(--mantine-color-red-8);
@@ -15,6 +24,8 @@
   --bg-terminal: #161813;
   --fg-terminal: #e8f1d8;
   --fg-terminal-muted: #a5b592;
+  --space-sm: 8px;
+  --space-lg: 16px;
 }
 
 :root[data-mantine-color-scheme="light"] {
@@ -24,9 +35,16 @@
 
 :root[data-mantine-color-scheme="dark"] {
   --mantine-color-body: var(--mantine-color-dark-7);
+  --bg-canvas: var(--mantine-color-dark-7);
   --bg-surface: var(--mantine-color-dark-6);
   --bg-surface-elevated: var(--mantine-color-dark-5);
   --border-subtle: var(--mantine-color-dark-4);
+  --bg-input: var(--mantine-color-dark-7);
+  --bg-input-hover: var(--mantine-color-dark-6);
+  --bg-input-disabled: var(--mantine-color-dark-5);
+  --border-input: var(--mantine-color-dark-4);
+  --border-input-hover: var(--mantine-color-dark-3);
+  --color-primary-soft: rgba(139, 179, 74, 0.14);
   --color-success: var(--mantine-color-green-4);
   --color-warning: var(--mantine-color-orange-4);
   --color-danger: var(--mantine-color-red-4);
@@ -34,13 +52,231 @@
   --bg-diff-del: rgba(239, 68, 68, 0.16);
 }
 
-.mantine-Paper-root {
+html,
+body {
+  font-family: var(--mantine-font-family);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+h1.mantine-Title-root,
+h2.mantine-Title-root {
+  letter-spacing: -0.02em;
+}
+
+h3.mantine-Title-root,
+h4.mantine-Title-root {
+  letter-spacing: -0.012em;
+}
+
+.mantine-Paper-root,
+.mantine-Card-root {
   --paper-bg: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+  background-image: none;
+  transition: border-color 150ms var(--ease-ui);
+}
+
+.mantine-InputWrapper-root {
+  min-width: 0;
+  width: 100%;
+}
+
+.mantine-SimpleGrid-root > .mantine-Box-root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mantine-SimpleGrid-root > .mantine-Box-root > .mantine-InputWrapper-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.mantine-SimpleGrid-root > .mantine-Box-root > .mantine-InputWrapper-root > .mantine-Input-wrapper {
+  margin-top: auto;
+}
+
+.mantine-Input-wrapper,
+.mantine-Input-wrapper[data-size="sm"],
+.mantine-Input-wrapper[data-size="xs"] {
+  --input-height: 40px;
+  --input-fz: 14px;
+}
+
+.mantine-Input-input {
+  font-size: 14px;
+  background-color: var(--bg-input);
+  background-image: none;
+  border-color: var(--border-input);
+  box-shadow: none;
+  transition:
+    background-color 150ms var(--ease-ui),
+    border-color 150ms var(--ease-ui);
+}
+
+.mantine-Input-input:not(textarea) {
+  height: 40px;
+  min-height: 40px;
+}
+
+.mantine-PillsInput-input {
+  height: auto;
+  min-height: 40px;
+}
+
+textarea.mantine-Input-input,
+.mantine-Textarea-input,
+.mantine-JsonInput-input {
+  min-height: 88px;
+  height: auto;
+}
+
+.mantine-Input-input:hover:not(:disabled):not([data-disabled="true"]):not(:focus):not(:focus-within) {
+  background-color: var(--bg-input-hover);
+  border-color: var(--border-input-hover);
+}
+
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+  border-color: var(--color-primary);
+  outline: 1px solid var(--color-primary);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+.mantine-Input-input[data-error="true"] {
+  border-color: var(--color-danger);
+}
+
+.mantine-Input-input[data-error="true"]:focus,
+.mantine-Input-input[data-error="true"]:focus-within {
+  border-color: var(--color-danger);
+  outline: 1px solid var(--color-danger);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+.mantine-Input-input:disabled,
+.mantine-Input-input[data-disabled="true"] {
+  background-color: var(--bg-input-disabled);
+  opacity: 0.72;
+  box-shadow: none;
+}
+
+.mantine-Combobox-dropdown,
+.mantine-Popover-dropdown,
+.mantine-Modal-content,
+.mantine-Drawer-content {
+  background-color: var(--bg-surface);
+  background-image: none;
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+.mantine-Button-root,
+.mantine-ActionIcon-root {
+  background-image: none;
+  box-shadow: none;
+  transition:
+    background-color 150ms var(--ease-ui),
+    border-color 150ms var(--ease-ui),
+    color 150ms var(--ease-ui),
+    transform 150ms var(--ease-ui);
+}
+
+.mantine-Button-root {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mantine-Button-root[data-size="sm"] {
+  min-height: 36px;
+}
+
+.mantine-Button-root[data-size="xs"] {
+  min-height: 30px;
+}
+
+.mantine-Button-root:active:not(:disabled):not([data-disabled="true"]),
+.mantine-ActionIcon-root:active:not(:disabled):not([data-disabled="true"]) {
+  transform: translateY(0.5px);
+}
+
+.mantine-Button-root:focus-visible,
+.mantine-ActionIcon-root:focus-visible,
+.mantine-Tabs-tab:focus-visible,
+.mantine-NavLink-root:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+  box-shadow: none;
 }
 
 .mantine-AppShell-navbar,
 .mantine-AppShell-header {
   background-color: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.mantine-Tabs-tab {
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 44px;
+  color: var(--mantine-color-dimmed);
+  background-color: transparent;
+  border-bottom: 3px solid transparent;
+  transition:
+    color 150ms var(--ease-ui),
+    background-color 150ms var(--ease-ui),
+    border-color 150ms var(--ease-ui);
+}
+
+.mantine-Tabs-tab:hover:not([data-active]) {
+  color: var(--mantine-color-text);
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Tabs-tab[data-active] {
+  font-weight: 600;
+  color: var(--color-primary);
+  background-color: transparent;
+  border-bottom: 3px solid var(--color-primary);
+}
+
+.mantine-Table-table {
+  border-color: var(--border-subtle);
+}
+
+.mantine-Table-thead {
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Table-th {
+  background-color: var(--bg-surface-elevated);
+  font-weight: 500;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--mantine-color-dimmed);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mantine-InputWrapper-label {
+  margin-bottom: var(--space-sm);
+  font-weight: 500;
+}
+
+.mantine-InputWrapper-description {
+  margin-bottom: var(--space-sm);
+}
+
+.mantine-InputWrapper-error {
+  margin-top: var(--space-sm);
 }
 
 .react-flow__edge-textbg {
@@ -54,12 +290,15 @@
 code:not(pre code) {
   font-family: var(--mantine-font-family-monospace);
   font-size: 0.9em;
-  padding: 1px 5px;
-  border-radius: var(--mantine-radius-xs);
+  padding: 2px 8px;
+  border-radius: var(--mantine-radius-sm);
   background: var(--bg-surface-elevated);
 }
 
-.tabular-nums {
+.tabular-nums,
+.mantine-Table-td,
+.mantine-NumberInput-input,
+.mantine-Code-root {
   font-variant-numeric: tabular-nums;
 }
 
