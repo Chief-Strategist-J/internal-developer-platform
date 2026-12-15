@@ -52,17 +52,25 @@ func (p *composePortSpec) UnmarshalYAML(n *yaml.Node) error {
 		return err
 	}
 	p.Target = long.Target
-	p.Published, _ = strconv.Atoi(long.Published)
+	p.Published = atoiOrZero(long.Published)
 	return nil
 }
 
+func atoiOrZero(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 func parsePortString(raw string) (int, int) {
-	spec, _, _ := strings.Cut(raw, protoSeparator)
+	spec := strings.SplitN(raw, protoSeparator, 2)[0]
 	parts := strings.Split(spec, ":")
-	target, _ := strconv.Atoi(parts[len(parts)-1])
+	target := atoiOrZero(parts[len(parts)-1])
 	published := 0
 	if len(parts) >= 2 {
-		published, _ = strconv.Atoi(parts[len(parts)-2])
+		published = atoiOrZero(parts[len(parts)-2])
 	}
 	return target, published
 }
@@ -81,8 +89,7 @@ func (c *composeNames) UnmarshalYAML(n *yaml.Node) error {
 		return err
 	}
 	for _, item := range list {
-		name, _, _ := strings.Cut(item, "=")
-		*c = append(*c, name)
+		*c = append(*c, strings.SplitN(item, "=", 2)[0])
 	}
 	return nil
 }
@@ -123,7 +130,7 @@ func ComposeFileKind(base string) (bool, bool) {
 func FilterComposeFiles(paths []string, limit int) []string {
 	var found []string
 	for _, p := range paths {
-		if ok, _ := ComposeFileKind(path.Base(p)); ok {
+		if ok, override := ComposeFileKind(path.Base(p)); ok || override {
 			found = append(found, p)
 		}
 	}

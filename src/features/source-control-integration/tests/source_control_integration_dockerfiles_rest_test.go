@@ -52,7 +52,7 @@ func TestSCIDockerfilesEndpointListsDockerfiles_SCI_DOCKERFILES(t *testing.T) {
 	setTree(f, 0, treeOKBody)
 	rec := doAuthJSON(f.mux, http.MethodGet, dockerfilesURL(f.repoID, "?ref=feat/x"), "", "", nil)
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `"path":"Dockerfile","contextDir":"."`) || !strings.Contains(body, `"contextDir":"svc/api"`) || strings.Contains(body, "README") {
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"path":"Dockerfile","fileName":"Dockerfile","contextDir":"."`) || !strings.Contains(body, `"contextDir":"svc/api"`) || strings.Contains(body, "README") {
 		t.Fatalf("expected 200 with two dockerfiles, got %d %s", rec.Code, body)
 	}
 	f.state.mu.Lock()

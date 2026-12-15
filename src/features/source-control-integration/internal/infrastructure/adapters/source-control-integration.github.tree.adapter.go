@@ -155,6 +155,5 @@ func joinTreePath(prefix, name string) string {
 }
 
 func topSegment(p string) string {
-	top, _, _ := strings.Cut(p, contracts.PathSeparatorSlash)
-	return top
+	return strings.SplitN(p, contracts.PathSeparatorSlash, 2)[0]
 }
