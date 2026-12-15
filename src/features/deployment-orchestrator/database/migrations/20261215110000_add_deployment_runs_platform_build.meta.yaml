@@ -4,12 +4,12 @@ feature: deployment-orchestrator
 contract_rev: "2.0"
 transactional: true
 lock_timeout: 3s
-statement_timeout: 10s
-lock_impact: low
+statement_timeout: 120s
+lock_impact: medium
 locks:
   - object: deployment_orchestrator.deployment_runs
     mode: ACCESS_EXCLUSIVE
-    note: additive columns with constant or null defaults, three NOT VALID checks (build_mode, digest allowing empty, build_provider) and a small partial index; validated by 20261215110100
+    note: additive columns with constant or null defaults, three NOT VALID checks (build_mode, digest allowing empty, build_provider) and a partial index built non-concurrently (the runner only accepts schema-qualified CONCURRENTLY index names, which PostgreSQL rejects), so statement_timeout is 120s and the index build blocks writes for its duration; validated by 20261215110100
 replica_impact:
   wal: negligible (catalog rows only)
   replay_lag: none expected

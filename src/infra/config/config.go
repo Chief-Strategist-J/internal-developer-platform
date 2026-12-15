@@ -62,9 +62,13 @@ type KubernetesConfig struct {
 }
 
 type ClusterQuotaPreset struct {
-	CPU    string `yaml:"cpu"`
-	Memory string `yaml:"memory"`
-	Pods   string `yaml:"pods"`
+	CPU                   string `yaml:"cpu"`
+	Memory                string `yaml:"memory"`
+	Pods                  string `yaml:"pods"`
+	PersistentVolumeClaim string `yaml:"persistentvolumeclaims"`
+	RequestsStorage       string `yaml:"requests_storage"`
+	LoadBalancers         string `yaml:"services_loadbalancers"`
+	EphemeralStorage      string `yaml:"ephemeral_storage"`
 }
 
 type ClusterInfoConfig struct {
@@ -76,6 +80,13 @@ type ClusterInfoConfig struct {
 	EventMessageMaxLen  int                           `yaml:"event_message_max_len"`
 	LabelValueMaxLen    int                           `yaml:"label_value_max_len"`
 	TenantLabelKey      string                        `yaml:"tenant_label_key"`
+	LegacyTenantLabel   string                        `yaml:"legacy_tenant_label_key"`
+	DefaultQuotaPreset  string                        `yaml:"default_quota_preset"`
+	MaxNamespaces       int                           `yaml:"max_namespaces_per_tenant"`
+	ListConcurrency     int                           `yaml:"list_concurrency"`
+	PartialCacheTTLSec  int                           `yaml:"partial_cache_ttl_seconds"`
+	EventMaxPages       int                           `yaml:"event_max_pages"`
+	ProtectedNames      []string                      `yaml:"protected_namespace_names"`
 	AppNameLabelKey     string                        `yaml:"app_name_label_key"`
 	DeployRunAnnotation string                        `yaml:"deploy_run_annotation"`
 	QuotaName           string                        `yaml:"quota_name"`
@@ -697,6 +708,11 @@ type BuildConfig struct {
 	IsolatedMemoryRequest   string   `yaml:"isolated_memory_request"`
 	IsolatedMemoryLimit     string   `yaml:"isolated_memory_limit"`
 	IsolatedPollSeconds     int      `yaml:"isolated_poll_seconds"`
+	IsolatedEphemeralReq    string   `yaml:"isolated_ephemeral_request"`
+	IsolatedEphemeralLimit  string   `yaml:"isolated_ephemeral_limit"`
+	IsolatedWorkspaceLimit  string   `yaml:"isolated_workspace_size_limit"`
+	IsolatedNetworkPolicy   string   `yaml:"isolated_network_policy"`
+	KeepImages              bool     `yaml:"keep_images"`
 	CIEnabled               bool     `yaml:"ci_enabled"`
 	ImageRepositoryPrefix   string   `yaml:"image_repository_prefix"`
 	AllowedRegistries       []string `yaml:"allowed_registries"`
@@ -707,6 +723,8 @@ type BuildConfig struct {
 	BatchSize               int      `yaml:"batch_size"`
 	WorkerIntervalSeconds   int      `yaml:"worker_interval_seconds"`
 	WorkerTickTimeoutSecs   int      `yaml:"worker_tick_timeout_seconds"`
+	WorkerShutdownSecs      int      `yaml:"worker_shutdown_timeout_seconds"`
+	MaxConcurrentBuilds     int      `yaml:"max_concurrent_builds"`
 	ClaimLeaseSeconds       int      `yaml:"claim_lease_seconds"`
 	CIPollIntervalSeconds   int      `yaml:"ci_poll_interval_seconds"`
 	StageTimeoutSeconds     int      `yaml:"stage_timeout_seconds"`

@@ -35,6 +35,8 @@ func TestResolveDockerfileSelection(t *testing.T) {
 		{"root keeps today's behaviour", root, "", "Dockerfile", ""},
 		{"explicit wins", multi, "b/app.Dockerfile", "b/app.Dockerfile", ""},
 		{"explicit missing", multi, "nope/Dockerfile", "", "does not exist"},
+		{"explicit escaping the directory", multi, "../a/Dockerfile", "", "relative path"},
+		{"explicit absolute", multi, "/etc/Dockerfile", "", "relative path"},
 		{"none found", t.TempDir(), "", "", ""},
 	}
 	for _, c := range cases {

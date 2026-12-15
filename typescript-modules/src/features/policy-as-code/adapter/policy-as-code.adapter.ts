@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/policies";
 
@@ -194,13 +195,13 @@ export class PolicyAsCodeHttpAdapter {
 
   public async createPolicy(token: string, input: CreatePolicyInput): Promise<Result<PolicyRecord, Error>> {
     const tenantId = input.TenantID || decodeTenantFromJwt(token);
-    const id = input.ID || `pol_${crypto.randomUUID()}`;
+    const id = input.ID || `pol_${newIdempotencyKey()}`;
     const body = {
       ...input,
       ID: id,
       PublicID: input.PublicID || id,
       TenantID: tenantId,
-      CorrelationID: input.CorrelationID || crypto.randomUUID()
+      CorrelationID: input.CorrelationID || newIdempotencyKey()
     };
     const res = await this.call<PolicyRecord>("POST", BASE, token, tenantId, body);
     if (!res.success) return res;
@@ -237,7 +238,7 @@ export class PolicyAsCodeHttpAdapter {
 
   public async requestException(token: string, policyId: string, input: PolicyExceptionInput): Promise<Result<PolicyExceptionRecord, Error>> {
     const tenantId = input.TenantID || decodeTenantFromJwt(token);
-    const id = input.ID || `exc_${crypto.randomUUID()}`;
+    const id = input.ID || `exc_${newIdempotencyKey()}`;
     const nowIso = new Date().toISOString();
     const body = {
       ...input,
@@ -245,7 +246,7 @@ export class PolicyAsCodeHttpAdapter {
       PublicID: input.PublicID || id,
       TenantID: tenantId,
       PolicyID: policyId,
-      CorrelationID: input.CorrelationID || crypto.randomUUID(),
+      CorrelationID: input.CorrelationID || newIdempotencyKey(),
       CreatedAt: nowIso,
       UpdatedAt: nowIso
     };
@@ -319,7 +320,7 @@ export class PolicyAsCodeHttpAdapter {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})

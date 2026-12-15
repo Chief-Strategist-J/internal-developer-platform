@@ -42,8 +42,9 @@ type BuildQueuePort interface {
 	ListRunsAwaitingBuild(ctx context.Context, reclaimBefore time.Time, limit int) ([]contracts.DeploymentRun, error)
 	ClaimBuild(ctx context.Context, tenantID string, runID string, now time.Time, reclaimBefore time.Time) (bool, error)
 	SaveBuildResult(ctx context.Context, run contracts.DeploymentRun, event contracts.OutboxEventRecord) error
+	SaveBuildProgress(ctx context.Context, run contracts.DeploymentRun, renewedAt time.Time) error
 }
 
 type BuildReleasePort interface {
-	ReleaseBuild(ctx context.Context, tenantID string, runID string, claimedAt time.Time) error
+	ReleaseBuild(ctx context.Context, tenantID string, runID string, claimedAt time.Time, releaseTo time.Time) error
 }

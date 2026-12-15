@@ -8,6 +8,7 @@ import { IconBrandGithub, IconEdit, IconKey, IconPlugConnected, IconRefresh } fr
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
+import { newIdempotencyKey } from "../../../../shared/utils.keys";
 import {
   actionsFor, applyDetection, EMPTY_CONNECTION_DRAFT, EMPTY_OAUTH_EXCHANGE_DRAFT, hasProblems, providerOf,
   selectProvider, validateConnection, validateConnectionUpdate, validateOAuthExchange
@@ -232,7 +233,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
 
   const prepareOAuthState = () => {
     if (typeof window === "undefined") return;
-    const state = crypto.randomUUID();
+    const state = newIdempotencyKey();
     window.sessionStorage.setItem(OAUTH_CSRF_KEY, state);
     setOauthNotice(`Prepared CSRF OAuth state (${state.slice(0, 8)}…).`);
   };

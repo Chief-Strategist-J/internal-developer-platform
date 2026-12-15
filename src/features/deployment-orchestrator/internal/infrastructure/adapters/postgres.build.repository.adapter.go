@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -64,9 +65,9 @@ func (r *PostgresOrchestratorRepository) ClaimBuild(ctx context.Context, tenantI
 			if execErr != nil {
 				return mapOrchestratorDBError(execErr)
 			}
-			n, _ := res.RowsAffected()
+			n, rowsErr := res.RowsAffected()
 			claimed = n == 1
-			return nil
+			return mapOrchestratorDBError(rowsErr)
 		})
 	})
 	return claimed, err
@@ -80,6 +81,9 @@ func (r *PostgresOrchestratorRepository) SaveBuildResult(ctx context.Context, ru
 			return sharedErrors.NewInternalError(err.Error())
 		}
 		return r.withTenantTx(ctx, run.TenantID, func(tx *sql.Tx) error {
+			if err := lockBuildClaim(ctx, tx, run); err != nil {
+				return err
+			}
 			if err := persistRunAndTransition(ctx, tx, run, string(stagesBytes)); err != nil {
 				return err
 			}
@@ -91,11 +95,45 @@ func (r *PostgresOrchestratorRepository) SaveBuildResult(ctx context.Context, ru
 	})
 }
 
-func (r *PostgresOrchestratorRepository) ReleaseBuild(ctx context.Context, tenantID string, runID string, claimedAt time.Time) error {
+func lockBuildClaim(ctx context.Context, tx *sql.Tx, run contracts.DeploymentRun) error {
+	var held int
+	err := tx.QueryRowContext(ctx, queries.LockRunBuildClaim, run.TenantID, run.ID, run.BuildClaimedAt.UTC()).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return contracts.ErrBuildClaimLost
+	}
+	return mapOrchestratorDBError(err)
+}
+
+func (r *PostgresOrchestratorRepository) SaveBuildProgress(ctx context.Context, run contracts.DeploymentRun, renewedAt time.Time) error {
+	return instrument.ClientSpan(ctx, "db.update deployment_runs build progress", func(ctx context.Context) error {
+		setOrchestratorDBAttrs(ctx, "UPDATE", "deployment_orchestrator.deployment_runs", run.TenantID)
+		stagesBytes, err := json.Marshal(run.Stages)
+		if err != nil {
+			return sharedErrors.NewInternalError(err.Error())
+		}
+		return r.withTenantTx(ctx, run.TenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.UpdateRunBuildProgress, run.TenantID, run.ID, run.BuildClaimedAt.UTC(),
+				string(stagesBytes), run.UpdatedAt.UTC(), run.CIRunID, run.CIRunURL, nullTime(run.BuildStartedAt), renewedAt.UTC())
+			if execErr != nil {
+				return mapOrchestratorDBError(execErr)
+			}
+			n, rowsErr := res.RowsAffected()
+			if rowsErr != nil {
+				return mapOrchestratorDBError(rowsErr)
+			}
+			if n == 0 {
+				return contracts.ErrBuildClaimLost
+			}
+			return nil
+		})
+	})
+}
+
+func (r *PostgresOrchestratorRepository) ReleaseBuild(ctx context.Context, tenantID string, runID string, claimedAt time.Time, releaseTo time.Time) error {
 	return instrument.ClientSpan(ctx, "db.update deployment_runs release build", func(ctx context.Context) error {
 		setOrchestratorDBAttrs(ctx, "UPDATE", "deployment_orchestrator.deployment_runs", tenantID)
 		return r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			_, execErr := tx.ExecContext(ctx, queries.ReleaseRunBuild, tenantID, runID, claimedAt.UTC())
+			_, execErr := tx.ExecContext(ctx, queries.ReleaseRunBuild, tenantID, runID, releaseTo.UTC(), claimedAt.UTC())
 			return mapOrchestratorDBError(execErr)
 		})
 	})

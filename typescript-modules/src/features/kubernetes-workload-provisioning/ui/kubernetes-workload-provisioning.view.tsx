@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -88,7 +89,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
   const handleProvision = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = newIdempotencyKey();
     const res = await api.provisionWorkload(token, {
       id: `wl-${Date.now()}`,
       tenantId: tenantId.trim(),

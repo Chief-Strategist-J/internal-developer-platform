@@ -57,8 +57,6 @@ func TestExtractRejectsUnsafeEntriesSV_58(t *testing.T) {
 	cases := map[string][]tarEntry{
 		"traversal":     {{name: "top/../../evil", typ: tar.TypeReg, body: "x", mode: 0o644}},
 		"absolute":      {{name: "/etc/passwd", typ: tar.TypeReg, body: "x", mode: 0o644}},
-		"symlink":       {{name: "top/l", typ: tar.TypeSymlink, link: "/etc", mode: 0o777}},
-		"hardlink":      {{name: "top/h", typ: tar.TypeLink, link: "top/a", mode: 0o644}},
 		"device":        {{name: "top/dev", typ: tar.TypeChar, mode: 0o644}},
 		"setuid":        {{name: "top/s", typ: tar.TypeReg, body: "x", mode: 0o4755}},
 		"backslash":     {{name: "top\\x", typ: tar.TypeReg, body: "x", mode: 0o644}},
@@ -89,7 +87,7 @@ func TestExtractCapsFilesAndBytesSV_58(t *testing.T) {
 
 func TestExtractFailureRemovesTempDirTS_31(t *testing.T) {
 	parent := t.TempDir()
-	_, err := ExtractTarGz(makeTarGz(t, []tarEntry{{name: "top/s", typ: tar.TypeSymlink, link: "/etc", mode: 0o777}}), parent, testLimits())
+	_, err := ExtractTarGz(makeTarGz(t, []tarEntry{{name: "top/s", typ: tar.TypeChar, mode: 0o644}}), parent, testLimits())
 	if err == nil {
 		t.Fatal("expected failure")
 	}
@@ -109,6 +107,48 @@ func TestExtractStripsLeadingDirectory(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "app", "Dockerfile")); statErr != nil {
 		t.Fatalf("missing stripped file: %v", statErr)
+	}
+}
+
+func TestExtractSkipsLinksAndKeepsModesSV_58(t *testing.T) {
+	limits := testLimits()
+	limits.MaxSkipNames = 1
+	res, err := ExtractTarGzReport(makeTarGz(t, []tarEntry{
+		{name: "top/run.sh", typ: tar.TypeReg, body: "#!/bin/sh", mode: 0o750},
+		{name: "top/data.txt", typ: tar.TypeReg, body: "hello", mode: 0o600},
+		{name: "top/out", typ: tar.TypeSymlink, link: "../../outside", mode: 0o777},
+		{name: "top/hard", typ: tar.TypeLink, link: "top/data.txt", mode: 0o644},
+	}), t.TempDir(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SkippedLinks != 2 || len(res.SkippedNames) != 1 {
+		t.Fatalf("report = %+v", res)
+	}
+	for name, want := range map[string]struct {
+		body string
+		mode os.FileMode
+	}{"run.sh": {"#!/bin/sh", 0o755}, "data.txt": {"hello", 0o644}} {
+		got, readErr := os.ReadFile(filepath.Join(res.Dir, name))
+		info, statErr := os.Stat(filepath.Join(res.Dir, name))
+		if readErr != nil || statErr != nil || string(got) != want.body || info.Mode().Perm() != want.mode {
+			t.Fatalf("%s: body %q mode %v errs %v %v", name, got, info, readErr, statErr)
+		}
+	}
+	for _, name := range []string{"out", "hard"} {
+		if _, lerr := os.Lstat(filepath.Join(res.Dir, name)); !os.IsNotExist(lerr) {
+			t.Fatalf("%s was created: %v", name, lerr)
+		}
+	}
+}
+
+func TestExtractLinkEntriesStillCountTowardFileCapSV_58(t *testing.T) {
+	var many []tarEntry
+	for _, n := range []string{"a", "b", "c", "d", "e"} {
+		many = append(many, tarEntry{name: "top/" + n, typ: tar.TypeSymlink, link: "x", mode: 0o777})
+	}
+	if _, err := ExtractTarGz(makeTarGz(t, many), t.TempDir(), testLimits()); !errors.Is(err, ErrLimitReached) {
+		t.Fatalf("file cap: %v", err)
 	}
 }
 

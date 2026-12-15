@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"internal-developer-platform/src/shared/archtest"
 )
 
 const (
@@ -40,6 +42,10 @@ func walkOrchestratorGoFiles(t *testing.T) []string {
 		t.Fatalf("walk feature: %v", err)
 	}
 	return out
+}
+
+func TestArchitecture_H13a_NoCrossFeatureImports(t *testing.T) {
+	archtest.NoCrossFeatureImports(t, "..", featureImportPrefix, ownFeaturePrefix)
 }
 
 func TestArchitecture_IsolationAndTemporalSDKBoundary(t *testing.T) {
@@ -63,9 +69,6 @@ func checkFileImports(t *testing.T, path, slashed string, file *ast.File) {
 		imp, unquoteErr := strconv.Unquote(spec.Path.Value)
 		if unquoteErr != nil {
 			t.Fatalf("%s: bad import literal %s: %v", path, spec.Path.Value, unquoteErr)
-		}
-		if strings.HasPrefix(imp, featureImportPrefix) && !strings.HasPrefix(imp, ownFeaturePrefix) {
-			t.Errorf("H-13a: %s imports forbidden feature %s", path, imp)
 		}
 		if !allowTemporal && strings.HasPrefix(imp, "go.temporal.io/sdk") {
 			t.Errorf("H-22: %s outside internal/orchestration/ imports Temporal SDK %s", path, imp)

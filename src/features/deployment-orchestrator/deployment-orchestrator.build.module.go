@@ -26,8 +26,9 @@ func (e configEntitlement) Allow(_ context.Context, _ string, _ string) (bool, e
 }
 
 func buildSettingsValid(c config.BuildConfig) bool {
-	return c.BatchSize > 0 && c.WorkerIntervalSeconds > 0 && c.WorkerTickTimeoutSecs > 0 && c.ClaimLeaseSeconds > 0 &&
-		c.CIPollIntervalSeconds > 0 && c.StageTimeoutSeconds > 0 && c.TotalDeadlineSeconds > 0
+	return c.BatchSize > 0 && c.WorkerIntervalSeconds > 0 && c.WorkerTickTimeoutSecs > 0 && c.ClaimLeaseSeconds > c.WorkerTickTimeoutSecs &&
+		c.ClaimLeaseSeconds > c.StageTimeoutSeconds && c.CIPollIntervalSeconds > 0 && c.StageTimeoutSeconds > 0 && c.TotalDeadlineSeconds > 0 &&
+		c.MaxConcurrentBuilds > 0 && c.WorkerShutdownSecs > 0
 }
 
 func buildSettings(deps ModuleDeps) service.BuildSettings {
@@ -36,8 +37,8 @@ func buildSettings(deps ModuleDeps) service.BuildSettings {
 	}
 	c := deps.Config.Build
 	return service.BuildSettings{
-		ServerEnabled: c.ServerEnabled && c.ImageRepositoryPrefix != "", CIAllowed: c.CIEnabled && len(c.AllowedRegistries) > 0,
-		AllowedRegistries: c.AllowedRegistries, BatchSize: c.BatchSize,
+		ServerEnabled: c.ServerEnabled && c.ImageRepositoryPrefix != "", CIAllowed: c.CIEnabled && len(c.AllowedRegistries) > 0 && c.ImageRepositoryPrefix != "",
+		ImageRepositoryPrefix: c.ImageRepositoryPrefix, AllowedRegistries: c.AllowedRegistries, BatchSize: c.BatchSize,
 		ClaimLease:     time.Duration(c.ClaimLeaseSeconds) * time.Second,
 		CIPollInterval: time.Duration(c.CIPollIntervalSeconds) * time.Second,
 		StageTimeout:   time.Duration(c.StageTimeoutSeconds) * time.Second,
@@ -58,5 +59,8 @@ func buildWorkerLifecycles(svc *service.DeploymentOrchestratorService, deps Modu
 		return nil
 	}
 	c := deps.Config.Build
-	return []kernel.Lifecycle{lifecycle.NewBuildWorkerLifecycle(svc, time.Duration(c.WorkerIntervalSeconds)*time.Second, time.Duration(c.WorkerTickTimeoutSecs)*time.Second)}
+	return []kernel.Lifecycle{lifecycle.NewBuildWorkerLifecycle(svc, lifecycle.BuildWorkerSettings{
+		Interval: time.Duration(c.WorkerIntervalSeconds) * time.Second, TickTimeout: time.Duration(c.WorkerTickTimeoutSecs) * time.Second,
+		MaxConcurrent: c.MaxConcurrentBuilds, ShutdownTimeout: time.Duration(c.WorkerShutdownSecs) * time.Second,
+	})}
 }

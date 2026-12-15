@@ -70,6 +70,7 @@ var catalogSpecs = map[string]ProblemSpec{
 	"IDEMPOTENCY_KEY_REUSED":        {Status: 422, Title: "Idempotency-Key reused with different request payload", Retryable: false},
 	"RULE_VIOLATED":                 {Status: 422, Title: "Business or policy rule violated", Retryable: false},
 	"PLAN_LIMIT_REACHED":            {Status: 422, Title: "Plan or tenant quota limit reached", Retryable: false},
+	"BUILD_WORKFLOW_MISSING":        {Status: 422, Title: "Repository has no IDP build workflow", Retryable: false},
 	"PRECONDITION_REQUIRED":         {Status: 428, Title: "If-Match header is required for versioned write", Retryable: false},
 	"RATE_LIMITED":                  {Status: 429, Title: "Request rate limit exceeded", Retryable: true},
 	"HEADERS_TOO_LARGE":             {Status: 431, Title: "Request header fields exceed declared size limit", Retryable: false},

@@ -35,7 +35,6 @@ func pbRequest(tenant, mode string) contracts.DeployRequest {
 	return contracts.DeployRequest{
 		TenantID: tenant, ServiceName: "demo-app", Environment: "staging", BuildMode: mode,
 		RepositoryID: "repo-1", CommitSHA: pbCommit, DockerfilePath: "Dockerfile", ContextDir: ".", Ref: "main",
-		CommitAuthor: pbAuthor, CommitMessage: pbMessage,
 	}
 }
 
@@ -141,10 +140,16 @@ func (r *pbRollout) ProvisionAndDeploy(_ context.Context, req contracts.DeployRe
 func pbService(b *fakeBuilder, ro *pbRollout) (*service.DeploymentOrchestratorService, *adapters.MemoryOrchestratorRepository) {
 	repo := adapters.NewMemoryOrchestratorRepository()
 	svc := service.NewDeploymentOrchestratorService(repo, pbGates{}, nil, ro)
-	svc.WithBuild(b, nil, nil, nil, service.BuildSettings{
+	svc.WithBuild(b, nil, nil, pbGate{admit: true}, service.BuildSettings{
 		ServerEnabled: true, BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
 	})
 	return svc, repo
+}
+
+type pbGate struct{ admit bool }
+
+func (g pbGate) Assess(context.Context, string, contracts.BuiltImage) (bool, string, error) {
+	return g.admit, "clean", nil
 }
 
 func TestDOBuildServerStageTimelineAndMeteringDO_BUILD_SERVER(t *testing.T) {
@@ -153,6 +158,11 @@ func TestDOBuildServerStageTimelineAndMeteringDO_BUILD_SERVER(t *testing.T) {
 	run, err := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
 	if err != nil || run.Status != contracts.RunStatusPending || run.ImageDigest != "" {
 		t.Fatalf("start: run=%+v err=%v", run, err)
+	}
+	stored, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	stored.CommitAuthor, stored.CommitMessage = pbAuthor, pbMessage
+	if updErr := repo.UpdateRun(context.Background(), *stored); updErr != nil {
+		t.Fatalf("seed commit metadata: %v", updErr)
 	}
 	if n, perr := svc.ProcessPendingBuilds(context.Background()); perr != nil || n != 1 {
 		t.Fatalf("process: n=%d err=%v", n, perr)

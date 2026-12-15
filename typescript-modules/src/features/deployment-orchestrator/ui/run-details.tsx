@@ -5,10 +5,18 @@ import { Alert, Anchor, Badge, CopyButton, Group, SimpleGrid, Stack, Table, Text
 import { AppButton } from "../../../shared/ui/action-button";
 import { InfoHint } from "../../../shared/ui/info-hint";
 import { show, tone, word } from "../../../shared/utils.plain";
+import { safeHttpUrl } from "../../../shared/utils.url";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_STAGE_NOTES } from "../models/deployment-orchestrator.descriptions";
 import { COMMIT_SHA_DISPLAY_LENGTH, canViewInKubernetes, type KubernetesFocusRequest, formatDurationMs, isScanSkipped, isStageRunning, repositoryLinkUrl, runElapsedMs, type DeploymentRunModel } from "../models/deployment-orchestrator.model";
 
 type Row = { label: string; node: React.ReactNode };
+
+/** Only http(s) URLs become links; anything else (for example a javascript: URL from the backend) is plain text. */
+function SafeLink({ url, text }: { url: string; text: string }) {
+  const href = safeHttpUrl(url);
+  if (!href) return <>{text}</>;
+  return <Anchor size="sm" href={href} target="_blank" rel="noreferrer">{text}<VisuallyHidden> (opens in a new tab)</VisuallyHidden></Anchor>;
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -64,7 +72,7 @@ export function RunDetails({ run, onViewInKubernetes }: { run: DeploymentRunMode
     run.build_mode && { label: "Build mode", node: <Badge size="xs" variant="light">{word(run.build_mode)}</Badge> },
     run.build_duration_ms !== undefined && { label: "Build duration", node: formatDurationMs(run.build_duration_ms) },
     run.build_provider && { label: "Build provider", node: word(run.build_provider) },
-    run.ci_run_url && { label: "CI run", node: <Anchor size="sm" href={run.ci_run_url} target="_blank" rel="noreferrer">{run.ci_run_id ? `Run ${run.ci_run_id}` : run.ci_run_url}<VisuallyHidden> (opens in a new tab)</VisuallyHidden></Anchor> },
+    run.ci_run_url && { label: "CI run", node: <SafeLink url={run.ci_run_url} text={run.ci_run_id ? `Run ${run.ci_run_id}` : run.ci_run_url} /> },
     run.build_started_at && { label: "Build started", node: show(run.build_started_at, "build_started_at") },
     run.build_finished_at && { label: "Build finished", node: show(run.build_finished_at, "build_finished_at") },
     run.image_repository && { label: "Image repository", node: run.image_repository },
@@ -79,7 +87,7 @@ export function RunDetails({ run, onViewInKubernetes }: { run: DeploymentRunMode
     run.rolled_back_from_run_id && { label: "Rolled back from run", node: <Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{run.rolled_back_from_run_id}</Text> },
     run.rollback_reason && { label: "Rollback reason", node: run.rollback_reason },
     run.port !== undefined && { label: "Port", node: String(run.port) },
-    run.endpoint_url && { label: "Endpoint", node: <Anchor size="sm" href={run.endpoint_url} target="_blank" rel="noreferrer">{run.endpoint_url}<VisuallyHidden> (opens in a new tab)</VisuallyHidden></Anchor> },
+    run.endpoint_url && { label: "Endpoint", node: <SafeLink url={run.endpoint_url} text={run.endpoint_url} /> },
     run.triggered_by && { label: "Triggered by", node: run.triggered_by },
     run.created_at && { label: "Created", node: show(run.created_at, "created_at") },
     run.updated_at && { label: "Updated", node: show(run.updated_at, "updated_at") },

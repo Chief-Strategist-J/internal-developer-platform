@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconCoins, IconRefresh, IconRocket } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -78,7 +79,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
       return;
     }
     setBusy(true);
-    const effectiveRunId = runId.trim() || `run_${crypto.randomUUID().slice(0, 8)}`;
+    const effectiveRunId = runId.trim() || `run_${newIdempotencyKey().slice(0, 8)}`;
     const res = await api.createRun(token, {
       runId: effectiveRunId,
       invoiceMonth,

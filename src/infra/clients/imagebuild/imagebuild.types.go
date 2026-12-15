@@ -20,6 +20,13 @@ type ExtractLimits struct {
 	MaxPathLen    int
 	StripLeading  int
 	DirMode       uint32
+	MaxSkipNames  int
+}
+
+type ExtractResult struct {
+	Dir          string
+	SkippedLinks int
+	SkippedNames []string
 }
 
 type BuildLimits struct {

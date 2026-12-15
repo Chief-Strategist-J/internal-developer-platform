@@ -235,13 +235,6 @@ export interface CommitFilters {
   until: string;
 }
 
-export interface RepositoryDockerfile {
-  path: string;
-  contextDir: string;
-  fileName: string;
-  suggestedServiceName: string;
-}
-
 export type RepositoryServiceKind = "compose" | "dockerfile" | "image";
 
 export interface RepositoryService {

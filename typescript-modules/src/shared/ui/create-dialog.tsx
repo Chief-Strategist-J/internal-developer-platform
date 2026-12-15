@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { newIdempotencyKey } from "../utils.keys";
 import { Alert, Group, Modal, Stack } from "@mantine/core";
 import { BACKEND_CREATE_PATHS } from "../backend-lists";
 import { newValueError } from "../utils.create";
@@ -60,7 +61,7 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
     try {
       const res = await fetch(`${baseUrl}${BACKEND_CREATE_PATHS.reasons}`, {
         method: "POST",
-        headers: { ...authHeaders(token), "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        headers: { ...authHeaders(token), "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() },
         body: JSON.stringify({ code: form.code.trim(), label: form.label.trim(), category: form.category.trim() })
       });
       if (!res.ok) {

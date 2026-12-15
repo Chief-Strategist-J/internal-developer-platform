@@ -4,14 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { listRows, listUrl, parseListOptions, type BackendListKind, type BackendListOption, type ListRows } from "./backend-lists";
 import { authHeaders } from "./utils.live";
 
-async function fetchRows(kind: BackendListKind, token: string, baseUrl: string): Promise<{ rows: ListRows; error: string }> {
+/** `rows` is null when the fetch failed, so callers keep what they had instead of treating a failure as an empty list. */
+async function fetchRows(kind: BackendListKind, token: string, baseUrl: string): Promise<{ rows: ListRows | null; error: string }> {
   try {
     const headers = authHeaders(token);
     const res = await fetch(listUrl(kind, baseUrl, headers["X-Tenant-ID"] ?? ""), { headers, cache: "no-store" });
-    if (!res.ok) return { rows: [], error: `Could not load ${kind} (HTTP ${res.status}).` };
+    if (!res.ok) return { rows: null, error: `Could not load ${kind} (HTTP ${res.status}).` };
     return { rows: listRows(await res.json().catch(() => null)), error: "" };
   } catch {
-    return { rows: [], error: `Could not load ${kind}.` };
+    return { rows: null, error: `Could not load ${kind}.` };
   }
 }
 
@@ -29,7 +30,7 @@ export function useBackendList(kind: BackendListKind, token: string, baseUrl = "
     }
     const res = await fetchRows(kind, token, baseUrl);
     setError(res.error);
-    setOptions(parseListOptions(kind, res.rows));
+    if (res.rows) setOptions(parseListOptions(kind, res.rows));
     setLoaded(true);
   }, [kind, token, baseUrl]);
 
@@ -50,7 +51,7 @@ export function useListRows(kinds: readonly BackendListKind[], token: string, ac
   const reload = useCallback(async () => {
     if (!token || !active || kinds.length === 0) return;
     const results = await Promise.all(kinds.map(async (k) => [k, await fetchRows(k, token, baseUrl)] as const));
-    setRows(Object.fromEntries(results.map(([k, r]) => [k, r.rows])));
+    setRows((prev) => ({ ...prev, ...Object.fromEntries(results.filter(([, r]) => r.rows).map(([k, r]) => [k, r.rows])) as Partial<Record<BackendListKind, ListRows>> }));
     setErrors(Object.fromEntries(results.filter(([, r]) => r.error).map(([k, r]) => [k, r.error])));
     setLoaded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,5 +61,5 @@ export function useListRows(kinds: readonly BackendListKind[], token: string, ac
     void reload();
   }, [reload]);
 
-  return { rows, errors, loaded, reload };
+  return { rows, errors, error: Object.values(errors)[0] ?? "", loaded, reload };
 }

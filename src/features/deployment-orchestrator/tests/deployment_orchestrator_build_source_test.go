@@ -66,7 +66,7 @@ func TestDOBuildSourceCIIsPremiumDO_BUILD_MODE_PREMIUM(t *testing.T) {
 
 func TestDOBuildSourceRejectsInvalidInputDO_BUILD_PATH_DO_REPOSITORY_URL_DO_COMMIT_META(t *testing.T) {
 	cases := []contracts.DeployRequest{
-		buildSourceRequest("tenant-a", "CI", ""),
+		buildSourceRequest("tenant-a", "pipeline", ""),
 		buildSourceRequest("tenant-a", "docker", ""),
 		buildSourceRequest("tenant-b", contracts.BuildModeLocal, "../Dockerfile"),
 		buildSourceRequest("tenant-b", contracts.BuildModeLocal, "/etc/Dockerfile"),
@@ -182,7 +182,7 @@ func TestDOBuildSourceWireErrorsDO_BUILD_MODE_PREMIUM_AP_31(t *testing.T) {
 		want  int
 	}{
 		{"ci is premium", map[string]any{"build_mode": "ci"}, http.StatusUnprocessableEntity},
-		{"unknown mode", map[string]any{"build_mode": "CI"}, http.StatusBadRequest},
+		{"unknown mode", map[string]any{"build_mode": "pipeline"}, http.StatusBadRequest},
 		{"triggered_by is not accepted", map[string]any{"triggered_by": "mallory"}, http.StatusBadRequest},
 		{"unknown field", map[string]any{"bogus": 1}, http.StatusBadRequest},
 	}

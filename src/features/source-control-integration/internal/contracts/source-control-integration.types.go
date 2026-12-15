@@ -15,8 +15,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
+
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 type Instant = time.Time
@@ -539,26 +540,23 @@ type CommitStats struct {
 }
 
 const (
-	DockerfileBaseName = "Dockerfile"
-	DockerfilePrefix   = DockerfileBaseName + "."
-	DockerfileSuffix   = "." + DockerfileBaseName
+	DockerfileBaseName = dockerfiles.BaseName
 	DockerfileRootDir  = "."
 	TreeEntryTypeBlob  = "blob"
 	TreeEntryTypeTree  = "tree"
 )
 
 const (
-	DockerfileMaxBytes      = 65536
-	DockerfileFieldMaxLen   = 512
-	ServiceNameMaxLen       = 63
-	ServiceNameSeparator    = "-"
-	MinPortNumber           = 1
-	MaxPortNumber           = 65535
-	ContentsTypeFile        = "file"
-	ContentsEncodingBase64  = "base64"
-	OpInspectDockerfile     = "inspect_dockerfile"
-	PathSeparatorSlash      = "/"
-	ParentPathSegmentDotDot = ".."
+	DockerfileMaxBytes     = 65536
+	DockerfileFieldMaxLen  = 512
+	ServiceNameMaxLen      = 63
+	ServiceNameSeparator   = "-"
+	MinPortNumber          = 1
+	MaxPortNumber          = 65535
+	ContentsTypeFile       = "file"
+	ContentsEncodingBase64 = "base64"
+	OpInspectDockerfile    = "inspect_dockerfile"
+	PathSeparatorSlash     = dockerfiles.PathSeparator
 )
 
 const (
@@ -606,10 +604,18 @@ const (
 	TreeStopEntries        = "entry bound reached"
 	TreeStopDeadline       = "deadline reached"
 	TreeStopUpstream       = "provider rate limit or error"
-	TreeStopDepth          = "depth bound reached"
 )
 
-var TreeIgnoredDirs = []string{".git", "node_modules", "vendor", "dist", "build", "target", ".venv", "__pycache__", ".next", ".gradle", ".terraform"}
+const (
+	ComposeReadConcurrency    = 4
+	ComposeMaxServiceWarnings = 10
+	WarnServiceUnparsed       = "service could not be parsed: "
+	WarnComposeReadFailed     = "some compose files could not be read"
+	WarnComposeFilesSkipped   = "compose files beyond the declared bound were skipped"
+	TreeCacheMaxEntries       = 64
+	TreeCacheCommitTTLSeconds = 300
+	TreeCacheBranchTTLSeconds = 5
+)
 
 type DiscoveryMeta struct {
 	Partial  bool
@@ -619,25 +625,6 @@ type DiscoveryMeta struct {
 type TreeListing struct {
 	Paths []string
 	DiscoveryMeta
-}
-
-func IgnoredTreeDir(name string) bool {
-	for _, ignored := range TreeIgnoredDirs {
-		if name == ignored {
-			return true
-		}
-	}
-	return false
-}
-
-func PathHasIgnoredDir(p string) bool {
-	segments := strings.Split(p, PathSeparatorSlash)
-	for _, seg := range segments[:len(segments)-1] {
-		if IgnoredTreeDir(seg) {
-			return true
-		}
-	}
-	return false
 }
 
 type ComposePort struct {

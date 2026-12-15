@@ -3,6 +3,8 @@ kind: NetworkPolicy
 metadata:
   name: idp-builds-egress-allow-list
   namespace: idp-builds
+  annotations:
+    idp.build/egress-note: "Default deny. DNS only here; registry and source-endpoint egress are added by deploy/k8s/overlays/builder."
 spec:
   podSelector:
     matchLabels: {}
@@ -18,4 +20,5 @@ spec:
       ports:
         - protocol: UDP
           port: 53
-    # UNSOURCED: registry and source-endpoint egress; the owner must supply the CIDRs or selectors before isolated builds are enabled
+        - protocol: TCP
+          port: 53

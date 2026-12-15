@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/slo-management";
 
@@ -318,7 +319,7 @@ export class SloManagementHttpAdapter {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...(version ? { "If-Match": `"${version}"` } : {})
         },

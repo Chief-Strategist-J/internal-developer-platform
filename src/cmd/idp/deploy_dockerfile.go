@@ -15,32 +15,32 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 const (
-	buildModeLocal      = "local"
-	buildModeCI         = "ci"
-	dockerfileBaseName  = "Dockerfile"
-	dockerfilePrefix    = dockerfileBaseName + "."
-	dockerfileSuffix    = "." + dockerfileBaseName
-	dockerfileFlagName  = "-f"
-	summaryBuiltFrom    = "  Built from:   %s  branch %s  commit %.8s %q\n                Dockerfile: %s  context: %s  mode: %s  build time: %dms\n"
-	summaryImage        = "  Image:        %s %s\n"
-	summaryDeployedTo   = "  Deployed to:  environment %s  namespace %s  url %s\n"
-	summaryTriggeredBy  = "  Triggered by: %s\n"
-	infoRootDockerfile  = "[INFO] Using root %s; other Dockerfiles found: %s (use --dockerfile to pick one)\n"
-	errBuildModeUnknown = "unknown --build-mode %q (use local or ci)"
-	errBuildModePremium = "--build-mode ci is a premium feature and is not available yet; use --build-mode local"
-	errDockerfileMulti  = "found %d Dockerfiles in %s, pass --dockerfile <path> to choose one:\n  %s"
-	errDockerfileMissed = "dockerfile %s does not exist in %s"
+	buildModeLocal       = "local"
+	buildModeCI          = "ci"
+	dockerfileBaseName   = dockerfiles.BaseName
+	dockerfileFlagName   = "-f"
+	summaryBuiltFrom     = "  Built from:   %s  branch %s  commit %.8s %q\n                Dockerfile: %s  context: %s  mode: %s  build time: %dms\n"
+	summaryImage         = "  Image:        %s %s\n"
+	summaryDeployedTo    = "  Deployed to:  environment %s  namespace %s  url %s\n"
+	summaryTriggeredBy   = "  Triggered by: %s\n"
+	infoRootDockerfile   = "[INFO] Using root %s; other Dockerfiles found: %s (use --dockerfile to pick one)\n"
+	errBuildModeUnknown  = "unknown --build-mode %q (use local or ci)"
+	errBuildModePremium  = "--build-mode ci is a premium feature and is not available yet; use --build-mode local"
+	errDockerfileMulti   = "found %d Dockerfiles in %s, pass --dockerfile <path> to choose one:\n  %s"
+	errDockerfileMissed  = "dockerfile %s does not exist in %s"
+	errDockerfileInvalid = "dockerfile path %q must be a relative path inside the directory"
 )
 
 const (
 	maxDockerfileScanDepth = 20
 	maxDockerfileScanFound = 200
+	maxDockerfilePathLen   = 512
 )
-
-var skippedDockerfileDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, "dist": true, "build": true, "target": true, ".venv": true, "__pycache__": true, ".next": true, ".gradle": true, ".terraform": true}
 
 func validateBuildMode(mode string) error {
 	switch mode {
@@ -50,10 +50,6 @@ func validateBuildMode(mode string) error {
 		return fmt.Errorf(errBuildModePremium)
 	}
 	return fmt.Errorf(errBuildModeUnknown, mode)
-}
-
-func isDockerfileName(base string) bool {
-	return base == dockerfileBaseName || strings.HasPrefix(base, dockerfilePrefix) || strings.HasSuffix(base, dockerfileSuffix)
 }
 
 func findDockerfiles(root string) ([]string, error) {
@@ -66,10 +62,10 @@ func findDockerfiles(root string) ([]string, error) {
 		if relErr != nil {
 			return relErr
 		}
-		if entry.IsDir() && path != root && (skippedDockerfileDirs[entry.Name()] || strings.Count(filepath.ToSlash(rel), "/") >= maxDockerfileScanDepth) {
+		if entry.IsDir() && path != root && (dockerfiles.IgnoredDir(entry.Name()) || strings.Count(filepath.ToSlash(rel), "/") >= maxDockerfileScanDepth) {
 			return filepath.SkipDir
 		}
-		if !entry.IsDir() && isDockerfileName(entry.Name()) {
+		if !entry.IsDir() && dockerfiles.IsDockerfileName(entry.Name()) {
 			found = append(found, filepath.ToSlash(rel))
 		}
 		if len(found) >= maxDockerfileScanFound {
@@ -82,6 +78,9 @@ func findDockerfiles(root string) ([]string, error) {
 
 func resolveDockerfile(dir, explicit string) (string, error) {
 	if explicit != "" {
+		if !dockerfiles.ValidRelativePath(filepath.ToSlash(filepath.Clean(explicit)), maxDockerfilePathLen) {
+			return "", fmt.Errorf(errDockerfileInvalid, explicit)
+		}
 		if _, err := os.Stat(filepath.Join(dir, explicit)); err != nil {
 			return "", fmt.Errorf(errDockerfileMissed, explicit, dir)
 		}

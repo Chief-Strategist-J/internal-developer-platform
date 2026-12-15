@@ -14,6 +14,7 @@ import (
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/infra/clients/github"
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 type treeNode struct {
@@ -53,7 +54,7 @@ func (g *GitHubAdapter) ListTreePaths(ctx context.Context, t contracts.ProviderT
 func filterTreeBlobs(entries []github.TreeEntry) []string {
 	paths := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.Type == contracts.TreeEntryTypeBlob && !contracts.PathHasIgnoredDir(e.Path) {
+		if e.Type == contracts.TreeEntryTypeBlob && !dockerfiles.PathHasIgnoredDir(e.Path) {
 			paths = append(paths, e.Path)
 		}
 	}
@@ -107,7 +108,7 @@ func (w *treeWalk) visit(ctx context.Context, node treeNode) ([]treeNode, error)
 		switch {
 		case e.Type == contracts.TreeEntryTypeBlob:
 			w.paths = append(w.paths, full)
-		case e.Type == contracts.TreeEntryTypeTree && !contracts.IgnoredTreeDir(e.Path):
+		case e.Type == contracts.TreeEntryTypeTree && !dockerfiles.IgnoredDir(e.Path):
 			children = w.enqueue(children, treeNode{sha: e.SHA, prefix: full, depth: node.depth + 1})
 		}
 	}

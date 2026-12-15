@@ -14,6 +14,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -34,9 +36,25 @@ const (
 	buildctlBinary  = "buildctl-daemonless.sh"
 	terminationPath = "/dev/termination-log"
 	nonRootUser     = int64(1000)
+	archiveFile     = ".idp-source.tgz"
+	envSourceURL    = "SOURCE_URL"
+	envMaxArchive   = "MAX_ARCHIVE_BYTES"
+	envMaxExtract   = "MAX_EXTRACT_BYTES"
+	envMaxFiles     = "MAX_EXTRACT_FILES"
+	fetchScript     = `set -eu
+archive=` + workspacePath + `/` + archiveFile + `
+wget -q -O - "$` + envSourceURL + `" | head -c "$((` + envMaxArchive + ` + 1))" > "$archive"
+[ "$(wc -c < "$archive")" -le "$` + envMaxArchive + `" ]
+[ "$(gzip -dc "$archive" | head -c "$((` + envMaxExtract + ` + 1))" | wc -c)" -le "$` + envMaxExtract + `" ]
+[ "$(gzip -dc "$archive" | tar -t | wc -l)" -le "$` + envMaxFiles + `" ]
+tar -xzf "$archive" --strip-components=1 -C ` + workspacePath + `
+rm -f "$archive"`
 )
 
-var ErrJobFailed = errors.New("isolated build job failed")
+var (
+	ErrJobFailed            = errors.New("isolated build job failed")
+	ErrNetworkPolicyMissing = errors.New("builder namespace network policy is missing; isolated builds refused")
+)
 
 type JobConfig struct {
 	Namespace           string
@@ -48,6 +66,13 @@ type JobConfig struct {
 	CPULimit            string
 	MemoryRequest       string
 	MemoryLimit         string
+	EphemeralRequest    string
+	EphemeralLimit      string
+	WorkspaceSizeLimit  string
+	MaxArchiveBytes     int64
+	MaxExtractBytes     int64
+	MaxExtractFiles     int
+	NetworkPolicyName   string
 	PollInterval        time.Duration
 }
 
@@ -70,7 +95,19 @@ func NewJobBuilder(cs kubernetes.Interface, cfg JobConfig) *JobBuilder {
 	return &JobBuilder{cs: cs, cfg: cfg}
 }
 
-func JobName(runID string) string { return jobNamePrefix + runID }
+func RunKey(runID string) string {
+	return strings.ReplaceAll(strings.ToLower(runID), "_", "-")
+}
+
+func JobName(runID string) string { return jobNamePrefix + RunKey(runID) }
+
+func (b *JobBuilder) RequireNetworkPolicy(ctx context.Context) error {
+	_, err := b.cs.NetworkingV1().NetworkPolicies(b.cfg.Namespace).Get(ctx, b.cfg.NetworkPolicyName, metav1.GetOptions{})
+	if err != nil {
+		return errors.Join(ErrNetworkPolicyMissing, err)
+	}
+	return nil
+}
 
 func (b *JobBuilder) BuildctlArgs(spec JobSpec) ([]string, error) {
 	if !tagPattern.MatchString(spec.Tag) || (spec.Target != "" && !targetPattern.MatchString(spec.Target)) {
@@ -133,45 +170,59 @@ func (b *JobBuilder) jobFor(spec JobSpec) (*batchv1.Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	automount, backoff, deadline, ttl := false, int32(0), b.cfg.ActiveDeadlineSecs, b.cfg.TTLSecondsAfterDone
-	labels := map[string]string{LabelRun: spec.RunID, LabelTenant: spec.TenantHash}
+	backoff, deadline, ttl := int32(0), b.cfg.ActiveDeadlineSecs, b.cfg.TTLSecondsAfterDone
+	labels := map[string]string{LabelRun: RunKey(spec.RunID), LabelTenant: spec.TenantHash}
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: JobName(spec.RunID), Namespace: b.cfg.Namespace, Labels: labels},
 		Spec: batchv1.JobSpec{
 			BackoffLimit: &backoff, ActiveDeadlineSeconds: &deadline, TTLSecondsAfterFinished: &ttl,
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
-				Spec: corev1.PodSpec{
-					RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: &automount,
-					Volumes:        []corev1.Volume{{Name: workspaceVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}},
-					InitContainers: []corev1.Container{b.fetchContainer(spec)},
-					Containers:     []corev1.Container{b.buildContainer(args)},
-				},
-			},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: b.podSpec(spec, args)},
 		},
 	}, nil
+}
+
+func (b *JobBuilder) podSpec(spec JobSpec, args []string) corev1.PodSpec {
+	automount := false
+	sizeLimit := resource.MustParse(b.cfg.WorkspaceSizeLimit)
+	return corev1.PodSpec{
+		RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: &automount,
+		SecurityContext: &corev1.PodSecurityContext{SeccompProfile: seccompDefault()},
+		Volumes:         []corev1.Volume{{Name: workspaceVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &sizeLimit}}}},
+		InitContainers:  []corev1.Container{b.fetchContainer(spec)},
+		Containers:      []corev1.Container{b.buildContainer(args)},
+	}
+}
+
+func seccompDefault() *corev1.SeccompProfile {
+	return &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}
 }
 
 func (b *JobBuilder) hardened() *corev1.SecurityContext {
 	no, yes, user := false, true, nonRootUser
 	return &corev1.SecurityContext{
 		RunAsNonRoot: &yes, RunAsUser: &user, AllowPrivilegeEscalation: &no, ReadOnlyRootFilesystem: &yes,
-		Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		Capabilities:   &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		SeccompProfile: seccompDefault(),
 	}
 }
 
 func (b *JobBuilder) limits() corev1.ResourceRequirements {
 	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(b.cfg.CPURequest), corev1.ResourceMemory: resource.MustParse(b.cfg.MemoryRequest)},
-		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(b.cfg.CPULimit), corev1.ResourceMemory: resource.MustParse(b.cfg.MemoryLimit)},
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(b.cfg.CPURequest), corev1.ResourceMemory: resource.MustParse(b.cfg.MemoryRequest), corev1.ResourceEphemeralStorage: resource.MustParse(b.cfg.EphemeralRequest)},
+		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(b.cfg.CPULimit), corev1.ResourceMemory: resource.MustParse(b.cfg.MemoryLimit), corev1.ResourceEphemeralStorage: resource.MustParse(b.cfg.EphemeralLimit)},
 	}
 }
 
 func (b *JobBuilder) fetchContainer(spec JobSpec) corev1.Container {
 	return corev1.Container{
 		Name: "fetch-source", Image: b.cfg.FetchImage, SecurityContext: b.hardened(), Resources: b.limits(),
-		Command:      []string{"sh", "-c", "wget -q -O - \"$SOURCE_URL\" | tar -xz --strip-components=1 -C " + workspacePath},
-		Env:          []corev1.EnvVar{{Name: "SOURCE_URL", Value: spec.SourceURL}},
+		Command: []string{"sh", "-c", fetchScript},
+		Env: []corev1.EnvVar{
+			{Name: envSourceURL, Value: spec.SourceURL},
+			{Name: envMaxArchive, Value: strconv.FormatInt(b.cfg.MaxArchiveBytes, 10)},
+			{Name: envMaxExtract, Value: strconv.FormatInt(b.cfg.MaxExtractBytes, 10)},
+			{Name: envMaxFiles, Value: strconv.Itoa(b.cfg.MaxExtractFiles)},
+		},
 		VolumeMounts: []corev1.VolumeMount{{Name: workspaceVolume, MountPath: workspacePath}},
 	}
 }
@@ -216,7 +267,7 @@ func (b *JobBuilder) state(ctx context.Context, runID string) (bool, string, err
 }
 
 func (b *JobBuilder) terminationDigest(ctx context.Context, runID string) (string, error) {
-	pods, err := b.cs.CoreV1().Pods(b.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelRun + "=" + runID})
+	pods, err := b.cs.CoreV1().Pods(b.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelRun + "=" + RunKey(runID)})
 	if err != nil {
 		return "", err
 	}

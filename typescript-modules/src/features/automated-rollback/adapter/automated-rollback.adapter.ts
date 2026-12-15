@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { ROLLBACK_RULE_MESSAGES } from "../models/automated-rollback.descriptions";
 import { EffectiveSettingsModel, RollbackEventModel, RollbackTargetModel } from "../models/automated-rollback.model";
 
@@ -56,7 +57,7 @@ export class AutomatedRollbackHttpAdapter {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() } : {}),
           ...extra
         },
         ...(body ? { body: JSON.stringify(body) } : {})

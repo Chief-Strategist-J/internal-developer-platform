@@ -16,8 +16,11 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/orchestration"
 )
+
+const memoryRollbackConflictMessage = "a live rollback already exists for this run"
 
 type MemoryOrchestratorRepository struct {
 	mu          sync.RWMutex
@@ -41,8 +44,28 @@ func NewMemoryOrchestratorRepository() *MemoryOrchestratorRepository {
 func (r *MemoryOrchestratorRepository) SaveRun(_ context.Context, run contracts.DeploymentRun) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.liveRollbackExists(run) {
+		return kernel.NewPortError(kernel.PortErrorConflict, memoryRollbackConflictMessage, nil)
+	}
 	r.runs[run.TenantID+":"+run.ID] = cloneRun(run)
 	return nil
+}
+
+func isLiveRun(run contracts.DeploymentRun) bool {
+	return run.Status != contracts.RunStatusFailed && run.Status != contracts.RunStatusBlocked
+}
+
+func (r *MemoryOrchestratorRepository) liveRollbackExists(run contracts.DeploymentRun) bool {
+	if run.RolledBackFromRunID == "" || !isLiveRun(run) {
+		return false
+	}
+	for _, other := range r.runs {
+		sameSource := other.TenantID == run.TenantID && other.RolledBackFromRunID == run.RolledBackFromRunID
+		if sameSource && other.ID != run.ID && isLiveRun(other) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *MemoryOrchestratorRepository) UpdateRun(_ context.Context, run contracts.DeploymentRun) error {
@@ -92,6 +115,13 @@ func runAfter(a, b contracts.DeploymentRun) bool {
 	return a.CreatedAt.After(b.CreatedAt)
 }
 
+func rollbackTargetCandidate(run, cur contracts.DeploymentRun) bool {
+	sameSlot := run.TenantID == cur.TenantID && run.ServiceName == cur.ServiceName && run.Environment == cur.Environment
+	good := run.Status == contracts.RunStatusReady && run.ImageDigest != "" && run.ImageDigest != cur.ImageDigest
+	original := run.RolledBackFromRunID == "" && run.ID != cur.RolledBackFromRunID
+	return sameSlot && good && original && runBefore(run, cur)
+}
+
 func (r *MemoryOrchestratorRepository) GetPreviousReadyRun(_ context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -101,8 +131,7 @@ func (r *MemoryOrchestratorRepository) GetPreviousReadyRun(_ context.Context, te
 	}
 	var best *contracts.DeploymentRun
 	for _, run := range r.runs {
-		sameSlot := run.TenantID == tenantID && run.ServiceName == cur.ServiceName && run.Environment == cur.Environment
-		if !sameSlot || run.Status != contracts.RunStatusReady || run.ImageDigest == "" || !runBefore(run, cur) {
+		if !rollbackTargetCandidate(run, cur) {
 			continue
 		}
 		if best == nil || runAfter(run, *best) {

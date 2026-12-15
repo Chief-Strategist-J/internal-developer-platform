@@ -33,6 +33,10 @@ const (
 	CachePartitionPods     = "pods"
 	CachePartitionHPA      = "autoscalers"
 	CachePartitionEvents   = "events"
+	CachePartitionIdentity = "identity"
+	CacheScopeGlobal       = "~"
+	RuleNamespaceCap       = "CI-NS-CAP"
+	MsgNamespaceReserved   = "namespace name is reserved"
 	LabelNodeZone          = "topology.kubernetes.io/zone"
 	LabelNodeRegion        = "topology.kubernetes.io/region"
 	LabelNodeRolePrefix    = "node-role.kubernetes.io/"
@@ -78,12 +82,16 @@ var DNSLabelPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 var KnownWorkloadKinds = []string{WorkloadKindDeployment, WorkloadKindStateful, WorkloadKindDaemon, WorkloadKindJob, WorkloadKindCronJob}
 
-var EventRedactionPattern = regexp.MustCompile(`(?i)(password|passwd|token|secret|apikey|api-key|authorization|bearer)\s*[=:]?\s*\S+`)
+var EventRedactionPattern = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s/@]*@\S*|[\w.-]*(?:password|passwd|pwd|token|secret|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|authorization)[\w.-]*["']?\s*[=:]\s*(?:(?:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|\S+)|bearer\s+\S+`)
 
 type ClusterQuotaPreset struct {
-	CPU    string
-	Memory string
-	Pods   string
+	CPU                   string
+	Memory                string
+	Pods                  string
+	PersistentVolumeClaim string
+	RequestsStorage       string
+	LoadBalancers         string
+	EphemeralStorage      string
 }
 
 type ClusterInfoParams struct {
@@ -95,12 +103,19 @@ type ClusterInfoParams struct {
 	EventMessageMaxLen  int
 	LabelValueMaxLen    int
 	TenantLabelKey      string
+	LegacyTenantLabel   string
+	DefaultQuotaPreset  string
+	MaxNamespaces       int
+	ListConcurrency     int
+	PartialCacheTTL     time.Duration
+	EventMaxPages       int
 	AppNameLabelKey     string
 	DeployRunAnnotation string
 	QuotaName           string
 	PVCMaxGi            int
 	AccessModes         []string
 	ProtectedPrefixes   []string
+	ProtectedNames      []string
 	QuotaPresets        map[string]ClusterQuotaPreset
 }
 
@@ -414,4 +429,16 @@ type ListPage[T any] struct {
 	Items     []T  `json:"items"`
 	Truncated bool `json:"truncated"`
 	Partial   bool `json:"partial"`
+}
+
+func (p ListPage[T]) IsPartial() bool {
+	return p.Partial
+}
+
+type NodeAggregate struct {
+	NodesReady    int             `json:"nodesReady"`
+	NodesNotReady int             `json:"nodesNotReady"`
+	Allocatable   ResourceAmounts `json:"allocatable"`
+	Truncated     bool            `json:"truncated"`
+	Partial       bool            `json:"partial"`
 }

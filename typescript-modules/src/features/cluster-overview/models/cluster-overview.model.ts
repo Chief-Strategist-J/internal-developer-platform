@@ -23,7 +23,13 @@ export type WorkloadKind = (typeof WORKLOAD_KINDS)[number];
 export const STATUS_NOT_FOUND = 404;
 export const STATUS_BAD_REQUEST = 400;
 
-export interface ListWire<T> { items: T[]; truncated?: boolean; partial?: boolean; nextCursor?: string }
+/** Page size sent as `limit`. Mirrors the API cap (api.page.max_limit, 200): a bigger value is rejected with 400. */
+export const CLUSTER_PAGE_LIMIT = 200;
+export const LIMIT_PARAM = "limit";
+export const CURSOR_PARAM = "cursor";
+/** `meta.page` of the response envelope. */
+export interface PageMetaWire { nextCursor?: string; hasMore?: boolean }
+export interface ListWire<T> { items: T[]; truncated?: boolean; partial?: boolean; nextCursor?: string; hasMore?: boolean }
 export interface ProblemDetail { title?: string; detail?: string; status?: number }
 
 export interface ResourceAmounts { cpuMillis: number; memoryBytes: number; pods?: number; ephemeralStorageBytes?: number }

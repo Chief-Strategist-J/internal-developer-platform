@@ -21,7 +21,7 @@ const (
 var (
 	ErrBuildExecutorInvalid    = errors.New("build.server_executor must be host or isolated when build.server_enabled is true")
 	ErrBuildHostNotAllowed     = errors.New("build.server_executor host is not allowed in this environment")
-	ErrBuildIsolatedIncomplete = errors.New("build isolated executor requires namespace, builder image, fetch image, deadline, ttl, resources and poll interval")
+	ErrBuildIsolatedIncomplete = errors.New("build isolated executor requires namespace, builder image, fetch image, deadline, ttl, resources, ephemeral storage, workspace size limit, network policy name, archive/extract caps and poll interval")
 )
 
 func (c BuildConfig) Validate(environment string) error {
@@ -43,7 +43,8 @@ func (c BuildConfig) Validate(environment string) error {
 func (c BuildConfig) validateIsolated() error {
 	if c.IsolatedNamespace == "" || c.IsolatedBuilderImage == "" || c.IsolatedFetchImage == "" || c.IsolatedDeadlineSeconds <= 0 ||
 		c.IsolatedTTLSeconds <= 0 || c.IsolatedPollSeconds <= 0 || c.IsolatedCPURequest == "" || c.IsolatedCPULimit == "" ||
-		c.IsolatedMemoryRequest == "" || c.IsolatedMemoryLimit == "" {
+		c.IsolatedMemoryRequest == "" || c.IsolatedMemoryLimit == "" || c.IsolatedEphemeralReq == "" || c.IsolatedEphemeralLimit == "" ||
+		c.IsolatedWorkspaceLimit == "" || c.IsolatedNetworkPolicy == "" || c.MaxArchiveBytes <= 0 || c.MaxExtractBytes <= 0 || c.MaxExtractFiles <= 0 {
 		return ErrBuildIsolatedIncomplete
 	}
 	return nil

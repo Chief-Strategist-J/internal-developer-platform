@@ -8,13 +8,13 @@ import { InfoHint } from "../../../shared/ui/info-hint";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import type { ClusterResult } from "../adapter/cluster-overview.adapter";
 import { AUTO_REFRESH_INTERVAL_MS, DESCRIPTIONS, PAGE_SIZE, TEXT, type DescriptionKey } from "../constants/cluster-overview.constants";
-import { pageCount, paginate, shouldPoll, toneFor, usageTone } from "../controller/cluster-overview.helpers";
+import { hasMoreRows, mergePages, pageCount, paginate, shouldPoll, toneFor, usageTone } from "../controller/cluster-overview.helpers";
 import type { ListWire } from "../models/cluster-overview.model";
 
-export interface ResourceState<T> { data: T | null; problem: string; loading: boolean; updated: string; reload: () => void }
+export interface ResourceState<T> { data: T | null; problem: string; loading: boolean; updated: string; reload: () => void; loadMore: () => void }
 
-/** `key` identifies the query (token, namespace, ...): a new key reloads. Loads on mount, reloads on demand, and optionally polls; polling stops on unmount and while the page is hidden. */
-export function useResource<T>(load: () => Promise<ClusterResult<T>>, autoRefresh: boolean, key: string): ResourceState<T> {
+/** `key` identifies the query (token, namespace, ...): a new key reloads. Loads on mount, reloads on demand, and optionally polls; polling stops on unmount and while the page is hidden. `load(cursor)` fetches the page after `cursor`. */
+export function useResource<T>(load: (cursor?: string) => Promise<ClusterResult<T>>, autoRefresh: boolean, key: string): ResourceState<T> {
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,22 +22,40 @@ export function useResource<T>(load: () => Promise<ClusterResult<T>>, autoRefres
   const mounted = useRef(true);
   const loader = useRef(load);
   loader.current = load;
+  const latest = useRef<T | null>(null);
+  const requestId = useRef(0);
+  const inFlight = useRef(false);
+  const pagedFurther = useRef(false);
 
-  const reload = useCallback(async () => {
+  // A newer request supersedes an older one: only the newest response is applied, so a slow answer for an old key never overwrites a new one.
+  const fetchPage = useCallback(async (cursor?: string) => {
+    const id = ++requestId.current;
+    inFlight.current = true;
     setLoading(true);
-    const res = await loader.current();
-    if (!mounted.current) return;
-    if (res.ok) { setData(res.data); setProblem(""); setUpdated(TEXT.refreshed); } else { setProblem(res.problem); setUpdated(""); }
+    const res = await loader.current(cursor);
+    if (!mounted.current || id !== requestId.current) return;
+    inFlight.current = false;
+    if (res.ok) {
+      const next = cursor && latest.current !== null ? mergePages(latest.current, res.data) : res.data;
+      latest.current = next;
+      pagedFurther.current = Boolean(cursor);
+      setData(next); setProblem(""); setUpdated(TEXT.refreshed);
+    } else { setProblem(res.problem); setUpdated(""); }
     setLoading(false);
   }, []);
 
-  useEffect(() => { mounted.current = true; void reload(); return () => { mounted.current = false; }; }, [reload, key]);
+  useEffect(() => { mounted.current = true; latest.current = null; pagedFurther.current = false; void fetchPage(); return () => { mounted.current = false; }; }, [fetchPage, key]);
   useEffect(() => {
     if (!autoRefresh) return;
-    const timer = setInterval(() => { if (shouldPoll({ enabled: autoRefresh, mounted: mounted.current, hidden: document.hidden })) void reload(); }, AUTO_REFRESH_INTERVAL_MS);
+    // Skips a tick while a request is still running, and while extra pages are loaded (a refresh would drop them).
+    const timer = setInterval(() => {
+      if (inFlight.current || pagedFurther.current) return;
+      if (shouldPoll({ enabled: autoRefresh, mounted: mounted.current, hidden: document.hidden })) void fetchPage();
+    }, AUTO_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [autoRefresh, reload]);
-  return { data, problem, loading, updated, reload: () => void reload() };
+  }, [autoRefresh, fetchPage]);
+  const loadMore = () => { const cursor = (latest.current as Partial<ListWire<unknown>> | null)?.nextCursor; if (cursor) void fetchPage(cursor); };
+  return { data, problem, loading, updated, reload: () => { pagedFurther.current = false; void fetchPage(); }, loadMore };
 }
 
 export function Hint({ id, subject }: { id: DescriptionKey; subject: string }) { return <InfoHint subject={subject} text={DESCRIPTIONS[id]} />; }
@@ -101,7 +119,7 @@ export function ResourceSection<T>({ title, hint, resource, actions, children, r
   title: string; hint: DescriptionKey; resource: ResourceState<T>; actions?: React.ReactNode; emptyText?: string;
   children: (data: T) => React.ReactNode; rowsOf?: (data: T) => number; auto?: { value: boolean; onChange: (v: boolean) => void };
 }) {
-  const { data, problem, loading, updated, reload } = resource;
+  const { data, problem, loading, updated, reload, loadMore } = resource;
   const list = data as unknown as Partial<ListWire<unknown>> | null;
   const partial = Boolean(list?.partial) || Boolean((data as { partial?: boolean } | null)?.partial);
   const empty = data !== null && rowsOf !== undefined && rowsOf(data) === 0;
@@ -123,6 +141,8 @@ export function ResourceSection<T>({ title, hint, resource, actions, children, r
       {problem && <Alert p={8} color="red" role="alert">{problem}</Alert>}
       {partial && <Alert p={8} color="yellow">{TEXT.partial}</Alert>}
       {list?.truncated && <Alert p={8} color="yellow">{TEXT.truncated}</Alert>}
+      {hasMoreRows(list) && !list?.truncated && <Alert p={8} color="yellow">{TEXT.moreRows}</Alert>}
+      {list?.hasMore && list.nextCursor && <Group justify="flex-end"><AppButton compact intent="secondary" loading={loading} onClick={loadMore}>{TEXT.loadMore}</AppButton></Group>}
       {loading && !data && <Text size="sm" c="dimmed">{TEXT.loading}</Text>}
       {empty ? <Alert p={8} variant="light" color="gray">{emptyText ?? TEXT.noRows}</Alert> : data && children(data)}
     </Stack>

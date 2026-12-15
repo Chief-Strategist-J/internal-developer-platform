@@ -68,6 +68,18 @@ const (
 	MsgBuildCIWaiting = "waiting for the ci workflow run"
 	MsgBuildQueued    = "queued for the platform build worker"
 	MsgBuildGate      = "image gate refused the built image"
+
+	RuleBuildPrefix     = "DO-BUILD-"
+	RuleBuildGateOff    = "DO-BUILD-IMAGE-GATE-OFF"
+	RuleBuildClaimLost  = "DO-BUILD-CLAIM-LOST"
+	RuleBuildTransient  = "DO-BUILD-TRANSIENT"
+	RuleBuildProvenance = "DO-BUILD-PROVENANCE"
+	MsgBuildGateOff     = "image gate is not configured, the built image cannot be admitted"
+	MsgBuildClaimLost   = "build claim was lost to another worker, result not written"
+	MsgBuildTransient   = "transient build error, the run is released for the next poll"
+	MsgBuildProvenance  = "repository_owner, repository_name, repository_url, commit_message, commit_author and build_duration_ms are server-derived for server and ci builds and must not be sent"
+	PointerRepoOwner    = "/repository_owner"
+	PointerRepoName     = "/repository_name"
 )
 
 const (
@@ -257,6 +269,7 @@ type DeploymentRun struct {
 	BuildStartedAt  time.Time `json:"build_started_at,omitzero"`
 	BuildFinishedAt time.Time `json:"build_finished_at,omitzero"`
 	BuildRequest    string    `json:"-"`
+	BuildClaimedAt  time.Time `json:"-"`
 	StrategyID      string    `json:"strategy_id,omitempty"`
 
 	RolledBackFromRunID string `json:"rolled_back_from_run_id,omitempty"`

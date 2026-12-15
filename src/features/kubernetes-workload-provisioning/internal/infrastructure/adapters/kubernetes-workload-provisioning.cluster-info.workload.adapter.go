@@ -11,7 +11,6 @@ package adapters
 
 import (
 	"context"
-	"sort"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 
@@ -237,9 +236,7 @@ func (a *ClusterInfoAdapter) listAutoscalers(ctx context.Context, ns string) ([]
 }
 
 func (a *ClusterInfoAdapter) Events(ctx context.Context, namespaces []string) (contracts.ListPage[contracts.EventInfo], error) {
-	page, err := collect(ctx, a, namespaces, a.listEvents)
-	sort.SliceStable(page.Items, func(i, j int) bool { return eventBefore(page.Items[i], page.Items[j]) })
-	return page, err
+	return collectBy(ctx, a, namespaces, a.listEvents, eventBefore)
 }
 
 func eventBefore(x, y contracts.EventInfo) bool {
@@ -257,19 +254,25 @@ func (a *ClusterInfoAdapter) listEvents(ctx context.Context, ns string) ([]contr
 	if err != nil {
 		return nil, false, err
 	}
-	var list *corev1.EventList
-	err = a.call(ctx, true, func(c context.Context) (e error) {
-		list, e = cs.CoreV1().Events(ns).List(c, metav1.ListOptions{Limit: int64(a.params.MaxItems)})
-		return e
-	})
-	if err != nil {
-		return nil, false, err
+	out, opts := []contracts.EventInfo{}, metav1.ListOptions{Limit: int64(a.params.MaxItems)}
+	for range max(1, a.params.EventMaxPages) {
+		var list *corev1.EventList
+		err = a.call(ctx, true, func(c context.Context) (e error) {
+			list, e = cs.CoreV1().Events(ns).List(c, opts)
+			return e
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		for _, ev := range list.Items {
+			out = append(out, a.toEventInfo(ev))
+		}
+		if list.Continue == "" {
+			return out, false, nil
+		}
+		opts.Continue = list.Continue
 	}
-	out := make([]contracts.EventInfo, 0, len(list.Items))
-	for _, ev := range list.Items {
-		out = append(out, a.toEventInfo(ev))
-	}
-	return out, list.Continue != "", nil
+	return out, true, nil
 }
 
 func (a *ClusterInfoAdapter) toEventInfo(ev corev1.Event) contracts.EventInfo {

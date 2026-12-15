@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/shared/dockerfiles"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -108,13 +109,7 @@ func validateBuildMode(mode string, policy BuildPolicy) error {
 }
 
 func validRelativePath(p string) bool {
-	if len(p) > contracts.MaxDockerfilePathLen || strings.HasPrefix(p, contracts.PathSeparator) || strings.ContainsAny(p, "\\") {
-		return false
-	}
-	if strings.IndexFunc(p, unicode.IsControl) >= 0 {
-		return false
-	}
-	return !slices.Contains(strings.Split(p, contracts.PathSeparator), contracts.ParentPathSegment)
+	return p == "" || dockerfiles.ValidRelativePath(p, contracts.MaxDockerfilePathLen)
 }
 
 func validateSourceMetadata(req contracts.DeployRequest) error {

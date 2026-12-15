@@ -13,7 +13,12 @@ import (
 	"context"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 )
+
+var ErrBuildTransient = contracts.ErrBuildTransient
+
+func ValidImageRepository(repository string) bool { return rules.ValidImageRepository(repository) }
 
 type (
 	BuildInput  = contracts.BuildInput

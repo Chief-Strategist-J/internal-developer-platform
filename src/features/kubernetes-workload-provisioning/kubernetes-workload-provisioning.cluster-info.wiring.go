@@ -40,6 +40,13 @@ func clusterInfoParams(cfg *config.AppConfig) contracts.ClusterInfoParams {
 		EventMessageMaxLen:  c.EventMessageMaxLen,
 		LabelValueMaxLen:    c.LabelValueMaxLen,
 		TenantLabelKey:      c.TenantLabelKey,
+		LegacyTenantLabel:   c.LegacyTenantLabel,
+		DefaultQuotaPreset:  c.DefaultQuotaPreset,
+		MaxNamespaces:       c.MaxNamespaces,
+		ListConcurrency:     c.ListConcurrency,
+		PartialCacheTTL:     time.Duration(c.PartialCacheTTLSec) * time.Second,
+		EventMaxPages:       c.EventMaxPages,
+		ProtectedNames:      c.ProtectedNames,
 		AppNameLabelKey:     c.AppNameLabelKey,
 		DeployRunAnnotation: c.DeployRunAnnotation,
 		QuotaName:           c.QuotaName,
@@ -52,13 +59,17 @@ func clusterInfoParams(cfg *config.AppConfig) contracts.ClusterInfoParams {
 
 func clusterInfoComplete(c config.ClusterInfoConfig) bool {
 	return c.Enabled && c.TimeoutSeconds > 0 && c.MaxItems > 0 && c.CacheMaxEntries > 0 &&
-		c.TenantLabelKey != "" && c.AppNameLabelKey != "" && c.QuotaName != "" && c.PVCMaxGi > 0
+		c.TenantLabelKey != "" && c.AppNameLabelKey != "" && c.QuotaName != "" && c.PVCMaxGi > 0 &&
+		c.ListConcurrency > 0 && c.EventMaxPages > 0 && c.MaxNamespaces > 0 && c.DefaultQuotaPreset != ""
 }
 
 func validPresets(in map[string]config.ClusterQuotaPreset) map[string]contracts.ClusterQuotaPreset {
 	out := map[string]contracts.ClusterQuotaPreset{}
 	for name, p := range in {
-		preset := contracts.ClusterQuotaPreset{CPU: p.CPU, Memory: p.Memory, Pods: p.Pods}
+		preset := contracts.ClusterQuotaPreset{
+			CPU: p.CPU, Memory: p.Memory, Pods: p.Pods, PersistentVolumeClaim: p.PersistentVolumeClaim,
+			RequestsStorage: p.RequestsStorage, LoadBalancers: p.LoadBalancers, EphemeralStorage: p.EphemeralStorage,
+		}
 		if rules.ClusterValidateQuotaPreset(preset) {
 			out[name] = preset
 		}

@@ -10,6 +10,7 @@ package rules
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
@@ -26,19 +27,57 @@ func ClusterValidateNamespace(req contracts.CreateNamespaceRequest, p contracts.
 	if !validDNSLabel(req.Name) {
 		return nil, sharedErrors.NewValidationError("namespace name must be a DNS label of at most 63 characters")
 	}
-	for _, prefix := range p.ProtectedPrefixes {
-		if strings.HasPrefix(req.Name, prefix) {
-			return nil, sharedErrors.NewValidationError("namespace name is reserved")
-		}
+	if clusterReserved(req.Name, p) {
+		return nil, sharedErrors.NewValidationError(contracts.MsgNamespaceReserved)
 	}
-	if req.QuotaPreset == "" {
-		return nil, nil
+	name := req.QuotaPreset
+	if name == "" {
+		name = p.DefaultQuotaPreset
 	}
-	preset, ok := p.QuotaPresets[req.QuotaPreset]
+	preset, ok := p.QuotaPresets[name]
 	if !ok {
-		return nil, sharedErrors.NewValidationError("quota preset is not one of the declared presets")
+		return nil, sharedErrors.NewValidationError("a quota preset is required and must be one of the declared presets")
 	}
 	return &preset, nil
+}
+
+func clusterReserved(name string, p contracts.ClusterInfoParams) bool {
+	if contains(p.ProtectedNames, name) {
+		return true
+	}
+	for _, prefix := range p.ProtectedPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func ClusterParseDryRun(raw string) (bool, error) {
+	if raw == "" {
+		return false, nil
+	}
+	dry, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, sharedErrors.NewValidationError("dryRun must be a boolean (true or false)")
+	}
+	return dry, nil
+}
+
+func ClusterAggregateNodes(nodes []contracts.NodeInfo) contracts.NodeAggregate {
+	out := contracts.NodeAggregate{}
+	for _, n := range nodes {
+		if n.Ready {
+			out.NodesReady++
+		} else {
+			out.NodesNotReady++
+		}
+		out.Allocatable.CPUMillis += n.Allocatable.CPUMillis
+		out.Allocatable.MemoryBytes += n.Allocatable.MemoryBytes
+		out.Allocatable.Pods += n.Allocatable.Pods
+		out.Allocatable.EphemeralStorageBytes += n.Allocatable.EphemeralStorageBytes
+	}
+	return out
 }
 
 func ClusterValidateClaim(req contracts.CreateClaimRequest, p contracts.ClusterInfoParams, classes []string) error {
@@ -66,7 +105,7 @@ func clusterValidateSize(raw string, maxGi int) error {
 }
 
 func ClusterValidateQuotaPreset(preset contracts.ClusterQuotaPreset) bool {
-	for _, v := range []string{preset.CPU, preset.Memory, preset.Pods} {
+	for _, v := range []string{preset.CPU, preset.Memory, preset.Pods, preset.PersistentVolumeClaim, preset.RequestsStorage, preset.LoadBalancers, preset.EphemeralStorage} {
 		if q, err := resource.ParseQuantity(v); err != nil || q.Sign() <= 0 {
 			return false
 		}

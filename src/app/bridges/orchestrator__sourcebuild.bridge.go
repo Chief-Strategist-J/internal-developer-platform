@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -36,6 +37,18 @@ const (
 )
 
 var errSourceUnavailable = errors.New("source control build capability is unavailable")
+
+var dockerDaemonMarkers = []string{"cannot connect to the docker daemon", "docker daemon is not running", "error during connect"}
+
+func markDaemonTransient(err error, logTail string) error {
+	text := strings.ToLower(err.Error() + " " + logTail)
+	for _, marker := range dockerDaemonMarkers {
+		if strings.Contains(text, marker) {
+			return fmt.Errorf("%w: %w", deploymentorchestrator.ErrBuildTransient, err)
+		}
+	}
+	return err
+}
 
 type SourceBuildProvider func() sourcecontrolintegration.SourceBuild
 
@@ -68,7 +81,7 @@ func (b *OrchestratorImageBuilder) Build(ctx context.Context, in deploymentorche
 	res, err := imagebuild.Build(ctx, imagebuild.BuildSpec{WorkDir: workDir, ContextDir: in.ContextDir, Dockerfile: in.Dockerfile, Target: in.Target, Tag: tag},
 		imagebuild.BuildLimits{Timeout: time.Duration(b.Cfg.DockerTimeoutSeconds) * time.Second, MaxLogBytes: b.Cfg.MaxLogBytes})
 	if err != nil {
-		return deploymentorchestrator.BuiltImage{Repository: tag}, res.LogTail, err
+		return deploymentorchestrator.BuiltImage{Repository: tag}, res.LogTail, markDaemonTransient(err, res.LogTail)
 	}
 	return deploymentorchestrator.BuiltImage{Repository: tag, Digest: res.Digest}, res.LogTail, nil
 }
@@ -80,11 +93,15 @@ func (b *OrchestratorImageBuilder) Import(ctx context.Context, img deploymentorc
 	return imagebuild.Import(ctx, img.Repository, b.Cfg.ClusterNodeContainer)
 }
 
+func (b *OrchestratorImageBuilder) importedAndDisposable() bool {
+	return b.Cfg.ClusterNodeContainer != "" && !b.Cfg.KeepImages
+}
+
 func (b *OrchestratorImageBuilder) Cleanup(ctx context.Context, workDir string, img deploymentorchestrator.BuiltImage, dropImage bool) {
 	if workDir != "" {
 		_ = os.RemoveAll(workDir)
 	}
-	if dropImage && img.Repository != "" {
+	if img.Repository != "" && (dropImage || b.importedAndDisposable()) {
 		_ = imagebuild.Remove(ctx, img.Repository)
 	}
 }
@@ -154,10 +171,10 @@ func (b *OrchestratorCIBuilder) ReadImage(ctx context.Context, in deploymentorch
 	if err != nil {
 		return deploymentorchestrator.BuiltImage{}, err
 	}
-	return ParseCIImageDocument(text)
+	return ParseCIImageDocument(text, b.Cfg.ImageRepositoryPrefix+"/"+in.ServiceName)
 }
 
-func ParseCIImageDocument(text string) (deploymentorchestrator.BuiltImage, error) {
+func ParseCIImageDocument(text string, expectedRepository string) (deploymentorchestrator.BuiltImage, error) {
 	if len(text) > maxImageDocBytes {
 		return deploymentorchestrator.BuiltImage{}, errors.New("image descriptor is too large")
 	}
@@ -166,6 +183,9 @@ func ParseCIImageDocument(text string) (deploymentorchestrator.BuiltImage, error
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil || dec.More() {
 		return deploymentorchestrator.BuiltImage{}, errors.New("image descriptor is malformed")
+	}
+	if !deploymentorchestrator.ValidImageRepository(doc.Repository) || doc.Repository != expectedRepository {
+		return deploymentorchestrator.BuiltImage{}, errors.New("image descriptor repository does not match the service repository")
 	}
 	return deploymentorchestrator.BuiltImage{Repository: doc.Repository, Digest: doc.Digest}, nil
 }

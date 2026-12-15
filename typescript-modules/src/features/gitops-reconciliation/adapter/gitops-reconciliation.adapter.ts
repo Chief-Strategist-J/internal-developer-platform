@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const RECON_PATH = "/api/v1/reconciliations";
 const SECRETS_CONFIG_PATH = "/api/v1/gitops/secrets/config";
@@ -199,7 +200,7 @@ export class GitOpsReconciliationHttpAdapter {
   }
 
   public async triggerSync(token: string, input: TriggerSyncInput): Promise<Result<SyncResultModel, Error>> {
-    const idempotencyKey = input.idempotencyKey || crypto.randomUUID();
+    const idempotencyKey = input.idempotencyKey || newIdempotencyKey();
     const res = await this.call<SyncResultModel>(token, "POST", RECON_PATH, { ...input, idempotencyKey }, idempotencyKey);
     if (!res.success) return res;
     return res.data.data ? ok(res.data.data) : err(new Error("Empty sync response"));
@@ -245,7 +246,7 @@ export class GitOpsReconciliationHttpAdapter {
         method,
         headers: {
           ...buildAuthHeaders(token),
-          ...(needsIdempotency ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() } : {}),
+          ...(needsIdempotency ? { "Idempotency-Key": idempotencyKey ?? newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})

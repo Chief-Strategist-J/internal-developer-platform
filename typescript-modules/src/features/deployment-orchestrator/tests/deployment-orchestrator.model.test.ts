@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, dockerfileCountNote, dockerfileDetailEntries, dockerfileOptionLabel, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
+import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
 
 test("buildSourcePayload: empty without a source and default build mode", () => {
   assert.deepEqual(buildSourcePayload(NO_SOURCE, "local"), {});
@@ -14,10 +14,25 @@ test("buildSourcePayload: includes repo, dockerfile and build mode only when set
 
 test("buildSourcePayload: platform builds add context, target and compose fields only when set", () => {
   const src = { ...NO_SOURCE, repositoryId: "r1", commitSha: "abc", dockerfilePath: "svc/Dockerfile", contextDir: "svc", buildTarget: "prod", composeFile: "compose.yaml", composeService: "api" };
-  assert.deepEqual(buildSourcePayload(src, "server"), { repository_id: "r1", repository_owner: "", repository_name: "", ref: "", commit_sha: "abc", dockerfile_path: "svc/Dockerfile", context_dir: "svc", build_target: "prod", compose_file: "compose.yaml", compose_service: "api", build_mode: "server" });
+  assert.deepEqual(buildSourcePayload(src, "server"), { repository_id: "r1", ref: "", commit_sha: "abc", dockerfile_path: "svc/Dockerfile", context_dir: "svc", build_target: "prod", compose_file: "compose.yaml", compose_service: "api", build_mode: "server" });
   const plain = buildSourcePayload({ ...NO_SOURCE, repositoryId: "r1" }, "server");
   assert.equal("compose_file" in plain, false);
   assert.equal("context_dir" in buildSourcePayload(src, "local"), false);
+});
+
+test("buildSourcePayload: server and ci never send provenance fields the backend derives or refuses", () => {
+  const src = { ...NO_SOURCE, repositoryId: "r1", owner: "o", name: "n", ref: "main", commitSha: "a".repeat(40), dockerfilePath: "svc/Dockerfile", contextDir: "svc" };
+  const forbidden = ["repository_owner", "repository_name", "repository_url", "commit_message", "commit_author", "build_duration_ms"];
+  for (const mode of ["server", "ci"] as const) {
+    const payload = buildSourcePayload(src, mode);
+    for (const key of forbidden) assert.equal(key in payload, false, `${mode} must not send ${key}`);
+    assert.equal(payload.repository_id, "r1");
+    assert.equal(payload.commit_sha, "a".repeat(40));
+    assert.equal(payload.build_mode, mode);
+  }
+  const local = buildSourcePayload(src, "local");
+  assert.equal(local.repository_owner, "o");
+  assert.equal(local.repository_name, "n");
 });
 
 const svc = (over: Partial<ServiceInput>): ServiceInput => ({
@@ -26,7 +41,7 @@ const svc = (over: Partial<ServiceInput>): ServiceInput => ({
 });
 
 test("filterServices matches name, path, compose file and image, case-insensitively", () => {
-  const list = [svc({}), svc({ name: "db", kind: "image", dockerfilePath: "", composeFile: "compose.yaml", image: "postgres:16", buildable: false })];
+  const list = [svc({}), svc({ name: "db", kind: "image", dockerfilePath: "", contextDir: "db", composeFile: "compose.yaml", image: "postgres:16", buildable: false })];
   assert.equal(filterServices(list, "").length, 2);
   assert.deepEqual(filterServices(list, "API").map((s) => s.name), ["api"]);
   assert.deepEqual(filterServices(list, "postgres").map((s) => s.name), ["db"]);
@@ -109,14 +124,6 @@ test("formatDurationMs and runElapsedMs", () => {
   assert.equal(runElapsedMs(run({ updated_at: "bad" })), undefined);
 });
 
-test("dockerfileOptionLabel and dockerfileCountNote", () => {
-  const d = { path: "svc/Dockerfile", contextDir: "svc", fileName: "Dockerfile", suggestedServiceName: "svc" };
-  assert.equal(dockerfileOptionLabel(d), "Dockerfile | folder svc | service svc");
-  assert.equal(dockerfileOptionLabel({ ...d, contextDir: ".", suggestedServiceName: "" }), "Dockerfile | folder repository root");
-  assert.equal(dockerfileCountNote(1), "");
-  assert.match(dockerfileCountNote(3), /^3 Dockerfiles found/);
-});
-
 test("prefillFromDockerfile: fills only empty fields from real detection", () => {
   const detected = { suggestedServiceName: "api", detectedPorts: [8080, 9090] };
   assert.deepEqual(prefillFromDockerfile({ serviceName: "", port: "" }, detected), { serviceName: "api", port: 8080 });
@@ -137,4 +144,14 @@ test("deployment rollback reason rules", () => {
   assert.equal(rollbackReasonError("a\nb"), "multiline");
   assert.equal(rollbackReasonError("x".repeat(513)), "tooLong");
   assert.equal(rollbackReasonError("ok"), "");
+});
+
+test("pollDecision: terminal, errors, ceiling and hidden tab", () => {
+  const base = { status: "IN_PROGRESS", consecutiveErrors: 0, watchedMs: 0, hidden: false };
+  assert.equal(pollDecision(base), "poll");
+  assert.equal(pollDecision({ ...base, hidden: true }), "pause-hidden");
+  assert.equal(pollDecision({ ...base, status: "READY", hidden: true }), "done");
+  assert.equal(pollDecision({ ...base, consecutiveErrors: POLL_MAX_CONSECUTIVE_ERRORS }), "errors");
+  assert.equal(pollDecision({ ...base, watchedMs: POLL_MAX_RUN_MS - 1 }), "poll");
+  assert.equal(pollDecision({ ...base, watchedMs: POLL_MAX_RUN_MS }), "ceiling");
 });

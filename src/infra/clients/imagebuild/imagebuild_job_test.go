@@ -10,11 +10,14 @@ package imagebuild
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -26,7 +29,73 @@ func jobTestBuilder() (*JobBuilder, *fake.Clientset) {
 	return NewJobBuilder(cs, JobConfig{
 		Namespace: jobTestNamespace, BuilderImage: "builder:1", FetchImage: "fetch:1", ActiveDeadlineSecs: 600, TTLSecondsAfterDone: 60,
 		CPURequest: "100m", CPULimit: "1", MemoryRequest: "128Mi", MemoryLimit: "1Gi", PollInterval: time.Millisecond,
+		EphemeralRequest: "1Gi", EphemeralLimit: "4Gi", WorkspaceSizeLimit: "2Gi", MaxArchiveBytes: 1000, MaxExtractBytes: 2000, MaxExtractFiles: 30,
+		NetworkPolicyName: "idp-builds-egress-allow-list",
 	}), cs
+}
+
+func TestJobBoundsFetchAndStorageSV_33(t *testing.T) {
+	b, cs := jobTestBuilder()
+	if err := b.Submit(context.Background(), jobTestSpec()); err != nil {
+		t.Fatal(err)
+	}
+	job, err := cs.BatchV1().Jobs(jobTestNamespace).Get(context.Background(), JobName("drun_1"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := job.Spec.Template.Spec
+	if pod.SecurityContext == nil || pod.SecurityContext.SeccompProfile == nil || pod.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+		t.Fatalf("pod seccomp: %+v", pod.SecurityContext)
+	}
+	if lim := pod.Volumes[0].EmptyDir.SizeLimit; lim == nil || lim.String() != "2Gi" {
+		t.Fatalf("emptyDir size limit: %v", lim)
+	}
+	for _, c := range append(pod.InitContainers, pod.Containers...) {
+		if c.SecurityContext.SeccompProfile == nil || c.Resources.Limits.StorageEphemeral().String() != "4Gi" || c.Resources.Requests.StorageEphemeral().String() != "1Gi" {
+			t.Fatalf("container %s seccomp or ephemeral storage missing", c.Name)
+		}
+	}
+	fetch := pod.InitContainers[0]
+	env := map[string]string{}
+	for _, e := range fetch.Env {
+		env[e.Name] = e.Value
+	}
+	if env[envMaxArchive] != "1000" || env[envMaxExtract] != "2000" || env[envMaxFiles] != "30" || strings.Contains(fetch.Command[2], "| tar -xz") {
+		t.Fatalf("fetch not bounded: %v %v", env, fetch.Command)
+	}
+}
+
+func TestJobNameAndCleanupShareOneKeySV_80(t *testing.T) {
+	if JobName("DRun_1") != JobName("drun_1") || JobName("drun_1") != jobNamePrefix+"drun-1" {
+		t.Fatalf("names differ: %s %s", JobName("DRun_1"), JobName("drun_1"))
+	}
+	b, cs := jobTestBuilder()
+	spec := jobTestSpec()
+	spec.RunID = "DRun_1"
+	if err := b.Submit(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Delete(context.Background(), "drun_1"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := cs.BatchV1().Jobs(jobTestNamespace).List(context.Background(), metav1.ListOptions{})
+	if len(list.Items) != 0 {
+		t.Fatalf("job survived cleanup: %d", len(list.Items))
+	}
+}
+
+func TestRequireNetworkPolicyFailsClosedSV_17(t *testing.T) {
+	b, cs := jobTestBuilder()
+	if err := b.RequireNetworkPolicy(context.Background()); !errors.Is(err, ErrNetworkPolicyMissing) {
+		t.Fatalf("err = %v", err)
+	}
+	np := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "idp-builds-egress-allow-list", Namespace: jobTestNamespace}}
+	if _, err := cs.NetworkingV1().NetworkPolicies(jobTestNamespace).Create(context.Background(), np, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RequireNetworkPolicy(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func jobTestSpec() JobSpec {

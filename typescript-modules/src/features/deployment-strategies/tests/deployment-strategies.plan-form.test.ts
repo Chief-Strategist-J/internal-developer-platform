@@ -16,7 +16,7 @@ test("planFormError requires name, numbers and metrics", () => {
 test("buildPlanInput converts seconds to nanoseconds and trims the name", () => {
   const input = buildPlanInput(filled);
   assert.equal(input.name, "p");
-  assert.equal(input.steps[0].pauseDuration, 5 * NANOS_PER_SECOND);
+  assert.equal(input.steps[0]?.pauseDuration, 5 * NANOS_PER_SECOND);
   assert.equal(input.replicas, 2);
 });
 

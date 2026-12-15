@@ -3,11 +3,11 @@ import {
   CLUSTER_API_BASE, CLUSTER_PATHS, DRY_RUN_QUERY, IDEMPOTENCY_HEADER, STATUS_BAD_REQUEST, STATUS_NOT_FOUND,
   type AutoscalerWire, type ClaimCreateInput, type ClaimWire, type CreateResultWire, type EventWire, type FootprintQuery, type FootprintWire,
   type IngressWire, type ListWire, type NamespaceCreateInput, type NamespaceWire, type NetworkPoliciesWire, type NodeWire, type OverviewWire,
-  type PodWire, type ProblemDetail, type ServiceWire, type StorageClassWire, type VolumeWire, type WorkloadKind, type WorkloadWire
+  type PageMetaWire, type PodWire, type ProblemDetail, type ServiceWire, type StorageClassWire, type VolumeWire, type WorkloadKind, type WorkloadWire
 } from "../models/cluster-overview.model";
-import { problemText } from "../controller/cluster-overview.helpers";
+import { pageFromEnvelope, pageParams, problemText } from "../controller/cluster-overview.helpers";
 
-export type ClusterResult<T> = { ok: true; data: T } | { ok: false; problem: string; status?: number };
+export type ClusterResult<T> = { ok: true; data: T; page?: PageMetaWire } | { ok: false; problem: string; status?: number };
 
 export class ClusterOverviewHttpAdapter {
   constructor(private readonly baseUrl: string, private readonly token: string) {}
@@ -18,32 +18,33 @@ export class ClusterOverviewHttpAdapter {
       headers: { Authorization: `Bearer ${this.token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}), ...extraHeaders }
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
-    if (res?.ok) return { ok: true, data: (body?.data ?? body) as T };
+    if (res?.ok) return { ok: true, data: (body?.data ?? body) as T, page: pageFromEnvelope(body) };
     return { ok: false, problem: problemText(body as ProblemDetail | null, TEXT.loadFailed), status: res?.status };
   }
 
-  private list<T>(path: string, params: Record<string, string | null | undefined> = {}) {
-    const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])));
-    const suffix = query.toString();
-    return this.call<ListWire<T>>(suffix ? `${path}?${suffix}` : path);
+  /** Asks for the API page cap and, with `cursor`, the page after it; `hasMore` and `nextCursor` come from meta.page. */
+  private async list<T>(path: string, params: Record<string, string | null | undefined> = {}, cursor?: string): Promise<ClusterResult<ListWire<T>>> {
+    const query = new URLSearchParams(Object.entries({ ...params, ...pageParams(cursor) }).filter((e): e is [string, string] => Boolean(e[1])));
+    const res = await this.call<ListWire<T>>(`${path}?${query}`);
+    return res.ok ? { ...res, data: { ...res.data, ...res.page } } : res;
   }
 
   overview() { return this.call<OverviewWire>(CLUSTER_PATHS.overview); }
-  nodes() { return this.list<NodeWire>(CLUSTER_PATHS.nodes); }
-  namespaces() { return this.list<NamespaceWire>(CLUSTER_PATHS.namespaces); }
-  services(namespace?: string | null) { return this.list<ServiceWire>(CLUSTER_PATHS.services, { namespace }); }
-  ingresses(namespace?: string | null) { return this.list<IngressWire>(CLUSTER_PATHS.ingresses, { namespace }); }
+  nodes(cursor?: string) { return this.list<NodeWire>(CLUSTER_PATHS.nodes, {}, cursor); }
+  namespaces(cursor?: string) { return this.list<NamespaceWire>(CLUSTER_PATHS.namespaces, {}, cursor); }
+  services(namespace?: string | null, cursor?: string) { return this.list<ServiceWire>(CLUSTER_PATHS.services, { namespace }, cursor); }
+  ingresses(namespace?: string | null, cursor?: string) { return this.list<IngressWire>(CLUSTER_PATHS.ingresses, { namespace }, cursor); }
   networkPolicies(namespace?: string | null) {
     return this.call<NetworkPoliciesWire>(namespace ? `${CLUSTER_PATHS.networkPolicies}?namespace=${encodeURIComponent(namespace)}` : CLUSTER_PATHS.networkPolicies);
   }
-  claims(namespace?: string | null) { return this.list<ClaimWire>(CLUSTER_PATHS.claims, { namespace }); }
-  volumes() { return this.list<VolumeWire>(CLUSTER_PATHS.volumes); }
-  storageClasses() { return this.list<StorageClassWire>(CLUSTER_PATHS.storageClasses); }
+  claims(namespace?: string | null, cursor?: string) { return this.list<ClaimWire>(CLUSTER_PATHS.claims, { namespace }, cursor); }
+  volumes(cursor?: string) { return this.list<VolumeWire>(CLUSTER_PATHS.volumes, {}, cursor); }
+  storageClasses(cursor?: string) { return this.list<StorageClassWire>(CLUSTER_PATHS.storageClasses, {}, cursor); }
   /** One kind per call. */
-  workloads(kind: WorkloadKind, namespace?: string | null) { return this.list<WorkloadWire>(CLUSTER_PATHS.workloads, { kind, namespace }); }
-  pods(namespace?: string | null) { return this.list<PodWire>(CLUSTER_PATHS.pods, { namespace }); }
-  autoscalers(namespace?: string | null) { return this.list<AutoscalerWire>(CLUSTER_PATHS.autoscalers, { namespace }); }
-  events(namespace?: string | null) { return this.list<EventWire>(CLUSTER_PATHS.events, { namespace }); }
+  workloads(kind: WorkloadKind, namespace?: string | null, cursor?: string) { return this.list<WorkloadWire>(CLUSTER_PATHS.workloads, { kind, namespace }, cursor); }
+  pods(namespace?: string | null, cursor?: string) { return this.list<PodWire>(CLUSTER_PATHS.pods, { namespace }, cursor); }
+  autoscalers(namespace?: string | null, cursor?: string) { return this.list<AutoscalerWire>(CLUSTER_PATHS.autoscalers, { namespace }, cursor); }
+  events(namespace?: string | null, cursor?: string) { return this.list<EventWire>(CLUSTER_PATHS.events, { namespace }, cursor); }
 
   async footprint(query: FootprintQuery): Promise<ClusterResult<FootprintWire>> {
     const params = new URLSearchParams();
