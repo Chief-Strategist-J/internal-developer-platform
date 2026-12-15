@@ -11,6 +11,11 @@ provides:
 exposes:
   - RollbackBridgeProvider
 asks:
+  - feature: deployment-orchestrator
+    capability: deploy-history
+    bridge: src/app/bridges/orchestrator__deployrun.bridge.go
+    reason: "RB-14..RB-16: reads the deploy run and the previous good run of the same service and environment instead of typed SHAs"
+    fallback: fail-closed
   - capability: authz
     reason: "Authorizes automated-rollback HTTP endpoints, post-promotion rollbacks, and breaker resets via middleware"
     fallback: fail-closed
@@ -29,6 +34,8 @@ ports:
     adapters: [prometheus, fake]
   - name: repository
     adapters: [postgres, memory]
+  - name: deploy_history
+    adapters: [bridge]
 roles:
   - rules
   - machine
@@ -66,6 +73,22 @@ entities:
         default: none
         normalize: trim
         constraints: [rb_events_public_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: deploy_run_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [rb_events_deploy_run_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: image_digest
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [rb_events_image_digest_ck]
         mutability: immutable
         data_class: internal
       - name: tenant_id
@@ -169,3 +192,61 @@ entities:
     invariants:
       - text: "Repeat rollbacks exceeding cfg.rb.max_per_window open the service breaker until human reset (RB-06)"
         enforced_by: rb_freezes_breaker_ck
+  - entity: rollback_reasons
+    owner_feature: automated-rollback
+    criticality: standard
+    nature: reference
+    schema: automated_rollback
+    tenancy: global-reference
+    distribution: local
+    history: current-only
+    consistency_boundary: rollback_reasons
+    fields:
+      - name: code
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rollback_reasons_pkey, rb_reasons_code_ck]
+        mutability: immutable
+        data_class: internal
+      - name: default_mode
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [rb_reasons_mode_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Standard reasons are seeded by migration 20261215135100 and are read-only to the feature (DC-75, DC-119a)"
+        enforced_by: rb_reasons_mode_ck
+  - entity: rollback_tenant_reasons
+    owner_feature: automated-rollback
+    criticality: standard
+    nature: entity
+    schema: automated_rollback
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: rollback_tenant_reasons
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rollback_tenant_reasons_pkey, rb_treasons_tenant_ck, rb_treasons_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: code
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [rollback_tenant_reasons_pkey, rb_treasons_code_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "A tenant reads and writes only its own reasons under FORCE RLS (RB-17)"
+        enforced_by: rb_treasons_tenant_isolation

@@ -62,7 +62,7 @@ func (s *DeploymentOrchestratorService) recoverRunOutcome(ctx context.Context, l
 	now := time.Now().UTC()
 	run.FailureReason = outcomeRecoveryReason
 	run.UpdatedAt = now
-	payload, err := json.Marshal(run)
+	payload, err := json.Marshal(run.WithoutPersonalData())
 	if err != nil {
 		return err
 	}

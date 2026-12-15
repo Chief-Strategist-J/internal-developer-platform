@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"net/http"
+	"strings"
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
@@ -72,13 +73,26 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	})
-	mux.HandleFunc(constants.EndpointDeploymentsPrefix, func(w http.ResponseWriter, req *http.Request) {
+	rollback := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleRollbackDeployment))
+	mux.HandleFunc(constants.EndpointDeploymentsPrefix, prefixHandler(rollback, getByID))
+}
+
+func prefixHandler(rollback, getByID http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, constants.EndpointDeploymentRollbackSuffix) {
+			if req.Method != http.MethodPost {
+				middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+				return
+			}
+			rollback(w, req)
+			return
+		}
 		if req.Method != http.MethodGet {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
 			return
 		}
 		getByID(w, req)
-	})
+	}
 }
 
 func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
@@ -86,6 +100,7 @@ func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentWorkloads, Handler: http.HandlerFunc(r.handler.HandleListWorkloads)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleCreateDeployment)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleListDeployments)},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentsPrefix + "{id}" + constants.EndpointDeploymentRollbackSuffix, Handler: http.HandlerFunc(r.handler.HandleRollbackDeployment)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleGetDeploymentByID)},
 	}
 }

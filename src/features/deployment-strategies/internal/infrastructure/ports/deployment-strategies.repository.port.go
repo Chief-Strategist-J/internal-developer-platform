@@ -25,3 +25,7 @@ type RepositoryPort interface {
 	UpdateExecutionStatus(ctx context.Context, upd contracts.ExecutionStatusUpdate) error
 	RecordAnalysisRun(ctx context.Context, run contracts.RolloutAnalysisRun) error
 }
+
+type CatalogPort interface {
+	ListCatalog(ctx context.Context) ([]contracts.CatalogEntry, error)
+}

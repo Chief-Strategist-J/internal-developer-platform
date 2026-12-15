@@ -269,7 +269,11 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 
 func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Context, req contracts.DeployRequest) (string, error) {
 	labels := buildWorkloadLabels(req)
-	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, labels); err != nil {
+	nsLabels, nsErr := a.namespaceLabels(ctx, req, labels)
+	if nsErr != nil {
+		return "", nsErr
+	}
+	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, nsLabels); err != nil {
 		return "", err
 	}
 	if _, err := a.client.CreateOrUpdateDeploymentGuarded(ctx, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID)); err != nil {
@@ -307,6 +311,7 @@ func buildSourceAnnotations(req contracts.DeployRequest) map[string]string {
 		"idp.platform/repository-id": req.RepositoryID,
 		"idp.platform/ref":           req.Ref,
 		"idp.platform/commit-sha":    req.CommitSHA,
+		annotationDeployRunID:        labelSafe(req.RunID),
 	} {
 		if value != "" {
 			out[key] = value

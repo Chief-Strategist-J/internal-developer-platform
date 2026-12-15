@@ -172,6 +172,7 @@ func (a *PostgresRepositoryAdapter) execSaveTx(ctx context.Context, tx *sql.Tx, 
 				event.Reason, event.RevertPRURL, event.ArgoCDSyncedSHA, event.QuarantinedPod,
 				event.ForensicBundleRef, sanitizeUUID(event.CorrelationID), event.Version, event.CreatedAt, event.UpdatedAt,
 				string(event.PageOutcome), string(event.Outcome), event.StableAt, event.GitSyncedAt, event.OutcomeAt,
+				nullableText(event.DeployRunID), event.ImageDigest,
 			)
 			return mapPGError(err)
 		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT"))
@@ -250,11 +251,12 @@ func scanRollbackRow(scanner interface{ Scan(...any) error }) (*contracts.Rollba
 	var ev contracts.RollbackEvent
 	var modeStr, statusStr, pageStr, outcomeStr string
 	var stableAt, syncedAt, outcomeAt sql.NullTime
+	var runID sql.NullString
 	err := scanner.Scan(
 		&ev.ID, &ev.PublicID, &ev.TenantID, &ev.ServiceName, &ev.RolloutID, &ev.AbortedSHA,
 		&ev.TargetSHA, &modeStr, &statusStr, &ev.Reason, &ev.RevertPRURL, &ev.ArgoCDSyncedSHA,
 		&ev.QuarantinedPod, &ev.ForensicBundleRef, &ev.CorrelationID, &ev.Version, &ev.CreatedAt, &ev.UpdatedAt,
-		&pageStr, &outcomeStr, &stableAt, &syncedAt, &outcomeAt,
+		&pageStr, &outcomeStr, &stableAt, &syncedAt, &outcomeAt, &runID, &ev.ImageDigest,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, sharederrors.NewNotFoundError("rollback event not found")
@@ -266,7 +268,12 @@ func scanRollbackRow(scanner interface{ Scan(...any) error }) (*contracts.Rollba
 	ev.Status = contracts.RollbackStatus(statusStr)
 	ev.PageOutcome, ev.Outcome = contracts.PageOutcome(pageStr), contracts.RollbackOutcome(outcomeStr)
 	ev.StableAt, ev.GitSyncedAt, ev.OutcomeAt = nullTimePtr(stableAt), nullTimePtr(syncedAt), nullTimePtr(outcomeAt)
+	ev.DeployRunID = runID.String
 	return &ev, nil
+}
+
+func nullableText(v string) sql.NullString {
+	return sql.NullString{String: v, Valid: v != ""}
 }
 
 func nullTimePtr(t sql.NullTime) *time.Time {

@@ -222,7 +222,8 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		DRGuard: bridges.NewDeploymentDRBridge(out.DRModule.BridgeProvider()),
+		DRGuard:    bridges.NewDeploymentDRBridge(out.DRModule.BridgeProvider()),
+		DeployRuns: bridges.NewStrategiesDeployRunBridge(deployRunProvider(out)),
 	})
 	buildRollbackCostAndEnvModules(db, cfg, mw, out)
 }
@@ -230,7 +231,8 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
 	out.AutomatedRollbackModule = automatedrollback.BuildModule(automatedrollback.ModuleDeps{
 		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		Publisher: rollbackEvents(mw.broker),
+		Publisher:     rollbackEvents(mw.broker),
+		DeployHistory: bridges.NewRollbackDeployHistoryBridge(deployRunProvider(out)),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
 		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
@@ -258,7 +260,38 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
 		Ecosystem:    eco, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		StrategyPlans: bridges.NewOrchestratorStrategyPlanBridge(strategyPlanProvider(out)),
+		ImageBuilder:  resolveImageBuilder(cfg, mw.resCfg, out),
+		CIBuild:       &bridges.OrchestratorCIBuilder{Source: sourceBuildProvider(out), Cfg: cfg.Build},
 	})
+}
+
+func deployRunProvider(out *PlatformServices) bridges.DeployRunProviderFunc {
+	return func() deploymentorchestrator.DeployRunProvider {
+		if out.OrchestratorModule == nil {
+			return nil
+		}
+		return out.OrchestratorModule.RunProvider()
+	}
+}
+
+func strategyPlanProvider(out *PlatformServices) bridges.PlanLookupProviderFunc {
+	return func() deploymentstrategies.PlanLookupProvider {
+		if out.DeploymentStrategiesModule == nil {
+			return nil
+		}
+		return out.DeploymentStrategiesModule.PlanLookup()
+	}
+}
+
+func sourceBuildProvider(out *PlatformServices) bridges.SourceBuildProvider {
+	return func() sourcecontrolintegration.SourceBuild {
+		if out.SourceControlModule == nil {
+			return nil
+		}
+		sb, _ := out.SourceControlModule.SourceControl().(sourcecontrolintegration.SourceBuild)
+		return sb
+	}
 }
 
 func buildModuleRegistry(s *PlatformServices) *Registry {

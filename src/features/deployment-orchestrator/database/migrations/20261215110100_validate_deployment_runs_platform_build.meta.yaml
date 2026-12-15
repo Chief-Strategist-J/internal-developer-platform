@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261215110100"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 5min
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.deployment_runs
+    mode: SHARE_UPDATE_EXCLUSIVE
+    note: VALIDATE CONSTRAINT scans existing rows without blocking writes
+replica_impact:
+  wal: none
+  replay_lag: none expected
+backfill: none
+notes: Same NOT VALID then VALIDATE split as 20261215100100; the down migration is a deliberate no-op.
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

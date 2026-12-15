@@ -13,6 +13,21 @@ routes:
   workloads:
     provision: "/api/v1/workloads"
     status: "/api/v1/workloads/{id}"
+  cluster:
+    overview: "/api/v1/cluster/overview"
+    nodes: "/api/v1/cluster/nodes"
+    namespaces: "/api/v1/cluster/namespaces"
+    services: "/api/v1/cluster/network/services"
+    ingresses: "/api/v1/cluster/network/ingresses"
+    network_policies: "/api/v1/cluster/network/policies"
+    claims: "/api/v1/cluster/volumes/claims"
+    persistent_volumes: "/api/v1/cluster/volumes/persistent-volumes"
+    storage_classes: "/api/v1/cluster/volumes/storage-classes"
+    workloads: "/api/v1/cluster/workloads"
+    pods: "/api/v1/cluster/pods"
+    autoscalers: "/api/v1/cluster/autoscalers"
+    events: "/api/v1/cluster/events"
+    footprint: "/api/v1/cluster/apps/footprint"
   catalog:
     services: "/api/v1/services"
   dr:
@@ -57,6 +72,9 @@ routes:
     repository_branches: "/api/v1/source-control/repositories/{id}/branches"
     repository_branch: "/api/v1/source-control/repositories/{id}/branches/{branch}"
     repository_branch_protection: "/api/v1/source-control/repositories/{id}/branches/{branch}/protection"
+    repository_dockerfiles: "/api/v1/source-control/repositories/{id}/dockerfiles"
+    repository_services: "/api/v1/source-control/repositories/{id}/services"
+    repository_dockerfile_inspect: "/api/v1/source-control/repositories/{id}/dockerfiles/inspect"
     repository_commits: "/api/v1/source-control/repositories/{id}/commits"
     repository_commit: "/api/v1/source-control/repositories/{id}/commits/{sha}"
     repository_commit_files: "/api/v1/source-control/repositories/{id}/commits/{sha}/files"
@@ -139,6 +157,12 @@ routes:
   deployment_orchestrator:
     deployments: "/api/v1/deployments"
     deployment_run: "/api/v1/deployments/{id}"
+    deployment_rollback: "/api/v1/deployments/{id}/rollback"
+  deployment_strategies:
+    catalog: "/api/v1/deployment-strategies/catalog"
+  automated_rollback:
+    rollback_targets: "/api/v1/automated-rollback/rollbacks/targets"
+    rollback_reasons: "/api/v1/automated-rollback/rollbacks/reasons"
   identity_integration:
     oidc_authorize: "/api/v1/identity/oidc/authorize"
     oidc_callback: "/api/v1/identity/oidc/callback"

@@ -275,6 +275,9 @@ func (r *SourceControlRouter) explorerAndCIRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoBranches, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListBranches))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoBranch, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetBranch))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoProtection, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGetBranchProtection))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoServices, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListServices))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoDockerfileInspect, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleInspectDockerfile))},
+		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoDockerfiles, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListDockerfiles))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCommits, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListCommits))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlRepoCompare, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleCompareRefs))},
 		{Method: http.MethodGet, Pattern: constants.EndpointSourceControlBindings, Handler: either(http.MethodGet, http.MethodPost, r.guard(authz.ActionRead, r.handler.HandleListBindings), r.unsafe(constants.EndpointSourceControlBindings, r.handler.HandleCreateBinding))},
@@ -305,6 +308,7 @@ func (r *SourceControlRouter) workflowRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunRerun, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunRerun, authz.ActionExecute, only(http.MethodPost, r.handler.HandleRerunWorkflow))},
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunRerunFail, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunRerunFail, authz.ActionExecute, only(http.MethodPost, r.handler.HandleRerunFailedJobs))},
 		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoWorkflowRunCancel, Handler: r.unsafeAction(constants.EndpointSourceControlRepoWorkflowRunCancel, authz.ActionExecute, only(http.MethodPost, r.handler.HandleCancelWorkflowRun))},
+		{Method: http.MethodPost, Pattern: constants.EndpointSourceControlRepoBuildWorkflowProposal, Handler: r.unsafe(constants.EndpointSourceControlRepoBuildWorkflowProposal, only(http.MethodPost, r.handler.HandleProposeBuildWorkflow))},
 	}
 }
 

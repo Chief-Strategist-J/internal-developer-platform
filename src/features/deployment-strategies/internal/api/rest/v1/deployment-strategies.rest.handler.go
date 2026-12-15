@@ -146,3 +146,15 @@ func writeRolloutError(w http.ResponseWriter, r *http.Request, err error, fallba
 	}
 	middleware.WriteDomainError(w, r, err, status)
 }
+
+func (h *DeploymentStrategiesHandler) HandleListCatalog(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "deployment_strategies.api.list_catalog", func(ctx context.Context) error {
+		entries, err := h.svc.ListCatalog(ctx)
+		if err != nil {
+			writeRolloutError(w, r, err, http.StatusInternalServerError)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, entries)
+		return nil
+	})
+}

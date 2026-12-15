@@ -210,6 +210,27 @@ func (c *Client) GetRef(ctx context.Context, opts RequestOptions, owner, repo, b
 	return decodeJSON[RefResponse](rep.body)
 }
 
+func (c *Client) ListTree(ctx context.Context, opts RequestOptions, repo RepoRef, ref string) (TreeResponse, error) {
+	return c.getTree(ctx, opts, repo, ref, url.Values{"recursive": {"1"}})
+}
+
+func (c *Client) ListTreeShallow(ctx context.Context, opts RequestOptions, repo RepoRef, treeSHA string) (TreeResponse, error) {
+	return c.getTree(ctx, opts, repo, treeSHA, nil)
+}
+
+func (c *Client) getTree(ctx context.Context, opts RequestOptions, repo RepoRef, ref string, query url.Values) (TreeResponse, error) {
+	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/git/trees/" + url.PathEscape(ref)
+	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, query: query})
+	if err != nil {
+		return TreeResponse{}, err
+	}
+	tree, err := decodeJSON[TreeResponse](rep.body)
+	if err == nil && tree.SHA == "" {
+		return TreeResponse{}, &APIError{StatusCode: http.StatusBadGateway, Kind: ErrKindUnavailable}
+	}
+	return tree, err
+}
+
 func (c *Client) CreateRef(ctx context.Context, opts RequestOptions, owner, repo string, body CreateRefRequest) error {
 	raw, err := json.Marshal(body)
 	if err != nil {

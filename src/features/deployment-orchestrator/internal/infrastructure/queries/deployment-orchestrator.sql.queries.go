@@ -15,8 +15,14 @@ const (
 		INSERT INTO deployment_orchestrator.deployment_runs (
 			id, tenant_id, service_name, namespace, environment,
 			image_repository, image_digest, port, replicas, strategy,
-			status, endpoint_url, failure_reason, stages_json, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`
+			status, endpoint_url, failure_reason, stages_json, created_at, updated_at,
+			dockerfile_path, build_mode, repository_id, repository_owner, repository_name, ref, commit_sha,
+			context_dir, repository_url, commit_message, commit_author, build_duration_ms, triggered_by,
+			compose_file, compose_service, build_target, build_provider, ci_run_id, ci_run_url,
+			build_started_at, build_finished_at, build_request_json,
+			strategy_id, rolled_back_from_run_id, rollback_reason
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,
+			$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41)`
 
 	InsertDeploymentRunTransition = `
 		INSERT INTO deployment_orchestrator.deployment_run_transitions (
@@ -37,39 +43,128 @@ const (
 		    failure_reason = $5,
 		    stages_json = $6,
 		    version = version + 1,
-		    updated_at = $7
+		    updated_at = $7,
+		    image_repository = $8,
+		    image_digest = $9,
+		    build_provider = $10,
+		    ci_run_id = $11,
+		    ci_run_url = $12,
+		    build_started_at = $13,
+		    build_finished_at = $14,
+		    build_duration_ms = $15
 		WHERE tenant_id = $1 AND id = $2`
 
 	SelectDeploymentRunByID = `
 		SELECT id, tenant_id, service_name, namespace, environment,
 		       image_repository, image_digest, port, replicas, strategy,
-		       status, endpoint_url, failure_reason, stages_json, created_at, updated_at
+		       status, endpoint_url, failure_reason, stages_json, created_at, updated_at,
+		       dockerfile_path, build_mode, repository_id, repository_owner, repository_name, ref, commit_sha,
+		       context_dir, repository_url, commit_message, commit_author, build_duration_ms, triggered_by,
+		       compose_file, compose_service, build_target, build_provider, ci_run_id, ci_run_url,
+		       build_started_at, build_finished_at, build_request_json,
+		       strategy_id, rolled_back_from_run_id, rollback_reason
 		FROM deployment_orchestrator.deployment_runs
 		WHERE tenant_id = $1 AND id = $2`
 
 	ListDeploymentRunsByTenant = `
 		SELECT id, tenant_id, service_name, namespace, environment,
 		       image_repository, image_digest, port, replicas, strategy,
-		       status, endpoint_url, failure_reason, stages_json, created_at, updated_at
+		       status, endpoint_url, failure_reason, stages_json, created_at, updated_at,
+		       dockerfile_path, build_mode, repository_id, repository_owner, repository_name, ref, commit_sha,
+		       context_dir, repository_url, commit_message, commit_author, build_duration_ms, triggered_by,
+		       compose_file, compose_service, build_target, build_provider, ci_run_id, ci_run_url,
+		       build_started_at, build_finished_at, build_request_json,
+		       strategy_id, rolled_back_from_run_id, rollback_reason
 		FROM deployment_orchestrator.deployment_runs
 		WHERE tenant_id = $1
 		ORDER BY created_at DESC
 		LIMIT 50`
+
+	SelectPreviousReadyRun = `
+		SELECT prev.id, prev.tenant_id, prev.service_name, prev.namespace, prev.environment,
+		       prev.image_repository, prev.image_digest, prev.port, prev.replicas, prev.strategy,
+		       prev.status, prev.endpoint_url, prev.failure_reason, prev.stages_json, prev.created_at, prev.updated_at,
+		       prev.dockerfile_path, prev.build_mode, prev.repository_id, prev.repository_owner, prev.repository_name, prev.ref, prev.commit_sha,
+		       prev.context_dir, prev.repository_url, prev.commit_message, prev.commit_author, prev.build_duration_ms, prev.triggered_by,
+		       prev.compose_file, prev.compose_service, prev.build_target, prev.build_provider, prev.ci_run_id, prev.ci_run_url,
+		       prev.build_started_at, prev.build_finished_at, prev.build_request_json,
+		       prev.strategy_id, prev.rolled_back_from_run_id, prev.rollback_reason
+		FROM deployment_orchestrator.deployment_runs cur
+		JOIN deployment_orchestrator.deployment_runs prev
+		  ON prev.tenant_id = cur.tenant_id AND prev.service_name = cur.service_name AND prev.environment = cur.environment
+		WHERE cur.tenant_id = $1 AND cur.id = $2
+		  AND prev.status = 'READY' AND prev.image_digest <> '' AND prev.id <> cur.id
+		  AND (prev.created_at, prev.id) < (cur.created_at, cur.id)
+		ORDER BY prev.created_at DESC, prev.id DESC
+		LIMIT 1`
+
+	SelectRollbackRunFor = `
+		SELECT id, tenant_id, service_name, namespace, environment,
+		       image_repository, image_digest, port, replicas, strategy,
+		       status, endpoint_url, failure_reason, stages_json, created_at, updated_at,
+		       dockerfile_path, build_mode, repository_id, repository_owner, repository_name, ref, commit_sha,
+		       context_dir, repository_url, commit_message, commit_author, build_duration_ms, triggered_by,
+		       compose_file, compose_service, build_target, build_provider, ci_run_id, ci_run_url,
+		       build_started_at, build_finished_at, build_request_json,
+		       strategy_id, rolled_back_from_run_id, rollback_reason
+		FROM deployment_orchestrator.deployment_runs
+		WHERE tenant_id = $1 AND rolled_back_from_run_id = $2 AND status NOT IN ('FAILED', 'BLOCKED')
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1`
 
 	EnableReaperScan = `SELECT set_config('app.reaper_scan', 'on', true)`
 
 	ListRunsAwaitingOutcome = `
 		SELECT r.id, r.tenant_id, r.service_name, r.namespace, r.environment,
 		       r.image_repository, r.image_digest, r.port, r.replicas, r.strategy,
-		       r.status, r.endpoint_url, r.failure_reason, r.stages_json, r.created_at, r.updated_at
+		       r.status, r.endpoint_url, r.failure_reason, r.stages_json, r.created_at, r.updated_at,
+		       r.dockerfile_path, r.build_mode, r.repository_id, r.repository_owner, r.repository_name, r.ref, r.commit_sha,
+		       r.context_dir, r.repository_url, r.commit_message, r.commit_author, r.build_duration_ms, r.triggered_by,
+		       r.compose_file, r.compose_service, r.build_target, r.build_provider, r.ci_run_id, r.ci_run_url,
+		       r.build_started_at, r.build_finished_at, r.build_request_json,
+		       r.strategy_id, r.rolled_back_from_run_id, r.rollback_reason
 		FROM deployment_orchestrator.deployment_runs r
 		WHERE r.status NOT IN ('READY', 'BLOCKED', 'FAILED')
+		  AND NOT (r.status = 'PENDING' AND r.image_digest = '' AND r.build_mode IN ('server', 'ci'))
 		  AND r.updated_at < $1
 		  AND NOT EXISTS (
 		      SELECT 1 FROM deployment_orchestrator.process_outcome p
 		      WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id)
 		ORDER BY r.updated_at ASC
 		LIMIT $2`
+
+	ListRunsAwaitingBuild = `
+		SELECT r.id, r.tenant_id, r.service_name, r.namespace, r.environment,
+		       r.image_repository, r.image_digest, r.port, r.replicas, r.strategy,
+		       r.status, r.endpoint_url, r.failure_reason, r.stages_json, r.created_at, r.updated_at,
+		       r.dockerfile_path, r.build_mode, r.repository_id, r.repository_owner, r.repository_name, r.ref, r.commit_sha,
+		       r.context_dir, r.repository_url, r.commit_message, r.commit_author, r.build_duration_ms, r.triggered_by,
+		       r.compose_file, r.compose_service, r.build_target, r.build_provider, r.ci_run_id, r.ci_run_url,
+		       r.build_started_at, r.build_finished_at, r.build_request_json,
+		       r.strategy_id, r.rolled_back_from_run_id, r.rollback_reason
+		FROM deployment_orchestrator.deployment_runs r
+		WHERE r.status = 'PENDING' AND r.image_digest = '' AND r.build_mode IN ('server', 'ci')
+		  AND (r.build_claimed_at IS NULL OR r.build_claimed_at < $1)
+		ORDER BY r.created_at ASC
+		LIMIT $2`
+
+	ClaimRunBuild = `
+		UPDATE deployment_orchestrator.deployment_runs
+		SET build_claimed_at = $3
+		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND image_digest = ''
+		  AND (build_claimed_at IS NULL OR build_claimed_at < $4)`
+
+	ReleaseRunBuild = `
+		UPDATE deployment_orchestrator.deployment_runs
+		SET build_claimed_at = $3
+		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND image_digest = ''`
+
+	InsertOutboxEventOnce = `
+		INSERT INTO deployment_orchestrator.outbox (
+			id, tenant_id, aggregate_id, event_type, schema_version,
+			visibility, payload, occurred_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		ON CONFLICT (tenant_id, id) DO NOTHING`
 
 	FlowCheckDeploymentRunsWithoutTransitions = `
 		SELECT r.id
