@@ -18,7 +18,7 @@ export interface DataSource {
 
 const HIDDEN = /^tenant_?(id|ref)$/i;
 
-function Source({ source, token }: { source: DataSource; token: string }) {
+function Source({ source, token, onSignIn }: { source: DataSource; token: string; onSignIn?: () => void }) {
   const [state, setState] = useState<{ loading: boolean; error?: string; data?: unknown }>({ loading: true });
 
   const load = useCallback(async () => {
@@ -55,7 +55,7 @@ function Source({ source, token }: { source: DataSource; token: string }) {
           }
         />
         <Box w="100%">
-          <AddRecord path={source.path} token={token} onAdded={() => void load()} />
+          <AddRecord path={source.path} token={token} onSignIn={onSignIn} onAdded={() => void load()} />
         </Box>
         {state.loading && <Loader size="xs" />}
         {state.error && <Alert color="red" p={8}>{state.error}</Alert>}
@@ -102,5 +102,5 @@ export function LiveData({ sources, token, onSignIn }: { sources: readonly DataS
   if (!token) {
     return <SignInRequired title="Sign in to see real data" onSignIn={onSignIn ?? (() => undefined)} />;
   }
-  return <Stack gap={16}>{sources.map((s) => <Source key={s.path + s.label} source={s} token={token} />)}</Stack>;
+  return <Stack gap={16}>{sources.map((s) => <Source key={s.path + s.label} source={s} token={token} onSignIn={onSignIn} />)}</Stack>;
 }

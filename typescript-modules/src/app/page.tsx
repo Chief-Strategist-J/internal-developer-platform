@@ -39,6 +39,17 @@ const CLUSTER = "cluster-overview";
 const NO_SOURCES: readonly DataSource[] = [];
 const SESSION = "idp-session";
 const RENEW_EARLY_MS = 60_000;
+
+function jwtExpiryMs(issued: string, fallback: number): number {
+  try {
+    const part = issued.split(".")[1];
+    if (!part) return fallback;
+    const payload = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/"))) as { exp?: number };
+    return typeof payload.exp === "number" ? Math.min(fallback, payload.exp * 1000) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
 const NAV = [
   { id: CLUSTER, name: "Cluster overview", category: "Delivery", planned: false },
@@ -93,6 +104,7 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
       notice={notice}
       tab={tab}
       onTab={setTab}
+      onSignIn={onSignIn}
     />
   );
 }
@@ -157,20 +169,36 @@ export default function DeveloperPortalPage() {
     const res = await new AutomatedRollbackHttpAdapter(backendUrl).getTarget(token, runId);
     return res.success ? res.data : null;
   }, [backendUrl, token]);
-  const signIn = async () => {
-    const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
-    const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
-    const issued = body?.data?.accessToken ?? body?.data?.token;
-    if (!issued) { signOut(); go("role-based-access-control"); return; }
-    const until = Date.now() + (body?.data?.expiresIn ?? 3600) * 1000;
-    window.localStorage.setItem(SESSION, JSON.stringify({ token: issued, until }));
-    keep(issued, until);
-  };
-  const keep = (issued: string, until: number) => {
-    apps.rbacState.token = issued;
-    setExpires(until);
-    setTick((t) => t + 1);
-  };
+  const signInRef = useRef<Promise<void> | null>(null);
+  const signIn = useCallback(async () => {
+    if (signInRef.current) return signInRef.current;
+    const task = (async () => {
+      const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
+      const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
+      const issued = body?.data?.accessToken ?? body?.data?.token;
+      if (!issued) {
+        window.localStorage.removeItem(SESSION);
+        apps.rbacState.token = null;
+        setExpires(0);
+        setTick((t) => t + 1);
+        window.location.hash = "role-based-access-control";
+        setSelected("role-based-access-control");
+        menu.close();
+        return;
+      }
+      const until = jwtExpiryMs(issued, Date.now() + (body?.data?.expiresIn ?? 3600) * 1000);
+      window.localStorage.setItem(SESSION, JSON.stringify({ token: issued, until }));
+      apps.rbacState.token = issued;
+      setExpires(until);
+      setTick((t) => t + 1);
+    })();
+    signInRef.current = task;
+    try {
+      await task;
+    } finally {
+      signInRef.current = null;
+    }
+  }, [apps, menu]);
   const signOut = () => {
     window.localStorage.removeItem(SESSION);
     apps.rbacState.token = null;
@@ -180,15 +208,37 @@ export default function DeveloperPortalPage() {
   useEffect(() => {
     const saved = window.localStorage.getItem(SESSION);
     if (!saved) return;
-    const { token: issued, until } = JSON.parse(saved) as { token: string; until: number };
-    if (until - RENEW_EARLY_MS > Date.now()) keep(issued, until);
-    else void signIn();
-  }, [apps]);
+    try {
+      const { token: issued, until } = JSON.parse(saved) as { token: string; until: number };
+      const effectiveUntil = jwtExpiryMs(issued, until);
+      if (effectiveUntil - RENEW_EARLY_MS > Date.now()) {
+        apps.rbacState.token = issued;
+        setExpires(effectiveUntil);
+        setTick((t) => t + 1);
+      } else {
+        void signIn();
+      }
+    } catch {
+      window.localStorage.removeItem(SESSION);
+    }
+  }, [apps, signIn]);
   useEffect(() => {
     if (!expires) return;
-    const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
-    return () => clearTimeout(timer);
-  }, [expires]);
+    const delay = Math.max(expires - Date.now() - RENEW_EARLY_MS, 0);
+    const timer = setTimeout(() => void signIn(), delay);
+    const checkOnReturn = () => {
+      if (document.visibilityState === "visible" && expires - RENEW_EARLY_MS <= Date.now()) {
+        void signIn();
+      }
+    };
+    document.addEventListener("visibilitychange", checkOnReturn);
+    window.addEventListener("focus", checkOnReturn);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+      window.removeEventListener("focus", checkOnReturn);
+    };
+  }, [expires, signIn]);
   const secretRefsPort = useMemo<SecretRefsPort>(() => {
     const secrets = new SecretsManagementHttpAdapter(backendUrl);
     return {
