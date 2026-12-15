@@ -13,7 +13,7 @@ const ENVIRONMENTS = "/v1/environments";
 const FROM_LIST: Readonly<Record<string, readonly [string, readonly string[]]>> = {
   serviceid: [SERVICES, ["id"]], workloadid: [SERVICES, ["id"]],
   servicename: [SERVICES, ["name"]], appname: [SERVICES, ["name"]], appref: [SERVICES, ["name"]], workloadname: [SERVICES, ["name"]],
-  typeref: ["/v1/env-types", ["name", "id"]], classref: ["/v1/env-classes", ["name", "id"]],
+  typeref: ["/v1/env-types", ["id", "name"]], classref: ["/v1/env-classes", ["id", "name"]],
   sourceenv: [ENVIRONMENTS, ["env_uid", "uid", "id"]], targetenv: [ENVIRONMENTS, ["env_uid", "uid", "id"]],
   environment: [ENVIRONMENTS, ["type_ref"]], targetenvironment: [ENVIRONMENTS, ["type_ref"]],
   planid: ["/api/v1/dr/plans", ["planId", "id"]]
@@ -34,7 +34,8 @@ const collection = (path: string) => path.split("/{")[0]!;
 
 export function listPaths(path: string, fields: readonly Field[]): string[] {
   const wanted = fields.flatMap((f) => [FROM_LIST[plain(f.name)]?.[0], f.inPath ? collection(path) : undefined]);
-  return [...new Set([path, ...wanted])].filter((p): p is string => typeof p === "string" && READABLE.has(p));
+  const extra = path === ENVIRONMENTS || fields.some((f) => plain(f.name) === "typeref") ? ["/v1/env-classes"] : [];
+  return [...new Set([path, ...wanted, ...extra])].filter((p): p is string => typeof p === "string" && READABLE.has(p));
 }
 
 function column(rows: Rows, names: readonly string[]): unknown[] {

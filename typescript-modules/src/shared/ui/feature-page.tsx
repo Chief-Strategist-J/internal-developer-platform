@@ -22,6 +22,7 @@ export interface FeaturePageProps {
   onTab: (tab: string) => void;
   notice?: { ok: boolean; text: string } | null;
   token?: string;
+  onSignIn?: () => void;
 }
 
 export function FeaturePage(p: FeaturePageProps) {
@@ -71,7 +72,7 @@ export function FeaturePage(p: FeaturePageProps) {
         <Tabs.Panel value="settings">{p.settings}</Tabs.Panel>
         {p.history && <Tabs.Panel value="history">{p.history}</Tabs.Panel>}
         <Tabs.Panel value="flow">
-          <HowTo key={p.featureId} tasks={tasks} token={p.token} views={flowViews} />
+          <HowTo key={p.featureId} tasks={tasks} token={p.token} onSignIn={p.onSignIn} views={flowViews} />
         </Tabs.Panel>
         {p.extraTabs?.map((t) => <Tabs.Panel key={t.id} value={t.id}>{t.content}</Tabs.Panel>)}
       </Stack>

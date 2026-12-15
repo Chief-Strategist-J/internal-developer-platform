@@ -3,12 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   CrossEnvFlowModel,
+  EnvironmentClassModel,
   EnvironmentManagementHttpAdapter,
   EnvironmentMode,
   EnvironmentModel,
@@ -38,18 +39,20 @@ const ENV_COLORS: Record<EnvironmentState, string> = {
 export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new EnvironmentManagementHttpAdapter(baseUrl), [baseUrl]);
   const [envs, setEnvs] = useState<readonly EnvironmentModel[]>([]);
+  const [envClasses, setEnvClasses] = useState<readonly EnvironmentClassModel[]>([]);
   const [envTypes, setEnvTypes] = useState<readonly EnvironmentTypeModel[]>([]);
   const [flows, setFlows] = useState<readonly CrossEnvFlowModel[]>([]);
   const [projects, setProjects] = useState<readonly TenantProjectModel[]>([]);
   const [planResult, setPlanResult] = useState<EnvironmentPlanModel | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [regionError, setRegionError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
   const [tenantRef, setTenantRef] = useState(() => extractTenantFromToken(token));
   const [appRef, setAppRef] = useState("");
   const [typeRef, setTypeRef] = useState("");
   const [mode, setMode] = useState<EnvironmentMode>("create");
-  const [regionsInput, setRegionsInput] = useState("us-central1");
+  const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
 
   const [flowSource, setFlowSource] = useState("");
   const [flowTarget, setFlowTarget] = useState("");
@@ -67,48 +70,65 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   const load = useCallback(async () => {
     if (!token) {
       setEnvs([]);
+      setEnvClasses([]);
       setEnvTypes([]);
       setFlows([]);
       setProjects([]);
       return;
     }
-    const [eRes, tRes, fRes, pRes] = await Promise.all([
+    const [eRes, cRes, tRes, fRes, pRes] = await Promise.all([
       api.listEnvironments(token),
+      api.listEnvClasses(token),
       api.listEnvTypes(token),
       api.listFlows(token),
       api.listProjects(token)
     ]);
     if (eRes.success) setEnvs(eRes.data);
+    if (cRes.success) setEnvClasses(cRes.data);
     if (tRes.success) {
       setEnvTypes(tRes.data);
       const firstType = tRes.data[0];
-      if (firstType && !typeRef) setTypeRef(firstType.id);
+      if (firstType && !typeRef) {
+        setTypeRef(firstType.id);
+        const cls = cRes.success ? cRes.data.find((c) => c.id === firstType.class_ref) : undefined;
+        if (cls?.allowed_regions.length && selectedRegions.length === 0) {
+          setSelectedRegions([cls.allowed_regions[0]!]);
+        }
+      }
     }
     if (fRes.success) setFlows(fRes.data);
     if (pRes.success) setProjects(pRes.data);
-    const failed = [eRes, tRes, fRes, pRes].find((r) => !r.success);
+    const failed = [eRes, cRes, tRes, fRes, pRes].find((r) => !r.success);
     if (failed && !failed.success) {
       setNotice({ ok: false, text: failed.error.message });
     }
-  }, [api, token, typeRef]);
+  }, [api, token, typeRef, selectedRegions.length]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const activeEnvType = envTypes.find((t) => t.id === typeRef);
+  const activeEnvClass = activeEnvType ? envClasses.find((c) => c.id === activeEnvType.class_ref) : undefined;
+  const allowedRegions = activeEnvClass
+    ? [...activeEnvClass.allowed_regions]
+    : [...new Set(envClasses.flatMap((c) => c.allowed_regions))];
 
   const buildEnvInput = () => ({
     tenant_ref: tenantRef.trim(),
     app_ref: appRef.trim(),
     type_ref: typeRef.trim(),
     mode,
-    regions: regionsInput.split(",").map((r) => r.trim()).filter(Boolean)
+    regions: selectedRegions
   });
 
   const handlePlan = async () => {
+    setRegionError(undefined);
     setBusy(true);
     const res = await api.planEnvironment(token, buildEnvInput());
     setBusy(false);
     if (!res.success) {
+      if (/region/i.test(res.error.message)) setRegionError(res.error.message);
       setNotice({ ok: false, text: res.error.message });
       return;
     }
@@ -118,10 +138,12 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
 
   const handleCreateEnv = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRegionError(undefined);
     setBusy(true);
     const res = await api.createEnvironment(token, buildEnvInput());
     setBusy(false);
     if (!res.success) {
+      if (/region/i.test(res.error.message)) setRegionError(res.error.message);
       setNotice({ ok: false, text: res.error.message });
       return;
     }
@@ -215,14 +237,33 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                   <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
                   <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
-                  <AppTextInput
-                    clearable
+                  <AppSelect
+                    searchable
+                    clearable={false}
                     label="Environment type"
-                    description="Environment class template defining guardrails and quotas"
-                    placeholder={envTypes[0]?.id}
+                    description={
+                      activeEnvClass
+                        ? `Class: ${activeEnvClass.name} (${activeEnvClass.id})`
+                        : "Environment class template defining guardrails and quotas"
+                    }
+                    data={envTypes.map((t) => ({
+                      value: t.id,
+                      label: t.name && t.name !== t.id ? `${t.name} (${t.id})` : t.id
+                    }))}
+                    emptyMessage="No environment types registered yet"
                     required
-                    value={typeRef}
-                    onChange={(e) => setTypeRef(e.currentTarget.value)}
+                    value={typeRef || null}
+                    onChange={(v) => {
+                      const nextId = v ?? "";
+                      setTypeRef(nextId);
+                      setRegionError(undefined);
+                      const nextType = envTypes.find((t) => t.id === nextId);
+                      const nextClass = nextType ? envClasses.find((c) => c.id === nextType.class_ref) : undefined;
+                      if (nextClass?.allowed_regions.length) {
+                        const filtered = selectedRegions.filter((r) => nextClass.allowed_regions.includes(r));
+                        setSelectedRegions(filtered.length > 0 ? filtered : [nextClass.allowed_regions[0]!]);
+                      }
+                    }}
                   />
                   <AppSelect
                     searchable
@@ -236,7 +277,24 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     ]}
                   />
                 </SimpleGrid>
-                <AppTextInput clearable label="Regions (comma-separated)" description="Cloud regions where environment workloads are allowed" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
+                <AppTagsInput
+                  clearable
+                  label="Allowed regions"
+                  description={
+                    allowedRegions.length > 0
+                      ? `Permitted by ${activeEnvClass?.name ?? "class"}: ${allowedRegions.join(", ")}`
+                      : "Select cloud regions permitted by the selected environment class"
+                  }
+                  placeholder={allowedRegions.length > 0 ? "Select permitted cloud regions" : "Type region and press Enter"}
+                  data={allowedRegions}
+                  error={regionError}
+                  required
+                  value={selectedRegions}
+                  onChange={(next) => {
+                    setSelectedRegions(next);
+                    setRegionError(undefined);
+                  }}
+                />
                 <Group wrap="wrap" gap={8} justify="flex-end">
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create environment</AppButton>

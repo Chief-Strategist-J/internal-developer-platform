@@ -26,7 +26,7 @@ export function guideFor(feature: string): Task[] {
   return all.length > 0 ? all : [LOOK];
 }
 
-function Flow({ task, token, views }: { task: Task; token: string | undefined; views: Views }) {
+function Flow({ task, token, onSignIn, views }: { task: Task; token: string | undefined; onSignIn?: () => void; views: Views }) {
   const [at, setAt] = useState(0);
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
   const targets = task.steps.map((s) => s[1] ?? "");
@@ -55,7 +55,7 @@ function Flow({ task, token, views }: { task: Task; token: string | undefined; v
           <SectionHeader title={titleOf(targets[at]!)} subtitle={`Step ${at + 1} of ${targets.length}`} />
           {targets.map((target, i) => isForm(target) && token ? (
             <Box key={i} display={i === at ? "block" : "none"}>
-              <AddRecord path={target} token={token} open onAdded={() => setDone((d) => new Set(d).add(i))} />
+              <AddRecord path={target} token={token} open onSignIn={onSignIn} onAdded={() => setDone((d) => new Set(d).add(i))} />
             </Box>
           ) : null)}
           {views.find((v) => v.id === targets[at])?.content}
@@ -69,7 +69,7 @@ function Flow({ task, token, views }: { task: Task; token: string | undefined; v
   );
 }
 
-export function HowTo({ tasks, token, views }: { tasks: Task[]; token: string | undefined; views: Views }) {
+export function HowTo({ tasks, token, onSignIn, views }: { tasks: Task[]; token: string | undefined; onSignIn?: () => void; views: Views }) {
   const [goal, setGoal] = useState("");
   const task = tasks.find((t) => t.goal === goal) ?? tasks[0]!;
   return (
@@ -101,7 +101,7 @@ export function HowTo({ tasks, token, views }: { tasks: Task[]; token: string | 
         </Paper>
       )}
       <SectionHeader title={task.goal} subtitle={`${task.steps.length} step${task.steps.length === 1 ? "" : "s"}`} />
-      <Flow key={task.goal} task={task} token={token} views={views} />
+      <Flow key={task.goal} task={task} token={token} onSignIn={onSignIn} views={views} />
     </Stack>
   );
 }
