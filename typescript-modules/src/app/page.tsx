@@ -170,6 +170,8 @@ export default function DeveloperPortalPage() {
     return res.success ? res.data : null;
   }, [backendUrl, token]);
   const signInRef = useRef<Promise<void> | null>(null);
+  const closeMenuRef = useRef(menu.close);
+  closeMenuRef.current = menu.close;
   const signIn = useCallback(async () => {
     if (signInRef.current) return signInRef.current;
     const task = (async () => {
@@ -183,7 +185,7 @@ export default function DeveloperPortalPage() {
         setTick((t) => t + 1);
         window.location.hash = "role-based-access-control";
         setSelected("role-based-access-control");
-        menu.close();
+        closeMenuRef.current();
         return;
       }
       const until = jwtExpiryMs(issued, Date.now() + (body?.data?.expiresIn ?? 3600) * 1000);
@@ -198,7 +200,8 @@ export default function DeveloperPortalPage() {
     } finally {
       signInRef.current = null;
     }
-  }, [apps, menu]);
+  }, [apps]);
+  const handleSignIn = useCallback(() => { void signIn(); }, [signIn]);
   const signOut = () => {
     window.localStorage.removeItem(SESSION);
     apps.rbacState.token = null;
@@ -261,7 +264,7 @@ export default function DeveloperPortalPage() {
       }
     };
   }, [backendUrl]);
-  const consoleProps = { token, baseUrl: backendUrl, onSignIn: () => void signIn() };
+  const consoleProps = { token, baseUrl: backendUrl, onSignIn: handleSignIn };
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
@@ -349,8 +352,8 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <Box w="100%">
             {selected === MASTER ? <MasterDataPage /> : def
-              ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
-              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} deployRuns={runOptions} />}
+              ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
+              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
           </Box>
         </RefDataProvider>
       </AppShell.Main>

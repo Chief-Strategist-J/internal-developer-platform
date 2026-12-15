@@ -14,7 +14,7 @@ replica_impact:
   wal: negligible
   replay_lag: none expected
 backfill: none
-notes: Tenant-defined reasons; tenant-scoped under FORCE RLS (DC-75: global table stays read-only).
+notes: "Tenant-defined reasons; tenant-scoped under FORCE RLS (DC-75: global table stays read-only)."
 compatibility: n_minus_1
 author: platform-core
 reviewers:

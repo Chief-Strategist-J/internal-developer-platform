@@ -6,7 +6,8 @@ WHERE NOT EXISTS (
     WHERE table_schema = 'deployment_orchestrator'
       AND table_name = 'deployment_runs'
       AND column_name = col
-);
+)
+UNION ALL
 SELECT c AS missing_object
 FROM unnest(ARRAY['do_runs_build_mode_ck', 'do_runs_digest_sha256_ck', 'do_runs_build_provider_ck']) AS c
 WHERE NOT EXISTS (
