@@ -37,18 +37,16 @@ function Flow({ task, token, views }: { task: Task; token: string | undefined; v
 
   return (
     <Flex direction={{ base: "column", md: "row-reverse" }} gap="md" align="stretch">
-      <Paper withBorder p="lg" w={{ base: "100%", md: "50%" }} style={{ flexShrink: 0 }}>
-        {/* The list stays in view while a long form scrolls. */}
+      <Paper withBorder p="md" w={{ base: "100%", md: 340, lg: 380 }} style={{ flexShrink: 0 }}>
         <Stepper active={at} onStepClick={setAt} orientation="vertical" pos={{ base: "static", md: "sticky" }} top={72}>
           {targets.map((target, i) => <Stepper.Step key={i} label={titleOf(target)} description={task.steps[i]?.[0] !== `${titleOf(target)}.` ? task.steps[i]?.[0] : undefined} allowStepSelect={reachable(i)} {...(finished(i) ? { icon: <IconCheck size={16} /> } : {})} />)}
         </Stepper>
       </Paper>
 
-      <Paper withBorder p="lg" flex={1} miw={0} w={{ base: "100%", md: "auto" }} style={{ display: "flex", flexDirection: "column" }}>
+      <Paper withBorder p="md" flex={1} miw={0} w={{ base: "100%", md: "auto" }} style={{ display: "flex", flexDirection: "column" }}>
         <Text size="xs" c="dimmed">Step {at + 1} of {targets.length}</Text>
         <Title order={4}>{titleOf(targets[at]!)}</Title>
         <Box h="var(--mantine-spacing-md)" />
-        {/* Forms stay mounted, so going back keeps what was typed. */}
         {targets.map((target, i) => isForm(target) && token ? (
           <Box key={i} display={i === at ? "block" : "none"}>
             <AddRecord path={target} token={token} open onAdded={() => setDone((d) => new Set(d).add(i))} />
@@ -56,9 +54,9 @@ function Flow({ task, token, views }: { task: Task; token: string | undefined; v
         ) : null)}
         {views.find((v) => v.id === targets[at])?.content}
         <Box h="var(--mantine-spacing-md)" />
-        <Group justify="space-between" mt="auto" pt="md" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
-          <Button variant="default" disabled={at === 0} onClick={() => setAt(at - 1)}>← Back</Button>
-          {at < last && <Button disabled={!reachable(at + 1)} onClick={() => setAt(at + 1)}>Next →</Button>}
+        <Group justify="space-between" mt="auto" pt="md" style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <Button size="xs" variant="default" disabled={at === 0} onClick={() => setAt(at - 1)}>← Back</Button>
+          {at < last && <Button size="xs" disabled={!reachable(at + 1)} onClick={() => setAt(at + 1)}>Next →</Button>}
         </Group>
       </Paper>
     </Flex>

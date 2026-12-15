@@ -95,9 +95,9 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
         headline={headline}
         items={items}
         header={
-          <Group justify="space-between" align="flex-end">
-            <Select size="xs" w={420} label="Showing rollback" allowDeselect={false} value={r.publicId} onChange={setPicked} data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))} />
-            <Button color="red" variant="light" onClick={() => goTo("trigger")}>New rollback</Button>
+          <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
+            <Select size="xs" w={{ base: "100%", sm: 360 }} label="Showing rollback" allowDeselect={false} value={r.publicId} onChange={setPicked} data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))} />
+            <Button size="xs" color="red" variant="light" onClick={() => goTo("trigger")}>New rollback</Button>
           </Group>
         }
       />
@@ -112,9 +112,9 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
             <Textarea label={dialog === "reset" ? "Root cause" : "Why was it not needed?"} autosize minRows={3} value={text} onChange={(e) => setText(e.currentTarget.value)} />
           )}
           {dialog === "reset" && <Text size="xs" c="dimmed">Recorded as approved by {subjectOf(token)}. New deploys will be allowed again.</Text>}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setDialog(null)}>Cancel</Button>
-            <Button disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</Button>
+          <Group justify="flex-end" wrap="wrap" gap="xs">
+            <Button size="xs" variant="default" onClick={() => setDialog(null)}>Cancel</Button>
+            <Button size="xs" disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</Button>
           </Group>
         </Stack>
       </Modal>

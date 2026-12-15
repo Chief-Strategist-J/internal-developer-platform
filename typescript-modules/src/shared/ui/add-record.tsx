@@ -114,7 +114,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
 
   return (
     <>
-      {!open && <Button size="compact-xs" variant={opened ? "default" : "filled"} h="auto" py={4} aria-expanded={opened} onClick={() => setOpened(!opened)}>{opened ? "Close" : "Add"}</Button>}
+      {!open && <Button size="xs" variant={opened ? "default" : "filled"} aria-expanded={opened} onClick={() => setOpened(!opened)}>{opened ? "Close" : "Add"}</Button>}
       {(open || opened) && <Box mt="xs" w="100%">
         {!token && <Alert>Please sign in first, using the button at the top right.</Alert>}
         {token && (
@@ -124,7 +124,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
               {visible.map((f) => {
                 const common = { label: label(f.name), required: f.required };
                 if (f.type === "enum") return <Select key={f.name} {...common} data={(f.options ?? []).map((value) => ({ value, label: word(value) }))} value={(values[f.name] as string) ?? null} onChange={(v) => set(f.name, v ?? "")} comboboxProps={{ zIndex: 500 }} />;
-                if (f.type === "boolean") return <Checkbox key={f.name} label={common.label} checked={Boolean(values[f.name])} onChange={(e) => set(f.name, e.currentTarget.checked)} />;
+                if (f.type === "boolean") return <Checkbox key={f.name} pt={{ base: 0, sm: 22 }} label={common.label} checked={Boolean(values[f.name])} onChange={(e) => set(f.name, e.currentTarget.checked)} />;
                 if (f.type === "integer" || f.type === "number") return <NumberInput key={f.name} {...common} allowDecimal={f.type === "number"} value={(values[f.name] as number) ?? ""} onChange={(v) => set(f.name, v === "" ? "" : Number(v))} />;
                 if (f.type === "strings") return <TagsInput key={f.name} {...common} data={optionsFor(f)} placeholder="Search and pick" value={(values[f.name] as string[]) ?? []} onChange={(v) => set(f.name, v)} comboboxProps={{ zIndex: 500 }} />;
                 if (f.type === "json") return <JsonInput key={f.name} {...common} description="Advanced. Paste what your technical team gave you." autosize minRows={2} formatOnBlur validationError="This does not look complete" value={(values[f.name] as string) ?? ""} onChange={(v) => set(f.name, v)} />;

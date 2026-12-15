@@ -65,6 +65,23 @@ func (h *KubernetesWorkloadHandler) ProvisionWorkload(w http.ResponseWriter, r *
 	})
 }
 
+func (h *KubernetesWorkloadHandler) ListWorkloads(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.list", func(ctx context.Context) error {
+		meta := middleware.ExtractIngressMetadata(r)
+		if meta.TenantID == "" {
+			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "tenantId is required")
+			return nil
+		}
+		items, err := h.service.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: meta.TenantID, Limit: 100})
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, items)
+		return nil
+	})
+}
+
 func (h *KubernetesWorkloadHandler) GetWorkload(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.get", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)

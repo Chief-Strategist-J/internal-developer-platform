@@ -228,6 +228,8 @@ const (
 	SET dead_lettered_at = NULL, processed_at = NULL, attempts = 0, last_error = '', updated_at = NOW(), version = version + 1
 	WHERE tenant_id = $1 AND id = $2::uuid AND dead_lettered_at IS NOT NULL AND deleted_at IS NULL`
 
+	FlowConnectionTenants = `SELECT DISTINCT tenant_id FROM source_control_integration.connections WHERE deleted_at IS NULL ORDER BY tenant_id`
+
 	FlowPendingConfirmOperations = `SELECT id, tenant_id, op_key, integration_id, ordinal, params_digest, state, branch, commit_sha, result_url, direct, created_at, updated_at
 	FROM source_control_integration.operation_ledger
 	WHERE state = 'pending_confirmation' AND deleted_at IS NULL

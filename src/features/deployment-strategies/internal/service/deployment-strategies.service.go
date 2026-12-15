@@ -48,8 +48,8 @@ func (s *DeploymentStrategiesService) SetCanaryPolicy(policy contracts.CanaryPol
 	s.workflow.SetPolicy(policy)
 }
 
-func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan contracts.RolloutPlan) error {
-	if err := contracts.ValidateRolloutPlan(plan); err != nil {
+func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *contracts.RolloutPlan) error {
+	if err := contracts.ValidateRolloutPlan(*plan); err != nil {
 		return errors.NewValidationError(err.Error())
 	}
 	if plan.ID == "" {
@@ -61,11 +61,15 @@ func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan contr
 	if plan.Version == 0 {
 		plan.Version = 1
 	}
-	return s.repo.CreatePlan(ctx, plan)
+	return s.repo.CreatePlan(ctx, *plan)
 }
 
 func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, planID string) (*contracts.RolloutPlan, error) {
 	return s.repo.GetPlan(ctx, tenantID, planID)
+}
+
+func (s *DeploymentStrategiesService) ListPlans(ctx context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
+	return s.repo.ListPlans(ctx, tenantID)
 }
 
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {

@@ -273,3 +273,13 @@ const (
 	RelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
 )
+
+const (
+	LoadEdgeSettingsSQL = `SELECT dns_project_id, dns_zone, iap_backend_service
+FROM environment_management.edge_settings WHERE tenant_ref = $1`
+
+	SaveEdgeSettingsSQL = `INSERT INTO environment_management.edge_settings (tenant_ref, dns_project_id, dns_zone, iap_backend_service, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_ref) DO UPDATE SET dns_project_id = EXCLUDED.dns_project_id, dns_zone = EXCLUDED.dns_zone,
+iap_backend_service = EXCLUDED.iap_backend_service, updated_by = EXCLUDED.updated_by, updated_at = now()`
+)

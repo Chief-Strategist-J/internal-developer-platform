@@ -1,8 +1,9 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput, Title } from "@mantine/core";
 import {
   AdmissionVerdict,
   AuditScanReport,
@@ -190,101 +191,109 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
     <Stack>
       {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
 
-      <Fieldset legend="New policy">
-        <form onSubmit={(e) => void handleCreate(e)}>
-          <Stack gap="sm">
-            <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="External ID" placeholder="SEC-01" required value={externalId} onChange={(e) => setExternalId(e.currentTarget.value)} />
-              <TextInput label="Name" placeholder="Disallow privileged pods" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-              <TextInput label="Detection pair" placeholder="DET-01" required value={detectionPair} onChange={(e) => setDetectionPair(e.currentTarget.value)} />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 1, sm: 4 }}>
-              <Select label="Source" data={["API", "GIT", "SYSTEM"]} value={source} onChange={(v) => setSource((v as PolicySource) ?? "API")} />
-              <Select label="Enforcement" data={["CEL", "PSA", "PC", "BA", "ORG", "CI", "ACD"]} value={enforcementPoint} onChange={(v) => setEnforcementPoint((v as EnforcementPoint) ?? "CEL")} />
-              <Select label="Severity" data={["CRITICAL", "HIGH", "MEDIUM", "ADVISORY"]} value={severity} onChange={(v) => setSeverity((v as PolicySeverity) ?? "HIGH")} />
-              <Select label="Initial state" data={["DRAFT", "CI_ONLY", "AUDIT", "WARN", "DENY"]} value={lifecycleState} onChange={(v) => setLifecycleState((v as PolicyLifecycleState) ?? "DRAFT")} />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 1, sm: 2 }}>
-              <TextInput label="Rule expression" required value={ruleExpression} onChange={(e) => setRuleExpression(e.currentTarget.value)} />
-              <TextInput label="Description" value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
-            </SimpleGrid>
-            <Group justify="space-between">
-              <Switch label="Allow policy exceptions" checked={exceptable} onChange={(e) => setExceptable(e.currentTarget.checked)} />
-              <Button type="submit" loading={busy}>Create policy</Button>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>New policy</Title>
+          <form onSubmit={(e) => void handleCreate(e)}>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <TextInput label="External ID" placeholder="SEC-01" required value={externalId} onChange={(e) => setExternalId(e.currentTarget.value)} />
+                <TextInput label="Name" placeholder="Disallow privileged pods" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+                <TextInput label="Detection pair" placeholder="DET-01" required value={detectionPair} onChange={(e) => setDetectionPair(e.currentTarget.value)} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+                <Select label="Source" data={["API", "GIT", "SYSTEM"]} value={source} onChange={(v) => setSource((v as PolicySource) ?? "API")} />
+                <Select label="Enforcement" data={["CEL", "PSA", "PC", "BA", "ORG", "CI", "ACD"]} value={enforcementPoint} onChange={(v) => setEnforcementPoint((v as EnforcementPoint) ?? "CEL")} />
+                <Select label="Severity" data={["CRITICAL", "HIGH", "MEDIUM", "ADVISORY"]} value={severity} onChange={(v) => setSeverity((v as PolicySeverity) ?? "HIGH")} />
+                <Select label="Initial state" data={["DRAFT", "CI_ONLY", "AUDIT", "WARN", "DENY"]} value={lifecycleState} onChange={(v) => setLifecycleState((v as PolicyLifecycleState) ?? "DRAFT")} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                <TextInput label="Rule expression" required value={ruleExpression} onChange={(e) => setRuleExpression(e.currentTarget.value)} />
+                <TextInput label="Description" value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Group justify="space-between" wrap="wrap" gap="sm">
+                <Switch label="Allow policy exceptions" checked={exceptable} onChange={(e) => setExceptable(e.currentTarget.checked)} />
+                <Button type="submit" loading={busy}>Create policy</Button>
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Paper>
+
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>Active policies ({policies.length})</Title>
+            <Group gap="xs" wrap="wrap">
+              <Button variant="default" size="xs" loading={busy} onClick={() => void handleAuditScan()}>Run audit scan</Button>
+              <Button variant="default" size="xs" loading={busy} onClick={() => void runAction(() => api.reconcileExceptions(token), "Expired exceptions reconciled.")}>Reconcile exceptions</Button>
+              <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
             </Group>
-          </Stack>
-        </form>
-      </Fieldset>
+          </Group>
 
-      <Group justify="space-between">
-        <Text fw={700}>Active policies ({policies.length})</Text>
-        <Group gap="xs">
-          <Button variant="default" size="xs" loading={busy} onClick={() => void handleAuditScan()}>Run audit scan</Button>
-          <Button variant="default" size="xs" loading={busy} onClick={() => void runAction(() => api.reconcileExceptions(token), "Expired exceptions reconciled.")}>Reconcile exceptions</Button>
-          <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
-        </Group>
-      </Group>
-
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Policy</Table.Th>
-              <Table.Th>External ID</Table.Th>
-              <Table.Th>Point</Table.Th>
-              <Table.Th>Severity</Table.Th>
-              <Table.Th>Lifecycle</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {policies.map((p) => {
-              const next = NEXT_EVENT[p.LifecycleState];
-              return (
-                <Table.Tr key={p.ID}>
-                  <Table.Td>{p.Name}</Table.Td>
-                  <Table.Td>{p.ExternalID}</Table.Td>
-                  <Table.Td>{p.EnforcementPoint}</Table.Td>
-                  <Table.Td><Badge variant="light" color={p.Severity === "CRITICAL" ? "red" : p.Severity === "HIGH" ? "orange" : "olive"}>{p.Severity}</Badge></Table.Td>
-                  <Table.Td><Badge variant="dot" color={LIFECYCLE_COLOR[p.LifecycleState]}>{p.LifecycleState}</Badge></Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" justify="end">
-                      {next && (
-                        <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, next.event, 0), `${p.Name} transitioned.`)}>
-                          {next.label}
-                        </Button>
-                      )}
-                      {p.LifecycleState !== "ROLLED_BACK" && p.LifecycleState !== "RETIRED" && (
-                        <Button size="compact-xs" variant="light" color="orange" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, "ROLLBACK", 0), `${p.Name} rolled back.`)}>
-                          Rollback
-                        </Button>
-                      )}
-                      <Button size="compact-xs" variant="subtle" onClick={() => void loadViolations(p)}>Violations / Exception</Button>
-                    </Group>
-                  </Table.Td>
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Policy</Table.Th>
+                  <Table.Th>External ID</Table.Th>
+                  <Table.Th>Point</Table.Th>
+                  <Table.Th>Severity</Table.Th>
+                  <Table.Th>Lifecycle</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
                 </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!policies.length && <Text size="sm" c="dimmed">No policies registered for this tenant.</Text>}
-      {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+              </Table.Thead>
+              <Table.Tbody>
+                {policies.map((p) => {
+                  const next = NEXT_EVENT[p.LifecycleState];
+                  return (
+                    <Table.Tr key={p.ID}>
+                      <Table.Td>{p.Name}</Table.Td>
+                      <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{p.ExternalID}</Code></Table.Td>
+                      <Table.Td><Code>{p.EnforcementPoint}</Code></Table.Td>
+                      <Table.Td><Badge size="xs" variant="light" color={p.Severity === "CRITICAL" ? "red" : p.Severity === "HIGH" ? "orange" : "olive"}>{p.Severity}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" variant="dot" color={LIFECYCLE_COLOR[p.LifecycleState]}>{p.LifecycleState}</Badge></Table.Td>
+                      <Table.Td ta="right">
+                        <Group gap="xs" justify="flex-end" wrap="nowrap">
+                          {next && (
+                            <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, next.event, 0), `${p.Name} transitioned.`)}>
+                              {next.label}
+                            </Button>
+                          )}
+                          {p.LifecycleState !== "ROLLED_BACK" && p.LifecycleState !== "RETIRED" && (
+                            <Button size="compact-xs" variant="light" color="orange" loading={busy} onClick={() => void runAction(() => api.transitionLifecycle(token, p.ID, "ROLLBACK", 0), `${p.Name} rolled back.`)}>
+                              Rollback
+                            </Button>
+                          )}
+                          <Button size="compact-xs" variant="subtle" onClick={() => void loadViolations(p)}>Violations / Exception</Button>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!policies.length && <Alert variant="light" color="gray">No policies registered for this tenant.</Alert>}
+          {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+        </Stack>
+      </Paper>
 
       {selectedPolicy && (
-        <Fieldset legend={`Violations & Exceptions for ${selectedPolicy.Name}`}>
+        <Paper withBorder p="md">
           <Stack gap="sm">
-            <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-                <Table.Thead><Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th>Message</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+            <Title order={4}>Violations &amp; Exceptions for {selectedPolicy.Name}</Title>
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped>
+                <Table.Thead><Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th>Message</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                 <Table.Tbody>
                   {violations.map((v) => (
                     <Table.Tr key={v.id}>
-                      <Table.Td>{v.workloadId}</Table.Td>
+                      <Table.Td><Code>{v.workloadId}</Code></Table.Td>
                       <Table.Td>{v.namespace}</Table.Td>
-                      <Table.Td><Badge color={v.status === "RESOLVED" ? "green" : "red"}>{v.status}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" color={v.status === "RESOLVED" ? "green" : "red"}>{v.status}</Badge></Table.Td>
                       <Table.Td>{v.message}</Table.Td>
-                      <Table.Td>
+                      <Table.Td ta="right">
                         {v.status === "ACTIVE" && (
                           <Button size="compact-xs" variant="light" onClick={() => void runAction(() => api.resolveViolation(token, selectedPolicy.ID, v.id, v.version), "Violation resolved.")}>
                             Resolve
@@ -296,50 +305,57 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
                 </Table.Tbody>
               </Table>
             </Table.ScrollContainer>
-            {!violations.length && <Text size="sm" c="dimmed">No active violations for this policy.</Text>}
+            {!violations.length && <Alert variant="light" color="gray">No active violations for this policy.</Alert>}
             <form onSubmit={(e) => void handleRequestException(e)}>
-              <SimpleGrid cols={{ base: 1, sm: 4 }}>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
                 <TextInput label="Workload ID" required value={excWorkload} onChange={(e) => setExcWorkload(e.currentTarget.value)} />
-                <TextInput label="Namespace" required value={excNamespace} onChange={(e) => setExcNamespace(e.currentTarget.value)} />
+                <RefInput label="Namespace" required value={excNamespace} onChange={(e) => setExcNamespace(e.currentTarget.value)} />
                 <TextInput label="Approver ID" required value={excApprover} onChange={(e) => setExcApprover(e.currentTarget.value)} />
                 <TextInput label="Justification (10+ chars)" required value={excJustification} onChange={(e) => setExcJustification(e.currentTarget.value)} />
               </SimpleGrid>
-              <Group justify="end" mt="xs">
+              <Group justify="flex-end" wrap="wrap" gap="xs" mt="xs">
                 <Button variant="default" onClick={() => setSelectedPolicy(null)}>Close</Button>
                 <Button type="submit" loading={busy}>Grant exception</Button>
               </Group>
             </form>
           </Stack>
-        </Fieldset>
+        </Paper>
       )}
 
-      <Fieldset legend="Admission evaluation">
-        <form onSubmit={(e) => void handleEvaluate(e)}>
-          <Stack gap="sm">
-            <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
-              <TextInput label="Caller role" required value={callerRole} onChange={(e) => setCallerRole(e.currentTarget.value)} />
-            </SimpleGrid>
-            <Textarea label="Resource manifest JSON" required autosize minRows={2} value={resourceJson} onChange={(e) => setResourceJson(e.currentTarget.value)} />
-            <Group justify="end">
-              <Button type="submit" loading={busy}>Evaluate admission</Button>
-            </Group>
-          </Stack>
-        </form>
-        {verdict && (
-          <Alert mt="sm" color={verdict.allowed ? "green" : "red"} title={verdict.allowed ? "Admission Allowed" : "Admission Denied"}>
-            <Text size="sm">Evaluated {verdict.evaluatedRuleCount} rules · Violations: {verdict.violations.length} · Warnings: {verdict.warnings.length}</Text>
-            {verdict.denialReason && <Text size="sm" fw={600}>{verdict.denialReason}</Text>}
-          </Alert>
-        )}
-        {scanReport && (
-          <Alert mt="sm" color="olive" title="Audit scan report">
-            <Text size="sm">Scanned {scanReport.totalWorkloadsScanned} workloads against {scanReport.totalPoliciesEvaluated} policies in {scanReport.durationMs}ms · Findings: {scanReport.findings.length}</Text>
-            {scanReport.findings.length > 0 && <Code block mt="xs">{JSON.stringify(scanReport.findings, null, 2)}</Code>}
-          </Alert>
-        )}
-      </Fieldset>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Admission evaluation</Title>
+          <form onSubmit={(e) => void handleEvaluate(e)}>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
+                <TextInput label="Caller role" required value={callerRole} onChange={(e) => setCallerRole(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Textarea label="Resource manifest JSON" required autosize minRows={2} value={resourceJson} onChange={(e) => setResourceJson(e.currentTarget.value)} />
+              <Group justify="flex-end">
+                <Button type="submit" loading={busy}>Evaluate admission</Button>
+              </Group>
+            </Stack>
+          </form>
+          {verdict && (
+            <Alert mt="sm" color={verdict.allowed ? "green" : "red"} title={verdict.allowed ? "Admission Allowed" : "Admission Denied"}>
+              <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Evaluated {verdict.evaluatedRuleCount} rules · Violations: {verdict.violations.length} · Warnings: {verdict.warnings.length}</Text>
+              {verdict.denialReason && <Text size="sm" fw={600}>{verdict.denialReason}</Text>}
+            </Alert>
+          )}
+          {scanReport && (
+            <Alert mt="sm" color="olive" title="Audit scan report">
+              <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Scanned {scanReport.totalWorkloadsScanned} workloads against {scanReport.totalPoliciesEvaluated} policies in {scanReport.durationMs}ms · Findings: {scanReport.findings.length}</Text>
+              {scanReport.findings.length > 0 && (
+                <ScrollArea.Autosize mah={240} mt="xs">
+                  <Code block>{JSON.stringify(scanReport.findings, null, 2)}</Code>
+                </ScrollArea.Autosize>
+              )}
+            </Alert>
+          )}
+        </Stack>
+      </Paper>
     </Stack>
   );
 }

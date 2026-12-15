@@ -24,6 +24,9 @@ auth:
 
 kubernetes:
   endpoint: "https://k8s-api.internal:6443"
+  inventory_enabled: true # decision: kill switch of integration deployment-orchestrator-kubernetes-inventory
+  inventory_timeout_seconds: 10 # decision: read path, one list call per request
+  inventory_max_items: 500 # decision: bounds the response size (I-147)
 
 argocd:
   endpoint: "https://argocd.internal:443"
@@ -803,3 +806,7 @@ centralized_observability:
   max_attributes_per_span: 0
   max_attribute_value_bytes: 0
   max_bottlenecks: 0
+
+# Saved copies of slow external reads (cluster workloads, repository lists).
+snapshot:
+  max_age_seconds: 86400 # decision: rescan daily; "hard refresh" scans on demand

@@ -2,7 +2,7 @@
 
 import { word } from "../../../shared/utils.plain";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Anchor, Badge, Button, Fieldset, Group, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Code, Fieldset, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Switch, Table, Textarea, TextInput, Title } from "@mantine/core";
 import { useMasterData } from "../../../shared/master-data";
 import { FeaturePage } from "../../../shared/ui/feature-page";
 import { SettingsPanel } from "../../../shared/ui/settings-panel";
@@ -57,28 +57,33 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
   };
 
   const activity = (
-    <Stack>
-      <Group justify="space-between"><Text fw={700}>Recent rollbacks</Text><Button variant="default" disabled={!token} onClick={() => void load()}>Refresh</Button></Group>
-      {events.length === 0 ? <Text c="dimmed" size="sm">{token ? "No rollbacks yet for your tenant." : "Sign in under Access to see rollbacks."}</Text> : (
-        <Table.ScrollContainer minWidth={700}>
-          <Table highlightOnHover>
-            <Table.Thead><Table.Tr>{["Service", "Status", "Mode", "From → to", "Reason", "Started"].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {events.map((r) => (
-                <Table.Tr key={r.publicId}>
-                  <Table.Td>{r.serviceName}</Table.Td>
-                  <Table.Td><Badge variant="light" color={r.status === "ROLLED_BACK" ? "green" : r.status === "FAILED" ? "red" : "orange"}>{word(r.status)}</Badge></Table.Td>
-                  <Table.Td>{r.mode}</Table.Td>
-                  <Table.Td>{r.abortedSha.slice(0, 7)} → {r.targetSha.slice(0, 7)}</Table.Td>
-                  <Table.Td>{r.reason}{r.revertPrUrl?.startsWith("https://") && <> · <Anchor href={r.revertPrUrl} target="_blank" rel="noreferrer">revert PR</Anchor></>}</Table.Td>
-                  <Table.Td>{new Date(r.createdAt).toLocaleString()}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
-    </Stack>
+    <Paper withBorder p="md">
+      <Stack gap="sm">
+        <Group justify="space-between" wrap="wrap" gap="sm">
+          <Title order={4}>Recent rollbacks</Title>
+          <Button variant="default" size="xs" disabled={!token} onClick={() => void load()}>Refresh</Button>
+        </Group>
+        {events.length === 0 ? <Alert variant="light" color="gray">{token ? "No rollbacks yet for your tenant." : "Sign in under Access to see rollbacks."}</Alert> : (
+          <Table.ScrollContainer minWidth={720}>
+            <Table highlightOnHover>
+              <Table.Thead><Table.Tr>{["Service", "Status", "Mode", "From → to", "Reason", "Started"].map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {events.map((r) => (
+                  <Table.Tr key={r.publicId}>
+                    <Table.Td>{r.serviceName}</Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={r.status === "ROLLED_BACK" ? "green" : r.status === "FAILED" ? "red" : "orange"}>{word(r.status)}</Badge></Table.Td>
+                    <Table.Td>{r.mode}</Table.Td>
+                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}><Code>{r.abortedSha.slice(0, 7)}</Code> → <Code>{r.targetSha.slice(0, 7)}</Code></Table.Td>
+                    <Table.Td>{r.reason}{r.revertPrUrl?.startsWith("https://") && <> · <Anchor href={r.revertPrUrl} target="_blank" rel="noreferrer">revert PR</Anchor></>}</Table.Td>
+                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(r.createdAt).toLocaleString()}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Paper>
   );
 
   const set = (patch: Partial<TriggerRollbackModel>) => setForm({ ...form, ...patch });
@@ -103,7 +108,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
           <Stack>
             <Select required size="xs" label="Reason" placeholder="Choose a reason" data={master.values.reasons} value={category || null} onChange={(v) => { setCategory(v ?? ""); set({ reason: [v, note].filter(Boolean).join(": ") }); }} />
             <Textarea size="xs" label="Notes (optional)" placeholder="Anything the next person should know" autosize minRows={2} value={note} onChange={(e) => { setNote(e.currentTarget.value); set({ reason: [category, e.currentTarget.value].filter(Boolean).join(": ") }); }} />
-            <SegmentedControl size="xs" aria-label="When" value={form.mode} onChange={(v) => set({ mode: v as TriggerRollbackModel["mode"] })} data={[{ value: "CANARY_ABORT", label: "During the canary" }, { value: "POST_PROMOTION", label: "After full release" }]} />
+            <SegmentedControl size="xs" w={{ base: "100%", sm: "fit-content" }} aria-label="When" value={form.mode} onChange={(v) => set({ mode: v as TriggerRollbackModel["mode"] })} data={[{ value: "CANARY_ABORT", label: "During the canary" }, { value: "POST_PROMOTION", label: "After full release" }]} />
             <Switch size="xs" label="The old version can read data written by the new one" description="Required to roll back after a full release" checked={form.newWritesReadableByOldVersion} onChange={(e) => set({ newWritesReadableByOldVersion: e.currentTarget.checked })} />
           </Stack>
         </Fieldset>
@@ -122,7 +127,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn }: { t
       crumb="Delivery / Automated rollback"
       title="Automated rollback"
       subtitle="Undo a bad release and see where each rollback stands."
-      badges={<Badge variant="dot" color={token ? "green" : "gray"}>{token ? "Live data" : "Not signed in"}</Badge>}
+      badges={<Badge size="xs" variant="dot" color={token ? "green" : "gray"}>{token ? "Live data" : "Not signed in"}</Badge>}
       specs={ROLLBACK_SETTINGS}
       settings={<SettingsPanel specs={ROLLBACK_SETTINGS} live={effective} onSave={save} {...(effective ? {} : { note: "Showing platform defaults. Sign in under Access to load and save your tenant's settings." })} />}
       extraTabs={[{ id: "activity", label: "History", content: activity }, { id: "trigger", label: "Roll back now", content: trigger }]}

@@ -48,9 +48,16 @@ const (
 	defaultMaxTokenTTLSeconds = 28800
 )
 
+type SnapshotConfig struct {
+	MaxAgeSeconds int `yaml:"max_age_seconds"`
+}
+
 type KubernetesConfig struct {
-	Endpoint       string `yaml:"endpoint"`
-	KubeconfigPath string `yaml:"kubeconfig_path"`
+	Endpoint                string `yaml:"endpoint"`
+	KubeconfigPath          string `yaml:"kubeconfig_path"`
+	InventoryEnabled        bool   `yaml:"inventory_enabled"`
+	InventoryTimeoutSeconds int    `yaml:"inventory_timeout_seconds"`
+	InventoryMaxItems       int    `yaml:"inventory_max_items"`
 }
 
 type ArgoCDConfig struct {
@@ -625,6 +632,7 @@ type AppConfig struct {
 	Redis                    RedisConfig                    `yaml:"redis"`
 	Auth                     AuthConfig                     `yaml:"auth"`
 	Kubernetes               KubernetesConfig               `yaml:"kubernetes"`
+	Snapshot                 SnapshotConfig                 `yaml:"snapshot"`
 	ArgoCD                   ArgoCDConfig                   `yaml:"argocd"`
 	GitRevert                GitRevertConfig                `yaml:"git_revert"`
 	Rollback                 RollbackConfig                 `yaml:"rollback"`
@@ -1220,6 +1228,7 @@ type CLISettings struct {
 	MissedThreshold     int
 	RetryBudgetRatio    float64
 	EventQueueSize      int
+	TenantID            string
 }
 
 func envSettingOrDefault(key string, fallback string) string {
@@ -1267,6 +1276,7 @@ func envIntOrDefault(key string, fallback int) int {
 func LoadCLISettings() CLISettings {
 	return CLISettings{
 		ClusterName:         envSettingOrDefault("IDP_CLUSTER_NAME", "idp-cluster"),
+		TenantID:            envSettingOrDefault("IDP_TENANT_ID", envSettingOrDefault("DEV_TENANT_ID", "tenant-fintech")),
 		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
 		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
 		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),

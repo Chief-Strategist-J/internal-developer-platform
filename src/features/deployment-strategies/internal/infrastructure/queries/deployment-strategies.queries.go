@@ -21,6 +21,13 @@ SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, 
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1 AND id = $2;`
 
+	QueryListPlansByTenant = `
+SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at
+FROM deployment_strategies.rollout_plans
+WHERE tenant_id = $1
+ORDER BY created_at DESC
+LIMIT 100;`
+
 	QueryInsertExecution = `
 INSERT INTO deployment_strategies.rollout_executions (
     id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at

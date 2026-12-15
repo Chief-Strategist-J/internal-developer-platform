@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { ActionIcon, Anchor, AppShell, Badge, Burger, Button, Group, NavLink, ScrollArea, Text, TextInput, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import React, { useEffect, useCallback, useMemo, useState } from "react";
+import { ActionIcon, Anchor, AppShell, Badge, Box, Burger, Button, Flex, Group, NavLink, ScrollArea, Text, TextInput, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogViewComponent } from "../features/service-catalog/index";
@@ -10,12 +10,16 @@ import { DeploymentOrchestratorState, DeploymentOrchestratorController, Deployme
 import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
-import { SecretsManagementViewComponent } from "../features/secrets-management/index";
-import { SourceControlIntegrationViewComponent } from "../features/source-control-integration/index";
+import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
+import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
+import { ConnectGitHub } from "./connect-github";
+import { SourcePicker } from "./source-picker";
 import { FeaturePage } from "../shared/ui/feature-page";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { LiveData } from "../shared/ui/live-data";
 import { DevTools } from "../shared/ui/dev-tools";
+import { RefDataProvider } from "../shared/ui/ref-input";
+import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import { settingSpecs, FeatureDef, FEATURES } from "./flows";
 import { FEATURE_SOURCES } from "./sources";
 import { MasterDataPage } from "./master-data";
@@ -24,6 +28,7 @@ import type { DataSource } from "../shared/ui/live-data";
 
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
+const CLUSTER = "cluster-overview";
 const NO_SOURCES: readonly DataSource[] = [];
 // shortcut: the sign-in is kept in localStorage; move it to an HttpOnly cookie when real company login replaces dev-login.
 const SESSION = "idp-session";
@@ -31,13 +36,14 @@ const RENEW_EARLY_MS = 60_000;
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
 // Release order: deploy, choose how to release, keep it in sync, and roll back if it goes wrong.
 const NAV = [
+  { id: CLUSTER, name: "Cluster overview", category: "Delivery", planned: false },
   ...LISTED.filter((f) => f.category === "Delivery"),
   { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
   ...LISTED.filter((f) => f.category !== "Delivery"),
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
-const LINKS: ReadonlyArray<[string, string]> = [["API health", "http://localhost:8080/healthz"]];
+const LINKS: ReadonlyArray<[string, string]> = [["API health", "/healthz"]];
 
 const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Delivery": IconRocket, "Environments": IconStack2, "Infrastructure": IconCloud, "Compute & Scaling": IconCpu, "Resilience": IconServer,
@@ -59,7 +65,10 @@ function observe<T extends object>(controller: T, methods: Array<keyof T>, done:
 }
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
-  const [tab, setTab] = useState("flow");
+  const hasScmParams = typeof window !== "undefined" && /(?:^|[?&])scm(Tab|Conn|Repo|Branch|Sha|Run|Job)=/.test(window.location.search);
+  const [tab, setTab] = useState(
+    consoleView && (def.id === "source-control-integration" || hasScmParams) ? "console" : "flow"
+  );
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const specs = useMemo(() => settingSpecs(def), [def]);
   // shortcut: kept in this browser only, switch to the feature's settings API once it has one.
@@ -93,7 +102,8 @@ export default function DeveloperPortalPage() {
   const [expires, setExpires] = useState(0);
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
-  const backendUrl = process.env["NEXT_PUBLIC_BACKEND_URL"] || "";
+  // Always the portal's own origin (next.config proxies to BACKEND_URL), so no browser call can hit CORS.
+  const backendUrl = "";
 
   useEffect(() => {
     const fromHash = () => { const id = window.location.hash.slice(1); if (NAV.some((f) => f.id === id)) setSelected(id); };
@@ -116,6 +126,10 @@ export default function DeveloperPortalPage() {
   }, [backendUrl]);
 
   const token = apps.rbacState.token || "";
+  const repositoryNames = useCallback(async (issued: string) => {
+    const res = await new SourceControlHttpAdapter(backendUrl).repositories(issued);
+    return res.success ? Object.fromEntries(res.data.map((r) => [r.publicId, `${r.owner}/${r.name}`])) : {};
+  }, [backendUrl]);
   const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
   // One click in local development; without the dev secret, fall back to the Access page form.
   const signIn = async () => {
@@ -151,13 +165,36 @@ export default function DeveloperPortalPage() {
     const timer = setTimeout(() => void signIn(), Math.max(expires - Date.now() - RENEW_EARLY_MS, RENEW_EARLY_MS));
     return () => clearTimeout(timer);
   }, [expires]);
+  const secretRefsPort = useMemo<SecretRefsPort>(() => {
+    const secrets = new SecretsManagementHttpAdapter(backendUrl);
+    return {
+      async listActiveSecretPaths(issued: string): Promise<readonly string[]> {
+        const paths: string[] = [];
+        const seenCursors = new Set<string>();
+        let cursor = "";
+        for (let page = 0; page < 20; page++) {
+          const res = await secrets.list(issued, cursor);
+          if (!res.success) break;
+          for (const item of res.data.items) {
+            if (item.state === "active") paths.push(item.path);
+          }
+          const next = res.data.nextCursor;
+          if (!next || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          cursor = next;
+        }
+        return paths;
+      }
+    };
+  }, [backendUrl]);
   const consoleProps = { token, baseUrl: backendUrl, onSignIn: () => void signIn() };
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} />,
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} />,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
-    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} />,
+    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
+    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} />,
     ...buildDeliveryInfraConsoles(consoleProps),
     ...buildSecurityOpsConsoles(consoleProps)
   };
@@ -165,44 +202,66 @@ export default function DeveloperPortalPage() {
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <AppShell header={{ height: 44 }} navbar={{ width: 210, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding="md">
+    <AppShell header={{ height: 52 }} navbar={{ width: 248, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding="md">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
             <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
-            <IconSitemap size={18} />
+            <ThemeIcon size={28} radius="md" variant="light" color="olive">
+              <IconSitemap size={16} />
+            </ThemeIcon>
             <Text fw={700} size="sm">Platform Portal</Text>
           </Group>
-          <Group wrap="nowrap">
-            <Group visibleFrom="md"><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+          <Group gap="xs" wrap="nowrap">
+            <Group gap="xs" visibleFrom="md"><ConnectGitHub token={token} baseUrl={backendUrl} /><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
             {token
-              ? <Button variant="default" onClick={signOut}>Sign out</Button>
-              : <Button onClick={() => void signIn()}>Sign in</Button>}
-            <ActionIcon variant="default" size="md" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
-              {scheme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}
+              ? <Button size="xs" variant="default" onClick={signOut}>Sign out</Button>
+              : <Button size="xs" onClick={() => void signIn()}>Sign in</Button>}
+            <ActionIcon variant="default" size="input-xs" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
+              {scheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
             </ActionIcon>
           </Group>
         </Group>
       </AppShell.Header>
       <AppShell.Navbar p="xs">
-        <TextInput mb="xs" aria-label="Search features" placeholder={`Search ${NAV.length} features…`} leftSection={<IconSearch size={16} />} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
-        <ScrollArea type="hover" scrollbarSize={6}>
-          {CATEGORIES.map((category) => {
-            const items = matches.filter((f) => f.category === category);
-            if (!items.length) return null;
-            return (
-              <React.Fragment key={category}>
-                <Text size="xs" fw={600} c="dimmed" mt="sm" mb={2} px="xs">{category}</Text>
-                {items.map((f) => <NavLink key={f.id} component="button" label={f.name} active={f.id === selected} variant="light" py={4} px="xs" leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>} style={{ borderRadius: "var(--mantine-radius-sm)" }} onClick={() => go(f.id)} rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray">Soon</Badge> : null} />)}
-              </React.Fragment>
-            );
-          })}
-        </ScrollArea>
+        <Flex direction="column" h="100%">
+          <TextInput size="xs" mb="xs" aria-label="Search features" placeholder={`Search ${NAV.length} features…`} leftSection={<IconSearch size={14} />} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+          <ScrollArea flex={1} type="hover" scrollbarSize={6}>
+            {CATEGORIES.map((category) => {
+              const items = matches.filter((f) => f.category === category);
+              if (!items.length) return null;
+              return (
+                <React.Fragment key={category}>
+                  <Text fz={10} fw={700} tt="uppercase" lts="0.06em" c="dimmed" mt="sm" mb={4} px="xs">{category}</Text>
+                  {items.map((f) => (
+                    <NavLink
+                      key={f.id}
+                      component="button"
+                      label={<Text size="xs" fw={f.id === selected ? 600 : 400} truncate>{f.name}</Text>}
+                      active={f.id === selected}
+                      variant="light"
+                      py={5}
+                      px="xs"
+                      leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
+                      style={{ borderRadius: "var(--mantine-radius-sm)" }}
+                      onClick={() => go(f.id)}
+                      rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
+                    />
+                  ))}
+                </React.Fragment>
+              );
+            })}
+          </ScrollArea>
+        </Flex>
       </AppShell.Navbar>
       <AppShell.Main>
-        {selected === MASTER ? <MasterDataPage /> : def
-          ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
-          : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />}
+        <RefDataProvider token={token} baseUrl={backendUrl}>
+          <Box maw={1440} mx="auto">
+            {selected === MASTER ? <MasterDataPage /> : def
+              ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
+              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />}
+          </Box>
+        </RefDataProvider>
       </AppShell.Main>
     </AppShell>
   );

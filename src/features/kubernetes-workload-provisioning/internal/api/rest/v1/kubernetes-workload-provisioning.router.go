@@ -77,11 +77,14 @@ func (r *KubernetesWorkloadRouter) RegisterRoutes(mux *http.ServeMux) {
 
 func (r *KubernetesWorkloadRouter) buildWorkloadHandler() http.HandlerFunc {
 	return r.wrapIdem(constants.EndpointWorkloads, func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
+		switch req.Method {
+		case http.MethodPost:
 			r.handler.ProvisionWorkload(w, req)
-			return
+		case http.MethodGet:
+			r.handler.ListWorkloads(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 	})
 }
 

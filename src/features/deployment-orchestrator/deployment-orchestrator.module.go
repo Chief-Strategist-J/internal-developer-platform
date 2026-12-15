@@ -14,6 +14,7 @@ package deploymentorchestrator
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
 	"time"
@@ -80,6 +81,9 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
 		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize)
+	if inventory := resolveInventory(deps); inventory != nil {
+		svc.WithInventory(inventory)
+	}
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: []kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, chainErr: rt.chainErr}
 }
@@ -214,10 +218,23 @@ func buildPolicyGateFn(gate PolicyGateBridge) adapters.PolicyCheckFunc {
 	}
 }
 
+func resolveInventory(deps ModuleDeps) ports.WorkloadInventoryPort {
+	if deps.Config == nil || !deps.Config.Kubernetes.InventoryEnabled {
+		return nil
+	}
+	cfg := deps.Config.Kubernetes
+	live := adapters.NewKubernetesInventoryAdapter(resolveKubeClient(deps), time.Duration(cfg.InventoryTimeoutSeconds)*time.Second, cfg.InventoryMaxItems)
+	return adapters.NewCachedInventoryAdapter(live, db.NewSnapshotStore(deps.DB), time.Duration(deps.Config.Snapshot.MaxAgeSeconds)*time.Second)
+}
+
 func resolveRolloutExecutor(deps ModuleDeps) ports.RolloutExecutorPort {
 	if deps.RolloutExecutor != nil {
 		return deps.RolloutExecutor
 	}
+	return adapters.NewLiveKubernetesRolloutAdapter(resolveKubeClient(deps))
+}
+
+func resolveKubeClient(deps ModuleDeps) *k8sclient.KubernetesClient {
 	kubeClient := deps.KubeClient
 	if kubeClient == nil && deps.Config != nil {
 		masterURL := deps.Config.Kubernetes.Endpoint
@@ -230,7 +247,7 @@ func resolveRolloutExecutor(deps ModuleDeps) ports.RolloutExecutorPort {
 			kubeClient = realClient
 		}
 	}
-	return adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
+	return kubeClient
 }
 
 func buildEcosystemHookFns(eco EcosystemBridge) (adapters.PreDeployHookFunc, adapters.PostDeployHookFunc) {

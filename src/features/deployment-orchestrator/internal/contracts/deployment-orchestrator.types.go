@@ -45,8 +45,28 @@ type DeployRequest struct {
 	SessionID         string `json:"session_id,omitempty"`
 	RepositoryID      string `json:"repository_id,omitempty"`
 	Ref               string `json:"ref,omitempty"`
+	CommitSHA         string `json:"commit_sha,omitempty"`
 	AgentID           string `json:"agent_id,omitempty"`
 	DelegatingSubject string `json:"delegating_subject,omitempty"`
+}
+
+type Workload struct {
+	Namespace    string `json:"namespace"`
+	Name         string `json:"name"`
+	Image        string `json:"image"`
+	Desired      int32  `json:"desired"`
+	Ready        int32  `json:"ready"`
+	Managed      bool   `json:"managed"`
+	RepositoryID string `json:"repository_id,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	CommitSHA    string `json:"commit_sha,omitempty"`
+}
+
+type WorkloadInventory struct {
+	Cluster   string     `json:"cluster"`
+	Workloads []Workload `json:"workloads"`
+	Truncated bool       `json:"truncated"`
+	ScannedAt time.Time  `json:"scanned_at"`
 }
 
 type StageResult struct {

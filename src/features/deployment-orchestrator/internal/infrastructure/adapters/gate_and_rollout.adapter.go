@@ -301,6 +301,20 @@ func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {
 	}
 }
 
+func buildSourceAnnotations(req contracts.DeployRequest) map[string]string {
+	out := map[string]string{}
+	for key, value := range map[string]string{
+		"idp.platform/repository-id": req.RepositoryID,
+		"idp.platform/ref":           req.Ref,
+		"idp.platform/commit-sha":    req.CommitSHA,
+	} {
+		if value != "" {
+			out[key] = value
+		}
+	}
+	return out
+}
+
 func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]string) *appsv1.Deployment {
 	replicas := int32(req.Replicas)
 	port := int32(req.Port)
@@ -309,12 +323,12 @@ func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]stri
 		imageRef = req.ImageRepository
 	}
 	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels, Annotations: buildSourceAnnotations(req)},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName}},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: buildSourceAnnotations(req)},
 				Spec:       corev1.PodSpec{Containers: []corev1.Container{buildWorkloadContainer(req.ServiceName, imageRef, port)}},
 			},
 		},

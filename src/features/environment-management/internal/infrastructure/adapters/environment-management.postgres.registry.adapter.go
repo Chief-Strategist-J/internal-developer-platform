@@ -804,3 +804,40 @@ func nullableTimePtr(nt sql.NullTime) *time.Time {
 	t := nt.Time
 	return &t
 }
+
+type PostgresEdgeSettingsStore struct{ db *sql.DB }
+
+func NewPostgresEdgeSettingsStore(pool *sql.DB) *PostgresEdgeSettingsStore {
+	return &PostgresEdgeSettingsStore{db: pool}
+}
+
+func (s *PostgresEdgeSettingsStore) within(ctx context.Context, tenantRef string, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginFeatureTx(ctx, s.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: tenantRef})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresEdgeSettingsStore) LoadEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {
+	var out contracts.EdgeSettings
+	err := s.within(ctx, tenantRef, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, queries.LoadEdgeSettingsSQL, tenantRef).Scan(&out.DNSProjectID, &out.DNSZone, &out.IAPBackendService)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return out, err
+}
+
+func (s *PostgresEdgeSettingsStore) SaveEdgeSettings(ctx context.Context, tenantRef, actor string, in contracts.EdgeSettings) error {
+	return s.within(ctx, tenantRef, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.SaveEdgeSettingsSQL, tenantRef, in.DNSProjectID, in.DNSZone, in.IAPBackendService, actor)
+		return err
+	})
+}

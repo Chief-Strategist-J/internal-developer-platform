@@ -29,7 +29,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
 
   const field = (spec: SettingSpec, current: string) => {
     const value = draft[spec.key] ?? current;
-    const common = { "aria-label": spec.label, disabled: !onSave, w: 230 } as const;
+    const common = { "aria-label": spec.label, disabled: !onSave, w: { base: "100%", sm: 240 } } as const;
     const list = CHOICES[spec.key] ? master.values[CHOICES[spec.key]!] : null;
     if (spec.kind === "list") return <TagsInput {...common} size="xs" data={list ?? []} value={value.split(",").map((v) => v.trim()).filter(Boolean)} onChange={(v) => edit(spec.key, v.join(", "))} />;
     if (list) return <Select {...common} size="xs" searchable allowDeselect={false} placeholder="Choose…" data={[...new Set([...list, ...(value ? [value] : [])])]} value={value || null} onChange={(v) => edit(spec.key, v ?? "")} />;
@@ -42,7 +42,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
       {note && <Alert variant="light" py={8}>{note}</Alert>}
       <TextInput aria-label="Find a setting" placeholder={`Find in ${specs.length} settings…`} leftSection={<IconSearch size={14} />} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
       {groups.map((group) => (
-        <Paper key={group} p={0}>
+        <Paper key={group} p={0} style={{ overflow: "hidden" }}>
           <Box px="md" py="xs" bg="var(--bg-surface-elevated)"><Title order={4}>{group}</Title></Box>
           {shown.filter((s) => s.group === group).map((spec) => {
             const stored = live?.settings[spec.key];
@@ -59,7 +59,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
                   {spec.help && <Text size="xs" c="dimmed">{spec.help}</Text>}
                   {spec.limit && <Text size="xs" c="dimmed">Allowed: {spec.limit}</Text>}
                 </Stack>
-                <Stack gap={2}>
+                <Stack gap={2} w={{ base: "100%", sm: "auto" }}>
                   {field(spec, current)}
                   {duration && <Text size="xs" c="dimmed">= {duration}</Text>}
                 </Stack>
@@ -71,7 +71,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
       {groups.length === 0 && <Text c="dimmed">No setting matches “{filter}”.</Text>}
       {onSave && dirty > 0 && (
         <Paper shadow="md" style={{ position: "sticky", bottom: 8, zIndex: 5 }}>
-          <Group justify="space-between">
+          <Group justify="space-between" wrap="wrap" gap="xs">
             <Text size="sm">{dirty} unsaved change{dirty === 1 ? "" : "s"}{live ? "" : " (sign in to save)"}</Text>
             <Group gap="xs">
               <Button variant="default" leftSection={<IconRotate size={14} />} onClick={() => setDraft({})}>Discard</Button>

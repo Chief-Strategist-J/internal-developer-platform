@@ -7,6 +7,56 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAMESPACE="${DEV_NAMESPACE:-dev}"
 KEY_FILE="${REPO_ROOT}/.env.secrets-dev.local"
 BINARY="${REPO_ROOT}/bin/idp-dev"
+PF_PIDS=()
+
+cleanup_port_forwards() {
+  local pid
+  for pid in "${PF_PIDS[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+  done
+}
+trap cleanup_port_forwards EXIT INT TERM
+
+port_listening() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1
+}
+
+ensure_service_forward() {
+  local svc="$1" local_port="$2" remote_port="$3" required="$4" i=0 pf_pid
+  if port_listening "${local_port}"; then
+    return 0
+  fi
+  if ! kubectl -n "${NAMESPACE}" get svc "${svc}" >/dev/null 2>&1; then
+    if [[ "${required}" == "1" ]]; then
+      echo "[ERROR] 127.0.0.1:${local_port} is not listening and svc/${svc} was not found in namespace ${NAMESPACE}." >&2
+      return 1
+    fi
+    return 0
+  fi
+  echo "[INFO] Port-forwarding svc/${svc} (${NAMESPACE}) to 127.0.0.1:${local_port}..."
+  kubectl -n "${NAMESPACE}" port-forward "svc/${svc}" "${local_port}:${remote_port}" >/dev/null 2>&1 &
+  pf_pid=$!
+  PF_PIDS+=("${pf_pid}")
+  while (( i < 20 )); do
+    if port_listening "${local_port}"; then
+      return 0
+    fi
+    if ! kill -0 "${pf_pid}" 2>/dev/null; then
+      break
+    fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  if [[ "${required}" == "1" ]]; then
+    echo "[ERROR] Timed out waiting for port-forward svc/${svc} on 127.0.0.1:${local_port}." >&2
+    return 1
+  fi
+  return 0
+}
+
+ensure_service_forward postgres 5432 5432 1
+ensure_service_forward redis 6379 6379 1
+ensure_service_forward otel-collector 4318 4318 0
 
 credential() {
   kubectl -n "${NAMESPACE}" get secret platform-credentials -o "jsonpath={.data.$1}" | base64 -d
@@ -38,4 +88,8 @@ export SECRETS_DEV_KMS_KEY
 cd "${REPO_ROOT}"
 rm -f "${BINARY}"
 go build -o "${BINARY}" ./src
-exec "${BINARY}"
+if (( ${#PF_PIDS[@]} > 0 )); then
+  "${BINARY}"
+else
+  exec "${BINARY}"
+fi

@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"context"
+	"internal-developer-platform/src/shared/snapshot"
 	"net/http"
 	"strings"
 
@@ -112,6 +113,20 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 		}
 		setSpanHeader(w, ctx)
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
+		return nil
+	})
+}
+
+func (h *DeploymentOrchestratorHandler) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.workloads.handler", func(ctx context.Context) error {
+		ctx = snapshot.FromRefresh(ctx, r.URL.Query().Get("refresh"))
+		inventory, err := h.svc.ListWorkloads(ctx, ownTenant(r, ""))
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, inventory)
 		return nil
 	})
 }

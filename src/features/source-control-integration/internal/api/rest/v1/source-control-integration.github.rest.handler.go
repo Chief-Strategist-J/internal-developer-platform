@@ -11,6 +11,7 @@ package restv1
 
 import (
 	"errors"
+	"internal-developer-platform/src/shared/snapshot"
 	"io"
 	"net/http"
 	"strconv"
@@ -140,20 +141,21 @@ func (h *SourceControlHandler) HandleListRemoteRepos(w http.ResponseWriter, r *h
 		if err != nil {
 			return err
 		}
-		if err := validateQueryParams(req, "limit", "cursor", "org"); err != nil {
+		if err := validateQueryParams(req, "limit", "cursor", "org", "refresh"); err != nil {
 			return err
 		}
+		ctx := snapshot.FromRefresh(req.Context(), req.URL.Query().Get("refresh"))
 		org := req.URL.Query().Get("org")
 		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRemoteReposFilter, "conn="+req.PathValue("id"), "org="+org))
 		if err != nil {
 			return err
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
-		repos, err := h.svc.ListRemoteRepositories(req.Context(), contracts.Ref{TenantID: sub.TenantID, Actor: sub.ID, PublicID: req.PathValue("id")}, org, contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1})
+		repos, err := h.svc.ListRemoteRepositories(ctx, contracts.Ref{TenantID: sub.TenantID, Actor: sub.ID, PublicID: req.PathValue("id")}, org, contracts.ExplorerPage{Page: pageNum, PerPage: limit})
 		if err != nil {
 			return err
 		}
-		hasMore := len(repos) > limit
+		hasMore := len(repos) >= limit
 		if hasMore {
 			repos = repos[:limit]
 		}
@@ -203,12 +205,12 @@ func (h *SourceControlHandler) HandleListBranches(w http.ResponseWriter, r *http
 		}
 		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
 		branches, err := h.svc.ListBranches(req.Context(), contracts.BranchQuery{
-			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit + 1},
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
 		if err != nil {
 			return err
 		}
-		hasMore := len(branches) > limit
+		hasMore := len(branches) >= limit
 		if hasMore {
 			branches = branches[:limit]
 		}
@@ -267,7 +269,7 @@ func buildCommitQuery(req *http.Request, tenantID string, pageNum, limit int) (c
 	return contracts.CommitQuery{
 		TenantID: tenantID, RepositoryID: id, Branch: qv.Get("branch"), Author: qv.Get("author"),
 		Path: qv.Get("path"), Since: qv.Get("since"), Until: qv.Get("until"),
-		Page: contracts.ExplorerPage{Page: pageFromCursor(pageReq.LastID), PerPage: min(pageReq.Limit, limit) + 1},
+		Page: contracts.ExplorerPage{Page: pageFromCursor(pageReq.LastID), PerPage: min(pageReq.Limit, limit)},
 	}, pageReq, nil
 }
 

@@ -28,5 +28,43 @@ if kubectl -n "${NAMESPACE}" get service temporal >/dev/null 2>&1; then
 fi
 # Empty means the browser uses the portal's own /api proxy; the backend allows no cross-origin calls from it.
 export NEXT_PUBLIC_BACKEND_URL=""
+
+PF_PID=""
+cleanup_portal_forward() {
+  if [[ -n "${PF_PID}" ]]; then
+    kill "${PF_PID}" 2>/dev/null || true
+  fi
+}
+trap cleanup_portal_forward EXIT INT TERM
+
+port_listening() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1
+}
+
+if [[ -z "${BACKEND_URL:-}" ]]; then
+  if port_listening 8080; then
+    export BACKEND_URL="http://127.0.0.1:8080"
+  elif port_listening 8090; then
+    export BACKEND_URL="http://127.0.0.1:8090"
+  elif kubectl -n "${NAMESPACE}" get svc platform-api >/dev/null 2>&1; then
+    echo "[INFO] Port-forwarding svc/platform-api (${NAMESPACE}) to 127.0.0.1:8080 for BACKEND_URL..."
+    kubectl -n "${NAMESPACE}" port-forward svc/platform-api 8080:8080 >/dev/null 2>&1 &
+    PF_PID=$!
+    i=0
+    while (( i < 20 )); do
+      if port_listening 8080 || ! kill -0 "${PF_PID}" 2>/dev/null; then
+        break
+      fi
+      sleep 0.5
+      i=$((i + 1))
+    done
+    export BACKEND_URL="http://127.0.0.1:8080"
+  fi
+fi
+
 cd "${REPO_ROOT}/typescript-modules"
-exec npm run dev
+if [[ -n "${PF_PID}" ]]; then
+  npm run dev
+else
+  exec npm run dev
+fi

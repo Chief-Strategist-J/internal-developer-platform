@@ -48,7 +48,7 @@ func (h *DeploymentStrategiesHandler) HandleCreatePlan(w http.ResponseWriter, r 
 		if plan.CorrelationID == "" {
 			plan.CorrelationID = meta.CorrelationID
 		}
-		if err := h.svc.CreatePlan(ctx, plan); err != nil {
+		if err := h.svc.CreatePlan(ctx, &plan); err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusUnprocessableEntity)
 			return err
 		}
@@ -119,6 +119,22 @@ func (h *DeploymentStrategiesHandler) HandleListRollouts(w http.ResponseWriter, 
 			return err
 		}
 		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, execs)
+		return nil
+	})
+}
+
+func (h *DeploymentStrategiesHandler) HandleListPlans(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "deployment_strategies.api.list_plans", func(ctx context.Context) error {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
+			return err
+		}
+		plans, err := h.svc.ListPlans(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		if err != nil {
+			writeRolloutError(w, r, err, http.StatusInternalServerError)
+			return err
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, plans)
 		return nil
 	})
 }
