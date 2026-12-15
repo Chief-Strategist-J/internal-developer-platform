@@ -100,6 +100,7 @@ type MigrationMeta struct {
 	Locks            []MetaLock  `yaml:"locks"`
 	ReplicaImpact    MetaReplica `yaml:"replica_impact"`
 	Backfill         string      `yaml:"backfill"`
+	Notes            string      `yaml:"notes"`
 	Compatibility    string      `yaml:"compatibility"`
 	Author           string      `yaml:"author"`
 	Reviewers        []string    `yaml:"reviewers"`
