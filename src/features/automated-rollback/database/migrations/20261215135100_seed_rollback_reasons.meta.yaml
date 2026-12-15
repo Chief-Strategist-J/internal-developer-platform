@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261215135100"
+feature: automated-rollback
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: automated_rollback.rollback_reasons
+    mode: ROW_EXCLUSIVE
+    note: reference rows upserted by natural key
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: Reference seed applied as a migration in every environment (DC-119a); idempotent by natural key; a code is retired with active=false, never deleted by features.
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/identity";
 
@@ -142,7 +143,7 @@ export class IdentityIntegrationHttpAdapter {
 
   public async registerIssuer(token: string, input: RegisterIssuerInput): Promise<Result<IdentityIssuer, Error>> {
     const tenantId = input.tenantId || decodeTenantFromJwt(token);
-    const id = input.id || `iss_${crypto.randomUUID()}`;
+    const id = input.id || `iss_${newIdempotencyKey()}`;
     const body = { ...input, id, publicId: input.publicId || id, tenantId, version: 1 };
     const res = await this.call<IdentityIssuer>("POST", `${BASE}/issuers`, token, body);
     if (!res.success) return res;
@@ -189,7 +190,7 @@ export class IdentityIntegrationHttpAdapter {
 
   public async createGroupMapping(token: string, input: CreateGroupMappingInput): Promise<Result<GroupRoleMapping, Error>> {
     const tenantId = input.tenantId || decodeTenantFromJwt(token);
-    const id = input.id || `grp_${crypto.randomUUID()}`;
+    const id = input.id || `grp_${newIdempotencyKey()}`;
     const body = {
       ...input,
       id,
@@ -271,7 +272,7 @@ export class IdentityIntegrationHttpAdapter {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...(version ? { "If-Match": `"${version}"` } : {})
         },

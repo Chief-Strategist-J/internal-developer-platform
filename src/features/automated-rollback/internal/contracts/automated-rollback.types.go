@@ -271,6 +271,8 @@ type RollbackEvent struct {
 	GitSyncedAt       *time.Time      `json:"gitSyncedAt,omitempty"`
 	OutcomeAt         *time.Time      `json:"outcomeAt,omitempty"`
 	FastTracked       bool            `json:"fastTracked"`
+	DeployRunID       string          `json:"deployRunId,omitempty"`
+	ImageDigest       string          `json:"imageDigest,omitempty"`
 	CorrelationID     string          `json:"correlationId,omitempty"`
 	Version           int64           `json:"version"`
 	CreatedAt         time.Time       `json:"createdAt"`
@@ -297,6 +299,7 @@ type ServiceFreeze struct {
 
 type PreflightInput struct {
 	TenantID                   string    `json:"tenantId,omitempty"`
+	DeployRunID                string    `json:"deployRunId,omitempty"`
 	ServiceName                string    `json:"serviceName"`
 	TargetSHA                  string    `json:"targetSha"`
 	FirstDeploy                bool      `json:"firstDeploy,omitempty"`
@@ -352,6 +355,8 @@ type SignalDecision struct {
 
 type TriggerRollbackInput struct {
 	TenantID                      string       `json:"tenantId,omitempty"`
+	DeployRunID                   string       `json:"deployRunId,omitempty"`
+	ImageDigest                   string       `json:"-"`
 	ServiceName                   string       `json:"serviceName"`
 	RolloutID                     string       `json:"rolloutId"`
 	AbortedSHA                    string       `json:"abortedSha"`
@@ -364,6 +369,26 @@ type TriggerRollbackInput struct {
 	HeapDumpApprovedBy            string       `json:"heapDumpApprovedBy,omitempty"`
 	FeatureFlags                  []string     `json:"featureFlags,omitempty"`
 	CorrelationID                 string       `json:"-"`
+}
+
+type DeployRunRef struct {
+	RunID           string `json:"runId"`
+	ServiceName     string `json:"serviceName"`
+	Environment     string `json:"environment"`
+	ImageRepository string `json:"imageRepository"`
+	ImageDigest     string `json:"imageDigest"`
+	CommitSHA       string `json:"commitSha"`
+	Ref             string `json:"ref,omitempty"`
+}
+
+type RollbackTargetPreview struct {
+	DeployRunID string        `json:"deployRunId"`
+	ServiceName string        `json:"serviceName"`
+	Environment string        `json:"environment"`
+	Current     DeployRunRef  `json:"current"`
+	Target      *DeployRunRef `json:"target"`
+	CanRollBack bool          `json:"canRollBack"`
+	Reason      string        `json:"reason,omitempty"`
 }
 
 type ReconcileGitInput struct {

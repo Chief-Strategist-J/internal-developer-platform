@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 type Instant = time.Time
@@ -440,6 +442,7 @@ const (
 	EventWorkflowRunCancelled   = eventPrefix + "workflow_run_cancelled" + eventSuffix
 	OpGetCommit                 = "get_commit"
 	OpListCommitFiles           = "list_commit_files"
+	OpListDockerfiles           = "list_dockerfiles"
 	OpGetCommitDiff             = "get_commit_diff"
 	OpListCommitWorkflows       = "list_commit_workflows"
 	OpListCommitPRs             = "list_commit_prs"
@@ -534,6 +537,165 @@ type CommitStats struct {
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
 	Total     int `json:"total"`
+}
+
+const (
+	DockerfileBaseName = dockerfiles.BaseName
+	DockerfileRootDir  = "."
+	TreeEntryTypeBlob  = "blob"
+	TreeEntryTypeTree  = "tree"
+)
+
+const (
+	DockerfileMaxBytes     = 65536
+	DockerfileFieldMaxLen  = 512
+	ServiceNameMaxLen      = 63
+	ServiceNameSeparator   = "-"
+	MinPortNumber          = 1
+	MaxPortNumber          = 65535
+	ContentsTypeFile       = "file"
+	ContentsEncodingBase64 = "base64"
+	OpInspectDockerfile    = "inspect_dockerfile"
+	PathSeparatorSlash     = dockerfiles.PathSeparator
+)
+
+const (
+	ComposeMaxDepth        = 32
+	ComposeMaxAliases      = 16
+	ComposeMaxNodes        = 20000
+	CustomTagPrefix        = "!"
+	StandardTagPrefix      = "!!"
+	ComposeMaxBytes        = 65536
+	MaxComposeFiles        = 20
+	MaxComposeServices     = 64
+	ServiceQueryMaxLen     = 64
+	OpListServices         = "list_services"
+	ServiceKindCompose     = "compose"
+	ServiceKindDockerfile  = "dockerfile"
+	ServiceKindImage       = "image"
+	ComposeParseErrorMsg   = "invalid compose YAML"
+	ComposeReadErrorMsg    = "compose file could not be read"
+	WarnExtendsNotResolved = "extends not resolved"
+	WarnIncludeNotResolved = "include not resolved"
+	WarnBuildEscapesRepo   = "build path escapes the repository"
+	WarnBuildRemoteContext = "remote build context is not supported"
+	WarnFileTruncated      = "compose file exceeds the read bound"
+	WarnTooManyServices    = "service list truncated at the declared bound"
+	WarnAlsoDefinedIn      = "also defined in "
+	ComposeStemPlain       = "compose"
+	ComposeStemDocker      = "docker-compose"
+	ComposeExtYML          = ".yml"
+	ComposeExtYAML         = ".yaml"
+	DockerfileDefaultName  = DockerfileBaseName
+	RemoteContextMarker    = "://"
+	RemoteContextGitPrefix = "git@"
+)
+
+const (
+	TreeMaxDepth           = 20
+	TreeMaxRequests        = 60
+	TreeMaxEntries         = 50000
+	TreeWalkTimeoutSeconds = 25
+	TreeMaxWarnings        = 10
+	WarnTreeStopped        = "tree walk stopped: "
+	WarnTreeSkipped        = "skipped path: "
+	WarnTreeDirTruncated   = "directory listing truncated: "
+	TreeStopRequests       = "request bound reached"
+	TreeStopEntries        = "entry bound reached"
+	TreeStopDeadline       = "deadline reached"
+	TreeStopUpstream       = "provider rate limit or error"
+)
+
+const (
+	ComposeReadConcurrency    = 4
+	ComposeMaxServiceWarnings = 10
+	WarnServiceUnparsed       = "service could not be parsed: "
+	WarnComposeReadFailed     = "some compose files could not be read"
+	WarnComposeFilesSkipped   = "compose files beyond the declared bound were skipped"
+	TreeCacheMaxEntries       = 64
+	TreeCacheCommitTTLSeconds = 300
+	TreeCacheBranchTTLSeconds = 5
+)
+
+type DiscoveryMeta struct {
+	Partial  bool
+	Warnings []string
+}
+
+type TreeListing struct {
+	Paths []string
+	DiscoveryMeta
+}
+
+type ComposePort struct {
+	Target    int
+	Published int
+}
+
+type ComposeService struct {
+	Name           string
+	Image          string
+	Target         string
+	ContextDir     string
+	DockerfilePath string
+	HasBuild       bool
+	Ports          []ComposePort
+	DependsOn      []string
+	Profiles       []string
+	EnvNames       []string
+	HasHealthcheck bool
+	Warnings       []string
+}
+
+type ComposeFile struct {
+	Path       string
+	IsOverride bool
+	Services   []ComposeService
+	Warnings   []string
+	ParseError string
+}
+
+type ServiceEntry struct {
+	Name           string   `json:"name"`
+	Kind           string   `json:"kind"`
+	ComposeFile    string   `json:"composeFile"`
+	DockerfilePath string   `json:"dockerfilePath"`
+	ContextDir     string   `json:"contextDir"`
+	BuildTarget    string   `json:"buildTarget"`
+	Image          string   `json:"image"`
+	Ports          []int    `json:"ports"`
+	DependsOn      []string `json:"dependsOn"`
+	Profiles       []string `json:"profiles"`
+	IsOverride     bool     `json:"isOverride"`
+	Buildable      bool     `json:"buildable"`
+	Warnings       []string `json:"warnings"`
+}
+
+type DockerfileEntry struct {
+	Path                 string `json:"path"`
+	FileName             string `json:"fileName"`
+	ContextDir           string `json:"contextDir"`
+	SuggestedServiceName string `json:"suggestedServiceName"`
+}
+
+type DockerfileDetail struct {
+	Path                 string   `json:"path"`
+	FileName             string   `json:"fileName"`
+	ContextDir           string   `json:"contextDir"`
+	SuggestedServiceName string   `json:"suggestedServiceName"`
+	Stages               int      `json:"stages"`
+	BaseImages           []string `json:"baseImages"`
+	ExposedPorts         []int    `json:"exposedPorts"`
+	Entrypoint           string   `json:"entrypoint"`
+	Cmd                  string   `json:"cmd"`
+	User                 string   `json:"user"`
+	Workdir              string   `json:"workdir"`
+	Truncated            bool     `json:"truncated"`
+}
+
+type FileContent struct {
+	Data []byte
+	Size int
 }
 
 type CommitFile struct {

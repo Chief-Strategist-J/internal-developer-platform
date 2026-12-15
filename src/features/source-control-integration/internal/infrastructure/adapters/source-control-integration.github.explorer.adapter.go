@@ -322,3 +322,25 @@ func (g *GitHubAdapter) CancelWorkflowRun(ctx context.Context, t contracts.Provi
 	}
 	return mapGitHubError(g.gh.CancelWorkflowRun(ctx, opts, ghRepoRef(repo), runID))
 }
+
+func (g *GitHubAdapter) ReadRepoFile(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, ref, filePath string) (contracts.FileContent, error) {
+	opts, err := g.opts(ctx, t)
+	if err != nil {
+		return contracts.FileContent{}, err
+	}
+	res, err := g.gh.GetRepoContent(ctx, opts, ghRepoRef(repo), filePath, ref)
+	if err != nil {
+		return contracts.FileContent{}, mapGitHubError(err)
+	}
+	if res.Type != contracts.ContentsTypeFile {
+		return contracts.FileContent{}, contracts.ErrNotFound
+	}
+	if res.Encoding != contracts.ContentsEncodingBase64 {
+		return contracts.FileContent{Size: res.Size}, nil
+	}
+	data, decErr := base64.StdEncoding.DecodeString(strings.NewReplacer("\n", "", "\r", "").Replace(res.Content))
+	if decErr != nil {
+		return contracts.FileContent{}, contracts.ErrProviderUnavailable
+	}
+	return contracts.FileContent{Data: data, Size: res.Size}, nil
+}

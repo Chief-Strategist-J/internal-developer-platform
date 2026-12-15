@@ -104,6 +104,21 @@ tunables:
   max_repositories_per_connection: 500
   max_ci_bindings_per_repository: 20
   max_list_limit: 100
+  max_dockerfile_bytes: 65536
+  max_dockerfile_field_len: 512
+  max_service_name_len: 63
+  max_compose_bytes: 65536
+  max_compose_files: 20
+  max_compose_services: 64
+  max_compose_yaml_depth: 32
+  max_compose_yaml_aliases: 16
+  max_compose_yaml_nodes: 20000
+  max_service_query_len: 64
+  tree_max_depth: 20
+  tree_max_requests: 60
+  tree_max_entries: 50000
+  tree_walk_timeout_seconds: 25
+  tree_max_warnings: 10
   webhook_max_body_bytes: 1048576
   webhook_replay_window_seconds: 300
   webhook_secret_overlap_seconds: 3600

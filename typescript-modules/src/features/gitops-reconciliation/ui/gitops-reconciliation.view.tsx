@@ -1,9 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Fieldset, Group, Paper, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   ClusterRing,
   DetailedDriftReportModel,
@@ -48,7 +51,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
 
   const [fleetApp, setFleetApp] = useState("");
   const [fleetRevision, setFleetRevision] = useState("");
-  const [fleetCluster, setFleetCluster] = useState("gke-canary-01");
+  const [fleetCluster, setFleetCluster] = useState("");
   const [fleetRing, setFleetRing] = useState<ClusterRing>("CANARY");
   const [fleetNamespace, setFleetNamespace] = useState("default");
   const [fleetProject, setFleetProject] = useState("default");
@@ -127,60 +130,71 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Fieldset legend="Trigger GitOps reconciliation">
-          <form onSubmit={(e) => void handleTriggerSync(e)}>
-            <Stack gap="xs">
-              <RefInput label="Service ID" placeholder="payments-svc" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
-              <TextInput label="Application name" placeholder="payments-prod" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
-              <TextInput label="Target revision" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
-              <Group wrap="wrap" gap="md">
-                <Switch label="Prune orphaned resources" checked={prune} onChange={(e) => setPrune(e.currentTarget.checked)} />
-                <Switch label="Dry run" checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
-              </Group>
-              <Button type="submit" loading={busy} w="fit-content">Trigger sync</Button>
-            </Stack>
-          </form>
-        </Fieldset>
-        <Fieldset legend="Fleet ring rollout">
-          <form onSubmit={(e) => void handleFleetRollout(e)}>
-            <Stack gap="xs">
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <TextInput label="App name" placeholder="payments-prod" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
-                <TextInput label="Target revision" placeholder="abc1234" required value={fleetRevision} onChange={(e) => setFleetRevision(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <TextInput label="Cluster" required value={fleetCluster} onChange={(e) => setFleetCluster(e.currentTarget.value)} />
-                <Select
-                  label="Ring"
-                  value={fleetRing}
-                  onChange={(v) => setFleetRing((v as ClusterRing) || "CANARY")}
-                  data={["CANARY", "STAGING", "PROD_WAVE_1", "PROD_WAVE_2"]}
-                />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <RefInput label="Namespace" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
-                <TextInput label="Project" required value={fleetProject} onChange={(e) => setFleetProject(e.currentTarget.value)} />
-              </SimpleGrid>
-              <Button type="submit" variant="default" loading={busy} w="fit-content">Run fleet rollout</Button>
-            </Stack>
-          </form>
-        </Fieldset>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Trigger GitOps reconciliation" />
+            <form onSubmit={(e) => void handleTriggerSync(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                  <RefInput label="Service ID" description="Catalog service identifier owning the manifests" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Application name" description="Argo CD application name to reconcile" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash to sync" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
+                </SimpleGrid>
+                <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+                  <Group wrap="wrap" gap={16}>
+                    <AppSwitch label="Prune orphaned resources" description="Delete live cluster resources removed from Git" checked={prune} onChange={(e) => setPrune(e.currentTarget.checked)} />
+                    <AppSwitch label="Dry run" description="Simulate reconciliation changes without modifying the cluster" checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
+                  </Group>
+                  <AppButton type="submit" loading={busy}>Trigger sync</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Fleet ring rollout" />
+            <form onSubmit={(e) => void handleFleetRollout(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Application name" description="Argo CD application targeted across the ring" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash for this wave" required value={fleetRevision} onChange={(e) => setFleetRevision(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Cluster" description="Destination cluster identifier inside the ring" required value={fleetCluster} onChange={(e) => setFleetCluster(e.currentTarget.value)} />
+                  <AppSelect
+                    searchable
+                    label="Ring"
+                    description="Progressive fleet deployment ring stage"
+                    value={fleetRing}
+                    onChange={(v) => setFleetRing((v as ClusterRing) || "CANARY")}
+                    data={["CANARY", "STAGING", "PROD_WAVE_1", "PROD_WAVE_2"]}
+                  />
+                  <RefInput label="Namespace" description="Kubernetes namespace receiving the synced manifests" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Project" description="Argo CD project scoping permissions and sources" required value={fleetProject} onChange={(e) => setFleetProject(e.currentTarget.value)} />
+                </SimpleGrid>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy}>Run fleet rollout</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
       </SimpleGrid>
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>Reconciliations</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Reconciliations"
+            count={items.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Application</Table.Th>
@@ -197,34 +211,38 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
                   <Table.Tr key={rec.id}>
                     <Table.Td>{rec.appName}</Table.Td>
                     <Table.Td><Code>{rec.serviceId}</Code></Table.Td>
-                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{rec.targetRevision}</Code></Table.Td>
+                    <Table.Td><Code className="tabular-nums">{rec.targetRevision}</Code></Table.Td>
                     <Table.Td>
                       <Badge size="xs" variant="dot" color={PHASE_COLORS[rec.syncPhase]}>{rec.syncPhase}</Badge>
                     </Table.Td>
                     <Table.Td>
                       <Badge size="xs" variant="light" color={HEALTH_COLORS[rec.healthStatus]}>{rec.healthStatus}</Badge>
                     </Table.Td>
-                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
+                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
                     <Table.Td ta="right">
-                      <Button size="compact-xs" variant="default" onClick={() => void inspectDrift(rec.id)}>Drift diff</Button>
+                      <AppButton compact intent="secondary" onClick={() => void inspectDrift(rec.id)}>Drift diff</AppButton>
                     </Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!items.length && <Alert variant="light" color="gray">No reconciliations yet.</Alert>}
-          {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+          {!items.length && <Alert p={8} variant="light" color="gray">No reconciliations yet.</Alert>}
+          {nextCursor && (
+            <Group justify="flex-end" gap={8}>
+              <AppButton compact intent="secondary" onClick={() => void load(nextCursor)}>Load more</AppButton>
+            </Group>
+          )}
         </Stack>
       </Paper>
       {driftReport && (
-        <Alert color={driftReport.hasDrift ? "orange" : "green"} title={`Drift diff: ${driftReport.appName} (${driftReport.targetRevision})`} withCloseButton onClose={() => setDriftReport(null)}>
-          <Text size="sm">Total drift: {driftReport.totalDriftCount} · Ignored: {driftReport.ignoredCount} · Auto-sync eligible: {driftReport.canAutoSync ? "Yes" : "No"}</Text>
+        <Alert p={8} color={driftReport.hasDrift ? "orange" : "green"} title={`Drift diff: ${driftReport.appName} (${driftReport.targetRevision})`} withCloseButton onClose={() => setDriftReport(null)}>
+          <Text size="sm" className="tabular-nums">Total drift: {driftReport.totalDriftCount} · Ignored: {driftReport.ignoredCount} · Auto-sync eligible: {driftReport.canAutoSync ? "Yes" : "No"}</Text>
         </Alert>
       )}
       {fleetResult && (
-        <Alert color={fleetResult.halted ? "red" : "green"} title={`Fleet rollout: ${fleetResult.appName}`} withCloseButton onClose={() => setFleetResult(null)}>
-          <Text size="sm">Targets evaluated: {fleetResult.results.length} · Halted: {fleetResult.halted ? "Yes" : "No"}</Text>
+        <Alert p={8} color={fleetResult.halted ? "red" : "green"} title={`Fleet rollout: ${fleetResult.appName}`} withCloseButton onClose={() => setFleetResult(null)}>
+          <Text size="sm" className="tabular-nums">Targets evaluated: {fleetResult.results.length} · Halted: {fleetResult.halted ? "Yes" : "No"}</Text>
         </Alert>
       )}
     </Stack>

@@ -1,9 +1,11 @@
 "use client";
 
-import { word } from "../../../shared/utils.plain";
 import React, { useEffect, useState } from "react";
-import { Button, Group, Modal, Select, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
+import { Group, Modal, Stack, Text } from "@mantine/core";
+import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { StatusAction, StatusItem, StatusTimeline } from "../../../shared/ui/status-timeline";
+import { word } from "../../../shared/utils.plain";
 import { AutomatedRollbackHttpAdapter } from "../adapter/automated-rollback.adapter";
 import { RollbackEventModel } from "../models/automated-rollback.model";
 import { ProgressStep, rollbackProgress } from "../models/automated-rollback.progress";
@@ -32,6 +34,7 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
   const [dialog, setDialog] = useState<Dialog>(null);
   const [text, setText] = useState("");
   const [healthy, setHealthy] = useState(false);
+  const [submitLifecycle, setSubmitLifecycle] = useState<ActionLifecycle>("idle");
   const r = newest.find((e) => e.publicId === picked) ?? newest[0];
   const running = r?.status === "ABORTING" || r?.status === "ABORTED";
 
@@ -51,15 +54,17 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
     return <StatusTimeline headline="All quiet: no rollbacks yet" items={[
       { title: "Signed in", state: "done", detail: "Live data is loading for your tenant." },
       { title: "Review your rollback rules", state: "now", detail: "Check the limits that decide when a release is rolled back.", actions: [{ label: "Open settings", onClick: () => goTo("settings") }] },
-      { title: "Roll back a bad release", state: "todo", detail: "Only needed when a release is misbehaving.", actions: [{ label: "Start a rollback", onClick: () => goTo("trigger"), color: "red" }] }
+      { title: "Roll back a bad release", state: "todo", detail: "Only needed when a release is misbehaving.", actions: [{ label: "Start a rollback", onClick: () => goTo("console"), color: "red" }] }
     ]} />;
   }
 
-  const open = (next: Dialog) => { setText(""); setHealthy(false); setDialog(next); };
+  const open = (next: Dialog) => { setText(""); setHealthy(false); setSubmitLifecycle("idle"); setDialog(next); };
   const submit = async () => {
+    setSubmitLifecycle("loading");
     const res = dialog === "reconcile" ? await api.reconcileGit(token, r, text.trim(), healthy)
       : dialog === "reset" ? await api.resetBreaker(token, r.serviceName, subjectOf(token), text.trim())
         : await api.markFalsePositive(token, r.publicId, text.trim());
+    setSubmitLifecycle(res.success ? "success" : "error");
     notify(res.success, res.success ? "Done." : res.error.message);
     setDialog(null);
     await reload();
@@ -69,7 +74,7 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
   const item = (step: ProgressStep, title: string, detail: string, actions: StatusAction[] = []): StatusItem =>
     ({ title, detail, state: state[step], actions: state[step] === "now" || state[step] === "failed" ? actions : [] });
   const refresh: StatusAction = { label: "Refresh status", onClick: () => void reload(), subtle: true };
-  const retry: StatusAction = { label: "Start a new rollback", onClick: () => goTo("trigger"), color: "red" };
+  const retry: StatusAction = { label: "Start a new rollback", onClick: () => goTo("console"), color: "red" };
   const failedActions = r.status === "FAILED" ? [retry, refresh] : [refresh];
 
   const items: StatusItem[] = [
@@ -95,26 +100,34 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
         headline={headline}
         items={items}
         header={
-          <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
-            <Select size="xs" w={{ base: "100%", sm: 360 }} label="Showing rollback" allowDeselect={false} value={r.publicId} onChange={setPicked} data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))} />
-            <Button size="xs" color="red" variant="light" onClick={() => goTo("trigger")}>New rollback</Button>
+          <Group justify="space-between" align="flex-end" wrap="wrap" gap={8}>
+            <AppSelect
+              searchable
+              w={{ base: "100%", sm: 320 }}
+              label="Showing rollback"
+              allowDeselect={false}
+              value={r.publicId}
+              onChange={setPicked}
+              data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))}
+            />
+            <AppButton compact color="red" intent="subtle" onClick={() => goTo("console")}>New rollback</AppButton>
           </Group>
         }
       />
       <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={dialog === "reconcile" ? "Confirm the revert is live" : dialog === "reset" ? `Reset breaker for ${r.serviceName}` : "Mark as not needed"}>
-        <Stack>
+        <Stack gap={8}>
           {dialog === "reconcile" ? (
             <>
-              <TextInput label="Merged commit" description="The commit Argo CD has synced" ff="monospace" value={text} onChange={(e) => setText(e.currentTarget.value)} />
-              <Switch label="The rollout is healthy" checked={healthy} onChange={(e) => setHealthy(e.currentTarget.checked)} />
+              <AppTextInput clearable label="Merged commit" description="The commit Argo CD has synced" ff="monospace" value={text} onChange={(e) => setText(e.currentTarget.value)} />
+              <AppSwitch label="The rollout is healthy" checked={healthy} onChange={(e) => setHealthy(e.currentTarget.checked)} />
             </>
           ) : (
-            <Textarea label={dialog === "reset" ? "Root cause" : "Why was it not needed?"} autosize minRows={3} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+            <AppTextarea clearable showCount label={dialog === "reset" ? "Root cause" : "Why was it not needed?"} autosize minRows={3} value={text} onChange={(e) => setText(e.currentTarget.value)} />
           )}
-          {dialog === "reset" && <Text size="xs" c="dimmed">Recorded as approved by {subjectOf(token)}. New deploys will be allowed again.</Text>}
-          <Group justify="flex-end" wrap="wrap" gap="xs">
-            <Button size="xs" variant="default" onClick={() => setDialog(null)}>Cancel</Button>
-            <Button size="xs" disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</Button>
+          {dialog === "reset" && <Text size="sm" c="dimmed">Recorded as approved by {subjectOf(token)}. New deploys will be allowed again.</Text>}
+          <Group justify="flex-end" wrap="wrap" gap={8}>
+            <AppButton compact intent="secondary" onClick={() => setDialog(null)}>Cancel</AppButton>
+            <AppButton compact lifecycle={submitLifecycle} disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</AppButton>
           </Group>
         </Stack>
       </Modal>

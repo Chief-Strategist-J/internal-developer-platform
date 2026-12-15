@@ -1,15 +1,25 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert, Box, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
-import { useMasterData } from "../master-data";
-import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
-import { Alert, Autocomplete, Button, Box, Checkbox, JsonInput, NumberInput, ScrollArea, Select, SimpleGrid, Stack, Table, TagsInput } from "@mantine/core";
+import { derivedNumberValue, FORM_DERIVED_NUMBERS, FORM_FIELD_SOURCES, FORM_LIST_KINDS, optionsForFormField } from "../backend-lists";
+import { FORM_FIELD_TEXTS } from "../form-field-hints";
+import { useListRows } from "../use-backend-list";
+import { CREATE_OPTION_VALUE, withCreateOption } from "../utils.create";
+import { newIdempotencyKey } from "../utils.keys";
+import { shouldClearPick, shouldFillDerived } from "../utils.picks";
+import { CreateRecordDialog } from "./create-dialog";
+import { LabelWithHint } from "./info-hint";
 import FORMS from "../create-forms.json";
+import { useMasterData } from "../master-data";
 import TITLES from "../plain-titles.json";
-import { label, problem, word } from "../utils.plain";
-import { authHeaders, cell, rowsOf, readUrl } from "../utils.live";
 import { Action, buildRequest } from "../utils.actions";
+import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
+import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
+import { label, problem, word } from "../utils.plain";
+import { ActionLifecycle, AppButton } from "./action-button";
+import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
 const ACTIONS: Record<string, Action> = Object.fromEntries(
@@ -26,25 +36,155 @@ export function actionsOf(feature: string): Array<[string, Action]> {
 
 const TENANT_FIELDS = ["tenantId", "tenant_id", "tenant_ref"];
 const IDEMPOTENCY_FIELDS = ["idempotencyKey"];
-// Created by the system, so nobody has to make one up.
 const NEW_ID_FIELDS = ["id", "runId"];
 const TECHNICAL_FIELDS = ["publicId", "correlationId", "externalId", ...IDEMPOTENCY_FIELDS];
 const APP_NAME_FIELDS = ["appName", "service_name", "workloadName"];
 
-interface AddRecordProps { path: string; token: string; open?: boolean; onAdded?: () => void }
+function isMonospaceField(name: string, type: string): boolean {
+  if (type === "json") return true;
+  return /(?:^id$|Id$|_id$|sha$|Sha$|_sha$|digest$|Digest$|jti$|Key$)/i.test(name);
+}
 
-/** The form appears on the page itself: behind its button, or straight away with `open`. */
-export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps) {
+function parseProjectIdMap(raw: unknown): Record<string, string> {
+  if (typeof raw !== "string" || !raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string") out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function validateFields(
+  visibleFields: readonly Action["fields"][number][],
+  currentValues: Record<string, unknown>
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const f of visibleFields) {
+    const val = currentValues[f.name];
+    if (f.required && f.type !== "boolean") {
+      const empty =
+        f.type === "strings"
+          ? !Array.isArray(val) || val.length === 0
+          : val === undefined || val === null || val === "";
+      if (empty) {
+        errors[f.name] = `${label(f.name)} is required`;
+        continue;
+      }
+    }
+    if (f.type === "json" && typeof val === "string" && val.trim() !== "") {
+      try {
+        const parsed = JSON.parse(val) as unknown;
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          errors[f.name] = "Enter a JSON object (key-value pairs), not a bare number, string, or array.";
+          continue;
+        }
+        if (f.name === "existing_project_ids") {
+          for (const [regionKey, projVal] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof projVal !== "string" || !projVal.trim()) {
+              errors[f.name] = `Project identifier for region "${regionKey}" must be a non-empty text string.`;
+              break;
+            }
+          }
+        }
+      } catch {
+        errors[f.name] = "Enter valid JSON object syntax.";
+      }
+    }
+  }
+  return errors;
+}
+
+interface AddRecordProps {
+  path: string;
+  token: string;
+  open?: boolean;
+  inDialog?: boolean;
+  onSignIn?: () => void;
+  onCancel?: () => void;
+  onAdded?: (values?: Record<string, unknown>) => void;
+}
+
+interface SubmissionError {
+  readonly title: string;
+  readonly detail: string;
+  readonly meta?: string;
+  readonly unauthenticated?: boolean;
+}
+
+const KNOWN_DATA_CLASSES = ["eu-pii", "gdpr", "sovereign-eu", "fedramp", "itar", "us-sovereign"] as const;
+
+function inferFieldFromError(
+  visibleFields: readonly Action["fields"][number][],
+  detailText: string
+): Record<string, string> {
+  const matched: Record<string, string> = {};
+  const patterns: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+    [/region/i, ["regions", "region", "primaryRegion", "drRegion"]],
+    [/type_ref|environment type/i, ["type_ref", "environment"]],
+    [/class_ref|environment class/i, ["class_ref"]],
+    [/data.?class/i, ["data_classes"]],
+    [/app_ref|application/i, ["app_ref", "appName", "service_name"]],
+    [/role/i, ["requester_roles", "approver_roles"]],
+    [/project|existing_project_ids/i, ["existing_project_ids", "gcpProjectId"]]
+  ];
+  for (const [pattern, candidates] of patterns) {
+    if (!pattern.test(detailText)) continue;
+    const hit = visibleFields.find((f) => candidates.includes(f.name));
+    if (hit) matched[hit.name] = detailText;
+  }
+  return matched;
+}
+
+export function AddRecord({ path, token, open = false, inDialog = false, onSignIn, onCancel, onAdded }: AddRecordProps) {
   const action = ACTIONS[path];
   const [opened, setOpened] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
-  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<SubmissionError | null>(null);
   const [result, setResult] = useState<Array<Record<string, unknown>> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
   const master = useMasterData();
   const [lists, setLists] = useState<Record<string, Rows>>({});
   const [used, setUsed] = useLocalStorage<Record<string, string[]>>({ key: "idp-used-values", defaultValue: {} });
   const shown = open || opened;
+  const sources = FORM_FIELD_SOURCES[path] ?? {};
+  const derivedSpecs = FORM_DERIVED_NUMBERS[path] ?? {};
+  const texts = FORM_FIELD_TEXTS[path] ?? {};
+  const api = useListRows(FORM_LIST_KINDS(path), token, shown);
+  const [creatingFor, setCreatingFor] = useState<string | null>(null);
+  const lastParent = useRef<Record<string, string>>({});
+  const touched = useRef<Set<string>>(new Set());
+  const recentlyCreated = useRef<Set<string>>(new Set());
+  // Keep API-backed fields valid: clear a pick that is no longer offered, and refill derived numbers when their parent changes.
+  useEffect(() => {
+    if (!api.loaded) return;
+    setValues((v) => {
+      let next = v;
+      for (const [name, src] of Object.entries(sources)) {
+        const current = v[name];
+        const offered = optionsForFormField(src, api.rows[src.kind] ?? [], v).some((o) => o.value === current);
+        if (shouldClearPick({ value: current, offered, listLoaded: api.loaded, listError: api.errors[src.kind] ?? "", recentlyCreated: recentlyCreated.current })) next = { ...next, [name]: "" };
+      }
+      for (const [name, spec] of Object.entries(derivedSpecs)) {
+        const parent = String(v[spec.parent] ?? "");
+        const derived = derivedNumberValue(spec, api.rows[spec.kind] ?? [], v);
+        if (spec.readOnly) {
+          if (next[name] !== (derived ?? "")) next = { ...next, [name]: derived ?? "" };
+        } else if (lastParent.current[name] !== parent) {
+          lastParent.current[name] = parent;
+          if (shouldFillDerived(next[name], touched.current.has(name))) next = { ...next, [name]: derived ?? "" };
+        }
+      }
+      return next;
+    });
+  }, [api.rows, api.errors, api.loaded, values]);
   useEffect(() => {
     if (!shown || !token || !action) return;
     let alive = true;
@@ -59,30 +199,78 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
   if (!action) return null;
   const { fields } = action;
   const tenant = token ? authHeaders(token)["X-Tenant-ID"] ?? "" : "";
-  // The system fills these in, so people are never asked for them.
   const appName = fields.find((f) => APP_NAME_FIELDS.includes(f.name))?.name;
   const automatic = (f: Action["fields"][number]) => !f.inPath && (TECHNICAL_FIELDS.includes(f.name) || NEW_ID_FIELDS.includes(f.name) || (f.name === "serviceId" && Boolean(appName)));
   const asked = fields.filter((f) => !automatic(f) && !(tenant && TENANT_FIELDS.includes(f.name)));
+  const envTypes = lists["/v1/env-types"] ?? [];
+  const envClasses = lists["/v1/env-classes"] ?? [];
+  const selectedEnvType = path === "/v1/environments"
+    ? envTypes.find((t) => String(t["id"] ?? "") === String(values["type_ref"] ?? "") || String(t["name"] ?? "") === String(values["type_ref"] ?? ""))
+    : undefined;
+  const selectedEnvClass = selectedEnvType
+    ? envClasses.find((c) => String(c["id"] ?? "") === String(selectedEnvType["class_ref"] ?? ""))
+    : undefined;
+  const allowedEnvRegions = Array.isArray(selectedEnvClass?.["allowed_regions"])
+    ? selectedEnvClass["allowed_regions"].map(String).filter(Boolean)
+    : [...new Set(envClasses.flatMap((c) => (Array.isArray(c["allowed_regions"]) ? c["allowed_regions"].map(String) : [])))];
+  const classApproverRoles = [...new Set(envClasses.flatMap((c) => (Array.isArray(c["approver_roles"]) ? c["approver_roles"].map(String) : [])))];
+
   const optionsFor = (f: Action["fields"][number]) => {
     const key = masterKeyFor(f.name);
-    return choices(f, path, lists, [...(used[f.name] ?? []), ...(key ? master.values[key] : [])]);
+    const base = choices(f, path, lists, [...(used[f.name] ?? []), ...(key ? master.values[key] : [])]);
+    if (path === "/v1/environments") {
+      if (f.name === "regions") return [...new Set([...allowedEnvRegions, ...base])];
+      if (f.name === "data_classes") return [...new Set([...KNOWN_DATA_CLASSES, ...base])];
+      if (f.name === "requester_roles") return [...new Set([...classApproverRoles, ...base])];
+    }
+    return base;
   };
-  // Every field shows at once, the required ones first.
-  const visible = [...asked].sort((a, b) => Number(b.required) - Number(a.required));
+  const visible = [...asked]
+    .filter((f) => !(path === "/v1/environments" && f.name === "existing_project_ids" && values["mode"] !== "adopt"))
+    .sort((a, b) => Number(b.required) - Number(a.required));
+  const requiredFields = visible.filter((f) => f.required);
+  const optionalFields = visible.filter((f) => !f.required);
 
-  const set = (name: string, value: unknown) => setValues((v) => ({ ...v, [name]: value }));
+  const set = (name: string, value: unknown) => {
+    if (lifecycle !== "idle") setLifecycle("idle");
+    touched.current.add(name);
+    setValues((v) => {
+      const next = { ...v, [name]: value };
+      if (path === "/v1/environments" && name === "mode" && value !== "adopt") {
+        delete next["existing_project_ids"];
+      }
+      return next;
+    });
+    setFieldErrors((prev) => {
+      if (!(name in prev)) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    setError("");
+    setError(null);
     setResult(null);
+    const clientErrors = validateFields(visible, values);
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError({
+        title: "Validation required",
+        detail: "Please complete all highlighted required fields before submitting."
+      });
+      setLifecycle("error");
+      return;
+    }
+    setFieldErrors({});
+    setSaving(true);
+    setLifecycle("loading");
     try {
-      const key = crypto.randomUUID();
+      const key = newIdempotencyKey();
       const own = Object.fromEntries(fields.filter((f) => tenant && TENANT_FIELDS.includes(f.name)).map((f) => [f.name, tenant]));
       const filled: Record<string, unknown> = { ...values, ...own };
       const app = String((appName ? values[appName] : values["name"]) ?? "");
-      // The cluster only accepts lowercase-with-dashes names.
       if (appName && appName !== "service_name") filled[appName] = slug(app);
       for (const f of fields.filter(automatic)) {
         if (IDEMPOTENCY_FIELDS.includes(f.name)) filled[f.name] = key;
@@ -95,55 +283,379 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
         headers: { ...authHeaders(token), "Content-Type": "application/json", "Idempotency-Key": key, "X-Idempotency-Key": key, "X-Request-ID": key, "X-Correlation-ID": key, "X-Client-ID": "developer-portal" },
         body: JSON.stringify(request.body)
       });
-      const reply = await res.json().catch(() => null) as { data?: unknown; detail?: string; title?: string } | null;
+      const reply = await res.json().catch(() => null) as {
+        data?: unknown;
+        detail?: string;
+        title?: string;
+        code?: string;
+        status?: number;
+        traceId?: string;
+        requestId?: string;
+        errors?: Record<string, string>;
+        fieldErrors?: Record<string, string>;
+      } | null;
       if (!res.ok) {
-        const detail = reply?.detail ?? reply?.title;
-        setError(detail ? `${problem(res.status)}\n\nDetails for support: ${detail}` : problem(res.status));
+        const detailText = reply?.detail ?? problem(res.status);
+        const serverFieldErrors = reply?.fieldErrors ?? reply?.errors;
+        const mapped: Record<string, string> = {};
+        if (serverFieldErrors && typeof serverFieldErrors === "object") {
+          for (const [k, v] of Object.entries(serverFieldErrors)) {
+            if (typeof v === "string" && v) mapped[k] = v;
+          }
+        }
+        const inferred = Object.keys(mapped).length > 0 ? mapped : inferFieldFromError(visible, detailText);
+        if (Object.keys(inferred).length > 0) setFieldErrors(inferred);
+        const regionGuidance =
+          path === "/v1/environments" && /region/i.test(detailText) && allowedEnvRegions.length > 0
+            ? ` Allowed regions for ${String(selectedEnvClass?.["name"] ?? selectedEnvType?.["id"] ?? "selected class")}: ${allowedEnvRegions.join(", ")}.`
+            : "";
+        const meta = [
+          `HTTP ${res.status}`,
+          reply?.code ? `Code: ${reply.code}` : "",
+          reply?.traceId ? `Trace identifier: ${reply.traceId}` : "",
+          reply?.requestId ? `Request identifier: ${reply.requestId}` : ""
+        ].filter(Boolean).join(" · ");
+        setError({
+          title: reply?.title ?? "Request failed",
+          detail: `${detailText}${regionGuidance}`,
+          meta,
+          unauthenticated: res.status === 401
+        });
+        setLifecycle("error");
         return;
       }
       setResult(rowsOf(reply?.data ?? reply ?? {}));
-      const typed = Object.entries(values).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !TENANT_FIELDS.includes(e[0]));
+      setLifecycle("created");
+      const typed = Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "" && !TENANT_FIELDS.includes(entry[0]));
       setUsed((before) => ({ ...before, ...Object.fromEntries(typed.map(([name, value]) => [name, [...new Set([value, ...(before[name] ?? [])])].slice(0, 10)])) }));
-      onAdded?.();
+      onAdded?.(filled);
     } catch (err) {
-      setError(err instanceof SyntaxError ? "One of the advanced boxes is not filled in correctly." : "We could not reach the system. Check your connection and try again.");
+      if (err instanceof SyntaxError) {
+        setFieldErrors(validateFields(visible, values));
+        setError({
+          title: "Invalid formatting",
+          detail: "One of the JavaScript Object Notation fields does not contain valid syntax."
+        });
+      } else {
+        setError({
+          title: "Network error",
+          detail: "Could not reach the platform server. Check your connection and try again."
+        });
+      }
+      setLifecycle("error");
     } finally {
       setSaving(false);
     }
   };
 
+  const gridCols = (count: number) => ({
+    base: 1,
+    sm: count > 1 ? 2 : 1,
+    lg: inDialog ? (count > 1 ? 2 : 1) : count > 4 ? 3 : count > 1 ? 2 : 1
+  });
+
+  const renderFieldControl = (f: Action["fields"][number]) => {
+    const fieldLabel = f.name === appName ? "Application" : label(f.name);
+    const fieldError = fieldErrors[f.name];
+    const mono = isMonospaceField(f.name, f.type);
+    const common = {
+      label: fieldLabel,
+      required: f.required,
+      showOptional: !f.required,
+      error: fieldError
+    };
+    if (f.type === "enum") {
+      return (
+        <AppSelect
+          key={f.name}
+          {...common}
+          description="Select one of the allowed options supported by this endpoint."
+          monospace={mono}
+          searchable
+          clearable={!f.required}
+          data={(f.options ?? []).map((value) => ({ value, label: word(value) }))}
+          value={(values[f.name] as string) ?? null}
+          onChange={(v) => set(f.name, v ?? "")}
+        />
+      );
+    }
+    if (f.type === "boolean") {
+      return (
+        <Box key={f.name} pt={{ base: 8, sm: 16 }}>
+          <AppCheckbox
+            label={texts[f.name] ? <LabelWithHint label={fieldLabel} hint={texts[f.name]!.hint} /> : fieldLabel}
+            description={texts[f.name]?.description ?? "Enable or disable this boolean option for the submission."}
+            showOptional={!f.required}
+            error={fieldError}
+            checked={Boolean(values[f.name])}
+            onChange={(e) => set(f.name, e.currentTarget.checked)}
+          />
+        </Box>
+      );
+    }
+    const text = texts[f.name];
+    if (f.type === "integer" || f.type === "number") {
+      return (
+        <AppNumberInput
+          key={f.name}
+          {...common}
+          {...(text ? { label: <LabelWithHint label={fieldLabel} hint={text.hint} /> } : {})}
+          readOnly={derivedSpecs[f.name]?.readOnly}
+          description={text?.description ?? "Enter a numeric value expected by this field."}
+          monospace={mono}
+          showStepper
+          allowDecimal={f.type === "number"}
+          value={(values[f.name] as number) ?? ""}
+          onChange={(v) => set(f.name, v === "" ? "" : Number(v))}
+        />
+      );
+    }
+    if (f.type === "strings") {
+      const tagOptions = optionsFor(f);
+      const tagDescription =
+        path === "/v1/environments" && f.name === "regions"
+          ? selectedEnvClass
+            ? `Allowed regions for ${String(selectedEnvClass["name"] || selectedEnvClass["id"])}: ${allowedEnvRegions.length > 0 ? allowedEnvRegions.join(", ") : "None configured"}.`
+            : allowedEnvRegions.length > 0
+              ? `Valid class regions available: ${allowedEnvRegions.join(", ")}. Select an environment type to narrow this list.`
+              : "Select cloud regions permitted by the environment class."
+          : path === "/v1/environments" && f.name === "data_classes"
+            ? "Optional data residency classification tags (eu-pii/gdpr require europe-* regions; fedramp/itar require us-* regions)."
+            : "Select an existing option or type a value and press Enter.";
+      return (
+        <AppTagsInput
+          key={f.name}
+          {...common}
+          description={tagDescription}
+          monospace={mono}
+          clearable
+          data={tagOptions}
+          placeholder={tagOptions.length > 0 ? "Search and pick allowed options" : "Type value and press Enter"}
+          value={(values[f.name] as string[]) ?? []}
+          onChange={(v) => set(f.name, v)}
+        />
+      );
+    }
+    if (f.name === "existing_project_ids" && path === "/v1/environments") {
+      const pickedRegions = Array.isArray(values["regions"]) ? (values["regions"] as string[]).filter(Boolean) : [];
+      const currentMap = parseProjectIdMap(values[f.name]);
+      if (pickedRegions.length === 0) {
+        return (
+          <AppTextInput
+            key={f.name}
+            label={fieldLabel}
+            showOptional
+            disabled
+            description="Select one or more regions first to assign existing project identifiers per region."
+            value=""
+            onChange={() => undefined}
+          />
+        );
+      }
+      return (
+        <Stack key={f.name} gap={8}>
+          {pickedRegions.map((regionName) => (
+            <AppTextInput
+              key={`${f.name}-${regionName}`}
+              label={`Existing project identifier (${regionName})`}
+              description={`Google Cloud project identifier already provisioned in region ${regionName}.`}
+              showOptional
+              monospace
+              clearable
+              error={fieldError}
+              value={currentMap[regionName] ?? ""}
+              onChange={(e) => {
+                const updated = { ...currentMap };
+                const valText = e.currentTarget.value.trim();
+                if (valText) updated[regionName] = valText;
+                else delete updated[regionName];
+                set(f.name, Object.keys(updated).length > 0 ? JSON.stringify(updated) : "");
+              }}
+            />
+          ))}
+        </Stack>
+      );
+    }
+    if (f.type === "json") {
+      return (
+        <AppJsonInput
+          key={f.name}
+          {...common}
+          monospace
+          clearable
+          copyable
+          description="Enter a valid JSON object with string keys and values."
+          autosize
+          minRows={2}
+          formatOnBlur
+          validationError="Enter a valid JSON object"
+          value={(values[f.name] as string) ?? ""}
+          onChange={(v) => set(f.name, v)}
+        />
+      );
+    }
+    const source = sources[f.name];
+    if (source) {
+      const apiOptions = optionsForFormField(source, api.rows[source.kind] ?? [], values);
+      return (
+        <AppSelect
+          key={f.name}
+          {...common}
+          label={<LabelWithHint label={fieldLabel} hint={text?.hint ?? ""} />}
+          description={text?.description}
+          monospace={mono}
+          searchable
+          clearable={!f.required}
+          data={source.createPath && text?.create ? withCreateOption(apiOptions, text.create) : apiOptions}
+          emptyMessage={api.errors[source.kind] ?? text?.empty}
+          value={(values[f.name] as string) || null}
+          onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreatingFor(f.name) : set(f.name, v ?? ""))}
+        />
+      );
+    }
+    if (path === "/v1/environments" && f.name === "type_ref" && envTypes.length > 0) {
+      const typeOptions = envTypes
+        .map((t) => {
+          const id = String(t["id"] ?? "");
+          const name = String(t["name"] ?? "");
+          const clsId = String(t["class_ref"] ?? "");
+          const cls = envClasses.find((c) => String(c["id"] ?? "") === clsId);
+          const regions = Array.isArray(cls?.["allowed_regions"]) ? cls["allowed_regions"].map(String).join(", ") : "";
+          if (!id) return null;
+          return {
+            value: id,
+            label: name && name !== id ? `${name} (${id})${regions ? ` — ${regions}` : ""}` : `${id}${regions ? ` — ${regions}` : ""}`
+          };
+        })
+        .filter((o): o is { value: string; label: string } => o !== null);
+      return (
+        <AppSelect
+          key={f.name}
+          {...common}
+          description={
+            selectedEnvClass
+              ? `Class: ${String(selectedEnvClass["name"] || selectedEnvClass["id"])} · Allowed regions: ${allowedEnvRegions.join(", ") || "None"}`
+              : "Select an environment type backed by a registered environment class."
+          }
+          monospace={mono}
+          searchable
+          clearable={!f.required}
+          data={typeOptions}
+          emptyMessage="No environment types registered yet."
+          value={(values[f.name] as string) || null}
+          onChange={(v) => set(f.name, v ?? "")}
+        />
+      );
+    }
+    const options = optionsFor(f);
+    return (
+      <AppAutocomplete
+        key={f.name}
+        {...common}
+        description="Choose a saved value or enter a custom value."
+        monospace={mono}
+        clearable
+        data={options}
+        limit={50}
+        placeholder={options.length > 0 ? "Search and pick" : "Nothing saved yet: type it once, then pick it"}
+        value={(values[f.name] as string) ?? ""}
+        onChange={(v) => set(f.name, v)}
+      />
+    );
+  };
+
   return (
     <>
-      {!open && <Button size="xs" variant={opened ? "default" : "filled"} aria-expanded={opened} onClick={() => setOpened(!opened)}>{opened ? "Close" : "Add"}</Button>}
-      {(open || opened) && <Box mt="xs" w="100%">
-        {!token && <Alert>Please sign in first, using the button at the top right.</Alert>}
+      {!open && (
+        <AppButton compact intent={opened ? "secondary" : "primary"} aria-expanded={opened} onClick={() => setOpened(!opened)}>
+          {opened ? "Close" : "Add"}
+        </AppButton>
+      )}
+      {Object.entries(sources).filter(([, s]) => s.createPath).map(([name, s]) => (
+        <CreateRecordDialog
+          key={name}
+          opened={creatingFor === name}
+          onClose={() => setCreatingFor(null)}
+          title={texts[name]?.createTitle ?? ""}
+          path={s.createPath!}
+          token={token}
+          onSignIn={onSignIn}
+          onCreated={(created) => {
+            void api.reload();
+            const made = String(created[s.valueKey] ?? created[name] ?? "");
+            if (made) { recentlyCreated.current.add(made); set(name, made); }
+          }}
+        />
+      ))}
+      {(open || opened) && <Box mt={8} w="100%">
+        {!token && (
+          <Alert p={16} color="red" title="Authentication required">
+            <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+              <Text size="sm">Your session is not signed in. Sign in to submit this form.</Text>
+              {onSignIn && <AppButton compact onClick={onSignIn}>Sign in</AppButton>}
+            </Group>
+          </Alert>
+        )}
         {token && (
-          <form onSubmit={submit}>
-            <Stack gap="xs">
-              <SimpleGrid cols={{ base: 1, sm: visible.length > 2 ? 2 : 1 }} spacing="sm" verticalSpacing="xs">
-              {visible.map((f) => {
-                const common = { label: label(f.name), required: f.required };
-                if (f.type === "enum") return <Select key={f.name} {...common} data={(f.options ?? []).map((value) => ({ value, label: word(value) }))} value={(values[f.name] as string) ?? null} onChange={(v) => set(f.name, v ?? "")} comboboxProps={{ zIndex: 500 }} />;
-                if (f.type === "boolean") return <Checkbox key={f.name} pt={{ base: 0, sm: 22 }} label={common.label} checked={Boolean(values[f.name])} onChange={(e) => set(f.name, e.currentTarget.checked)} />;
-                if (f.type === "integer" || f.type === "number") return <NumberInput key={f.name} {...common} allowDecimal={f.type === "number"} value={(values[f.name] as number) ?? ""} onChange={(v) => set(f.name, v === "" ? "" : Number(v))} />;
-                if (f.type === "strings") return <TagsInput key={f.name} {...common} data={optionsFor(f)} placeholder="Search and pick" value={(values[f.name] as string[]) ?? []} onChange={(v) => set(f.name, v)} comboboxProps={{ zIndex: 500 }} />;
-                if (f.type === "json") return <JsonInput key={f.name} {...common} description="Advanced. Paste what your technical team gave you." autosize minRows={2} formatOnBlur validationError="This does not look complete" value={(values[f.name] as string) ?? ""} onChange={(v) => set(f.name, v)} />;
-                const options = optionsFor(f);
-                return <Autocomplete key={f.name} {...common} {...(f.name === appName ? { label: "Application" } : {})} data={options} limit={50} placeholder={options.length > 0 ? "Search and pick" : "Nothing saved yet: type it once, then pick it"} value={(values[f.name] as string) ?? ""} onChange={(v) => set(f.name, v)} comboboxProps={{ zIndex: 500 }} />;
-              })}
-              </SimpleGrid>
-              {error && <Alert color="red" title="That did not work" style={{ whiteSpace: "pre-line" }}>{error}</Alert>}
+          <form onSubmit={submit} noValidate>
+            <Stack gap={16}>
+              {requiredFields.length > 0 && (
+                <SimpleGrid cols={gridCols(requiredFields.length)} spacing={16} verticalSpacing={16}>
+                  {requiredFields.map(renderFieldControl)}
+                </SimpleGrid>
+              )}
+              {optionalFields.length > 0 && (
+                <Paper p={16} bg="var(--bg-surface-elevated)">
+                  <Stack gap={8}>
+                    <Text size="xs" fw={500} tt="uppercase" lts="0.06em" c="dimmed">Optional settings</Text>
+                    <SimpleGrid cols={gridCols(optionalFields.length)} spacing={16} verticalSpacing={16}>
+                      {optionalFields.map(renderFieldControl)}
+                    </SimpleGrid>
+                  </Stack>
+                </Paper>
+              )}
+              {error && (
+                <Alert p={16} color="red" title={error.title} role="alert">
+                  <Stack gap={8}>
+                    <Group justify="space-between" align="flex-start" wrap="wrap" gap={8}>
+                      <Text size="sm" fw={500} style={{ flex: 1 }}>{error.detail}</Text>
+                      {error.unauthenticated && onSignIn && (
+                        <AppButton compact onClick={() => { setError(null); onSignIn(); }}>
+                          Sign in again
+                        </AppButton>
+                      )}
+                    </Group>
+                    {error.meta && <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums">{error.meta}</Text>}
+                  </Stack>
+                </Alert>
+              )}
               {result && (
-                <Alert color="green" title="Done. This is what happened:">
+                <Alert p={8} color="green" title="Done. This is what happened:">
                   <ScrollArea.Autosize mah={260}>
-                    <Table fz="xs">
+                    <Table>
                       <Table.Thead><Table.Tr>{Object.keys(result[0] ?? {}).map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
                       <Table.Tbody>{result.map((row, i) => <Table.Tr key={i}>{Object.keys(result[0] ?? {}).map((c) => <Table.Td key={c} style={{ overflowWrap: "anywhere" }}>{c === "field" ? label(String(row[c])) : cell(row[c], c === "value" ? String(row["field"] ?? c) : c)}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
                     </Table>
                   </ScrollArea.Autosize>
                 </Alert>
               )}
-              <Button type="submit" loading={saving} style={{ alignSelf: "flex-start" }}>Submit</Button>
+              <Group justify="flex-end" gap={8}>
+                {onCancel && (
+                  <AppButton intent="secondary" onClick={onCancel}>
+                    Cancel
+                  </AppButton>
+                )}
+                <AppButton
+                  type="submit"
+                  loading={saving}
+                  lifecycle={lifecycle}
+                  loadingText="Submitting…"
+                  createdText="Submitted"
+                  errorText="Retry submit"
+                >
+                  Submit
+                </AppButton>
+              </Group>
             </Stack>
           </form>
         )}

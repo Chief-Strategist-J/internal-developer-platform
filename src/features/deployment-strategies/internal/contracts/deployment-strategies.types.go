@@ -27,13 +27,13 @@ type RolloutStatus string
 
 const (
 	RolloutStatusInitializing RolloutStatus = "INITIALIZING"
-	RolloutStatusRoutingStep   RolloutStatus = "ROUTING_STEP"
-	RolloutStatusAnalyzing     RolloutStatus = "ANALYZING"
-	RolloutStatusPaused        RolloutStatus = "PAUSED"
-	RolloutStatusPromoting     RolloutStatus = "PROMOTING"
-	RolloutStatusCompleted     RolloutStatus = "COMPLETED"
-	RolloutStatusAborting      RolloutStatus = "ABORTING"
-	RolloutStatusAborted       RolloutStatus = "ABORTED"
+	RolloutStatusRoutingStep  RolloutStatus = "ROUTING_STEP"
+	RolloutStatusAnalyzing    RolloutStatus = "ANALYZING"
+	RolloutStatusPaused       RolloutStatus = "PAUSED"
+	RolloutStatusPromoting    RolloutStatus = "PROMOTING"
+	RolloutStatusCompleted    RolloutStatus = "COMPLETED"
+	RolloutStatusAborting     RolloutStatus = "ABORTING"
+	RolloutStatusAborted      RolloutStatus = "ABORTED"
 )
 
 type AnalysisVerdict string
@@ -60,6 +60,7 @@ type RolloutPlan struct {
 	Steps            []CanaryStep `json:"steps"`
 	FailureThreshold float64      `json:"failureThreshold"`
 	MinSamples       int          `json:"minSamples,omitempty"`
+	Replicas         int          `json:"replicas,omitempty"`
 	CorrelationID    string       `json:"correlationId"`
 	Version          int64        `json:"version"`
 	CreatedAt        time.Time    `json:"createdAt"`
@@ -71,6 +72,7 @@ type RolloutExecution struct {
 	PublicID         string        `json:"publicId"`
 	TenantID         string        `json:"tenantId"`
 	PlanID           string        `json:"planId"`
+	DeployRunID      string        `json:"deployRunId,omitempty"`
 	WorkloadID       string        `json:"workloadId"`
 	TargetImage      string        `json:"targetImage"`
 	Status           RolloutStatus `json:"status"`
@@ -100,10 +102,22 @@ type RolloutAnalysisRun struct {
 type StartRolloutInput struct {
 	TenantID          string `json:"tenantId"`
 	PlanID            string `json:"planId"`
-	WorkloadID        string `json:"workloadId"`
-	TargetImage       string `json:"targetImage"`
+	DeployRunID       string `json:"deployRunId,omitempty"`
+	WorkloadID        string `json:"workloadId,omitempty"`
+	TargetImage       string `json:"targetImage,omitempty"`
 	MigrationMetadata string `json:"migrationMetadata,omitempty"`
 	CorrelationID     string `json:"correlationId"`
+}
+
+type DeployRunSummary struct {
+	RunID           string `json:"runId"`
+	ServiceName     string `json:"serviceName"`
+	Environment     string `json:"environment"`
+	Namespace       string `json:"namespace"`
+	ImageRepository string `json:"imageRepository"`
+	ImageDigest     string `json:"imageDigest"`
+	CommitSHA       string `json:"commitSha"`
+	Status          string `json:"status"`
 }
 
 type CanaryPolicyConfig struct {

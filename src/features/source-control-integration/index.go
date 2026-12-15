@@ -59,6 +59,13 @@ type (
 	CompareResult            = contracts.CompareResult
 	BranchProtection         = contracts.BranchProtection
 	CommitRefQuery           = contracts.CommitRefQuery
+	DockerfileQuery          = contracts.DockerfileQuery
+	DockerfileEntry          = contracts.DockerfileEntry
+	DockerfileDetail         = contracts.DockerfileDetail
+	DiscoveryMeta            = contracts.DiscoveryMeta
+	ServicesQuery            = contracts.ServicesQuery
+	ServiceEntry             = contracts.ServiceEntry
+	DockerfileInspectQuery   = contracts.DockerfileInspectQuery
 	CommitStats              = contracts.CommitStats
 	CommitFile               = contracts.CommitFile
 	CommitDetail             = contracts.CommitDetail
@@ -130,6 +137,9 @@ type SourceControl interface {
 	ListCommits(ctx context.Context, q CommitQuery) ([]CommitSummary, error)
 	GetCommit(ctx context.Context, q CommitRefQuery) (CommitDetail, error)
 	ListCommitFiles(ctx context.Context, q CommitRefQuery) ([]CommitFile, error)
+	ListDockerfiles(ctx context.Context, q DockerfileQuery) ([]DockerfileEntry, DiscoveryMeta, error)
+	InspectDockerfile(ctx context.Context, q DockerfileInspectQuery) (DockerfileDetail, error)
+	ListServices(ctx context.Context, q ServicesQuery) ([]ServiceEntry, DiscoveryMeta, error)
 	GetCommitDiff(ctx context.Context, q CommitRefQuery) (CommitDiff, error)
 	ListCommitWorkflowRuns(ctx context.Context, q CommitRefQuery) ([]WorkflowRunDetail, error)
 	ListCommitPullRequests(ctx context.Context, q CommitRefQuery) ([]CommitPullRequest, error)

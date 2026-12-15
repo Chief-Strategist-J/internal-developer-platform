@@ -16,6 +16,33 @@ type DRGuardBridge interface {
 	IsWorkloadFenced(ctx context.Context, tenantID, workloadID string) (bool, error)
 }
 
+type DeployRun struct {
+	RunID           string
+	ServiceName     string
+	Environment     string
+	Namespace       string
+	ImageRepository string
+	ImageDigest     string
+	CommitSHA       string
+	Status          string
+}
+
+type DeployRunBridge interface {
+	GetRun(ctx context.Context, tenantID, runID string) (DeployRun, bool, error)
+}
+
+type PlanSummary struct {
+	ID           string
+	Name         string
+	StrategyType string
+	Strategy     string
+	Replicas     int
+}
+
+type PlanLookupProvider interface {
+	GetPlanSummary(ctx context.Context, tenantID, planID string) (PlanSummary, bool, error)
+}
+
 type StrategiesBridgeProvider interface {
 	CheckRolloutPlanExists(ctx context.Context, tenantID, planID string) (bool, error)
 }

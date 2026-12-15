@@ -1,8 +1,12 @@
 "use client";
 
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Group, NumberInput, Paper, SimpleGrid, Stack, Switch, Table, Tabs, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Tabs } from "@mantine/core";
+import { IconKey, IconRefresh, IconShieldCheck, IconUsers } from "@tabler/icons-react";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   GroupRoleMapping,
   IdentityAuditEvent,
@@ -22,9 +26,9 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [issuerUrl, setIssuerUrl] = useState("https://accounts.google.com");
+  const [issuerUrl, setIssuerUrl] = useState("");
   const [clientId, setClientId] = useState("");
-  const [jwksUri, setJwksUri] = useState("https://www.googleapis.com/oauth2/v3/certs");
+  const [jwksUri, setJwksUri] = useState("");
   const [mfaRequiredProd, setMfaRequiredProd] = useState(true);
   const [externalParty, setExternalParty] = useState(false);
 
@@ -33,9 +37,9 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
   const [scope, setScope] = useState("tenant");
 
   const [exSessionId, setExSessionId] = useState("");
-  const [exAgentId, setExAgentId] = useState("agent-runner");
+  const [exAgentId, setExAgentId] = useState("");
   const [exDelegate, setExDelegate] = useState("");
-  const [exAudience, setExAudience] = useState("api://platform");
+  const [exAudience, setExAudience] = useState("");
   const [exTtl, setExTtl] = useState<number>(300);
 
   const load = useCallback(async () => {
@@ -120,75 +124,81 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
   if (!token) return <SignInRequired title="Sign in to manage identity integration" onSignIn={onSignIn} />;
 
   return (
-    <Stack>
-      {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+    <Stack gap={16} w="100%">
+      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
 
-      <Paper withBorder p="md">
-        <Group justify="space-between" wrap="wrap" gap="sm">
-          <Group gap="xs" wrap="wrap">
-            <Badge size="xs" variant="dot" color="olive" style={{ fontVariantNumeric: "tabular-nums" }}>Issuers: {issuers.length}</Badge>
-            <Badge size="xs" variant="dot" color="green" style={{ fontVariantNumeric: "tabular-nums" }}>Users: {users.length}</Badge>
-            <Badge size="xs" variant="dot" color="green" style={{ fontVariantNumeric: "tabular-nums" }}>Sessions: {sessions.length}</Badge>
-            <Badge size="xs" variant="dot" color="gray" style={{ fontVariantNumeric: "tabular-nums" }}>Mappings: {mappings.length}</Badge>
-          </Group>
-          <Group gap="xs" wrap="wrap">
-            <Button variant="default" size="xs" loading={busy} onClick={() => void runAction(() => api.triggerReconciliation(token), "Directory reconciliation completed.")}>Trigger reconciliation</Button>
-            <Button variant="default" size="xs" onClick={() => void load()}>Refresh</Button>
-          </Group>
-        </Group>
+      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+        <SectionHeader
+          title="Identity directory & federation"
+          icon={<IconUsers size={15} aria-hidden="true" />}
+          badge={
+            <Group gap={8} wrap="wrap">
+              <Badge size="xs" variant="dot" color="olive" className="tabular-nums">Issuers: {issuers.length}</Badge>
+              <Badge size="xs" variant="dot" color="green" className="tabular-nums">Users: {users.length}</Badge>
+              <Badge size="xs" variant="dot" color="green" className="tabular-nums">Sessions: {sessions.length}</Badge>
+              <Badge size="xs" variant="dot" color="gray" className="tabular-nums">Mappings: {mappings.length}</Badge>
+            </Group>
+          }
+          actions={
+            <Group gap={8} wrap="wrap">
+              <AppButton intent="secondary" compact loading={busy} onClick={() => void runAction(() => api.triggerReconciliation(token), "Directory reconciliation completed.")}>Trigger reconciliation</AppButton>
+              <AppButton intent="secondary" compact leftSection={<IconRefresh size={12} aria-hidden="true" />} onClick={() => void load()}>Refresh</AppButton>
+            </Group>
+          }
+        />
       </Paper>
 
-      <Tabs defaultValue="issuers" variant="outline">
-        <Tabs.List mb="sm" style={{ overflowX: "auto", flexWrap: "nowrap" }}>
+      <Tabs w="100%" defaultValue="issuers" variant="outline">
+        <Tabs.List mb={16} style={{ overflowX: "auto", flexWrap: "nowrap" }}>
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
-          <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" style={{ fontVariantNumeric: "tabular-nums" }}>{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
+          <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="issuers">
-          <Stack gap="sm">
-            <SimpleGrid cols={{ base: 1, md: 2 }}>
-              <Paper withBorder p="md">
-                <Stack gap="sm">
-                  <Title order={4}>Register OIDC issuer</Title>
+          <Stack gap={16}>
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
+              <Paper withBorder w="100%" p={16}>
+                <Stack gap={16}>
+                  <SectionHeader title="Register OpenID Connect issuer" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                   <form onSubmit={(e) => void handleRegisterIssuer(e)}>
-                    <Stack gap="xs">
-                      <TextInput label="Issuer URL" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
-                      <TextInput label="Client ID" placeholder="idp-portal-client" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
-                      <TextInput label="JWKS URI" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
-                      <Group justify="space-between" wrap="wrap" gap="xs">
-                        <Switch label="MFA required in prod" checked={mfaRequiredProd} onChange={(e) => setMfaRequiredProd(e.currentTarget.checked)} />
-                        <Switch label="External party" checked={externalParty} onChange={(e) => setExternalParty(e.currentTarget.checked)} />
+                    <Stack gap={8}>
+                      <AppTextInput clearable label="Issuer URL" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Client ID" description="OAuth client identifier registered with the provider" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
+                      <AppTextInput clearable label="JSON Web Key Set URI" description="Optional key set endpoint used to verify token signatures" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
+                      <Group justify="space-between" wrap="wrap" gap={8}>
+                        <AppSwitch compact label="Multi-factor authentication required in production" description="Require strong authentication claims for production access" checked={mfaRequiredProd} onChange={(e) => setMfaRequiredProd(e.currentTarget.checked)} />
+                        <AppSwitch compact label="External party" description="Mark issuer as external to the primary enterprise directory" checked={externalParty} onChange={(e) => setExternalParty(e.currentTarget.checked)} />
                       </Group>
-                      <Group justify="flex-end"><Button type="submit" loading={busy}>Register issuer</Button></Group>
+                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Register issuer</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>
               </Paper>
 
-              <Paper withBorder p="md">
-                <Stack gap="sm">
-                  <Title order={4}>Create group-to-role mapping</Title>
+              <Paper withBorder w="100%" p={16}>
+                <Stack gap={16}>
+                  <SectionHeader title="Create group-to-role mapping" icon={<IconUsers size={15} aria-hidden="true" />} />
                   <form onSubmit={(e) => void handleCreateMapping(e)}>
-                    <Stack gap="xs">
-                      <TextInput label="Group ID" placeholder="eng-platform-admins" required value={groupId} onChange={(e) => setGroupId(e.currentTarget.value)} />
-                      <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                        <TextInput label="Role name" required value={roleName} onChange={(e) => setRoleName(e.currentTarget.value)} />
-                        <TextInput label="Scope" required value={scope} onChange={(e) => setScope(e.currentTarget.value)} />
+                    <Stack gap={8}>
+                      <AppTextInput clearable label="Group ID" description="Directory group identifier matched from identity claims" required value={groupId} onChange={(e) => setGroupId(e.currentTarget.value)} />
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                        <AppTextInput clearable label="Role name" description="Platform role granted to group members" required value={roleName} onChange={(e) => setRoleName(e.currentTarget.value)} />
+                        <AppTextInput clearable label="Scope" description="Tenant or namespace boundary for the role grant" required value={scope} onChange={(e) => setScope(e.currentTarget.value)} />
                       </SimpleGrid>
-                      <Group justify="flex-end"><Button type="submit" loading={busy}>Create mapping</Button></Group>
+                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create mapping</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>
               </Paper>
             </SimpleGrid>
 
-            <Paper withBorder p="md">
-              <Stack gap="sm">
-                <Title order={4}>OIDC issuers</Title>
+            <Paper withBorder w="100%" p={16}>
+              <Stack gap={16}>
+                <SectionHeader title="OpenID Connect issuers" count={issuers.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped>
-                    <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algs</Table.Th><Table.Th>Prod MFA</Table.Th></Table.Tr></Table.Thead>
+                  <Table striped highlightOnHover fz="sm">
+                    <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algorithms</Table.Th><Table.Th>Production Multi-Factor Authentication</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {issuers.map((iss) => (
                         <Table.Tr key={iss.id}>
@@ -201,15 +211,15 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!issuers.length && <Alert variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
+                {!issuers.length && <Alert p={8} variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
               </Stack>
             </Paper>
 
-            <Paper withBorder p="md">
-              <Stack gap="sm">
-                <Title order={4}>Group role mappings</Title>
+            <Paper withBorder w="100%" p={16}>
+              <Stack gap={16}>
+                <SectionHeader title="Group role mappings" count={mappings.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped>
+                  <Table striped highlightOnHover fz="sm">
                     <Table.Thead><Table.Tr><Table.Th>Group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Scope</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {mappings.map((m) => (
@@ -219,9 +229,19 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                           <Table.Td>{m.scope}</Table.Td>
                           <Table.Td><Badge size="xs" variant="dot" color={m.status === "APPROVED" || m.status === "ACTIVE" ? "green" : "yellow"}>{m.status}</Badge></Table.Td>
                           <Table.Td ta="right">
-                            <Group gap="xs" justify="flex-end" wrap="nowrap">
-                              <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveGroupMapping(token, m.id, m.version), "Mapping approved.")}>Approve</Button>
-                              <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeGroupMapping(token, m.id, m.version), "Mapping revoked.")}>Revoke</Button>
+                            <Group gap={8} justify="flex-end" wrap="nowrap">
+                              <AppButton compact intent="secondary" loading={busy} onClick={() => void runAction(() => api.approveGroupMapping(token, m.id, m.version), "Mapping approved.")}>Approve</AppButton>
+                              <AppButton
+                                compact
+                                intent="danger"
+                                loading={busy}
+                                confirmTitle="Revoke group-to-role mapping"
+                                confirmMessage={`Revoke role ${m.roleName} from group ${m.groupId}?`}
+                                confirmLabel="Revoke mapping"
+                                onClick={() => void runAction(() => api.revokeGroupMapping(token, m.id, m.version), "Mapping revoked.")}
+                              >
+                                Revoke
+                              </AppButton>
                             </Group>
                           </Table.Td>
                         </Table.Tr>
@@ -229,19 +249,19 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!mappings.length && <Alert variant="light" color="gray">No group mappings yet.</Alert>}
+                {!mappings.length && <Alert p={8} variant="light" color="gray">No group mappings yet.</Alert>}
               </Stack>
             </Paper>
           </Stack>
         </Tabs.Panel>
 
         <Tabs.Panel value="scim">
-          <Stack gap="sm">
-            <Paper withBorder p="md">
-              <Stack gap="sm">
-                <Title order={4}>SCIM users &amp; active sessions</Title>
+          <Stack gap={16}>
+            <Paper withBorder w="100%" p={16}>
+              <Stack gap={16}>
+                <SectionHeader title="System for Cross-domain Identity Management users & active sessions" count={users.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped>
+                  <Table striped highlightOnHover fz="sm">
                     <Table.Thead><Table.Tr><Table.Th>User</Table.Th><Table.Th>Email</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {users.map((u) => (
@@ -252,7 +272,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                           <Table.Td>{u.roles.join(", ")}</Table.Td>
                           <Table.Td ta="right">
                             {u.status === "PENDING_APPROVAL" && (
-                              <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</Button>
+                              <AppButton compact intent="secondary" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</AppButton>
                             )}
                           </Table.Td>
                         </Table.Tr>
@@ -260,23 +280,33 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!users.length && <Alert variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
+                {!users.length && <Alert p={8} variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
 
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped>
-                    <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>ACR</Table.Th><Table.Th>Expires</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
+                  <Table striped highlightOnHover fz="sm">
+                    <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>Authentication Context</Table.Th><Table.Th>Expires</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {sessions.map((s) => (
                         <Table.Tr key={s.id}>
-                          <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{s.id}</Code></Table.Td>
+                          <Table.Td><Code className="tabular-nums">{s.id}</Code></Table.Td>
                           <Table.Td>{s.subject}</Table.Td>
                           <Table.Td>{s.acr}</Table.Td>
-                          <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(s.expiresAt).toLocaleString()}</Table.Td>
+                          <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(s.expiresAt).toLocaleString()}</Table.Td>
                           <Table.Td ta="right">
                             {!s.revokedAt && (
-                              <Group gap="xs" justify="flex-end" wrap="nowrap">
-                                <Button size="compact-xs" variant="default" loading={busy} onClick={() => void runAction(() => api.stepUpMfa(token, s.id, ["hwk", "mfa"]), "MFA step-up recorded.")}>Step-up MFA</Button>
-                                <Button size="compact-xs" variant="light" color="red" loading={busy} onClick={() => void runAction(() => api.revokeSession(token, s.id), "Session revoked.")}>Revoke</Button>
+                              <Group gap={8} justify="flex-end" wrap="nowrap">
+                                <AppButton compact intent="secondary" loading={busy} onClick={() => void runAction(() => api.stepUpMfa(token, s.id, ["hwk", "mfa"]), "Multi-factor authentication step-up recorded.")}>Step-up verification</AppButton>
+                                <AppButton
+                                  compact
+                                  intent="danger"
+                                  loading={busy}
+                                  confirmTitle="Revoke active session"
+                                  confirmMessage={`Revoke session ${s.id} for ${s.subject}? The user will need to authenticate again.`}
+                                  confirmLabel="Revoke session"
+                                  onClick={() => void runAction(() => api.revokeSession(token, s.id), "Session revoked.")}
+                                >
+                                  Revoke
+                                </AppButton>
                               </Group>
                             )}
                           </Table.Td>
@@ -285,22 +315,24 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!sessions.length && <Alert variant="light" color="gray">No active identity sessions.</Alert>}
+                {!sessions.length && <Alert p={8} variant="light" color="gray">No active identity sessions.</Alert>}
               </Stack>
             </Paper>
 
-            <Paper withBorder p="md">
-              <Stack gap="sm">
-                <Title order={4}>Delegated token exchange (WIF)</Title>
+            <Paper withBorder w="100%" p={16}>
+              <Stack gap={16}>
+                <SectionHeader title="Delegated token exchange (Workload Identity Federation)" icon={<IconKey size={15} aria-hidden="true" />} />
                 <form onSubmit={(e) => void handleTokenExchange(e)}>
-                  <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }}>
-                    <TextInput label="Session ID" required value={exSessionId} onChange={(e) => setExSessionId(e.currentTarget.value)} />
-                    <TextInput label="Agent ID" required value={exAgentId} onChange={(e) => setExAgentId(e.currentTarget.value)} />
-                    <TextInput label="Delegating subject" required value={exDelegate} onChange={(e) => setExDelegate(e.currentTarget.value)} />
-                    <TextInput label="Target audience" required value={exAudience} onChange={(e) => setExAudience(e.currentTarget.value)} />
-                    <NumberInput label="TTL (s)" min={30} max={3600} value={exTtl} onChange={(v) => setExTtl(typeof v === "number" ? v : 300)} />
-                  </SimpleGrid>
-                  <Group justify="flex-end" mt="xs"><Button type="submit" loading={busy}>Exchange token</Button></Group>
+                  <Stack gap={8}>
+                    <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing={8} verticalSpacing={8}>
+                      <AppTextInput clearable label="Session ID" description="Active authenticated session authorizing delegation" required value={exSessionId} onChange={(e) => setExSessionId(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Agent ID" description="Workload or automation agent receiving the delegated token" required value={exAgentId} onChange={(e) => setExAgentId(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Delegating subject" description="Human or service identity delegating authority" required value={exDelegate} onChange={(e) => setExDelegate(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Target audience" description="Intended service audience validated by the receiver" required value={exAudience} onChange={(e) => setExAudience(e.currentTarget.value)} />
+                      <AppNumberInput showStepper label="Time to Live (seconds)" description="Lifetime of the issued delegated token in seconds" min={30} max={3600} value={exTtl} onChange={(v) => setExTtl(typeof v === "number" ? v : 300)} />
+                    </SimpleGrid>
+                    <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Exchange token</AppButton></Group>
+                  </Stack>
                 </form>
               </Stack>
             </Paper>
@@ -308,11 +340,11 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         </Tabs.Panel>
 
         <Tabs.Panel value="audit">
-          <Paper withBorder p="md">
-            <Stack gap="sm">
-              <Title order={4}>Recent identity audit events ({auditLogs.length})</Title>
+          <Paper withBorder w="100%" p={16}>
+            <Stack gap={16}>
+              <SectionHeader title="Recent identity audit events" count={auditLogs.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
               <Table.ScrollContainer minWidth={680}>
-                <Table striped>
+                <Table striped highlightOnHover fz="sm">
                   <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {auditLogs.slice(0, 10).map((ev) => (
@@ -321,13 +353,13 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                         <Table.Td>{ev.actorId}</Table.Td>
                         <Table.Td><Code>{ev.targetRef}</Code></Table.Td>
                         <Table.Td>{ev.detail}</Table.Td>
-                        <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
+                        <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
                 </Table>
               </Table.ScrollContainer>
-              {!auditLogs.length && <Alert variant="light" color="gray">No identity audit events recorded yet.</Alert>}
+              {!auditLogs.length && <Alert p={8} variant="light" color="gray">No identity audit events recorded yet.</Alert>}
             </Stack>
           </Paper>
         </Tabs.Panel>

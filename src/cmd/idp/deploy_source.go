@@ -22,7 +22,14 @@ var githubRemote = regexp.MustCompile(`github\.com[:/]([A-Za-z0-9-]+)/([A-Za-z0-
 
 type deploySource struct {
 	Owner, Name, Branch, Commit string
+	Subject, Author, Prefix     string
 }
+
+const (
+	repoURLFormat    = "https://github.com/%s/%s"
+	maxCommitSubject = 256
+	contextRootDir   = "."
+)
 
 func parseGitHubRemote(remote string) (string, string, bool) {
 	m := githubRemote.FindStringSubmatch(strings.TrimSpace(remote))
@@ -47,7 +54,10 @@ func detectSource(ctx context.Context, dir string) deploySource {
 	if !ok {
 		return deploySource{}
 	}
-	return deploySource{Owner: owner, Name: name, Branch: git("rev-parse", "--abbrev-ref", "HEAD"), Commit: git("rev-parse", "HEAD")}
+	return deploySource{
+		Owner: owner, Name: name, Branch: git("rev-parse", "--abbrev-ref", "HEAD"), Commit: git("rev-parse", "HEAD"),
+		Subject: git("log", "-1", "--format=%s"), Author: git("log", "-1", "--format=%an"), Prefix: git("rev-parse", "--show-prefix"),
+	}
 }
 
 // Everything here is best effort: a deploy never fails because its code could not be linked.
@@ -57,6 +67,14 @@ func applySource(ctx context.Context, token string, req *deployRequest, source d
 		return
 	}
 	req.Ref, req.CommitSHA = source.Branch, source.Commit
+	req.RepositoryOwner, req.RepositoryName = source.Owner, source.Name
+	req.RepositoryURL = fmt.Sprintf(repoURLFormat, source.Owner, source.Name)
+	req.CommitMessage, req.CommitAuthor = truncateRunes(source.Subject, maxCommitSubject), source.Author
+	req.ContextDir = strings.TrimSuffix(source.Prefix, "/")
+	if req.ContextDir == "" {
+		req.ContextDir = contextRootDir
+	}
+	req.DockerfilePath = repoRootRelative(source.Prefix, req.DockerfilePath)
 	id, err := ensureRepository(ctx, token, req.TenantID, source)
 	if err != nil {
 		fmt.Printf("[WARN] Could not link %s/%s: %v\n", source.Owner, source.Name, err)
@@ -157,4 +175,12 @@ func (a apiCaller) call(ctx context.Context, method, path string, body, out any)
 			Data any `json:"data"`
 		}{Data: out})
 	})
+}
+
+func truncateRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit])
 }

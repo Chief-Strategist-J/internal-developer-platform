@@ -27,6 +27,32 @@ kubernetes:
   inventory_enabled: true # decision: kill switch of integration deployment-orchestrator-kubernetes-inventory
   inventory_timeout_seconds: 10 # decision: read path, one list call per request
   inventory_max_items: 500 # decision: bounds the response size (I-147)
+  cluster_info: # source: docs/processes/kubernetes-cluster-network-volume-info.md; every value is a proposal awaiting approval
+    enabled: true # decision: kill switch of integration kubernetes-workload-provisioning-cluster-info
+    timeout_seconds: 10 # decision: same read budget as inventory_timeout_seconds
+    max_items: 200 # decision: page bound for every list, below inventory_max_items
+    cache_ttl_seconds: 15 # decision: stops the portal hammering the API server
+    cache_max_entries: 256 # decision: bounds memory, one entry per tenant and view
+    event_message_max_len: 300 # decision: bounds untrusted event text
+    label_value_max_len: 63 # source: Kubernetes label value limit
+    tenant_label_key: "idp.platform/tenant-id" # decision: dedicated ownership label stamped on NEW namespaces (awaiting approval)
+    legacy_tenant_label_key: "app.kubernetes.io/part-of" # source: defaultNamespaceLabels in kubernetes-workload-provisioning rules; read-only compatibility for existing namespaces, remove once they are relabelled
+    default_quota_preset: "small" # decision: preset applied when a create request names none (a quota is always created)
+    max_namespaces_per_tenant: 10 # decision: placeholder ceiling of self-service namespaces per tenant
+    list_concurrency: 8 # decision: parallel per-namespace cluster calls
+    partial_cache_ttl_seconds: 2 # decision: partial results are cached only this long (0 disables caching of partial results)
+    event_max_pages: 5 # decision: pages of max_items events read per namespace before the newest are kept
+    app_name_label_key: "app.kubernetes.io/name" # source: deployment-orchestrator buildWorkloadLabels
+    deploy_run_annotation: "idp.platform/deploy-run-id" # decision: to be stamped by deployment-orchestrator
+    quota_name: "idp-quota" # decision: name of the ResourceQuota created with a namespace
+    pvc_max_gi: 100 # decision: upper bound of a self-service claim
+    access_modes: ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"] # source: Kubernetes core/v1 access modes
+    protected_namespace_prefixes: ["kube-", "default", "istio-", "gke-", "idp-"] # decision: namespace prefixes a tenant can never create
+    protected_namespace_names: ["argocd", "monitoring", "cert-manager", "ingress-nginx", "observability"] # decision: platform namespaces a tenant can never create
+    quota_presets: # decision: placeholder sizes, to be replaced by cost-allocation plans
+      small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
+      medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
+      large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
 
 argocd:
   endpoint: "https://argocd.internal:443"
@@ -603,7 +629,7 @@ source_control_integration:
   max_log_archive_bytes: 8388608
   max_log_archive_entries: 256
   max_log_uncompressed_bytes: 16777216
-  log_download_allowed_hosts: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
+  log_download_allowed_hosts: "codeload.github.com,pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
   requests_per_second: 20
   local_workspace_root: "/tmp/idp-git-workspaces"
   max_workspace_bytes: 536870912
@@ -810,3 +836,47 @@ centralized_observability:
 # Saved copies of slow external reads (cluster workloads, repository lists).
 snapshot:
   max_age_seconds: 86400 # decision: rescan daily; "hard refresh" scans on demand
+
+build:
+  server_enabled: false # kill switch; server builds run repository Dockerfiles on the API host (needs owner approval, see docs/processes/server-side-build-design.md)
+  ci_enabled: true # build.ci entitlement default allow until the payment gate exists
+  image_repository_prefix: "" # REQUIRED when server builds are on; no source yet (owner decision: registry or local cluster prefix)
+  allowed_registries: [] # REQUIRED for ci builds; registry prefixes accepted from idp-image.json
+  cluster_node_container: "" # docker container of the local cluster node that receives the image; empty skips the import
+  workspace_root: "" # parent directory for per-build temp dirs; empty uses the OS temp dir
+  ci_workflow_id: "idp-build.yml"
+  ci_artifact_name: "idp-image"
+  batch_size: 4 # runs claimed per tick, round-robin across tenants
+  max_concurrent_builds: 2 # decision: builds advanced in parallel per replica; each is bounded by stage_timeout_seconds and total_deadline_seconds
+  worker_interval_seconds: 5
+  worker_tick_timeout_seconds: 300 # the tick only lists and claims runs; builds run on their own contexts
+  worker_shutdown_timeout_seconds: 30 # Stop waits this long for in-flight builds, which are released (not failed) on cancel
+  claim_lease_seconds: 2400 # must exceed stage_timeout_seconds (900) plus cleanup and worker_tick_timeout_seconds (300); the lease is renewed after every stage
+  ci_poll_interval_seconds: 15
+  stage_timeout_seconds: 900
+  total_deadline_seconds: 3600
+  docker_timeout_seconds: 900
+  max_log_bytes: 4096
+  max_archive_bytes: 209715200
+  max_extract_bytes: 1073741824
+  max_extract_files: 20000
+  max_extract_depth: 24
+  max_extract_path_len: 512
+  extract_dir_mode: 493 # 0755 for extracted directories; the per-build temp root stays 0700
+  server_executor: "" # host | isolated; required when server_enabled is true (host = docker CLI on the API host, local dev only; isolated = Kubernetes Job in a builder namespace)
+  host_allowed_environments: [] # environments in which the host executor may run (source: owner decision, expected: local dev only)
+  isolated_namespace: "" # UNSOURCED: builder namespace (manifest suggests idp-builds)
+  isolated_builder_image: "" # UNSOURCED: pinned rootless BuildKit image
+  isolated_fetch_image: "" # UNSOURCED: pinned image providing wget and tar
+  isolated_deadline_seconds: 0 # UNSOURCED: activeDeadlineSeconds per build Job
+  isolated_ttl_seconds: 0 # UNSOURCED: ttlSecondsAfterFinished
+  isolated_cpu_request: "" # UNSOURCED
+  isolated_cpu_limit: "" # UNSOURCED
+  isolated_memory_request: "" # UNSOURCED
+  isolated_memory_limit: "" # UNSOURCED
+  isolated_poll_seconds: 0 # UNSOURCED: Job status poll interval
+  isolated_ephemeral_request: "" # UNSOURCED: ephemeral-storage request per container
+  isolated_ephemeral_limit: "" # UNSOURCED: ephemeral-storage limit per container
+  isolated_workspace_size_limit: "" # UNSOURCED: emptyDir sizeLimit for the shared workspace
+  isolated_network_policy: "" # UNSOURCED: NetworkPolicy name that must exist in isolated_namespace at boot (manifest: idp-builds-egress-allow-list)
+  keep_images: false # host executor: false removes the built image from the host after import (success and failure)

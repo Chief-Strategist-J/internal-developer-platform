@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/secrets";
 
@@ -61,7 +62,7 @@ export class SecretsManagementHttpAdapter {
         method: body ? "POST" : "GET",
         headers: {
           Authorization: `Bearer ${token}`,
-          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(version ? { "If-Match": `"${version}"` } : {})
         },
         ...(body ? { body: JSON.stringify(body) } : {})

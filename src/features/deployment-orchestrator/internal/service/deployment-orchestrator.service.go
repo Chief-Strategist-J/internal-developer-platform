@@ -45,6 +45,8 @@ type DeploymentOrchestratorService struct {
 	finalizeTimeout time.Duration
 	recoveryWindow  time.Duration
 	recoveryBatch   int
+	build           buildDeps
+	plans           ports.StrategyPlanPort
 }
 
 func NewDeploymentOrchestratorService(
@@ -112,6 +114,12 @@ func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 		Namespace: req.Namespace, Environment: req.Environment,
 		ImageRepository: req.ImageRepository, ImageDigest: req.ImageDigest,
 		Port: req.Port, Replicas: req.Replicas, Strategy: req.Strategy,
+		DockerfilePath: req.DockerfilePath, BuildMode: req.BuildMode,
+		RepositoryID: req.RepositoryID, RepositoryOwner: req.RepositoryOwner, RepositoryName: req.RepositoryName,
+		Ref: req.Ref, CommitSHA: req.CommitSHA, ContextDir: req.ContextDir, RepositoryURL: req.RepositoryURL,
+		CommitMessage: req.CommitMessage, CommitAuthor: req.CommitAuthor, BuildDurationMs: req.BuildDurationMs,
+		StrategyID: req.StrategyID, RolledBackFromRunID: req.RolledBackFromRunID, RollbackReason: req.RollbackReason,
+		TriggeredBy: req.TriggeredBy, ComposeFile: req.ComposeFile, ComposeService: req.ComposeService, BuildTarget: req.BuildTarget,
 		Status: contracts.RunStatusPending, Stages: make([]contracts.StageResult, 0, 14),
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -128,24 +136,40 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
-		req, err := rules.NormalizeAndValidate(rawReq)
+		rawReq, linkErr := s.resolveStrategy(ctx, rawReq)
+		if linkErr != nil {
+			return contracts.DeploymentRun{}, linkErr
+		}
+		mode := strings.ToLower(strings.TrimSpace(rawReq.BuildMode))
+		req, err := rules.NormalizeAndValidateWith(rawReq, s.buildPolicy(ctx, strings.TrimSpace(rawReq.TenantID), mode))
 		if err != nil {
 			return contracts.DeploymentRun{}, err
 		}
 		run := newInitialRun(req)
+		req.RunID = run.ID
+		if err := s.prepareBuildRun(&run, req); err != nil {
+			return contracts.DeploymentRun{}, sharedErrors.NewInternalError(err.Error())
+		}
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", run.TenantID),
 			attribute.String("service.name", run.ServiceName),
 			attribute.String("deployment.run_id", run.ID),
 		)
-		if err := s.repo.SaveRun(ctx, run); err != nil {
-			return contracts.DeploymentRun{}, err
-		}
-		if s.engine != nil {
-			return s.executeViaProcessEngine(ctx, run, req)
-		}
-		return s.executeDeploymentPipeline(ctx, run, req)
+		return s.saveAndDispatch(ctx, run, req)
 	})
+}
+
+func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	if err := s.repo.SaveRun(ctx, run); err != nil {
+		return contracts.DeploymentRun{}, err
+	}
+	if rules.IsPlatformBuilt(run.BuildMode) {
+		return run, nil
+	}
+	if s.engine != nil {
+		return s.executeViaProcessEngine(ctx, run, req)
+	}
+	return s.executeDeploymentPipeline(ctx, run, req)
 }
 
 func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {

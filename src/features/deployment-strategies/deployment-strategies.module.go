@@ -35,6 +35,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -45,6 +46,19 @@ type ModuleDeps struct {
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	DRGuard               DRGuardBridge
+	DeployRuns            DeployRunBridge
+}
+
+type deployRunLookup struct {
+	bridge DeployRunBridge
+}
+
+func (l *deployRunLookup) GetRunSummary(ctx context.Context, tenantID, runID string) (contracts.DeployRunSummary, bool, error) {
+	run, found, err := l.bridge.GetRun(ctx, tenantID, runID)
+	return contracts.DeployRunSummary{
+		RunID: run.RunID, ServiceName: run.ServiceName, Environment: run.Environment, Namespace: run.Namespace,
+		ImageRepository: run.ImageRepository, ImageDigest: run.ImageDigest, CommitSHA: run.CommitSHA, Status: run.Status,
+	}, found, err
 }
 
 type DeploymentStrategiesModule struct {
@@ -65,6 +79,9 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 
 	svc := service.NewDeploymentStrategiesService(repo, traffic, orchestrator, analysis, deps.DRGuard)
 	svc.SetCanaryPolicy(resolveCanaryPolicy(deps.Config))
+	if deps.DeployRuns != nil {
+		svc.SetDeployRunLookup(&deployRunLookup{bridge: deps.DeployRuns})
+	}
 	handler := restv1.NewDeploymentStrategiesHandler(svc)
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &DeploymentStrategiesModule{svc: svc, router: router, routes: router.KernelRoutes()}
@@ -192,6 +209,29 @@ func (m *DeploymentStrategiesModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+type planLookupProvider struct {
+	svc *service.DeploymentStrategiesService
+}
+
+func (p *planLookupProvider) GetPlanSummary(ctx context.Context, tenantID, planID string) (PlanSummary, bool, error) {
+	plan, err := p.svc.GetPlan(ctx, tenantID, planID)
+	if err != nil {
+		if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode == http.StatusNotFound {
+			return PlanSummary{}, false, nil
+		}
+		return PlanSummary{}, false, err
+	}
+	key, replicas, err := p.svc.PlanDefaults(ctx, plan.StrategyType)
+	if err != nil {
+		return PlanSummary{}, false, err
+	}
+	return PlanSummary{ID: plan.ID, Name: plan.Name, StrategyType: string(plan.StrategyType), Strategy: key, Replicas: replicas}, true, nil
+}
+
+func (m *DeploymentStrategiesModule) PlanLookup() PlanLookupProvider {
+	return &planLookupProvider{svc: m.svc}
 }
 
 func (m *DeploymentStrategiesModule) BridgeProvider() StrategiesBridgeProvider {

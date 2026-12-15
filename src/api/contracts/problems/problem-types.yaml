@@ -115,6 +115,12 @@ problems:
     retryable: false
     log_level: WARN
     client_action: "Change the input; errors[].rule names the rule"
+  BUILD_WORKFLOW_MISSING:
+    status: 422
+    title: "Repository has no IDP build workflow"
+    retryable: false
+    log_level: WARN
+    client_action: "Open the build workflow pull request, merge it, then retry the ci build"
   PLAN_LIMIT_REACHED:
     status: 422
     title: "Plan or tenant quota limit reached"

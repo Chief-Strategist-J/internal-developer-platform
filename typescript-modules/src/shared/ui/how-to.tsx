@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Alert, Box, Button, Flex, Group, Paper, SimpleGrid, Stack, Stepper, Text, Title } from "@mantine/core";
+import { Alert, Box, Flex, Group, Paper, SimpleGrid, Stack, Stepper, Text } from "@mantine/core";
 import { IconCheck } from "@tabler/icons-react";
 import GUIDES from "../guides.json";
 import TITLES from "../plain-titles.json";
+import { AppButton } from "./action-button";
 import { actionsOf, AddRecord } from "./add-record";
+import { SectionHeader } from "./section-header";
 
 interface Task { goal: string; steps: string[][] }
 type Views = ReadonlyArray<{ id: string; content: React.ReactNode }>;
@@ -16,7 +18,6 @@ const titleOf = (target: string) => (TITLES as unknown as Record<string, string[
 
 const LOOK: Task = { goal: "See what is happening", steps: [["Look at the latest information.", "status"]] };
 
-/** Every feature gets a flow: its written tasks, then any action they leave out, else a look at its status. */
 export function guideFor(feature: string): Task[] {
   const written = (GUIDES as Record<string, Task[]>)[feature] ?? [];
   const covered = new Set(written.flatMap((t) => t.steps.map((s) => s[1])));
@@ -25,60 +26,82 @@ export function guideFor(feature: string): Task[] {
   return all.length > 0 ? all : [LOOK];
 }
 
-/** The current step's form on the left, the task's steps on the right (steps first on a phone). */
-function Flow({ task, token, views }: { task: Task; token: string | undefined; views: Views }) {
+function Flow({ task, token, onSignIn, views }: { task: Task; token: string | undefined; onSignIn?: () => void; views: Views }) {
   const [at, setAt] = useState(0);
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
   const targets = task.steps.map((s) => s[1] ?? "");
   const finished = (i: number) => done.has(i) || (!isForm(targets[i]!) && i < at);
-  // A step opens once every form before it has been sent.
   const reachable = (i: number) => targets.slice(0, i).every((t, j) => !isForm(t) || done.has(j));
   const last = targets.length - 1;
 
   return (
-    <Flex direction={{ base: "column", md: "row-reverse" }} gap="md" align="stretch">
-      <Paper withBorder p="md" w={{ base: "100%", md: 340, lg: 380 }} style={{ flexShrink: 0 }}>
+    <Flex direction={{ base: "column", md: "row-reverse" }} gap={16} align="stretch">
+      <Paper withBorder p={16} w={{ base: "100%", md: 300, lg: 340 }} style={{ flexShrink: 0 }}>
         <Stepper active={at} onStepClick={setAt} orientation="vertical" pos={{ base: "static", md: "sticky" }} top={72}>
-          {targets.map((target, i) => <Stepper.Step key={i} label={titleOf(target)} description={task.steps[i]?.[0] !== `${titleOf(target)}.` ? task.steps[i]?.[0] : undefined} allowStepSelect={reachable(i)} {...(finished(i) ? { icon: <IconCheck size={16} /> } : {})} />)}
+          {targets.map((target, i) => (
+            <Stepper.Step
+              key={i}
+              label={titleOf(target)}
+              description={task.steps[i]?.[0] !== `${titleOf(target)}.` ? task.steps[i]?.[0] : undefined}
+              allowStepSelect={reachable(i)}
+              {...(finished(i) ? { icon: <IconCheck size={16} aria-hidden="true" /> } : {})}
+            />
+          ))}
         </Stepper>
       </Paper>
 
-      <Paper withBorder p="md" flex={1} miw={0} w={{ base: "100%", md: "auto" }} style={{ display: "flex", flexDirection: "column" }}>
-        <Text size="xs" c="dimmed">Step {at + 1} of {targets.length}</Text>
-        <Title order={4}>{titleOf(targets[at]!)}</Title>
-        <Box h="var(--mantine-spacing-md)" />
-        {targets.map((target, i) => isForm(target) && token ? (
-          <Box key={i} display={i === at ? "block" : "none"}>
-            <AddRecord path={target} token={token} open onAdded={() => setDone((d) => new Set(d).add(i))} />
-          </Box>
-        ) : null)}
-        {views.find((v) => v.id === targets[at])?.content}
-        <Box h="var(--mantine-spacing-md)" />
-        <Group justify="space-between" mt="auto" pt="md" style={{ borderTop: "1px solid var(--border-subtle)" }}>
-          <Button size="xs" variant="default" disabled={at === 0} onClick={() => setAt(at - 1)}>← Back</Button>
-          {at < last && <Button size="xs" disabled={!reachable(at + 1)} onClick={() => setAt(at + 1)}>Next →</Button>}
+      <Paper withBorder p={16} flex={1} miw={0} w={{ base: "100%", md: "auto" }} style={{ display: "flex", flexDirection: "column" }}>
+        <Stack gap={8} flex={1}>
+          <SectionHeader title={titleOf(targets[at]!)} subtitle={`Step ${at + 1} of ${targets.length}`} />
+          {targets.map((target, i) => isForm(target) && token ? (
+            <Box key={i} display={i === at ? "block" : "none"}>
+              <AddRecord path={target} token={token} open onSignIn={onSignIn} onAdded={() => setDone((d) => new Set(d).add(i))} />
+            </Box>
+          ) : null)}
+          {views.find((v) => v.id === targets[at])?.content}
+        </Stack>
+        <Group justify="space-between" mt={16} pt={8} gap={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <AppButton compact intent="secondary" disabled={at === 0} onClick={() => setAt(at - 1)}>← Back</AppButton>
+          {at < last && <AppButton compact disabled={!reachable(at + 1)} onClick={() => setAt(at + 1)}>Next →</AppButton>}
         </Group>
       </Paper>
     </Flex>
   );
 }
 
-export function HowTo({ tasks, token, views }: { tasks: Task[]; token: string | undefined; views: Views }) {
+export function HowTo({ tasks, token, onSignIn, views }: { tasks: Task[]; token: string | undefined; onSignIn?: () => void; views: Views }) {
   const [goal, setGoal] = useState("");
   const task = tasks.find((t) => t.goal === goal) ?? tasks[0]!;
   return (
-    <Stack gap="sm">
-      {token === "" && <Alert>Please sign in first, using the button at the top right.</Alert>}
+    <Stack gap={16}>
+      {token === "" && <Alert p={8}><Text size="sm">Please sign in first, using the button at the top right.</Text></Alert>}
       {tasks.length > 1 && (
-        <Box>
-          <Text size="sm" fw={600} mb={6}>What do you want to do?</Text>
-          <SimpleGrid cols={{ base: 1, xs: 2, md: 3, xl: 4 }} spacing={8} verticalSpacing={8}>
-            {tasks.map((t) => <Button key={t.goal} fullWidth h="100%" mih={34} py={6} justify="flex-start" styles={{ label: { whiteSpace: "normal", textAlign: "left", lineHeight: 1.3 } }} variant={t === task ? "filled" : "default"} aria-pressed={t === task} onClick={() => setGoal(t.goal)}>{t.goal}</Button>)}
-          </SimpleGrid>
-        </Box>
+        <Paper p={16}>
+          <Stack gap={8}>
+            <SectionHeader title="What do you want to do?" count={tasks.length} />
+            <SimpleGrid cols={{ base: 1, sm: 2, md: 3, xl: 4 }} spacing={8} verticalSpacing={8}>
+              {tasks.map((t) => (
+                <AppButton
+                  key={t.goal}
+                  fullWidth
+                  h="100%"
+                  mih={40}
+                  py={8}
+                  justify="flex-start"
+                  styles={{ label: { whiteSpace: "normal", textAlign: "left", lineHeight: 1.3 } }}
+                  intent={t === task ? "primary" : "secondary"}
+                  aria-pressed={t === task}
+                  onClick={() => setGoal(t.goal)}
+                >
+                  {t.goal}
+                </AppButton>
+              ))}
+            </SimpleGrid>
+          </Stack>
+        </Paper>
       )}
-      <Title order={4}>{task.goal}</Title>
-      <Flow key={task.goal} task={task} token={token} views={views} />
+      <SectionHeader title={task.goal} subtitle={`${task.steps.length} step${task.steps.length === 1 ? "" : "s"}`} />
+      <Flow key={task.goal} task={task} token={token} onSignIn={onSignIn} views={views} />
     </Stack>
   );
 }

@@ -21,6 +21,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '202':
+          description: >-
+            Platform build (build_mode server or ci) accepted; the run is PENDING with live build stages (source_fetch, build, image_import, image_gate or
+            ci_dispatch, ci_build, ci_artifact) and continues asynchronously. Poll GET /api/v1/deployments/{id} (Location header). image_repository and
+            image_digest are required only when build_mode is local and are produced by the platform otherwise; server and ci require repository_id, a full
+            40-hex commit_sha, dockerfile_path and context_dir (ci also requires ref).
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
         '400':
           description: Invalid deployment specification
           content:
@@ -113,6 +127,62 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployments/{id}/rollback:
+    post:
+      summary: Roll a deployment back to the previous good run
+      tags:
+      - deployment-orchestrator
+      operationId: rollbackApiV1DeploymentsId
+      description: Redeploys the previous READY run of the same service and environment; idempotent per source run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^drun_[0-9a-f]{26}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackDeploymentRequest'
+      responses:
+        '200':
+          description: A rollback of this run already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '201':
+          description: Rollback run started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '400':
+          description: Invalid run id or reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Deployment run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: No previous good run (DO-RB-01)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results
@@ -158,6 +228,12 @@ components:
       - status
       - stages
       properties:
+        strategy_id:
+          type: string
+        rolled_back_from_run_id:
+          type: string
+        rollback_reason:
+          type: string
         id:
           type: string
         tenant_id:
@@ -178,10 +254,91 @@ components:
           type: string
         failure_reason:
           type: string
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - server
+          - ci
+          description: >-
+            local = image built by the caller (CLI) and supplied by digest, answered 201. server = the platform downloads the commit and builds it with docker
+            on the API host, answered 202 (RISK, needs owner approval: this executes repository Dockerfiles on the API host with docker access; disabled by
+            default via build.server_enabled; rejected 422 RULE_VIOLATED DO-BUILD-SERVER-DISABLED when off). ci = premium, GitHub Actions builds through the
+            proposed build workflow, answered 202 (rejected 422 RULE_VIOLATED DO-BUILD-MODE-PREMIUM when the tenant is not entitled).
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        triggered_by:
+          type: string
+          description: Verified principal that triggered the run; set by the server, never accepted in the request.
+        compose_file:
+          type: string
+          description: Repository-root relative compose file the service was selected from.
+        compose_service:
+          type: string
+          description: Compose service name the build was selected from.
+        build_target:
+          type: string
+          description: Multi-stage Dockerfile target that was built.
+        build_provider:
+          type: string
+          enum:
+          - docker
+          - github-actions
+          description: Who built the image; metering key for cost allocation.
+        ci_run_id:
+          type: string
+          description: GitHub Actions workflow run id (ci mode).
+        ci_run_url:
+          type: string
+          description: GitHub Actions workflow run URL (ci mode).
+        build_started_at:
+          type: string
+          format: date-time
+        build_finished_at:
+          type: string
+          format: date-time
+        repository_id:
+          type: string
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
+        ref:
+          type: string
+        commit_sha:
+          type: string
         stages:
           type: array
           items:
             $ref: '#/components/schemas/DeploymentStageResult'
+    RollbackDeploymentRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
     DeploymentRunRequest:
       type: object
       additionalProperties: false
@@ -189,9 +346,11 @@ components:
       - tenant_id
       - service_name
       - environment
-      - image_repository
-      - image_digest
       properties:
+        strategy_id:
+          type: string
+          maxLength: 128
+          description: Strategies plan id; strategy and replicas are derived from it when not typed.
         tenant_id:
           type: string
         service_name:
@@ -212,6 +371,41 @@ components:
           type: string
         wait:
           type: boolean
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - server
+          - ci
+          description: >-
+            local = image built by the caller (CLI) and supplied by digest, answered 201. server = the platform downloads the commit and builds it with docker
+            on the API host, answered 202 (RISK, needs owner approval: this executes repository Dockerfiles on the API host with docker access; disabled by
+            default via build.server_enabled; rejected 422 RULE_VIOLATED DO-BUILD-SERVER-DISABLED when off). ci = premium, GitHub Actions builds through the
+            proposed build workflow, answered 202 (rejected 422 RULE_VIOLATED DO-BUILD-MODE-PREMIUM when the tenant is not entitled).
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
         session_id:
           type: string
         repository_id:
@@ -224,6 +418,15 @@ components:
           type: string
         delegating_subject:
           type: string
+        compose_file:
+          type: string
+          description: Optional repository-root relative compose file the service was selected from (max 512 characters).
+        compose_service:
+          type: string
+          description: Optional compose service name (max 64 characters).
+        build_target:
+          type: string
+          description: Optional multi-stage Dockerfile target (max 64 characters).
     DeploymentRunResponseWrapper:
       type: object
       additionalProperties: false

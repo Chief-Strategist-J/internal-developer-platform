@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"internal-developer-platform/src/shared/archtest"
 )
 
 const (
@@ -45,11 +47,6 @@ func sciWalkGoFiles(t *testing.T, root string) []string {
 	return out
 }
 
-func sciFeatureFiles(t *testing.T) []string {
-	t.Helper()
-	return sciWalkGoFiles(t, "..")
-}
-
 func sciProductionFiles(t *testing.T) []string {
 	t.Helper()
 	out := sciWalkGoFiles(t, "..")
@@ -71,15 +68,7 @@ func sciParse(t *testing.T, path string) (*token.FileSet, *ast.File) {
 }
 
 func TestG02_NoCrossFeatureImports(t *testing.T) {
-	for _, path := range sciFeatureFiles(t) {
-		_, file := sciParse(t, path)
-		for _, spec := range file.Imports {
-			imp, _ := strconv.Unquote(spec.Path.Value)
-			if strings.HasPrefix(imp, sciFeaturePrefix) && !strings.HasPrefix(imp, sciOwnPrefix) {
-				t.Errorf("G-02: %s imports other feature %s", path, imp)
-			}
-		}
-	}
+	archtest.NoCrossFeatureImports(t, "..", sciFeaturePrefix, sciOwnPrefix)
 }
 
 func sciForbiddenPureImport(path, imp string) bool {

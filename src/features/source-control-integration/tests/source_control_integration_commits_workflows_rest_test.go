@@ -88,6 +88,14 @@ type explorerServerState struct {
 	cancelStatus       int
 	dispatchStatus     int
 	lastCommitsQuery   string
+	lastTreePath       string
+	contentStatus      int
+	contentBody        string
+	treeStatus         int
+	treeBody           string
+	levelBodies        map[string]string
+	levelStatus        map[string]int
+	levelCalls         int
 	rerunCalls         int
 	cancelCalls        int
 	dispatchCalls      int
@@ -155,6 +163,28 @@ func newExplorerMockServers(t *testing.T) (*httptest.Server, *httptest.Server, *
 			_, _ = w.Write([]byte(`[{"id":10,"name":"svc","full_name":"acme-org/svc","default_branch":"main","owner":{"login":"acme-org"},"permissions":{"pull":true,"push":true,"admin":true}}]`))
 		case r.URL.Path == "/repos/acme-org/svc":
 			_, _ = w.Write([]byte(`{"id":10,"name":"svc","full_name":"acme-org/svc","default_branch":"main","owner":{"login":"acme-org"},"permissions":{"pull":true,"push":true,"admin":true}}`))
+		case strings.HasPrefix(r.URL.Path, "/repos/acme-org/svc/contents/Dockerfile") || strings.HasPrefix(r.URL.Path, "/repos/acme-org/svc/contents/svc/") || strings.HasPrefix(r.URL.Path, "/repos/acme-org/svc/contents/docker-compose") || strings.HasPrefix(r.URL.Path, "/repos/acme-org/svc/contents/compose"):
+			st.mu.Lock()
+			code, body := st.contentStatus, st.contentBody
+			st.mu.Unlock()
+			if code != 0 {
+				w.WriteHeader(code)
+			}
+			_, _ = w.Write([]byte(body))
+		case strings.HasPrefix(r.URL.Path, "/repos/acme-org/svc/git/trees/"):
+			st.mu.Lock()
+			st.lastTreePath = r.URL.EscapedPath()
+			code, body := st.treeStatus, st.treeBody
+			if r.URL.Query().Get("recursive") == "" {
+				sha := strings.TrimPrefix(r.URL.Path, "/repos/acme-org/svc/git/trees/")
+				st.levelCalls++
+				code, body = st.levelStatus[sha], st.levelBodies[sha]
+			}
+			st.mu.Unlock()
+			if code != 0 {
+				w.WriteHeader(code)
+			}
+			_, _ = w.Write([]byte(body))
 		case r.URL.Path == "/repos/acme-org/svc/commits":
 			st.mu.Lock()
 			st.lastCommitsQuery = r.URL.RawQuery

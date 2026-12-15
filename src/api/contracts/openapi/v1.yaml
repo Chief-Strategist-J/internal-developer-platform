@@ -4204,6 +4204,66 @@ paths:
         required: false
         schema:
           type: string
+  /api/v1/deployments/{id}/rollback:
+    post:
+      summary: Roll a deployment back to the previous good run
+      tags:
+      - deployment-orchestrator
+      operationId: rollbackApiV1DeploymentsId
+      description: Redeploys the previous READY run of the same service and environment; idempotent per source run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^drun_[0-9a-f]{26}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        '200':
+          description: A rollback of this run already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '201':
+          description: Rollback run started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '400':
+          description: Invalid run id or reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Deployment run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: No previous good run (DO-RB-01)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results
@@ -5178,6 +5238,24 @@ paths:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
           description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployment-strategies/catalog:
+    get:
+      summary: List standard deployment strategies and their parameters
+      description: Returns the global strategy catalog (key, display name, plan kind, standard parameters) used to prefill plan forms.
+      operationId: listDeploymentStrategyCatalog
+      responses:
+        '200':
+          description: Strategy catalog entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
           content:
             application/problem+json:
               schema:
@@ -6295,6 +6373,102 @@ paths:
               - targetSha
               - mode
               - reason
+  /api/v1/automated-rollback/rollbacks/targets:
+    get:
+      summary: Preview the previous good deploy run a rollback would go back to
+      operationId: previewRollbackTarget
+      description: Reads the previous READY deploy run of the same service and environment for deployRunId (RB-14 unknown or cross-tenant run, RB-16 none).
+      parameters:
+      - name: deployRunId
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^drun_[0-9a-f]{26}$
+      responses:
+        '200':
+          description: Rollback target preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Invalid deployRunId
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Deploy run not found for this tenant
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/automated-rollback/rollbacks/reasons:
+    get:
+      summary: List standard and tenant rollback reasons
+      operationId: listRollbackReasons
+      description: Returns {code,label,category} rows, standard reasons first.
+      responses:
+        '200':
+          description: Rollback reasons
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Create a tenant rollback reason (idempotent)
+      operationId: createRollbackReason
+      description: 201 when created, 200 when the identical reason exists, 409 when the code exists with different content.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, label, category]
+              properties:
+                code: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+                label: { type: string, minLength: 1, maxLength: 128 }
+                category: { type: string, enum: [CANARY_ABORT, POST_PROMOTION] }
+      responses:
+        '200':
+          description: The identical reason already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '201':
+          description: Reason created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Invalid reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Code exists with a different label or category
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/automated-rollback/rollbacks/{publicId}:
     get:
       summary: Get one rollback
@@ -10017,6 +10191,215 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles:
+    get:
+      operationId: listRepositoryDockerfiles
+      summary: List repository Dockerfiles
+      description: Lists every Dockerfile, Dockerfile.* and *.Dockerfile path at a branch or commit ref (default branch when ref is omitted), each with its build context directory.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile entries envelope (data is a list of DockerfileEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DockerfileEntry'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles/inspect:
+    get:
+      operationId: inspectRepositoryDockerfile
+      summary: Inspect one repository Dockerfile
+      description: Reads one Dockerfile through the GitHub contents API and returns a bounded summary (stages, base images, exposed ports, entrypoint, cmd, user, workdir). ENV, ARG, LABEL values and the file body are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          description: Repository-root relative Dockerfile path
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile detail envelope (data is a DockerfileDetail)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DockerfileDetail'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository or file not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/services:
+    get:
+      operationId: listRepositoryServices
+      summary: List deployable services of a repository
+      description: Returns the unified, deduplicated list of deployable services at a branch or commit ref - compose services merged with their Dockerfile, standalone Dockerfiles, and image-only compose services. Environment values, commands and volume paths are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive contains filter on name, path and image (max 64 characters)
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: Services envelope (data is a list of ServiceEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ServiceEntry'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/source-control/repositories/{id}/commits/{sha}/diff:
     get:
       operationId: getCommitDiff
@@ -13205,6 +13588,42 @@ components:
           type: string
         wait:
           type: boolean
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - ci
+          description: local builds on the caller machine; ci is premium and rejected as not available yet
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        repository_id:
+          type: string
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
+        ref:
+          type: string
+        commit_sha:
+          type: string
     DeploymentStageResult:
       type: object
       additionalProperties: false
@@ -13252,6 +13671,45 @@ components:
         endpoint_url:
           type: string
         failure_reason:
+          type: string
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - ci
+          description: local builds on the caller machine; ci is premium and rejected as not available yet
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        triggered_by:
+          type: string
+          description: Verified principal that triggered the run; set by the server, never accepted in the request.
+        repository_id:
+          type: string
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
+        ref:
+          type: string
+        commit_sha:
           type: string
         stages:
           type: array
@@ -13502,6 +13960,71 @@ components:
           type: string
         hasMore:
           type: boolean
+        partial:
+          type: boolean
+          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete.
+        warnings:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: Bounded notes naming the stop reason and skipped top-level paths (no file content).
+    ServiceEntry:
+      type: object
+      additionalProperties: false
+      required: [name, kind, composeFile, dockerfilePath, contextDir, buildTarget, image, ports, dependsOn, profiles, isOverride, buildable, warnings]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [compose, dockerfile, image]}
+        composeFile: {type: string, description: Repository-root relative compose file path, empty for standalone Dockerfiles}
+        dockerfilePath: {type: string, description: Repository-root relative Dockerfile path}
+        contextDir: {type: string, description: Repository-root relative build context}
+        buildTarget: {type: string}
+        image: {type: string}
+        ports: {type: array, items: {type: integer}}
+        dependsOn: {type: array, items: {type: string}}
+        profiles: {type: array, items: {type: string}}
+        isOverride: {type: boolean}
+        buildable: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+    DockerfileDetail:
+      type: object
+      additionalProperties: false
+      required: [path, fileName, contextDir, suggestedServiceName, stages, baseImages, exposedPorts, entrypoint, cmd, user, workdir, truncated]
+      properties:
+        path: {type: string}
+        fileName: {type: string}
+        contextDir: {type: string}
+        suggestedServiceName: {type: string}
+        stages: {type: integer}
+        baseImages: {type: array, items: {type: string}}
+        exposedPorts: {type: array, items: {type: integer}}
+        entrypoint: {type: string, description: Original ENTRYPOINT text of the final stage, length bounded}
+        cmd: {type: string, description: Original CMD text of the final stage, length bounded}
+        user: {type: string}
+        workdir: {type: string}
+        truncated: {type: boolean, description: True when the file exceeded the read bound}
+    DockerfileEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - path
+      - fileName
+      - contextDir
+      - suggestedServiceName
+      properties:
+        path:
+          type: string
+          description: Repository-root relative path of the Dockerfile.
+        fileName:
+          type: string
+          description: Base name of the Dockerfile.
+        suggestedServiceName:
+          type: string
+          description: Sanitized last segment of contextDir, or the repository name at the repository root.
+        contextDir:
+          type: string
+          description: Repository-root relative directory containing the Dockerfile; "." for the repository root.
     GenericEnvelope:
       type: object
       required:

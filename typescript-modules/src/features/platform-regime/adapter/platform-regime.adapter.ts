@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/regimes";
 
@@ -87,8 +88,8 @@ export class PlatformRegimeHttpAdapter {
       ...command,
       tenantId,
       source: command.source || "API",
-      externalId: command.externalId || `rgm-${crypto.randomUUID().slice(0, 8)}`,
-      correlationId: command.correlationId || crypto.randomUUID()
+      externalId: command.externalId || `rgm-${newIdempotencyKey().slice(0, 8)}`,
+      correlationId: command.correlationId || newIdempotencyKey()
     };
     const res = await this.call<PlatformRegimePolicyRecord>("POST", BASE, token, tenantId, body);
     if (!res.success) return res;
@@ -109,7 +110,7 @@ export class PlatformRegimeHttpAdapter {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})

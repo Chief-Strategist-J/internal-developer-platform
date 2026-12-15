@@ -46,6 +46,7 @@ type ServiceDeps struct {
 	Flags               ports.FeatureFlagPort
 	Probe               ports.ProbePort
 	Notifier            ports.NotifierPort
+	DeployHistory       ports.DeployHistoryPort
 	Policy              contracts.RollbackPolicyConfig
 	Settings            ports.SettingsRepositoryPort
 	SettingsBounds      contracts.SettingsBounds
@@ -147,7 +148,11 @@ func (s *AutomatedRollbackService) triggerGuards(ctx context.Context, clean cont
 func (s *AutomatedRollbackService) EvaluatePreflight(ctx context.Context, in contracts.PreflightInput) (contracts.PreflightDecision, error) {
 	var decision contracts.PreflightDecision
 	err := wrapService(ctx, "evaluate_preflight", func(ctx context.Context) error {
-		clean, err := validateInput(ctx, in, contracts.ValidatePreflightInput)
+		derived, dErr := s.resolvePreflight(ctx, in)
+		if dErr != nil {
+			return dErr
+		}
+		clean, err := validateInput(ctx, derived, contracts.ValidatePreflightInput)
 		if err != nil {
 			return err
 		}
@@ -159,17 +164,21 @@ func (s *AutomatedRollbackService) EvaluatePreflight(ctx context.Context, in con
 		if rErr != nil {
 			return rErr
 		}
-		return wrapRoleStep(ctx, "rules", "evaluate_preflight", func(rctx context.Context) error {
-			decision = rules.EvaluatePreflight(clean, freeze, s.pol(ctx))
-			if fErr := s.applyFirstDeployGate(ctx, &decision, clean); fErr != nil {
-				return fErr
-			}
-			instrument.AddEvent(rctx, "rule.decision", attribute.Bool("allowed", decision.Allowed), attribute.String("path", string(decision.Path)))
-			instrument.Snapshot(rctx, "rules", instrument.SnapshotField{Key: "service", Value: clean.ServiceName, Class: instrument.DataClassInternal})
-			return nil
-		})
+		return s.preflightRulesStep(ctx, clean, freeze, &decision)
 	})
 	return decision, err
+}
+
+func (s *AutomatedRollbackService) preflightRulesStep(ctx context.Context, clean contracts.PreflightInput, freeze *contracts.ServiceFreeze, decision *contracts.PreflightDecision) error {
+	return wrapRoleStep(ctx, "rules", "evaluate_preflight", func(rctx context.Context) error {
+		*decision = rules.EvaluatePreflight(clean, freeze, s.pol(ctx))
+		if fErr := s.applyFirstDeployGate(ctx, decision, clean); fErr != nil {
+			return fErr
+		}
+		instrument.AddEvent(rctx, "rule.decision", attribute.Bool("allowed", decision.Allowed), attribute.String("path", string(decision.Path)))
+		instrument.Snapshot(rctx, "rules", instrument.SnapshotField{Key: "service", Value: clean.ServiceName, Class: instrument.DataClassInternal})
+		return nil
+	})
 }
 
 func (s *AutomatedRollbackService) applyFirstDeployGate(ctx context.Context, decision *contracts.PreflightDecision, clean contracts.PreflightInput) error {
@@ -272,7 +281,11 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 		if s.policyErr != nil {
 			return s.policyErr
 		}
-		clean, err := validateInput(ctx, in, contracts.ValidateTriggerRollbackInput)
+		derived, dErr := s.resolveTrigger(ctx, in)
+		if dErr != nil {
+			return dErr
+		}
+		clean, err := validateInput(ctx, derived, contracts.ValidateTriggerRollbackInput)
 		if err != nil {
 			return err
 		}
@@ -280,13 +293,9 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 		if pErr != nil {
 			return pErr
 		}
-		fastTrack, rErr := s.triggerGuards(ctx, clean)
+		ev, rErr := s.guardAndBegin(ctx, clean)
 		if rErr != nil {
 			return rErr
-		}
-		ev, execErr := s.beginRollback(ctx, clean, fastTrack)
-		if execErr != nil {
-			return execErr
 		}
 		s.checkCorrelation(ctx, ev)
 		s.deps.Spawn(context.WithoutCancel(ctx), func(bg context.Context) { s.runAbortPipeline(bg, ev, clean) })
@@ -294,6 +303,14 @@ func (s *AutomatedRollbackService) TriggerRollback(ctx context.Context, in contr
 		return nil
 	})
 	return out, err
+}
+
+func (s *AutomatedRollbackService) guardAndBegin(ctx context.Context, clean contracts.TriggerRollbackInput) (contracts.RollbackEvent, error) {
+	fastTrack, err := s.triggerGuards(ctx, clean)
+	if err != nil {
+		return contracts.RollbackEvent{}, err
+	}
+	return s.beginRollback(ctx, clean, fastTrack)
 }
 
 func (s *AutomatedRollbackService) checkCorrelation(ctx context.Context, ev contracts.RollbackEvent) {
@@ -508,7 +525,8 @@ func buildRollbackRecord(id string, clean contracts.TriggerRollbackInput, fastTr
 		ID: id, PublicID: pubID, TenantID: clean.TenantID, ServiceName: clean.ServiceName,
 		RolloutID: clean.RolloutID, AbortedSHA: clean.AbortedSHA, TargetSHA: clean.TargetSHA,
 		Mode: clean.Mode, Status: contracts.RollbackStatusAborting, Reason: clean.Reason,
-		FastTracked: fastTrack, CorrelationID: clean.CorrelationID, Version: 1, CreatedAt: now, UpdatedAt: now,
+		FastTracked: fastTrack, DeployRunID: clean.DeployRunID, ImageDigest: clean.ImageDigest,
+		CorrelationID: clean.CorrelationID, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 }
 

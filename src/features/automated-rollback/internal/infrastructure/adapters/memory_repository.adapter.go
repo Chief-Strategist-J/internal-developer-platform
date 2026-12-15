@@ -29,6 +29,7 @@ type MemoryRepositoryAdapter struct {
 	freezes  map[string]contracts.ServiceFreeze
 	outbox   []memOutbox
 	settings map[string]contracts.TenantSettings
+	reasons  map[string]map[string]contracts.RollbackReason
 }
 
 func NewMemoryRepositoryAdapter() *MemoryRepositoryAdapter {

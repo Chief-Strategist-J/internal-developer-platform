@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const ENV_PATH = "/v1/environments";
 const ENV_PLAN_PATH = "/v1/environments:plan";
@@ -152,9 +153,11 @@ export interface InitializeProjectInput {
 
 interface Envelope<T> {
   data?: T;
+  title?: string;
   code?: string;
   detail?: string;
   traceId?: string;
+  requestId?: string;
 }
 
 function buildAuthHeaders(token: string): Record<string, string> {
@@ -272,7 +275,7 @@ export class EnvironmentManagementHttpAdapter {
         method,
         headers: {
           ...buildAuthHeaders(token),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
@@ -281,8 +284,15 @@ export class EnvironmentManagementHttpAdapter {
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }
-      const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      const baseDetail = payload?.detail ?? `Request failed: HTTP ${response.status}`;
+      const titled = payload?.title && payload.detail ? `${payload.title}: ${baseDetail}` : baseDetail;
+      const tags = [
+        `HTTP ${response.status}`,
+        payload?.code ? `Code: ${payload.code}` : "",
+        payload?.traceId ? `Trace: ${payload.traceId}` : "",
+        payload?.requestId ? `Request: ${payload.requestId}` : ""
+      ].filter(Boolean).join(" · ");
+      return err(new Error(tags ? `${titled} (${tags})` : titled));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

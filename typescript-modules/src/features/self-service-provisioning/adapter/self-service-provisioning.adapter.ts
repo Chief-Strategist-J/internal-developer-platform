@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const CLUSTERS_PATH = "/api/v1/clusters";
 const POSTURE_PATH = "/api/v1/clusters/posture";
@@ -144,7 +145,7 @@ export class SelfServiceProvisioningHttpAdapter {
         method,
         headers: {
           ...buildAuthHeaders(token),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
