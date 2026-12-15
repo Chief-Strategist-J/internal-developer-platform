@@ -84,10 +84,18 @@ func ParseDockerfile(raw []byte) contracts.DockerfileDetail {
 		text, detail.Truncated = text[:contracts.DockerfileMaxBytes], true
 	}
 	for _, line := range dockerfileLogicalLines(text) {
-		instr, rest, _ := strings.Cut(line, " ")
+		instr, rest := splitInstruction(line)
 		applyInstruction(&detail, strings.ToUpper(instr), strings.TrimSpace(rest))
 	}
 	return detail
+}
+
+func splitInstruction(line string) (string, string) {
+	parts := strings.SplitN(line, " ", 2)
+	if len(parts) < 2 {
+		return parts[0], ""
+	}
+	return parts[0], parts[1]
 }
 
 func applyInstruction(d *contracts.DockerfileDetail, instr, rest string) {
@@ -120,8 +128,7 @@ func startStage(d *contracts.DockerfileDetail, rest string) {
 
 func appendPorts(ports []int, rest string) []int {
 	for _, tok := range strings.Fields(rest) {
-		number, _, _ := strings.Cut(tok, protoSeparator)
-		port, err := strconv.Atoi(number)
+		port, err := strconv.Atoi(strings.SplitN(tok, protoSeparator, 2)[0])
 		if err == nil && port >= contracts.MinPortNumber && port <= contracts.MaxPortNumber && !containsPort(ports, port) {
 			ports = append(ports, port)
 		}

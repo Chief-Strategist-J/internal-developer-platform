@@ -36,7 +36,7 @@ func TestSCITreeWalkFindsNestedDockerfilesWhenTruncated_I_06(t *testing.T) {
 	setWalk(f, map[string]string{"root": walkLevel0, "s1": walkLevel1, "s2": walkLevel2, "nm": walkLevel2, "gt": walkLevel2}, nil)
 	rec := doAuthJSON(f.mux, http.MethodGet, dockerfilesURL(f.repoID, ""), "", "", nil)
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `"contextDir":"services/api"`) || !strings.Contains(body, `"path":"Dockerfile","contextDir":"."`) {
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"contextDir":"services/api"`) || !strings.Contains(body, `"path":"Dockerfile","fileName":"Dockerfile","contextDir":"."`) {
 		t.Fatalf("expected nested dockerfiles, got %d %s", rec.Code, body)
 	}
 	if strings.Contains(body, `"partial"`) {
