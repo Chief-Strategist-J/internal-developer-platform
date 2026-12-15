@@ -43,7 +43,7 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 
 func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantID string, img contracts.BuiltImage) (string, error) {
 	if s.build.gate == nil {
-		return contracts.ScanSkippedByPolicy, nil
+		return "", errors.New(contracts.RuleBuildGateOff + ": " + contracts.MsgBuildGateOff)
 	}
 	admitted, status, err := s.build.gate.Assess(ctx, tenantID, img)
 	if err != nil {
@@ -67,8 +67,7 @@ func (s *DeploymentOrchestratorService) advanceCI(ctx context.Context, run *cont
 		return false, err
 	}
 	if !found || ref.State == contracts.CIStateRunning {
-		s.markStage(ctx, run, contracts.StageCIBuild, contracts.MsgBuildCIWaiting)
-		return false, nil
+		return false, s.markStage(ctx, run, contracts.StageCIBuild, contracts.MsgBuildCIWaiting)
 	}
 	run.CIRunID, run.CIRunURL = ref.RunID, ref.URL
 	return s.finishCI(ctx, run, in, ref)
@@ -97,16 +96,24 @@ func (s *DeploymentOrchestratorService) readCIImage(ctx context.Context, run *co
 	if err != nil {
 		return "", err
 	}
-	if !rules.ValidBuiltDigest(img.Digest) || !s.registryAllowed(img.Repository) {
+	if !rules.ValidBuiltDigest(img.Digest) || !s.repositoryAllowed(img.Repository, in.ServiceName) {
 		return "", errors.New(contracts.RuleBuildArtifact + ": " + contracts.MsgBuildArtifact)
 	}
 	run.ImageRepository, run.ImageDigest = img.Repository, img.Digest
 	return "", nil
 }
 
+func (s *DeploymentOrchestratorService) repositoryAllowed(repository, serviceName string) bool {
+	prefix := s.build.settings.ImageRepositoryPrefix
+	if prefix == "" || serviceName == "" || !rules.ValidImageRepository(repository) {
+		return false
+	}
+	return repository == strings.TrimSuffix(prefix, contracts.PathSeparator)+contracts.PathSeparator+serviceName && s.registryAllowed(repository)
+}
+
 func (s *DeploymentOrchestratorService) registryAllowed(repository string) bool {
 	for _, prefix := range s.build.settings.AllowedRegistries {
-		if prefix != "" && strings.HasPrefix(repository, prefix) {
+		if rules.RepositoryWithin(repository, prefix) {
 			return true
 		}
 	}

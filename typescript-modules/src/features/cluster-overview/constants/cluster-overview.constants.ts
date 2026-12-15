@@ -1,4 +1,5 @@
 export const AUTO_REFRESH_INTERVAL_MS = 15_000;
+/** Rows per screen page. The size asked from the API is CLUSTER_PAGE_LIMIT in the model, which mirrors the API cap (200). */
 export const PAGE_SIZE = 25;
 export const MESSAGE_MAX_CHARS = 200;
 export const PERCENT_WARN = 80;
@@ -39,6 +40,8 @@ export const TEXT = {
   loadFailed: "The cluster could not be read.",
   partial: "Partial data: the cluster did not answer for every resource, so some rows may be missing.",
   truncated: "More rows exist than one page shows. Narrow the namespace to see them.",
+  moreRows: "More rows exist than are shown here. Load more to see them.",
+  loadMore: "Load more",
   allNamespaces: "All namespaces",
   namespaceLabel: "Namespace",
   noRows: "Nothing was returned by the cluster for this list.",

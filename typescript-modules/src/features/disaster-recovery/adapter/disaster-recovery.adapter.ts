@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const PLANS_PATH = "/api/v1/dr/plans";
 const INCIDENTS_DECLARE_PATH = "/api/v1/dr/incidents:declare";
@@ -159,7 +160,7 @@ export class DisasterRecoveryHttpAdapter {
   }
 
   public createPlan(token: string, input: CreateDRPlanInput): Promise<Result<DRPlanModel, Error>> {
-    const idempotencyKey = input.idempotencyKey || crypto.randomUUID();
+    const idempotencyKey = input.idempotencyKey || newIdempotencyKey();
     return this.call<DRPlanModel>(token, "POST", PLANS_PATH, { ...input, idempotencyKey }, idempotencyKey);
   }
 
@@ -238,7 +239,7 @@ export class DisasterRecoveryHttpAdapter {
         method,
         headers: {
           ...buildAuthHeaders(token),
-          ...(isMutation ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": idempotencyKey ?? newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})

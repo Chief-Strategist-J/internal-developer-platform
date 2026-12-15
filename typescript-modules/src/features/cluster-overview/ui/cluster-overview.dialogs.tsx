@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Group, Modal, Stack, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -28,8 +29,8 @@ function DryRunDialog<V>({ opened, title, hint, values, complete, check, create,
   useEffect(() => { setResult(null); setProblem(""); createKey.current = null; }, [signature]);
   const run = async (apply: boolean) => {
     setBusy(true);
-    if (apply) createKey.current ??= crypto.randomUUID();
-    const res = await (apply ? create(values, createKey.current as string) : check(values, crypto.randomUUID()));
+    if (apply) createKey.current ??= newIdempotencyKey();
+    const res = await (apply ? create(values, createKey.current as string) : check(values, newIdempotencyKey()));
     setBusy(false);
     if (!res.ok) { setProblem(res.problem); return; }
     setProblem("");

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 const (
@@ -87,11 +88,11 @@ func TestSCITreeWalkServicesEndpointCarriesPartialMeta_I_06(t *testing.T) {
 
 func TestSCITreeIgnoredDirsAndSortStability_I_06(t *testing.T) {
 	for _, p := range []string{"node_modules/a/Dockerfile", "x/vendor/Dockerfile", "a/.git/Dockerfile"} {
-		if !contracts.PathHasIgnoredDir(p) {
+		if !dockerfiles.PathHasIgnoredDir(p) {
 			t.Errorf("%s must be ignored", p)
 		}
 	}
-	if contracts.PathHasIgnoredDir("services/build-tools/Dockerfile") || contracts.PathHasIgnoredDir("Dockerfile") {
+	if dockerfiles.PathHasIgnoredDir("services/build-tools/Dockerfile") || dockerfiles.PathHasIgnoredDir("Dockerfile") {
 		t.Errorf("non-ignored paths must pass")
 	}
 }

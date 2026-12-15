@@ -54,12 +54,16 @@ const (
 	retryBudgetRatio          = 0.10
 	maxBulkheadInflight       = 64
 	maxLimiterTenants         = 2048
+	maxLimiterTenantsHard     = 4096
 	maxReadCacheEntries       = 512
+	defaultCacheMaxBytes      = 16777216
 	limiterIdleTTL            = 15 * time.Minute
 	githubAPIVersion          = "2022-11-28"
 	githubAcceptHeader        = "application/vnd.github+json"
 	cgnatCIDR                 = "100.64.0.0/10"
 )
+
+var ErrLimiterSaturated = errors.New("github client: every tenant rate limiter is active and the hard tenant cap is reached")
 
 type tenantLimiterEntry struct {
 	tenantID string
@@ -90,11 +94,14 @@ func (l *tenantRateLimiter) wait(ctx context.Context, tenantID string) error {
 	if key == "" {
 		key = "_default"
 	}
-	lim := l.getOrCreate(key)
+	lim, err := l.getOrCreate(key)
+	if err != nil {
+		return err
+	}
 	return lim.Wait(ctx)
 }
 
-func (l *tenantRateLimiter) getOrCreate(key string) *rate.Limiter {
+func (l *tenantRateLimiter) getOrCreate(key string) (*rate.Limiter, error) {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -102,37 +109,57 @@ func (l *tenantRateLimiter) getOrCreate(key string) *rate.Limiter {
 		entry := elem.Value.(*tenantLimiterEntry)
 		entry.lastUsed = now
 		l.lru.MoveToFront(elem)
-		return entry.limiter
+		return entry.limiter, nil
 	}
+	l.evictIdle(now)
+	if l.lru.Len() >= maxLimiterTenantsHard {
+		return nil, ErrLimiterSaturated
+	}
+	entry := &tenantLimiterEntry{tenantID: key, limiter: rate.NewLimiter(l.rps, l.burst), lastUsed: now}
+	l.entries[key] = l.lru.PushFront(entry)
+	return entry.limiter, nil
+}
+
+func (l *tenantRateLimiter) evictIdle(now time.Time) {
 	for l.lru.Len() >= maxLimiterTenants {
 		back := l.lru.Back()
 		old := back.Value.(*tenantLimiterEntry)
-		if l.lru.Len() < maxLimiterTenants && now.Sub(old.lastUsed) < limiterIdleTTL {
-			break
+		if now.Sub(old.lastUsed) < limiterIdleTTL {
+			return
 		}
 		l.lru.Remove(back)
 		delete(l.entries, old.tenantID)
 	}
-	entry := &tenantLimiterEntry{tenantID: key, limiter: rate.NewLimiter(l.rps, l.burst), lastUsed: now}
-	l.entries[key] = l.lru.PushFront(entry)
-	return entry.limiter
 }
 
 type cachedReply struct {
 	key     string
 	reply   rawReply
 	expires time.Time
+	size    int64
 }
 
 type readCache struct {
-	mu      sync.Mutex
-	entries map[string]*list.Element
-	lru     *list.List
-	ttl     time.Duration
+	mu       sync.Mutex
+	entries  map[string]*list.Element
+	lru      *list.List
+	ttl      time.Duration
+	maxBytes int64
+	bytes    int64
 }
 
-func newReadCache(ttl time.Duration) *readCache {
-	return &readCache{entries: make(map[string]*list.Element), lru: list.New(), ttl: ttl}
+func newReadCache(ttl time.Duration, maxBytes int64) *readCache {
+	return &readCache{entries: make(map[string]*list.Element), lru: list.New(), ttl: ttl, maxBytes: maxBytes}
+}
+
+func (rc *readCache) remove(elem *list.Element) {
+	entry := rc.lru.Remove(elem).(*cachedReply)
+	delete(rc.entries, entry.key)
+	rc.bytes -= entry.size
+}
+
+func replySize(key string, rep rawReply) int64 {
+	return int64(len(key) + len(rep.body))
 }
 
 func (rc *readCache) get(key string) (rawReply, bool) {
@@ -148,8 +175,7 @@ func (rc *readCache) get(key string) (rawReply, bool) {
 	}
 	entry := elem.Value.(*cachedReply)
 	if now.After(entry.expires) {
-		rc.lru.Remove(elem)
-		delete(rc.entries, key)
+		rc.remove(elem)
 		return rawReply{}, false
 	}
 	rc.lru.MoveToFront(elem)
@@ -157,24 +183,21 @@ func (rc *readCache) get(key string) (rawReply, bool) {
 }
 
 func (rc *readCache) put(key string, rep rawReply) {
-	if rc == nil || rc.ttl <= 0 {
+	size := replySize(key, rep)
+	if rc == nil || rc.ttl <= 0 || size > rc.maxBytes {
 		return
 	}
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	if elem, ok := rc.entries[key]; ok {
-		entry := elem.Value.(*cachedReply)
-		entry.reply, entry.expires = rep, time.Now().Add(rc.ttl)
-		rc.lru.MoveToFront(elem)
-		return
+		rc.remove(elem)
 	}
-	for rc.lru.Len() >= maxReadCacheEntries {
-		back := rc.lru.Back()
-		delete(rc.entries, back.Value.(*cachedReply).key)
-		rc.lru.Remove(back)
+	for rc.lru.Len() >= maxReadCacheEntries || rc.bytes+size > rc.maxBytes {
+		rc.remove(rc.lru.Back())
 	}
-	entry := &cachedReply{key: key, reply: rep, expires: time.Now().Add(rc.ttl)}
+	entry := &cachedReply{key: key, reply: rep, expires: time.Now().Add(rc.ttl), size: size}
 	rc.entries[key] = rc.lru.PushFront(entry)
+	rc.bytes += size
 }
 
 type Client struct {
@@ -199,7 +222,7 @@ func NewClient(cfg Config) *Client {
 		cfg:          cfg,
 		limiter:      newTenantRateLimiter(cfg.RequestsPerSecond),
 		executor:     resilience.NewResilienceExecutor(rc),
-		cache:        newReadCache(cfg.CacheTTL),
+		cache:        newReadCache(cfg.CacheTTL, cfg.CacheMaxBytes),
 		clients:      make(map[string]*http.Client),
 		probeClients: make(map[string]*http.Client),
 	}
@@ -214,6 +237,9 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if cfg.MaxDiffBytes <= 0 {
 		cfg.MaxDiffBytes = defaultMaxDiffBytes
+	}
+	if cfg.CacheMaxBytes <= 0 {
+		cfg.CacheMaxBytes = defaultCacheMaxBytes
 	}
 	cfg.LogDownload = normalizeLogConfig(cfg.LogDownload)
 	return normalizeRetryConfig(cfg)

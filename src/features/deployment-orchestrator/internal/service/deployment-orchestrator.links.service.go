@@ -11,11 +11,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 func (s *DeploymentOrchestratorService) WithStrategyPlans(plans ports.StrategyPlanPort) *DeploymentOrchestratorService {
@@ -96,7 +98,26 @@ func (s *DeploymentOrchestratorService) RollbackDeployment(ctx context.Context, 
 	req := contracts.RollbackRequestFrom(*prev, current.ID, reason)
 	req.TriggeredBy = actor
 	run, startErr := s.StartDeployment(ctx, req)
+	if isPortConflict(startErr) {
+		return s.existingRollback(ctx, tenantID, current.ID)
+	}
 	return run, true, startErr
+}
+
+func isPortConflict(err error) bool {
+	var portErr *kernel.PortError
+	return errors.As(err, &portErr) && portErr.Kind == kernel.PortErrorConflict
+}
+
+func (s *DeploymentOrchestratorService) existingRollback(ctx context.Context, tenantID, sourceID string) (contracts.DeploymentRun, bool, error) {
+	existing, err := s.repo.GetRollbackRunFor(ctx, tenantID, sourceID)
+	if err != nil {
+		return contracts.DeploymentRun{}, false, err
+	}
+	if existing == nil {
+		return contracts.DeploymentRun{}, false, sharedErrors.NewConflictError(contracts.MsgRollbackRaceLost)
+	}
+	return *existing, false, nil
 }
 
 func derefRun(run *contracts.DeploymentRun) contracts.DeploymentRun {

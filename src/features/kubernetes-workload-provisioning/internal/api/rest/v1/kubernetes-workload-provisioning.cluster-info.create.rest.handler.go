@@ -14,17 +14,32 @@ import (
 	"net/http"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 )
 
-func clusterActor(r *http.Request, tenant string) service.CreateActor {
-	actor := service.CreateActor{TenantID: tenant, DryRun: r.URL.Query().Get(contracts.QueryDryRun) == "true"}
+func clusterActor(r *http.Request, tenant string) (service.CreateActor, error) {
+	dry, err := rules.ClusterParseDryRun(r.URL.Query().Get(contracts.QueryDryRun))
+	actor := service.CreateActor{TenantID: tenant, DryRun: dry}
 	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
 		actor.ActorID = sub.ID
 	}
-	return actor
+	return actor, err
+}
+
+func clusterActorChecked(w http.ResponseWriter, r *http.Request) (service.CreateActor, bool) {
+	tenant, ok := clusterTenant(w, r)
+	if !ok {
+		return service.CreateActor{}, false
+	}
+	actor, err := clusterActor(r, tenant)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return actor, false
+	}
+	return actor, true
 }
 
 func createStatus(result contracts.CreateResult) int {
@@ -36,7 +51,7 @@ func createStatus(result contracts.CreateResult) int {
 
 func (h *ClusterInfoHandler) CreateNamespace(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "cluster_info.handler.create_namespace", func(ctx context.Context) error {
-		tenant, ok := clusterTenant(w, r)
+		actor, ok := clusterActorChecked(w, r)
 		if !ok {
 			return nil
 		}
@@ -45,7 +60,7 @@ func (h *ClusterInfoHandler) CreateNamespace(w http.ResponseWriter, r *http.Requ
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		result, err := h.svc.CreateNamespace(ctx, clusterActor(r, tenant), req)
+		result, err := h.svc.CreateNamespace(ctx, actor, req)
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
@@ -57,7 +72,7 @@ func (h *ClusterInfoHandler) CreateNamespace(w http.ResponseWriter, r *http.Requ
 
 func (h *ClusterInfoHandler) CreateClaim(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "cluster_info.handler.create_claim", func(ctx context.Context) error {
-		tenant, ok := clusterTenant(w, r)
+		actor, ok := clusterActorChecked(w, r)
 		if !ok {
 			return nil
 		}
@@ -66,7 +81,7 @@ func (h *ClusterInfoHandler) CreateClaim(w http.ResponseWriter, r *http.Request)
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		result, err := h.svc.CreateClaim(ctx, clusterActor(r, tenant), req)
+		result, err := h.svc.CreateClaim(ctx, actor, req)
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err

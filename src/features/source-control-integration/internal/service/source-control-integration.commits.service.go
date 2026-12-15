@@ -11,7 +11,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"path"
+	"slices"
+
+	"golang.org/x/sync/errgroup"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
@@ -165,32 +169,52 @@ func (s *SourceControlService) ListDockerfiles(ctx context.Context, q contracts.
 		if err := q.Normalize(); err != nil {
 			return err
 		}
-		repo, listing, err := s.listRepoTree(ctx, q)
+		acc, err := s.repoAccessFor(ctx, q.TenantID, q.RepositoryID)
 		if err != nil {
 			return err
 		}
-		out, meta = rules.FilterDockerfiles(listing.Paths, repo.Name), listing.DiscoveryMeta
+		listing, err := s.listRepoTree(ctx, acc, treeScope{tenantID: q.TenantID, repoID: q.RepositoryID, ref: acc.refOrDefault(q.Ref)})
+		if err != nil {
+			return err
+		}
+		out, meta = rules.FilterDockerfiles(listing.Paths, acc.repo.Name), listing.DiscoveryMeta
 		return nil
 	})
 	return out, meta, err
 }
 
-func (s *SourceControlService) listRepoTree(ctx context.Context, q contracts.DockerfileQuery) (contracts.Repository, contracts.TreeListing, error) {
-	repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
-	if err != nil {
-		return repo, contracts.TreeListing{}, err
-	}
-	ref := q.Ref
+type repoAccess struct {
+	repo   contracts.Repository
+	conn   contracts.Connection
+	ce     ports.CommitExplorer
+	target contracts.ProviderTarget
+}
+
+func (a repoAccess) refOrDefault(ref string) string {
 	if ref == "" {
-		ref = repo.DefaultBranch
+		return a.repo.DefaultBranch
+	}
+	return ref
+}
+
+func (s *SourceControlService) repoAccessFor(ctx context.Context, tenantID, repoID string) (repoAccess, error) {
+	repo, conn, ce, target, err := s.repoCommitExplorer(ctx, tenantID, repoID)
+	return repoAccess{repo: repo, conn: conn, ce: ce, target: target}, err
+}
+
+func (s *SourceControlService) listRepoTree(ctx context.Context, acc repoAccess, scope treeScope) (contracts.TreeListing, error) {
+	now := s.rt.Clock.Now()
+	if cached, ok := s.trees.get(scope, now); ok {
+		return cached, nil
 	}
 	cctx, cancel := s.bounded(ctx, contracts.TreeWalkTimeoutSeconds)
 	defer cancel()
-	listing, err := ce.ListTreePaths(cctx, target, repo, ref)
+	listing, err := acc.ce.ListTreePaths(cctx, acc.target, acc.repo, scope.ref)
 	if err != nil {
-		return repo, listing, s.noteFailure(ctx, conn, err)
+		return listing, s.noteFailure(ctx, acc.conn, err)
 	}
-	return repo, listing, nil
+	s.trees.put(scope, listing, now)
+	return listing, nil
 }
 
 func (s *SourceControlService) InspectDockerfile(ctx context.Context, q contracts.DockerfileInspectQuery) (contracts.DockerfileDetail, error) {
@@ -229,33 +253,39 @@ func (s *SourceControlService) ListServices(ctx context.Context, q contracts.Ser
 		if err := q.Normalize(); err != nil {
 			return err
 		}
-		repo, listing, err := s.listRepoTree(ctx, q.DockerfileQuery)
+		acc, err := s.repoAccessFor(ctx, q.TenantID, q.RepositoryID)
 		if err != nil {
 			return err
 		}
-		ref := q.Ref
-		if ref == "" {
-			ref = repo.DefaultBranch
-		}
-		files, err := s.loadComposeFiles(ctx, q, ref, rules.FilterComposeFiles(listing.Paths, contracts.MaxComposeFiles))
+		scope := treeScope{tenantID: q.TenantID, repoID: q.RepositoryID, ref: acc.refOrDefault(q.Ref)}
+		listing, err := s.listRepoTree(ctx, acc, scope)
 		if err != nil {
 			return err
 		}
-		out = rules.FilterServices(rules.MergeServices(files, rules.FilterDockerfiles(listing.Paths, repo.Name)), q.Q)
-		meta = listing.DiscoveryMeta
+		paths, dropped := rules.FilterComposeFiles(listing.Paths, contracts.MaxComposeFiles)
+		files, failed := s.loadComposeFiles(ctx, acc, scope.ref, paths)
+		out = rules.FilterServices(rules.MergeServices(files, rules.FilterDockerfiles(listing.Paths, acc.repo.Name)), q.Q)
+		meta = composeDiscoveryMeta(listing.DiscoveryMeta, failed, dropped)
 		return nil
 	})
 	return out, meta, err
 }
 
-func (s *SourceControlService) loadComposeFiles(ctx context.Context, q contracts.ServicesQuery, ref string, paths []string) ([]contracts.ComposeFile, error) {
-	repo, _, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
-	if err != nil {
-		return nil, err
+func composeDiscoveryMeta(base contracts.DiscoveryMeta, failed bool, dropped int) contracts.DiscoveryMeta {
+	meta := contracts.DiscoveryMeta{Partial: base.Partial, Warnings: slices.Clone(base.Warnings)}
+	if failed {
+		meta.Partial, meta.Warnings = true, append(meta.Warnings, contracts.WarnComposeReadFailed)
 	}
+	if dropped > 0 {
+		meta.Partial, meta.Warnings = true, append(meta.Warnings, contracts.WarnComposeFilesSkipped)
+	}
+	return meta
+}
+
+func (s *SourceControlService) loadComposeFiles(ctx context.Context, acc repoAccess, ref string, paths []string) ([]contracts.ComposeFile, bool) {
 	cctx, cancel := s.bounded(ctx, s.cfg.VerifyTimeoutSeconds)
 	defer cancel()
-	return readComposeFiles(cctx, ce, composeReadScope{target: target, repo: repo, ref: ref}, paths), nil
+	return readComposeFiles(cctx, acc.ce, composeReadScope{target: acc.target, repo: acc.repo, ref: ref}, paths)
 }
 
 type composeReadScope struct {
@@ -264,22 +294,33 @@ type composeReadScope struct {
 	ref    string
 }
 
-func readComposeFiles(ctx context.Context, ce ports.CommitExplorer, scope composeReadScope, paths []string) []contracts.ComposeFile {
-	files := make([]contracts.ComposeFile, 0, len(paths))
-	for _, p := range paths {
-		content, err := ce.ReadRepoFile(ctx, scope.target, scope.repo, scope.ref, p)
-		if err != nil || (len(content.Data) == 0 && content.Size > 0) {
-			failed := rules.ParseComposeFile(p, nil, false)
-			failed.ParseError = contracts.ComposeReadErrorMsg
-			files = append(files, failed)
-			continue
-		}
-		data := content.Data
-		truncated := len(data) > contracts.ComposeMaxBytes
-		if truncated {
-			data = data[:contracts.ComposeMaxBytes]
-		}
-		files = append(files, rules.ParseComposeFile(p, data, truncated))
+var errComposeRead = errors.New(contracts.ComposeReadErrorMsg)
+
+func readComposeFiles(ctx context.Context, ce ports.CommitExplorer, scope composeReadScope, paths []string) ([]contracts.ComposeFile, bool) {
+	files := make([]contracts.ComposeFile, len(paths))
+	var group errgroup.Group
+	group.SetLimit(contracts.ComposeReadConcurrency)
+	for i, p := range paths {
+		group.Go(func() error {
+			var err error
+			files[i], err = readComposeFile(ctx, ce, scope, p)
+			return err
+		})
 	}
-	return files
+	return files, group.Wait() != nil
+}
+
+func readComposeFile(ctx context.Context, ce ports.CommitExplorer, scope composeReadScope, p string) (contracts.ComposeFile, error) {
+	content, err := ce.ReadRepoFile(ctx, scope.target, scope.repo, scope.ref, p)
+	if err != nil || (len(content.Data) == 0 && content.Size > 0) {
+		failed := rules.ParseComposeFile(p, nil, false)
+		failed.ParseError = contracts.ComposeReadErrorMsg
+		return failed, errComposeRead
+	}
+	data := content.Data
+	truncated := len(data) > contracts.ComposeMaxBytes
+	if truncated {
+		data = data[:contracts.ComposeMaxBytes]
+	}
+	return rules.ParseComposeFile(p, data, truncated), nil
 }

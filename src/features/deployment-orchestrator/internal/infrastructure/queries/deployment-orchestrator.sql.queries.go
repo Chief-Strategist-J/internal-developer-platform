@@ -94,6 +94,8 @@ const (
 		  ON prev.tenant_id = cur.tenant_id AND prev.service_name = cur.service_name AND prev.environment = cur.environment
 		WHERE cur.tenant_id = $1 AND cur.id = $2
 		  AND prev.status = 'READY' AND prev.image_digest <> '' AND prev.id <> cur.id
+		  AND prev.image_digest <> cur.image_digest AND prev.rolled_back_from_run_id IS NULL
+		  AND prev.id IS DISTINCT FROM cur.rolled_back_from_run_id
 		  AND (prev.created_at, prev.id) < (cur.created_at, cur.id)
 		ORDER BY prev.created_at DESC, prev.id DESC
 		LIMIT 1`
@@ -142,10 +144,13 @@ const (
 		       r.compose_file, r.compose_service, r.build_target, r.build_provider, r.ci_run_id, r.ci_run_url,
 		       r.build_started_at, r.build_finished_at, r.build_request_json,
 		       r.strategy_id, r.rolled_back_from_run_id, r.rollback_reason
-		FROM deployment_orchestrator.deployment_runs r
-		WHERE r.status = 'PENDING' AND r.image_digest = '' AND r.build_mode IN ('server', 'ci')
-		  AND (r.build_claimed_at IS NULL OR r.build_claimed_at < $1)
-		ORDER BY r.created_at ASC
+		FROM (
+		    SELECT q.*, ROW_NUMBER() OVER (PARTITION BY q.tenant_id ORDER BY q.created_at ASC) AS tenant_rank
+		    FROM deployment_orchestrator.deployment_runs q
+		    WHERE q.status = 'PENDING' AND q.image_digest = '' AND q.build_mode IN ('server', 'ci')
+		      AND (q.build_claimed_at IS NULL OR q.build_claimed_at < $1)
+		) r
+		ORDER BY r.tenant_rank ASC, r.created_at ASC
 		LIMIT $2`
 
 	ClaimRunBuild = `
@@ -157,7 +162,24 @@ const (
 	ReleaseRunBuild = `
 		UPDATE deployment_orchestrator.deployment_runs
 		SET build_claimed_at = $3
-		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND image_digest = ''`
+		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND image_digest = ''
+		  AND build_claimed_at = $4`
+
+	LockRunBuildClaim = `
+		SELECT 1 FROM deployment_orchestrator.deployment_runs
+		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND build_claimed_at = $3
+		FOR UPDATE`
+
+	UpdateRunBuildProgress = `
+		UPDATE deployment_orchestrator.deployment_runs
+		SET stages_json = $4,
+		    updated_at = $5,
+		    ci_run_id = $6,
+		    ci_run_url = $7,
+		    build_started_at = $8,
+		    build_claimed_at = $9
+		WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' AND image_digest = ''
+		  AND build_claimed_at = $3`
 
 	InsertOutboxEventOnce = `
 		INSERT INTO deployment_orchestrator.outbox (

@@ -254,9 +254,10 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 		Autoscaling: out.AutoscalingModule.BridgeProvider(), Cost: out.CostAllocationModule.BridgeProvider(),
 		Rollback: out.AutomatedRollbackModule.BridgeProvider(), SLO: out.SLOManagementModule.BridgeProvider(),
 	}
+	imageSec := bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider())
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg,
-		SecurityGate: bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		SecurityGate: imageSec, ImageGate: bridges.NewOrchestratorImageGate(imageSec),
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
 		Ecosystem:    eco, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,

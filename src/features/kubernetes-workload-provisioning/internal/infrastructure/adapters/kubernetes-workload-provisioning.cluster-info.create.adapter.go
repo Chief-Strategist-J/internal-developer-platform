@@ -11,8 +11,10 @@ package adapters
 
 import (
 	"context"
+	"errors"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -40,9 +42,25 @@ func (a *ClusterInfoAdapter) CreateNamespace(ctx context.Context, spec contracts
 		return err
 	}
 	if err = a.createQuota(ctx, spec); err != nil {
-		a.removeNamespace(ctx, spec.Name)
+		return errors.Join(err, a.removeNamespace(context.WithoutCancel(ctx), spec.Name))
 	}
-	return err
+	return nil
+}
+
+func quotaHard(q *contracts.ClusterQuotaPreset) (corev1.ResourceList, error) {
+	hard := corev1.ResourceList{}
+	for name, raw := range map[corev1.ResourceName]string{
+		corev1.ResourceLimitsCPU: q.CPU, corev1.ResourceLimitsMemory: q.Memory, corev1.ResourcePods: q.Pods,
+		corev1.ResourcePersistentVolumeClaims: q.PersistentVolumeClaim, corev1.ResourceRequestsStorage: q.RequestsStorage,
+		corev1.ResourceServicesLoadBalancers: q.LoadBalancers, corev1.ResourceRequestsEphemeralStorage: q.EphemeralStorage,
+	} {
+		qty, err := resource.ParseQuantity(raw)
+		if err != nil {
+			return nil, sharedErrors.NewValidationError("quota preset holds an invalid quantity")
+		}
+		hard[name] = qty
+	}
+	return hard, nil
 }
 
 func (a *ClusterInfoAdapter) createQuota(ctx context.Context, spec contracts.NamespaceCreateSpec) error {
@@ -50,13 +68,13 @@ func (a *ClusterInfoAdapter) createQuota(ctx context.Context, spec contracts.Nam
 	if err != nil {
 		return err
 	}
+	hard, err := quotaHard(spec.Quota)
+	if err != nil {
+		return err
+	}
 	quota := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{Name: spec.QuotaName, Namespace: spec.Name},
-		Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{
-			corev1.ResourceLimitsCPU:    resource.MustParse(spec.Quota.CPU),
-			corev1.ResourceLimitsMemory: resource.MustParse(spec.Quota.Memory),
-			corev1.ResourcePods:         resource.MustParse(spec.Quota.Pods),
-		}},
+		Spec:       corev1.ResourceQuotaSpec{Hard: hard},
 	}
 	return a.call(ctx, false, func(c context.Context) error {
 		_, e := cs.CoreV1().ResourceQuotas(spec.Name).Create(c, quota, metav1.CreateOptions{})
@@ -64,12 +82,12 @@ func (a *ClusterInfoAdapter) createQuota(ctx context.Context, spec contracts.Nam
 	})
 }
 
-func (a *ClusterInfoAdapter) removeNamespace(ctx context.Context, name string) {
+func (a *ClusterInfoAdapter) removeNamespace(ctx context.Context, name string) error {
 	cs, err := a.clientset()
 	if err != nil {
-		return
+		return err
 	}
-	_ = a.call(ctx, false, func(c context.Context) error {
+	return a.call(ctx, false, func(c context.Context) error {
 		return cs.CoreV1().Namespaces().Delete(c, name, metav1.DeleteOptions{})
 	})
 }

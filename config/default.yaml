@@ -35,17 +35,24 @@ kubernetes:
     cache_max_entries: 256 # decision: bounds memory, one entry per tenant and view
     event_message_max_len: 300 # decision: bounds untrusted event text
     label_value_max_len: 63 # source: Kubernetes label value limit
-    tenant_label_key: "app.kubernetes.io/part-of" # source: defaultNamespaceLabels in kubernetes-workload-provisioning rules
+    tenant_label_key: "idp.platform/tenant-id" # decision: dedicated ownership label stamped on NEW namespaces (awaiting approval)
+    legacy_tenant_label_key: "app.kubernetes.io/part-of" # source: defaultNamespaceLabels in kubernetes-workload-provisioning rules; read-only compatibility for existing namespaces, remove once they are relabelled
+    default_quota_preset: "small" # decision: preset applied when a create request names none (a quota is always created)
+    max_namespaces_per_tenant: 10 # decision: placeholder ceiling of self-service namespaces per tenant
+    list_concurrency: 8 # decision: parallel per-namespace cluster calls
+    partial_cache_ttl_seconds: 2 # decision: partial results are cached only this long (0 disables caching of partial results)
+    event_max_pages: 5 # decision: pages of max_items events read per namespace before the newest are kept
     app_name_label_key: "app.kubernetes.io/name" # source: deployment-orchestrator buildWorkloadLabels
     deploy_run_annotation: "idp.platform/deploy-run-id" # decision: to be stamped by deployment-orchestrator
     quota_name: "idp-quota" # decision: name of the ResourceQuota created with a namespace
     pvc_max_gi: 100 # decision: upper bound of a self-service claim
     access_modes: ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"] # source: Kubernetes core/v1 access modes
-    protected_namespace_prefixes: ["kube-", "default", "istio-", "gke-", "idp-system"] # decision: namespaces a tenant can never create
+    protected_namespace_prefixes: ["kube-", "default", "istio-", "gke-", "idp-"] # decision: namespace prefixes a tenant can never create
+    protected_namespace_names: ["argocd", "monitoring", "cert-manager", "ingress-nginx", "observability"] # decision: platform namespaces a tenant can never create
     quota_presets: # decision: placeholder sizes, to be replaced by cost-allocation plans
-      small: { cpu: "2", memory: "4Gi", pods: "20" }
-      medium: { cpu: "8", memory: "16Gi", pods: "60" }
-      large: { cpu: "32", memory: "64Gi", pods: "200" }
+      small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
+      medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
+      large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
 
 argocd:
   endpoint: "https://argocd.internal:443"
@@ -839,10 +846,12 @@ build:
   workspace_root: "" # parent directory for per-build temp dirs; empty uses the OS temp dir
   ci_workflow_id: "idp-build.yml"
   ci_artifact_name: "idp-image"
-  batch_size: 1
+  batch_size: 4 # runs claimed per tick, round-robin across tenants
+  max_concurrent_builds: 2 # decision: builds advanced in parallel per replica; each is bounded by stage_timeout_seconds and total_deadline_seconds
   worker_interval_seconds: 5
-  worker_tick_timeout_seconds: 1800
-  claim_lease_seconds: 1800
+  worker_tick_timeout_seconds: 300 # the tick only lists and claims runs; builds run on their own contexts
+  worker_shutdown_timeout_seconds: 30 # Stop waits this long for in-flight builds, which are released (not failed) on cancel
+  claim_lease_seconds: 2400 # must exceed stage_timeout_seconds (900) plus cleanup and worker_tick_timeout_seconds (300); the lease is renewed after every stage
   ci_poll_interval_seconds: 15
   stage_timeout_seconds: 900
   total_deadline_seconds: 3600
@@ -853,7 +862,7 @@ build:
   max_extract_files: 20000
   max_extract_depth: 24
   max_extract_path_len: 512
-  extract_dir_mode: 448
+  extract_dir_mode: 493 # 0755 for extracted directories; the per-build temp root stays 0700
   server_executor: "" # host | isolated; required when server_enabled is true (host = docker CLI on the API host, local dev only; isolated = Kubernetes Job in a builder namespace)
   host_allowed_environments: [] # environments in which the host executor may run (source: owner decision, expected: local dev only)
   isolated_namespace: "" # UNSOURCED: builder namespace (manifest suggests idp-builds)
@@ -866,3 +875,8 @@ build:
   isolated_memory_request: "" # UNSOURCED
   isolated_memory_limit: "" # UNSOURCED
   isolated_poll_seconds: 0 # UNSOURCED: Job status poll interval
+  isolated_ephemeral_request: "" # UNSOURCED: ephemeral-storage request per container
+  isolated_ephemeral_limit: "" # UNSOURCED: ephemeral-storage limit per container
+  isolated_workspace_size_limit: "" # UNSOURCED: emptyDir sizeLimit for the shared workspace
+  isolated_network_policy: "" # UNSOURCED: NetworkPolicy name that must exist in isolated_namespace at boot (manifest: idp-builds-egress-allow-list)
+  keep_images: false # host executor: false removes the built image from the host after import (success and failure)

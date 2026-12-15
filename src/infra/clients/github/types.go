@@ -33,6 +33,7 @@ type Config struct {
 	RetryMaxBackoff       time.Duration
 	MaxRetryAfter         time.Duration
 	CacheTTL              time.Duration
+	CacheMaxBytes         int64
 	LogDownload           LogDownloadConfig
 }
 

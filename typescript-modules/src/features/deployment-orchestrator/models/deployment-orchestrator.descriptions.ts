@@ -81,7 +81,11 @@ export const DEPLOYMENT_RULE_MESSAGES: Readonly<Record<string, string>> = {
   "DO-BUILD-FAILED": "The image build failed. Open the run details to see which step stopped and why.",
   "DO-BUILD-ARTIFACT": "The build finished but the image could not be found or collected.",
   "DO-BUILD-TIMEOUT": "The build took too long and was stopped. Try again or simplify the build.",
-  "DO-BUILD-IMAGE-GATE": "The built image was stopped by the image checks. Open the run details for the reason."
+  "DO-BUILD-IMAGE-GATE": "The built image was stopped by the image checks. Open the run details for the reason.",
+  "DO-BUILD-PROVENANCE": "The request included repository details the platform works out itself for server and CI builds. Select the repository and commit again and retry.",
+  "DO-BUILD-IMAGE-GATE-OFF": "Image checks are switched off on this platform, so the built image cannot be released. Ask an administrator to enable them.",
+  "DO-BUILD-CLAIM-LOST": "Another worker took over this build, so this run was stopped. Start the deployment again.",
+  "DO-BUILD-TRANSIENT": "The build hit a temporary problem and was not completed. Try again in a moment."
 };
 
 export const DEPLOYMENT_REQUEST_PROBLEMS = {
@@ -93,4 +97,9 @@ export const DEPLOYMENT_REQUEST_PROBLEMS = {
 export const DEPLOYMENT_STAGE_NOTES = {
   scanSkipped: "Image scan skipped by policy",
   running: "In progress"
+} as const;
+
+export const DEPLOYMENT_POLLING = {
+  stalled: "This run has been in progress for a long time, so live updates were stopped. It may be stuck.",
+  resume: "Resume live updates"
 } as const;

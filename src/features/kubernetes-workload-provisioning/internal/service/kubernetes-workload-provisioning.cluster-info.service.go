@@ -16,6 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
+
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
@@ -26,6 +29,7 @@ import (
 type clusterCacheEntry struct {
 	value   any
 	expires time.Time
+	used    uint64
 }
 
 type ClusterInfoService struct {
@@ -36,6 +40,8 @@ type ClusterInfoService struct {
 	now    func() time.Time
 	mu     sync.Mutex
 	cache  map[string]clusterCacheEntry
+	tick   uint64
+	flight singleflight.Group
 }
 
 func NewClusterInfoService(reader ports.ClusterReadPort, writer ports.ClusterWritePort, audit ports.ClusterAuditPort, params contracts.ClusterInfoParams) *ClusterInfoService {
@@ -61,16 +67,44 @@ func (s *ClusterInfoService) cacheGet(key string) (any, bool) {
 	if !ok || !s.now().Before(e.expires) {
 		return nil, false
 	}
+	s.tick++
+	e.used = s.tick
+	s.cache[key] = e
 	return e.value, true
 }
 
 func (s *ClusterInfoService) cachePut(key string, value any) {
+	ttl := s.params.CacheTTL
+	if p, ok := value.(interface{ IsPartial() bool }); ok && p.IsPartial() {
+		ttl = s.params.PartialCacheTTL
+	}
+	if ttl <= 0 {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.cache) >= s.params.CacheMaxEntries {
-		s.cache = map[string]clusterCacheEntry{}
+	if _, exists := s.cache[key]; !exists {
+		s.makeRoom()
 	}
-	s.cache[key] = clusterCacheEntry{value: value, expires: s.now().Add(s.params.CacheTTL)}
+	s.tick++
+	s.cache[key] = clusterCacheEntry{value: value, expires: s.now().Add(ttl), used: s.tick}
+}
+
+func (s *ClusterInfoService) makeRoom() {
+	if len(s.cache) < s.params.CacheMaxEntries {
+		return
+	}
+	now, oldestKey, oldest := s.now(), "", ^uint64(0)
+	for key, e := range s.cache {
+		if !now.Before(e.expires) {
+			delete(s.cache, key)
+		} else if e.used < oldest {
+			oldestKey, oldest = key, e.used
+		}
+	}
+	if len(s.cache) >= s.params.CacheMaxEntries {
+		delete(s.cache, oldestKey)
+	}
 }
 
 func (s *ClusterInfoService) invalidate(tenant string) {
@@ -87,11 +121,21 @@ func cached[T any](s *ClusterInfoService, key string, load func() (T, error)) (T
 	if hit, ok := s.cacheGet(key); ok {
 		return hit.(T), nil
 	}
-	value, err := load()
-	if err == nil {
-		s.cachePut(key, value)
+	res := <-s.flight.DoChan(key, func() (any, error) {
+		if hit, ok := s.cacheGet(key); ok {
+			return hit, nil
+		}
+		value, err := load()
+		if err == nil {
+			s.cachePut(key, value)
+		}
+		return value, err
+	})
+	if value, ok := res.Val.(T); ok {
+		return value, res.Err
 	}
-	return value, err
+	var zero T
+	return zero, res.Err
 }
 
 func (s *ClusterInfoService) tenantNamespaces(ctx context.Context, tenant string) (contracts.ListPage[contracts.NamespaceInfo], error) {
@@ -151,18 +195,54 @@ func (s *ClusterInfoService) Namespaces(ctx context.Context, tenant string) (con
 	return s.tenantNamespaces(ctx, tenant)
 }
 
-func (s *ClusterInfoService) Nodes(ctx context.Context, tenant string) (contracts.ListPage[contracts.NodeInfo], error) {
+func (s *ClusterInfoService) nodePage(ctx context.Context) (contracts.ListPage[contracts.NodeInfo], error) {
+	return cached(s, contracts.CacheScopeGlobal+"|"+contracts.CachePartitionNodes, func() (contracts.ListPage[contracts.NodeInfo], error) { return s.reader.Nodes(ctx) })
+}
+
+func (s *ClusterInfoService) Nodes(ctx context.Context, platform bool) (contracts.ListPage[contracts.NodeInfo], error) {
 	if err := s.guard(); err != nil {
 		return contracts.ListPage[contracts.NodeInfo]{}, err
 	}
-	return cached(s, tenant+"|"+contracts.CachePartitionNodes, func() (contracts.ListPage[contracts.NodeInfo], error) { return s.reader.Nodes(ctx) })
+	if !platform {
+		return contracts.ListPage[contracts.NodeInfo]{}, sharedErrors.NewForbiddenError("node detail is restricted to platform operators")
+	}
+	return s.nodePage(ctx)
 }
 
-func (s *ClusterInfoService) StorageClasses(ctx context.Context, tenant string) (contracts.ListPage[contracts.StorageClassInfo], error) {
+func (s *ClusterInfoService) NodeAggregate(ctx context.Context) (contracts.NodeAggregate, error) {
+	if err := s.guard(); err != nil {
+		return contracts.NodeAggregate{}, err
+	}
+	page, err := s.nodePage(ctx)
+	if err != nil {
+		return contracts.NodeAggregate{}, err
+	}
+	out := rules.ClusterAggregateNodes(page.Items)
+	out.Truncated, out.Partial = page.Truncated, page.Partial
+	return out, nil
+}
+
+func (s *ClusterInfoService) storageClassPage(ctx context.Context) (contracts.ListPage[contracts.StorageClassInfo], error) {
+	return cached(s, contracts.CacheScopeGlobal+"|"+contracts.CachePartitionSC, func() (contracts.ListPage[contracts.StorageClassInfo], error) {
+		return s.reader.StorageClasses(ctx)
+	})
+}
+
+func (s *ClusterInfoService) StorageClasses(ctx context.Context, platform bool) (contracts.ListPage[contracts.StorageClassInfo], error) {
 	if err := s.guard(); err != nil {
 		return contracts.ListPage[contracts.StorageClassInfo]{}, err
 	}
-	return cached(s, tenant+"|"+contracts.CachePartitionSC, func() (contracts.ListPage[contracts.StorageClassInfo], error) { return s.reader.StorageClasses(ctx) })
+	page, err := s.storageClassPage(ctx)
+	if err != nil || platform {
+		return page, err
+	}
+	hidden := page
+	hidden.Items = make([]contracts.StorageClassInfo, len(page.Items))
+	for i, sc := range page.Items {
+		sc.Provisioner = ""
+		hidden.Items[i] = sc
+	}
+	return hidden, nil
 }
 
 func (s *ClusterInfoService) Services(ctx context.Context, tenant, ns string) (contracts.ListPage[contracts.ServiceInfo], error) {
@@ -228,23 +308,26 @@ func containsKind(kind string) bool {
 	return false
 }
 
-func (s *ClusterInfoService) Overview(ctx context.Context, tenant string) (contracts.ClusterOverview, error) {
+func (s *ClusterInfoService) Overview(ctx context.Context, tenant string, platform bool) (contracts.ClusterOverview, error) {
 	if err := s.guard(); err != nil {
 		return contracts.ClusterOverview{}, err
 	}
-	identity, idErr := s.reader.Identity(ctx)
+	identity, idErr := cached(s, contracts.CacheScopeGlobal+"|"+contracts.CachePartitionIdentity, func() (contracts.ClusterIdentity, error) { return s.reader.Identity(ctx) })
+	identity.Reachable = identity.Reachable && idErr == nil
+	if !platform {
+		identity = contracts.ClusterIdentity{Reachable: identity.Reachable}
+	}
 	out := contracts.ClusterOverview{Identity: identity, Partial: idErr != nil}
 	if idErr != nil {
-		out.Identity.Reachable = false
 		return out, nil
 	}
-	nodes, nErr := s.Nodes(ctx, tenant)
+	nodes, nErr := s.nodePage(ctx)
 	pods, pErr := s.Pods(ctx, tenant, "")
 	events, eErr := s.Events(ctx, tenant, "")
-	namespaces, _ := s.tenantNamespaces(ctx, tenant)
+	namespaces, sErr := s.tenantNamespaces(ctx, tenant)
 	out.Health = rules.ClusterSummarize(nodes.Items, pods.Items, events.Items)
 	out.Health.NamespacesShown = len(namespaces.Items)
-	out.Partial = nErr != nil || pErr != nil || eErr != nil || nodes.Partial || pods.Partial || events.Partial
+	out.Partial = nErr != nil || pErr != nil || eErr != nil || sErr != nil || nodes.Partial || pods.Partial || events.Partial || namespaces.Partial
 	return out, nil
 }
 
@@ -279,35 +362,40 @@ func (s *ClusterInfoService) footprintFor(ctx context.Context, tenant string, se
 	return rules.ClusterBuildFootprint(selected, src), err
 }
 
-func perNamespace[T any](namespaces []string, fetch func(string) (contracts.ListPage[T], error)) ([]T, error) {
-	out := []T{}
-	for _, ns := range namespaces {
-		page, err := fetch(ns)
-		if err != nil {
-			return out, err
-		}
-		out = append(out, page.Items...)
-	}
-	return out, nil
+func kindFor[T any](ctx context.Context, s *ClusterInfoService, r scopedRead, namespaces []string, load func(context.Context, []string) (contracts.ListPage[T], error)) ([]T, error) {
+	page, err := cached(s, r.Tenant+"|"+r.Partition+"|"+strings.Join(namespaces, ","), func() (contracts.ListPage[T], error) {
+		return load(ctx, namespaces)
+	})
+	return page.Items, err
 }
 
 func (s *ClusterInfoService) footprintSources(ctx context.Context, tenant string, namespaces []string) (rules.FootprintSources, error) {
 	var src rules.FootprintSources
-	var errs [6]error
-	src.Pods, errs[0] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.PodInfo], error) { return s.Pods(ctx, tenant, ns) })
-	src.Services, errs[1] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.ServiceInfo], error) { return s.Services(ctx, tenant, ns) })
-	src.Ingresses, errs[2] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.IngressInfo], error) {
-		return s.Ingresses(ctx, tenant, ns)
+	var g errgroup.Group
+	read := func(partition string) scopedRead { return scopedRead{Tenant: tenant, Partition: partition} }
+	g.Go(func() (err error) {
+		src.Pods, err = kindFor(ctx, s, read(contracts.CachePartitionPods), namespaces, s.reader.Pods)
+		return err
 	})
-	src.Claims, errs[3] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.ClaimInfo], error) { return s.Claims(ctx, tenant, ns) })
-	src.Autoscalers, errs[4] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.AutoscalerInfo], error) {
-		return s.Autoscalers(ctx, tenant, ns)
+	g.Go(func() (err error) {
+		src.Services, err = kindFor(ctx, s, read(contracts.CachePartitionServices), namespaces, s.reader.Services)
+		return err
 	})
-	src.Events, errs[5] = perNamespace(namespaces, func(ns string) (contracts.ListPage[contracts.EventInfo], error) { return s.Events(ctx, tenant, ns) })
-	for _, e := range errs {
-		if e != nil {
-			return src, e
-		}
-	}
-	return src, nil
+	g.Go(func() (err error) {
+		src.Ingresses, err = kindFor(ctx, s, read(contracts.CachePartitionIngress), namespaces, s.reader.Ingresses)
+		return err
+	})
+	g.Go(func() (err error) {
+		src.Claims, err = kindFor(ctx, s, read(contracts.CachePartitionPVC), namespaces, s.reader.Claims)
+		return err
+	})
+	g.Go(func() (err error) {
+		src.Autoscalers, err = kindFor(ctx, s, read(contracts.CachePartitionHPA), namespaces, s.reader.Autoscalers)
+		return err
+	})
+	g.Go(func() (err error) {
+		src.Events, err = kindFor(ctx, s, read(contracts.CachePartitionEvents), namespaces, s.reader.Events)
+		return err
+	})
+	return src, g.Wait()
 }

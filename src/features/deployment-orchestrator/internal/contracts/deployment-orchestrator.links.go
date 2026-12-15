@@ -35,6 +35,7 @@ const (
 	MsgRollbackReason       = "reason is required, single line, at most 512 characters"
 	MsgRollbackNoTarget     = "no previous good deployment run exists for this service and environment"
 	MsgRollbackNotFound     = "deployment run not found"
+	MsgRollbackRaceLost     = "a concurrent rollback for this run is not visible yet; retry"
 	MaxStrategyIDLen        = 128
 	StrategyKindSeparatorIn = "_"
 	StrategyKindSeparator   = "-"

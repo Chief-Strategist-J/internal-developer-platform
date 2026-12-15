@@ -9,12 +9,12 @@ export class DeploymentOrchestratorController {
     private readonly api: DeploymentOrchestratorApiPort
   ) {}
 
-  public async triggerDeployment(input: DeployRunRequestModel, token: string): Promise<DeploymentRunModel | null> {
+  public async triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<DeploymentRunModel | null> {
     this.state.isLoading = true;
     this.state.hasError = false;
     this.state.errorMessage = null;
     this.state.errorCode = "";
-    const res = await this.api.triggerDeployment(input, token);
+    const res = await this.api.triggerDeployment(input, token, undefined, idempotencyKey);
     this.state.isLoading = false;
     if (!res.success) {
       this.state.hasError = true;
@@ -31,8 +31,8 @@ export class DeploymentOrchestratorController {
     return this.api.getDeploymentById(id, tenantId, token);
   }
 
-  public rollbackRun(id: string, reason: string, token: string): Promise<Result<DeploymentRunModel, Error>> {
-    return this.api.rollbackDeployment(id, reason, token);
+  public rollbackRun(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
+    return this.api.rollbackDeployment(id, reason, token, idempotencyKey);
   }
 
   public async fetchRuns(tenantId: string, token: string): Promise<DeploymentRunModel[]> {

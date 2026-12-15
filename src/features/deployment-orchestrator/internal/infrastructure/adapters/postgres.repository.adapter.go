@@ -30,6 +30,7 @@ import (
 var (
 	orchestratorNaturalConstraints = map[string]string{
 		"do_runs_tenant_id_uq":           "deployment_run",
+		"do_runs_rollback_once_uq":       "deployment_run_rollback",
 		"do_step_results_key_uq":         "step_result",
 		"do_process_outcome_instance_uq": "process_outcome",
 	}

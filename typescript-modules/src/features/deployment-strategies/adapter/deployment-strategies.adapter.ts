@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const PLANS_PATH = "/api/v1/deployment-strategies/plans";
 const ROLLOUTS_PATH = "/api/v1/deployment-strategies/rollouts";
@@ -125,7 +126,7 @@ export class DeploymentStrategiesHttpAdapter {
         method: body ? "POST" : "GET",
         headers: {
           ...buildAuthHeaders(token),
-          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {})
+          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() } : {})
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });

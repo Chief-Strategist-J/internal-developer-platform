@@ -8,12 +8,18 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/parser"
 	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,17 +34,21 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	restv1 "internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/api/rest/v1"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/middleware"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 const (
-	ciTenantLabel = "app.kubernetes.io/part-of"
+	ciTenantLabel = "idp.platform/tenant-id"
+	ciLegacyLabel = "app.kubernetes.io/part-of"
 	ciAppLabel    = "app.kubernetes.io/name"
 	ciRunKey      = "idp.platform/deploy-run-id"
 )
@@ -59,8 +69,12 @@ func ciParams() contracts.ClusterInfoParams {
 		Enabled: true, Timeout: 5 * time.Second, MaxItems: 50, CacheTTL: time.Minute, CacheMaxEntries: 32,
 		EventMessageMaxLen: 40, LabelValueMaxLen: 20, TenantLabelKey: ciTenantLabel, AppNameLabelKey: ciAppLabel,
 		DeployRunAnnotation: ciRunKey, QuotaName: "idp-quota", PVCMaxGi: 10,
-		AccessModes: []string{"ReadWriteOnce"}, ProtectedPrefixes: []string{"kube-"},
-		QuotaPresets: map[string]contracts.ClusterQuotaPreset{"small": {CPU: "2", Memory: "4Gi", Pods: "20"}},
+		LegacyTenantLabel: ciLegacyLabel, DefaultQuotaPreset: "small", MaxNamespaces: 3, ListConcurrency: 4, EventMaxPages: 2,
+		PartialCacheTTL: 2 * time.Second, ProtectedNames: []string{"argocd"},
+		AccessModes: []string{"ReadWriteOnce"}, ProtectedPrefixes: []string{"kube-", "idp-"},
+		QuotaPresets: map[string]contracts.ClusterQuotaPreset{"small": {
+			CPU: "2", Memory: "4Gi", Pods: "20", PersistentVolumeClaim: "5", RequestsStorage: "50Gi", LoadBalancers: "1", EphemeralStorage: "10Gi",
+		}},
 	}
 }
 
@@ -150,7 +164,7 @@ func TestClusterInfo_CI03_CapacityAndQuotaMath(t *testing.T) {
 		Status:     corev1.ResourceQuotaStatus{Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("20")}, Used: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("7")}},
 	}
 	svc, _, _ := ciService(ciParams(), node, ciNamespace("a-ns", "tenant-a"), quota)
-	nodes, err := svc.Nodes(context.Background(), "tenant-a")
+	nodes, err := svc.Nodes(context.Background(), true)
 	require.NoError(t, err)
 	require.Equal(t, int64(4000), nodes.Items[0].Capacity.CPUMillis)
 	require.Equal(t, int64(3500), nodes.Items[0].Allocatable.CPUMillis)
@@ -294,7 +308,7 @@ func TestClusterInfo_CI08_KillSwitchReturnsDependencyUnavailable(t *testing.T) {
 	params := ciParams()
 	params.Enabled = false
 	svc, _, _ := ciService(params)
-	_, err := svc.Nodes(context.Background(), "tenant-a")
+	_, err := svc.Nodes(context.Background(), true)
 	var appErr *sharedErrors.ApplicationError
 	require.ErrorAs(t, err, &appErr)
 	require.Equal(t, 503, appErr.StatusCode)
@@ -306,14 +320,16 @@ func TestClusterInfo_CI08_OverviewFlagsUnreachableCluster(t *testing.T) {
 	cs.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, context.DeadlineExceeded
 	})
-	out, err := svc.Overview(context.Background(), "tenant-a")
+	out, err := svc.Overview(context.Background(), "tenant-a", false)
 	require.NoError(t, err)
 	require.True(t, out.Partial)
 }
 
 func TestClusterInfo_CI09_CacheServesWithinTTLAndExpires(t *testing.T) {
 	now := time.Unix(1000, 0)
-	svc, cs, _ := ciService(ciParams(), ciNamespace("a-ns", "tenant-a"))
+	params := ciParams()
+	params.LegacyTenantLabel = ""
+	svc, cs, _ := ciService(params, ciNamespace("a-ns", "tenant-a"))
 	svc.WithClock(func() time.Time { return now })
 	calls := 0
 	cs.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
@@ -348,13 +364,366 @@ func TestClusterInfo_CI10_NoCrossFeatureImports(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func ciRequest(method, target, tenant string, admin bool) *http.Request {
+	r := httptest.NewRequest(method, target, strings.NewReader(`{"name":"team-d"}`))
+	r.Header.Set("Content-Type", "application/json")
+	perms := []authz.Permission{}
+	if admin {
+		perms = append(perms, authz.Permission{Resource: authz.ResourceAll, Action: authz.ActionAll})
+	}
+	sub := &authz.SubjectContext{ID: "u-" + tenant, TenantID: tenant, Permissions: perms}
+	return r.WithContext(context.WithValue(r.Context(), middleware.SubjectContextKey, sub))
+}
+
+func ciNode(name string, ready bool) *corev1.Node {
+	status := corev1.ConditionFalse
+	if ready {
+		status = corev1.ConditionTrue
+	}
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Status: corev1.NodeStatus{
+			Allocatable: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+			Conditions:  []corev1.NodeCondition{{Type: corev1.NodeReady, Status: status}},
+		},
+	}
+}
+
+func TestClusterInfo_CI11_NodeDetailIsPlatformOnlyTwoTenants(t *testing.T) {
+	svc, _, _ := ciService(ciParams(), ciNode("secret-node-1", true), ciNode("secret-node-2", false), ciNamespace("a-ns", "tenant-a"), ciNamespace("b-ns", "tenant-b"))
+	h := restv1.NewClusterInfoHandler(svc)
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		rec := httptest.NewRecorder()
+		h.Nodes(rec, ciRequest(http.MethodGet, "/api/v1/cluster/nodes", tenant, false))
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NotContains(t, rec.Body.String(), "secret-node")
+		require.Contains(t, rec.Body.String(), `"nodesReady":1`)
+		require.Contains(t, rec.Body.String(), `"nodesNotReady":1`)
+	}
+	rec := httptest.NewRecorder()
+	h.Nodes(rec, ciRequest(http.MethodGet, "/api/v1/cluster/nodes", "tenant-a", true))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "secret-node-1")
+	_, err := svc.Nodes(context.Background(), false)
+	var appErr *sharedErrors.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.Equal(t, 403, appErr.StatusCode)
+}
+
+func TestClusterInfo_CI11_OverviewAndStorageClassesHideInternalsFromTenants(t *testing.T) {
+	class := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "standard"}, Provisioner: "internal.csi.vendor.io"}
+	svc, _, _ := ciService(ciParams(), ciNode("n1", true), class, ciNamespace("a-ns", "tenant-a"))
+	tenantView, err := svc.Overview(context.Background(), "tenant-a", false)
+	require.NoError(t, err)
+	require.Empty(t, tenantView.Identity.Name)
+	require.Empty(t, tenantView.Identity.ServerVersion)
+	require.Empty(t, tenantView.Identity.Provider)
+	require.Equal(t, 1, tenantView.Health.NodesReady)
+	scs, err := svc.StorageClasses(context.Background(), false)
+	require.NoError(t, err)
+	require.Equal(t, "standard", scs.Items[0].Name)
+	require.Empty(t, scs.Items[0].Provisioner)
+	admin, err := svc.StorageClasses(context.Background(), true)
+	require.NoError(t, err)
+	require.Equal(t, "internal.csi.vendor.io", admin.Items[0].Provisioner)
+}
+
+func TestClusterInfo_CI12_DryRunParsingTable(t *testing.T) {
+	cases := map[string]struct {
+		dry     bool
+		invalid bool
+	}{"True": {dry: true}, "1": {dry: true}, "yes": {invalid: true}, "true": {dry: true}, "false": {}, "": {}, "junk": {invalid: true}}
+	for raw, want := range cases {
+		dry, err := rules.ClusterParseDryRun(raw)
+		if want.invalid {
+			var appErr *sharedErrors.ApplicationError
+			require.ErrorAs(t, err, &appErr, raw)
+			require.Equal(t, 400, appErr.StatusCode, raw)
+			continue
+		}
+		require.NoError(t, err, raw)
+		require.Equal(t, want.dry, dry, raw)
+	}
+}
+
+func TestClusterInfo_CI12_HandlerRejectsJunkDryRunWithoutCreating(t *testing.T) {
+	svc, cs, _ := ciService(ciParams())
+	h := restv1.NewClusterInfoHandler(svc)
+	for raw, status := range map[string]int{"junk": 400, "yes": 400, "true": 200, "1": 200, "": 201} {
+		rec := httptest.NewRecorder()
+		h.CreateNamespace(rec, ciRequest(http.MethodPost, "/api/v1/cluster/namespaces?dryRun="+raw, "tenant-a", false))
+		require.Equal(t, status, rec.Code, raw)
+	}
+	list, err := cs.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1, "only the empty dryRun value applied a real create")
+}
+
+func TestClusterInfo_CI13_QuotaCarriesStorageAndLoadBalancerKeysAndDefaultsPreset(t *testing.T) {
+	svc, cs, _ := ciService(ciParams())
+	_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: "team-q"})
+	require.NoError(t, err)
+	quota, err := cs.CoreV1().ResourceQuotas("team-q").Get(context.Background(), "idp-quota", metav1.GetOptions{})
+	require.NoError(t, err)
+	want := map[corev1.ResourceName]string{
+		corev1.ResourceLimitsCPU: "2", corev1.ResourceLimitsMemory: "4Gi", corev1.ResourcePods: "20",
+		corev1.ResourcePersistentVolumeClaims: "5", corev1.ResourceRequestsStorage: "50Gi",
+		corev1.ResourceServicesLoadBalancers: "1", corev1.ResourceRequestsEphemeralStorage: "10Gi",
+	}
+	require.Len(t, quota.Spec.Hard, len(want))
+	for name, value := range want {
+		got := quota.Spec.Hard[name]
+		require.Equal(t, value, got.String(), string(name))
+	}
+	ns, err := cs.CoreV1().Namespaces().Get(context.Background(), "team-q", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "tenant-a", ns.Labels[ciTenantLabel])
+	require.NotContains(t, ns.Labels, ciLegacyLabel)
+}
+
+func TestClusterInfo_CI13_NoDeclaredDefaultPresetRejectsCreate(t *testing.T) {
+	params := ciParams()
+	params.DefaultQuotaPreset = ""
+	svc, _, _ := ciService(params)
+	_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: "team-q"})
+	var appErr *sharedErrors.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.Equal(t, 400, appErr.StatusCode)
+}
+
+func TestClusterInfo_CI14_PerTenantNamespaceCapTwoTenants(t *testing.T) {
+	svc, _, _ := ciService(ciParams(), ciNamespace("a1", "tenant-a"), ciNamespace("a2", "tenant-a"), ciNamespace("a3", "tenant-a"), ciNamespace("b1", "tenant-b"))
+	_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: "a4"})
+	var appErr *sharedErrors.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.Equal(t, 422, appErr.StatusCode)
+	res, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-b"}, contracts.CreateNamespaceRequest{Name: "b2"})
+	require.NoError(t, err)
+	require.True(t, res.Created)
+}
+
+func TestClusterInfo_CI15_ProtectedPrefixesAndNamesTable(t *testing.T) {
+	svc, _, _ := ciService(ciParams())
+	for _, name := range []string{"kube-system", "idp-system", "idp-anything", "argocd"} {
+		_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: name})
+		var appErr *sharedErrors.ApplicationError
+		require.ErrorAs(t, err, &appErr, name)
+		require.Equal(t, 400, appErr.StatusCode, name)
+		require.Equal(t, contracts.MsgNamespaceReserved, appErr.Message, name)
+	}
+	_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: "argocd-team"})
+	require.NoError(t, err, "protected names are exact matches, only prefixes are prefix matches")
+}
+
+func TestClusterInfo_CI16_ExistingForeignOrUnlabelledNamespaceGivesGenericError(t *testing.T) {
+	svc, _, _ := ciService(ciParams(), ciNamespace("b-ns", "tenant-b"), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy-ns"}})
+	for _, name := range []string{"b-ns", "legacy-ns"} {
+		_, err := svc.CreateNamespace(context.Background(), service.CreateActor{TenantID: "tenant-a"}, contracts.CreateNamespaceRequest{Name: name})
+		var appErr *sharedErrors.ApplicationError
+		require.ErrorAs(t, err, &appErr, name)
+		require.Equal(t, 400, appErr.StatusCode, name)
+		require.Equal(t, contracts.MsgNamespaceReserved, appErr.Message, name)
+	}
+}
+
+func TestClusterInfo_CI17_LegacyLabelNamespacesStayVisibleToTheirTenantOnly(t *testing.T) {
+	legacy := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-a", Labels: map[string]string{ciLegacyLabel: "tenant-a"}}}
+	svc, _, _ := ciService(ciParams(), legacy, ciNamespace("new-a", "tenant-a"), ciNamespace("new-b", "tenant-b"))
+	got, err := svc.Namespaces(context.Background(), "tenant-a")
+	require.NoError(t, err)
+	require.Len(t, got.Items, 2)
+	require.Equal(t, "new-a", got.Items[0].Name)
+	require.Equal(t, "old-a", got.Items[1].Name)
+	other, err := svc.Namespaces(context.Background(), "tenant-b")
+	require.NoError(t, err)
+	require.Len(t, other.Items, 1)
+}
+
+func TestClusterInfo_CI18_VolumesResolveFromClaimsBeyondTheListBound(t *testing.T) {
+	params := ciParams()
+	params.MaxItems = 5
+	objs := []runtime.Object{ciNamespace("a-ns", "tenant-a"), ciNamespace("b-ns", "tenant-b")}
+	for i := 0; i < 60; i++ {
+		objs = append(objs, &corev1.PersistentVolume{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("pv-%02d", i)},
+			Spec:       corev1.PersistentVolumeSpec{ClaimRef: &corev1.ObjectReference{Namespace: "other", Name: "c"}},
+		})
+	}
+	objs = append(objs,
+		&corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "zz-mine"}, Spec: corev1.PersistentVolumeSpec{ClaimRef: &corev1.ObjectReference{Namespace: "a-ns", Name: "data"}}},
+		&corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "zz-theirs"}, Spec: corev1.PersistentVolumeSpec{ClaimRef: &corev1.ObjectReference{Namespace: "b-ns", Name: "data"}}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "a-ns", Name: "data"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "zz-mine"}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "a-ns", Name: "stolen"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "zz-theirs"}},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "b-ns", Name: "data"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "zz-theirs"}},
+	)
+	svc, _, _ := ciService(params, objs...)
+	got, err := svc.PersistentVolumes(context.Background(), "tenant-a", "")
+	require.NoError(t, err)
+	require.False(t, got.Partial)
+	require.Len(t, got.Items, 1)
+	require.Equal(t, "zz-mine", got.Items[0].Name)
+	theirs, err := svc.PersistentVolumes(context.Background(), "tenant-b", "")
+	require.NoError(t, err)
+	require.Len(t, theirs.Items, 1)
+	require.Equal(t, "zz-theirs", theirs.Items[0].Name)
+}
+
+func TestClusterInfo_CI19_EventsKeepNewestWarningsWithinTheBound(t *testing.T) {
+	params := ciParams()
+	params.MaxItems = 2
+	base := time.Unix(10_000, 0)
+	event := func(name, kind string, age time.Duration) *corev1.Event {
+		return &corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "a-ns", Name: name}, Type: kind, Reason: name,
+			InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: "p"}, LastTimestamp: metav1.NewTime(base.Add(-age)),
+		}
+	}
+	svc, _, _ := ciService(params, ciNamespace("a-ns", "tenant-a"),
+		event("warn-old", "Warning", 3*time.Hour), event("warn-new", "Warning", time.Minute), event("warn-mid", "Warning", time.Hour), event("normal-newest", "Normal", time.Second))
+	got, err := svc.Events(context.Background(), "tenant-a", "")
+	require.NoError(t, err)
+	require.True(t, got.Truncated)
+	require.Len(t, got.Items, 2)
+	require.Equal(t, "warn-new", got.Items[0].Reason)
+	require.Equal(t, "warn-mid", got.Items[1].Reason)
+}
+
+func TestClusterInfo_CI20_PartialResultsAreNotCachedForTheFullTTL(t *testing.T) {
+	now := time.Unix(1000, 0)
+	svc, cs, _ := ciService(ciParams(), ciNamespace("a-ns", "tenant-a"), ciNamespace("b-ns", "tenant-a"))
+	svc.WithClock(func() time.Time { return now })
+	var failing atomic.Bool
+	failing.Store(true)
+	var calls atomic.Int32
+	cs.PrependReactor("list", "endpointslices", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		calls.Add(1)
+		if failing.Load() && a.GetNamespace() == "b-ns" {
+			return true, nil, context.DeadlineExceeded
+		}
+		return false, nil, nil
+	})
+	first, err := svc.Services(context.Background(), "tenant-a", "")
+	require.NoError(t, err)
+	require.True(t, first.Partial)
+	afterFirst := calls.Load()
+	_, err = svc.Services(context.Background(), "tenant-a", "")
+	require.NoError(t, err)
+	require.Equal(t, afterFirst, calls.Load(), "within the short partial TTL the answer is served from cache")
+	failing.Store(false)
+	now = now.Add(3 * time.Second)
+	healed, err := svc.Services(context.Background(), "tenant-a", "")
+	require.NoError(t, err)
+	require.False(t, healed.Partial)
+	require.Greater(t, calls.Load(), afterFirst, "after the partial TTL the cluster is read again, not after the full TTL")
+}
+
+func TestClusterInfo_CI21_ConcurrentMissesMakeOneClusterCall(t *testing.T) {
+	svc, cs, _ := ciService(ciParams(), ciNode("n1", true))
+	var calls atomic.Int32
+	cs.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		calls.Add(1)
+		time.Sleep(100 * time.Millisecond)
+		return false, nil, nil
+	})
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.NodeAggregate(context.Background())
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(1), calls.Load())
+}
+
+func TestClusterInfo_CI22_EvictionKeepsRecentlyUsedEntriesOfOtherTenants(t *testing.T) {
+	params := ciParams()
+	params.CacheMaxEntries = 3
+	svc, cs, _ := ciService(params, ciNode("n1", true), ciNamespace("a-ns", "tenant-a"), ciNamespace("b-ns", "tenant-b"), ciNamespace("c-ns", "tenant-c"))
+	var lists atomic.Int32
+	cs.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+		lists.Add(1)
+		return false, nil, nil
+	})
+	ctx := context.Background()
+	for _, tenant := range []string{"tenant-b", "tenant-a"} {
+		_, err := svc.Namespaces(ctx, tenant)
+		require.NoError(t, err)
+	}
+	_, err := svc.NodeAggregate(ctx)
+	require.NoError(t, err)
+	_, err = svc.Namespaces(ctx, "tenant-b")
+	require.NoError(t, err)
+	_, err = svc.Namespaces(ctx, "tenant-c")
+	require.NoError(t, err)
+	before := lists.Load()
+	_, err = svc.Namespaces(ctx, "tenant-b")
+	require.NoError(t, err)
+	require.Equal(t, before, lists.Load(), "the entry used most recently survived the eviction")
+	_, err = svc.Namespaces(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Greater(t, lists.Load(), before, "only the least recently used entry was evicted")
+}
+
+func TestClusterInfo_CI23_EventRedactionTable(t *testing.T) {
+	cases := map[string]string{
+		"dial postgres://user:pw0rd1@db.internal:5432/app failed": "pw0rd1",
+		"mysql://root:Passw0rd@db:3306 refused":                   "Passw0rd",
+		"password=hunter2 rejected":                               "hunter2",
+		"passwd: hunter2":                                         "hunter2",
+		"token=abc123 expired":                                    "abc123",
+		"SECRET: s3cr3t":                                          "s3cr3t",
+		`{"password":"hunter2"}`:                                  "hunter2",
+		"Authorization: Bearer abc.def.ghi":                       "abc.def.ghi",
+		"retry with Bearer abc.def.ghi":                           "abc.def.ghi",
+		"client_secret=xyz789":                                    "xyz789",
+		"api_key=K123456":                                         "K123456",
+		"x-api-key: K123456":                                      "K123456",
+		`password="two words"`:                                    "words",
+	}
+	for message, secret := range cases {
+		out := contracts.EventRedactionPattern.ReplaceAllString(message, contracts.RedactedPlaceholder)
+		require.NotContains(t, out, secret, message)
+	}
+	plain := "pull failed for image repo/app"
+	require.Equal(t, plain, contracts.EventRedactionPattern.ReplaceAllString(plain, contracts.RedactedPlaceholder))
+}
+
+func TestClusterInfo_CI24_LimitAndCursorPageThroughTenantNamespaces(t *testing.T) {
+	svc, _, _ := ciService(ciParams(), ciNamespace("a1", "tenant-a"), ciNamespace("a2", "tenant-a"), ciNamespace("a3", "tenant-a"), ciNamespace("b1", "tenant-b"))
+	h := restv1.NewClusterInfoHandler(svc)
+	rec := httptest.NewRecorder()
+	h.ListNamespaces(rec, ciRequest(http.MethodGet, "/api/v1/cluster/namespaces?limit=2", "tenant-a", false))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"hasMore":true`)
+	require.NotContains(t, rec.Body.String(), `"name":"b1"`)
+	match := regexp.MustCompile(`"nextCursor":"([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	require.Len(t, match, 2)
+	next := httptest.NewRecorder()
+	h.ListNamespaces(next, ciRequest(http.MethodGet, "/api/v1/cluster/namespaces?limit=2&cursor="+url.QueryEscape(match[1]), "tenant-a", false))
+	require.Equal(t, http.StatusOK, next.Code)
+	require.Contains(t, next.Body.String(), "a3")
+	require.NotContains(t, next.Body.String(), `"nextCursor"`)
+	over := httptest.NewRecorder()
+	h.ListNamespaces(over, ciRequest(http.MethodGet, "/api/v1/cluster/namespaces?limit=100000", "tenant-a", false))
+	require.Equal(t, http.StatusBadRequest, over.Code)
+}
+
 func FuzzClusterEventRedaction(f *testing.F) {
 	f.Add("password=hunter2 failed")
 	f.Add("Authorization: Bearer abc.def.ghi")
+	f.Add("dial postgres://user:s3cr3tpw@db.internal:5432/app failed")
+	f.Add(`{"token":"tok-123"} rejected`)
+	f.Add("client_secret=abcDEF123 token: xyz")
 	f.Fuzz(func(t *testing.T, msg string) {
-		out := contracts.EventRedactionPattern.ReplaceAllString(msg, contracts.RedactedPlaceholder)
-		if strings.Contains(strings.ToLower(msg), "password=hunter2") {
-			require.NotContains(t, out, "hunter2")
-		}
+		out := contracts.EventRedactionPattern.ReplaceAllString(msg+" password=hunter2", contracts.RedactedPlaceholder)
+		require.NotContains(t, out, "hunter2")
 	})
 }

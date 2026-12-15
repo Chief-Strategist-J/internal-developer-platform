@@ -106,8 +106,8 @@ type composeServiceSpec struct {
 }
 
 type composeDoc struct {
-	Include  yaml.Node                     `yaml:"include"`
-	Services map[string]composeServiceSpec `yaml:"services"`
+	Include  yaml.Node            `yaml:"include"`
+	Services map[string]yaml.Node `yaml:"services"`
 }
 
 func ComposeFileKind(base string) (bool, bool) {
@@ -127,7 +127,7 @@ func ComposeFileKind(base string) (bool, bool) {
 	return false, false
 }
 
-func FilterComposeFiles(paths []string, limit int) []string {
+func FilterComposeFiles(paths []string, limit int) ([]string, int) {
 	var found []string
 	for _, p := range paths {
 		if ok, override := ComposeFileKind(path.Base(p)); ok || override {
@@ -135,10 +135,8 @@ func FilterComposeFiles(paths []string, limit int) []string {
 		}
 	}
 	sort.Slice(found, func(i, j int) bool { return composeLess(found[i], found[j]) })
-	if len(found) > limit {
-		found = found[:limit]
-	}
-	return found
+	dropped := max(0, len(found)-limit)
+	return found[:len(found)-dropped], dropped
 }
 
 func composeLess(a, b string) bool {
@@ -210,9 +208,9 @@ func walkComposeNode(n *yaml.Node, depth int, budget *nodeBudget) bool {
 	return true
 }
 
-func composeServices(dir string, specs map[string]composeServiceSpec, warnings []string) ([]contracts.ComposeService, []string) {
-	names := make([]string, 0, len(specs))
-	for name := range specs {
+func composeServices(dir string, nodes map[string]yaml.Node, warnings []string) ([]contracts.ComposeService, []string) {
+	names := make([]string, 0, len(nodes))
+	for name := range nodes {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -220,8 +218,17 @@ func composeServices(dir string, specs map[string]composeServiceSpec, warnings [
 		names, warnings = names[:contracts.MaxComposeServices], append(warnings, contracts.WarnTooManyServices)
 	}
 	out := make([]contracts.ComposeService, 0, len(names))
+	unparsed := 0
 	for _, name := range names {
-		out = append(out, toComposeService(dir, name, specs[name]))
+		node := nodes[name]
+		var spec composeServiceSpec
+		if node.Decode(&spec) == nil {
+			out = append(out, toComposeService(dir, name, spec))
+			continue
+		}
+		if unparsed++; unparsed <= contracts.ComposeMaxServiceWarnings {
+			warnings = append(warnings, contracts.WarnServiceUnparsed+truncateText(name, contracts.DockerfileFieldMaxLen))
+		}
 	}
 	return out, warnings
 }

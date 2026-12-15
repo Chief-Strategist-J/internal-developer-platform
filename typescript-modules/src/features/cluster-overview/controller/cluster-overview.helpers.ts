@@ -1,5 +1,5 @@
 import { BYTE_STEP, BYTE_UNITS, EVENT_WARNING, MESSAGE_MAX_CHARS, MILLICORES_PER_CORE, PERCENT_CRITICAL, PERCENT_MAX, PERCENT_WARN, STATUS_TONES, TEXT, type Tone } from "../constants/cluster-overview.constants";
-import type { ClaimWire, EventWire, FootprintQuery, OverviewWire, PolicyNamespaceWire, ProblemDetail, QuotaWire, VolumeWire, WorkloadWire } from "../models/cluster-overview.model";
+import { CLUSTER_PAGE_LIMIT, CURSOR_PARAM, LIMIT_PARAM, type ClaimWire, type EventWire, type FootprintQuery, type ListWire, type OverviewWire, type PageMetaWire, type PolicyNamespaceWire, type ProblemDetail, type QuotaWire, type VolumeWire, type WorkloadWire } from "../models/cluster-overview.model";
 
 const MAX_FRACTION_DIGITS = 1;
 const DECIMAL_STEP = 1000;
@@ -64,12 +64,30 @@ export function sortEvents(events: readonly EventWire[]): EventWire[] {
 export function paginate<T>(rows: readonly T[], page: number, size: number): T[] { return rows.slice(page * size, (page + 1) * size); }
 export function pageCount(total: number, size: number): number { return Math.max(1, Math.ceil(total / size)); }
 
-/** Only http(s) links become clickable; anything else is shown as plain text. */
-export function safeHttpUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
-  } catch { return null; }
+export { safeHttpUrl } from "../../../shared/utils.url";
+
+/** Query params of one list page: always the API cap as `limit`, plus `cursor` when following nextCursor. */
+export function pageParams(cursor?: string | null): Record<string, string> {
+  return { [LIMIT_PARAM]: String(CLUSTER_PAGE_LIMIT), ...(cursor ? { [CURSOR_PARAM]: cursor } : {}) };
+}
+
+/** Reads `meta.page` from the response envelope; absent or malformed means no more pages. */
+export function pageFromEnvelope(body: unknown): PageMetaWire {
+  const page = (body as { meta?: { page?: PageMetaWire } } | null)?.meta?.page;
+  return { hasMore: page?.hasMore === true, ...(typeof page?.nextCursor === "string" && page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
+}
+
+/** The "more rows exist" notice shows when the API has another page or the cluster source itself was cut off. */
+export function hasMoreRows(list: Partial<Pick<ListWire<unknown>, "hasMore" | "truncated">> | null | undefined): boolean {
+  return Boolean(list?.hasMore || list?.truncated);
+}
+
+/** Appends a further page to what is already shown; non-list payloads are replaced. */
+export function mergePages<T>(prev: T, next: T): T {
+  const a = prev as unknown as Partial<ListWire<unknown>>;
+  const b = next as unknown as Partial<ListWire<unknown>>;
+  if (!Array.isArray(a.items) || !Array.isArray(b.items)) return next;
+  return { ...next, items: [...a.items, ...b.items] } as T;
 }
 
 /** Namespaces that have no default-deny policy in either direction. */

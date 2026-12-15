@@ -8,11 +8,11 @@
 -- compatibility:  BACKWARD_COMPATIBLE (n_minus_1 safe; old writers omit the columns)
 -- contract_rev:   2.0
 -- lock_timeout:   3s
--- statement_timeout: 10s
+-- statement_timeout: 120s
 -- recipe:         COLUMN | CHECK | INDEX
 
 SET lock_timeout = '3s';
-SET statement_timeout = '10s';
+SET statement_timeout = '120s';
 
 ALTER TABLE deployment_orchestrator.deployment_runs
     ADD COLUMN IF NOT EXISTS strategy_id VARCHAR(128),

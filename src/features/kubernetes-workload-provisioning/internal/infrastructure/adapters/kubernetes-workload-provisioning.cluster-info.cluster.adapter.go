@@ -12,13 +12,17 @@ package adapters
 import (
 	"context"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 )
 
 func (a *ClusterInfoAdapter) Identity(ctx context.Context) (contracts.ClusterIdentity, error) {
@@ -129,26 +133,71 @@ func amounts(list corev1.ResourceList) contracts.ResourceAmounts {
 
 func (a *ClusterInfoAdapter) TenantNamespaces(ctx context.Context, tenantID string) (contracts.ListPage[contracts.NamespaceInfo], error) {
 	page := contracts.ListPage[contracts.NamespaceInfo]{Items: []contracts.NamespaceInfo{}}
-	cs, err := a.clientset()
-	if err != nil || tenantID == "" {
+	if _, err := a.clientset(); err != nil || tenantID == "" {
 		return page, err
 	}
-	var list *corev1.NamespaceList
-	err = a.call(ctx, true, func(c context.Context) (e error) {
-		list, e = cs.CoreV1().Namespaces().List(c, metav1.ListOptions{LabelSelector: a.params.TenantLabelKey + "=" + tenantID, Limit: int64(a.params.MaxItems)})
-		return e
-	})
+	owned, truncated, err := a.ownedNamespaces(ctx, tenantID)
 	if err != nil {
 		return page, err
 	}
-	for _, ns := range list.Items {
-		info := a.toNamespaceInfo(ns)
-		info.Quotas, info.LimitRanges = a.namespaceLimits(ctx, ns.Name)
-		page.Items = append(page.Items, info)
-	}
+	page.Items, page.Truncated = make([]contracts.NamespaceInfo, len(owned)), truncated
+	failed := make([]bool, len(owned))
+	err = a.each(len(owned), func(i int) error {
+		info := a.toNamespaceInfo(owned[i])
+		var limitErr error
+		info.Quotas, info.LimitRanges, limitErr = a.namespaceLimits(ctx, owned[i].Name)
+		page.Items[i], failed[i] = info, limitErr != nil
+		return nil
+	})
+	page.Partial = slices.Contains(failed, true)
 	sort.Slice(page.Items, func(i, j int) bool { return page.Items[i].Name < page.Items[j].Name })
-	page.Truncated = list.Continue != ""
-	return page, nil
+	return page, err
+}
+
+func (a *ClusterInfoAdapter) ownedNamespaces(ctx context.Context, tenantID string) ([]corev1.Namespace, bool, error) {
+	seen, out, truncated := map[string]bool{}, []corev1.Namespace{}, false
+	for _, key := range []string{a.params.TenantLabelKey, a.params.LegacyTenantLabel} {
+		if key == "" {
+			continue
+		}
+		list, err := a.namespacesByLabel(ctx, key, tenantID)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, ns := range list.Items {
+			if !seen[ns.Name] {
+				seen[ns.Name] = true
+				out = append(out, ns)
+			}
+		}
+		truncated = truncated || list.Continue != ""
+	}
+	return out, truncated, nil
+}
+
+func (a *ClusterInfoAdapter) namespacesByLabel(ctx context.Context, key, tenantID string) (*corev1.NamespaceList, error) {
+	cs, err := a.clientset()
+	if err != nil {
+		return nil, err
+	}
+	selector, err := tenantSelector(key, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var list *corev1.NamespaceList
+	err = a.call(ctx, true, func(c context.Context) (e error) {
+		list, e = cs.CoreV1().Namespaces().List(c, metav1.ListOptions{LabelSelector: selector, Limit: int64(a.params.MaxItems)})
+		return e
+	})
+	return list, err
+}
+
+func tenantSelector(key, tenantID string) (string, error) {
+	req, err := labels.NewRequirement(key, selection.Equals, []string{tenantID})
+	if err != nil {
+		return "", sharedErrors.NewValidationError("tenant identifier is not a valid label value")
+	}
+	return req.String(), nil
 }
 
 func (a *ClusterInfoAdapter) toNamespaceInfo(ns corev1.Namespace) contracts.NamespaceInfo {
@@ -158,27 +207,26 @@ func (a *ClusterInfoAdapter) toNamespaceInfo(ns corev1.Namespace) contracts.Name
 	}
 }
 
-func (a *ClusterInfoAdapter) namespaceLimits(ctx context.Context, namespace string) ([]contracts.QuotaUsage, []contracts.LimitRangeInfo) {
+func (a *ClusterInfoAdapter) namespaceLimits(ctx context.Context, namespace string) ([]contracts.QuotaUsage, []contracts.LimitRangeInfo, error) {
 	quotas, ranges := []contracts.QuotaUsage{}, []contracts.LimitRangeInfo{}
 	cs, err := a.clientset()
 	if err != nil {
-		return quotas, ranges
+		return quotas, ranges, err
 	}
-	_ = a.call(ctx, true, func(c context.Context) error {
-		list, e := cs.CoreV1().ResourceQuotas(namespace).List(c, metav1.ListOptions{Limit: int64(a.params.MaxItems)})
-		if e == nil {
-			quotas = quotaUsages(list.Items)
+	err = a.call(ctx, true, func(c context.Context) error {
+		opts := metav1.ListOptions{Limit: int64(a.params.MaxItems)}
+		q, e := cs.CoreV1().ResourceQuotas(namespace).List(c, opts)
+		if e != nil {
+			return e
 		}
-		return e
-	})
-	_ = a.call(ctx, true, func(c context.Context) error {
-		list, e := cs.CoreV1().LimitRanges(namespace).List(c, metav1.ListOptions{Limit: int64(a.params.MaxItems)})
-		if e == nil {
-			ranges = limitRanges(list.Items)
+		l, e := cs.CoreV1().LimitRanges(namespace).List(c, opts)
+		if e != nil {
+			return e
 		}
-		return e
+		quotas, ranges = quotaUsages(q.Items), limitRanges(l.Items)
+		return nil
 	})
-	return quotas, ranges
+	return quotas, ranges, err
 }
 
 func quotaUsages(items []corev1.ResourceQuota) []contracts.QuotaUsage {

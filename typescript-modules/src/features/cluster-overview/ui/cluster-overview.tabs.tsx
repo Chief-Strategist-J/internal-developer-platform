@@ -24,8 +24,8 @@ const quantities = (q?: Record<string, string>) => labelsText(q);
 export function ClusterTab({ api, version }: TabProps) {
   const [autoNodes, setAutoNodes] = useState(false);
   const overview = useResource(() => api.overview(), false, key(version));
-  const nodes = useResource(() => api.nodes(), autoNodes, key(version));
-  const spaces = useResource(() => api.namespaces(), false, key(version));
+  const nodes = useResource((c) => api.nodes(c), autoNodes, key(version));
+  const spaces = useResource((c) => api.namespaces(c), false, key(version));
   return (
     <Stack gap={16}>
       <ResourceSection title={SECTIONS.clusterHeader} hint="clusterHeader" resource={overview}>
@@ -112,8 +112,8 @@ export function ingressColumns(withNamespace = true) {
 
 export function NetworkTab({ api, namespace, version }: TabProps) {
   const [autoServices, setAutoServices] = useState(false);
-  const services = useResource(() => api.services(namespace), autoServices, key(version, namespace));
-  const ingresses = useResource(() => api.ingresses(namespace), false, key(version, namespace));
+  const services = useResource((c) => api.services(namespace, c), autoServices, key(version, namespace));
+  const ingresses = useResource((c) => api.ingresses(namespace, c), false, key(version, namespace));
   const policies = useResource(() => api.networkPolicies(namespace), false, key(version, namespace));
   return (
     <Stack gap={16}>
@@ -172,9 +172,9 @@ export function claimColumns() {
 export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
   const [auto, setAuto] = useState(false);
   const [creating, setCreating] = useState(false);
-  const claims = useResource(() => api.claims(namespace), auto, key(version, namespace));
-  const volumes = useResource(() => api.volumes(), false, key(version));
-  const classes = useResource(() => api.storageClasses(), false, key(version));
+  const claims = useResource((c) => api.claims(namespace, c), auto, key(version, namespace));
+  const volumes = useResource((c) => api.volumes(c), false, key(version));
+  const classes = useResource((c) => api.storageClasses(c), false, key(version));
   const totals = claims.data && volumes.data ? summarizeStorage(claims.data.items, volumes.data.items) : null;
   return (
     <Stack gap={16}>
@@ -226,10 +226,10 @@ export function resourceText(requests?: Record<string, string>, limits?: Record<
 export function WorkloadsTab({ api, namespace, version }: TabProps) {
   const [auto, setAuto] = useState(false);
   const [kind, setKind] = useState<WorkloadKind>(WORKLOAD_KINDS[0]);
-  const workloads = useResource(() => api.workloads(kind, namespace), auto, key(version, namespace, kind));
-  const pods = useResource(() => api.pods(namespace), auto, key(version, namespace));
-  const scalers = useResource(() => api.autoscalers(namespace), false, key(version, namespace));
-  const events = useResource(() => api.events(namespace), auto, key(version, namespace));
+  const workloads = useResource((c) => api.workloads(kind, namespace, c), auto, key(version, namespace, kind));
+  const pods = useResource((c) => api.pods(namespace, c), auto, key(version, namespace));
+  const scalers = useResource((c) => api.autoscalers(namespace, c), false, key(version, namespace));
+  const events = useResource((c) => api.events(namespace, c), auto, key(version, namespace));
   return (
     <Stack gap={16}>
       <ResourceSection

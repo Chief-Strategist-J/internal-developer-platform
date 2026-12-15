@@ -22,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 var (
@@ -174,14 +175,10 @@ func CanonicalInputsDigest(inputs map[string]string) string {
 	return digest(parts...)
 }
 
-func IsDockerfileName(base string) bool {
-	return contracts.IsDockerfileName(base)
-}
-
 func FilterDockerfiles(paths []string, repoName string) []contracts.DockerfileEntry {
 	out := make([]contracts.DockerfileEntry, 0)
 	for _, p := range paths {
-		if IsDockerfileName(path.Base(p)) {
+		if dockerfiles.IsDockerfileName(path.Base(p)) {
 			dir := path.Dir(p)
 			out = append(out, contracts.DockerfileEntry{Path: p, FileName: path.Base(p), ContextDir: dir, SuggestedServiceName: SuggestServiceName(dir, repoName)})
 		}

@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type ClusterInfoHandler struct {
@@ -92,7 +93,7 @@ func (h *ClusterInfoHandler) Overview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := h.svc.Overview(r.Context(), tenant)
+	out, err := h.svc.Overview(r.Context(), tenant, isPlatformScope(r))
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
@@ -100,12 +101,33 @@ func (h *ClusterInfoHandler) Overview(w http.ResponseWriter, r *http.Request) {
 	writeRead(w, r, out)
 }
 
+func isPlatformScope(r *http.Request) bool {
+	sub := middleware.GetSubjectFromContext(r.Context())
+	if sub == nil {
+		return false
+	}
+	for _, p := range sub.Permissions {
+		if p.Resource == authz.ResourceAll && p.Action == authz.ActionAll {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *ClusterInfoHandler) Nodes(w http.ResponseWriter, r *http.Request) {
-	tenant, ok := clusterTenant(w, r)
-	if !ok {
+	if _, ok := clusterTenant(w, r); !ok {
 		return
 	}
-	page, err := h.svc.Nodes(r.Context(), tenant)
+	if !isPlatformScope(r) {
+		agg, err := h.svc.NodeAggregate(r.Context())
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeRead(w, r, agg)
+		return
+	}
+	page, err := h.svc.Nodes(r.Context(), true)
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
@@ -114,11 +136,10 @@ func (h *ClusterInfoHandler) Nodes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ClusterInfoHandler) StorageClasses(w http.ResponseWriter, r *http.Request) {
-	tenant, ok := clusterTenant(w, r)
-	if !ok {
+	if _, ok := clusterTenant(w, r); !ok {
 		return
 	}
-	page, err := h.svc.StorageClasses(r.Context(), tenant)
+	page, err := h.svc.StorageClasses(r.Context(), isPlatformScope(r))
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return

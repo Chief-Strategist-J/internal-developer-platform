@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, Anchor, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -8,15 +8,19 @@ import { CreateRecordDialog } from "../../../shared/ui/create-dialog";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppNumberInput, AppSelect } from "../../../shared/ui/inputs";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
-import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_REQUEST_PROBLEMS, DEPLOYMENT_ROLLBACK, DEPLOYMENT_RUN_ACTIONS } from "../models/deployment-orchestrator.descriptions";
+import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_POLLING, DEPLOYMENT_REQUEST_PROBLEMS, DEPLOYMENT_ROLLBACK, DEPLOYMENT_RUN_ACTIONS } from "../models/deployment-orchestrator.descriptions";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { keyForAttempt } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
+import { safeHttpUrl } from "../../../shared/utils.url";
 import { word } from "../../../shared/utils.plain";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
-import { BUILD_MODE_NOTES, NO_STRATEGY, strategyPayload, type StrategySelection,BUILD_MODE_OPTIONS, BUILD_WORKFLOW_MISSING_CODE, DEFAULT_BUILD_MODE, NO_SOURCE, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildRequestProblem, buildSourcePayload, canViewInKubernetes, COMMIT_SHA_DISPLAY_LENGTH, rollbackReasonError, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, shouldContinuePolling, prefillFromDockerfile, runDetailEntries, type BuildMode, type DeploymentRunModel, type Source } from "../models/deployment-orchestrator.model";
+import { BUILD_MODE_NOTES, NO_STRATEGY, strategyPayload, type StrategySelection,BUILD_MODE_OPTIONS, BUILD_WORKFLOW_MISSING_CODE, DEFAULT_BUILD_MODE, NO_SOURCE, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildRequestProblem, buildSourcePayload, canViewInKubernetes, COMMIT_SHA_DISPLAY_LENGTH, rollbackReasonError, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, runDetailEntries, type BuildMode, type DeploymentRunModel, type Source } from "../models/deployment-orchestrator.model";
 import { RunDetails } from "./run-details";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
+
+const DEPLOY_ATTEMPT = "deploy";
 
 interface DeploymentOrchestratorViewProps {
   state: DeploymentOrchestratorState;
@@ -61,10 +65,32 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   const [detail, setDetail] = useState<DeploymentRunModel | null>(null);
   const [live, setLive] = useState<DeploymentRunModel | null>(null);
   const [pollErrors, setPollErrors] = useState(0);
+  const [stalled, setStalled] = useState(false);
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  const watchStart = useRef(Date.now());
+  const attemptKeys = useRef(new Map<string, string>());
   const activeRun = live ?? state.activeRun;
   const liveTerminal = live ? isTerminalRunStatus(live.status) : false;
   useEffect(() => {
-    if (!live || !token || !shouldContinuePolling(live, pollErrors)) return;
+    const onVisibility = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  // Restart polling from scratch: clears the error count and the stuck-run notice and restarts the watch clock.
+  const resumePolling = () => {
+    watchStart.current = Date.now();
+    setPollErrors(0);
+    setStalled(false);
+  };
+  const watchRun = (run: DeploymentRunModel) => {
+    resumePolling();
+    setLive(run);
+  };
+  useEffect(() => {
+    if (!live || !token) return;
+    const decision = pollDecision({ status: live.status, consecutiveErrors: pollErrors, watchedMs: Date.now() - watchStart.current, hidden });
+    if (decision === "ceiling") setStalled(true);
+    if (decision !== "poll" || stalled) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void controller.getRun(live.id, tenant, token).then((res) => {
@@ -81,18 +107,24 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [controller, live, pollErrors, tenant, token]);
+  }, [controller, hidden, live, pollErrors, stalled, tenant, token]);
+  // A changed form is a new deploy attempt, so it gets a new idempotency key; a retry of the same form reuses the old one.
+  useEffect(() => {
+    attemptKeys.current.delete(DEPLOY_ATTEMPT);
+  }, [serviceName, environment, imageRepo, imageDigest, port, source, buildMode, strategy, tenant]);
   useEffect(() => {
     if (liveTerminal) void controller.fetchRuns(tenant, token);
   }, [controller, liveTerminal, tenant, token]);
   const redeploy = async (run: DeploymentRunModel) => {
     setAgain(null);
     setLive(null);
-    await controller.triggerDeployment({
+    const attempt = `redeploy:${run.id}`;
+    const started = await controller.triggerDeployment({
       tenant_id: tenant, service_name: run.service_name, namespace: run.namespace, environment: run.environment,
       image_repository: run.image_repository, image_digest: run.image_digest, port: run.port, replicas: run.replicas,
       strategy: run.strategy, ...(run.strategy_id ? { strategy_id: run.strategy_id } : {}), wait: true
-    }, token);
+    }, token, keyForAttempt(attemptKeys.current, attempt));
+    if (started) attemptKeys.current.delete(attempt);
   };
 
   const askRollback = (run: DeploymentRunModel) => {
@@ -111,15 +143,16 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       return;
     }
     setRollBusy(true);
-    const res = await controller.rollbackRun(rolling.id, rollReason.trim(), token);
+    const attempt = `rollback:${rolling.id}`;
+    const res = await controller.rollbackRun(rolling.id, rollReason.trim(), token, keyForAttempt(attemptKeys.current, attempt));
     setRollBusy(false);
     if (!res.success) {
       setRollError(res.error.message);
       return;
     }
+    attemptKeys.current.delete(attempt);
     setRolling(null);
-    setPollErrors(0);
-    setLive(res.data);
+    watchRun(res.data);
     void controller.fetchRuns(tenant, token);
   };
 
@@ -139,10 +172,10 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       ...strategyPayload(strategy),
       wait: !platformBuild,
       ...buildSourcePayload(source, buildMode)
-    }, token);
+    }, token, keyForAttempt(attemptKeys.current, DEPLOY_ATTEMPT));
     if (run) {
-      setPollErrors(0);
-      setLive(run);
+      attemptKeys.current.delete(DEPLOY_ATTEMPT);
+      watchRun(run);
     }
   };
 
@@ -154,7 +187,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             title="Deploy a service"
             badge={<InfoHint subject="Deploy a service" text={DEPLOYMENT_HINTS.deployForm} />}
             actions={
-              <AppButton compact intent="secondary" disabled={state.isLoading || !token} onClick={() => void controller.fetchRuns(tenant, token)}>
+              <AppButton compact intent="secondary" disabled={state.isLoading || !token} onClick={() => { resumePolling(); void controller.fetchRuns(tenant, token); }}>
                 Refresh runs
               </AppButton>
             }
@@ -225,6 +258,14 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
       {live && !liveTerminal && pollErrors >= POLL_MAX_CONSECUTIVE_ERRORS && (
         <Alert p={8} color="yellow" role="status">Live updates paused after repeated errors. Use Refresh runs to check the latest status.</Alert>
       )}
+      {live && !liveTerminal && stalled && (
+        <Alert p={8} color="yellow" role="status">
+          <Group gap={8} wrap="wrap">
+            <Text size="sm">{DEPLOYMENT_POLLING.stalled}</Text>
+            <AppButton compact intent="secondary" onClick={resumePolling}>{DEPLOYMENT_POLLING.resume}</AppButton>
+          </Group>
+        </Alert>
+      )}
 
       {activeRun && (
         <Paper withBorder p={16} w="100%">
@@ -240,7 +281,9 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               }
               actions={
                 activeRun.endpoint_url ? (
-                  <Anchor size="xs" href={activeRun.endpoint_url} target="_blank" rel="noreferrer">{activeRun.endpoint_url}</Anchor>
+                  safeHttpUrl(activeRun.endpoint_url)
+                    ? <Anchor size="xs" href={safeHttpUrl(activeRun.endpoint_url) ?? undefined} target="_blank" rel="noreferrer">{activeRun.endpoint_url}</Anchor>
+                    : <Text size="xs">{activeRun.endpoint_url}</Text>
                 ) : undefined
               }
             />
@@ -278,7 +321,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               data={reasonList.options.map((o) => ({ value: o.label, label: o.label }))}
               emptyMessage={reasonList.error || DEPLOYMENT_CREATE_LABELS.noReasons}
               value={rollReason || null}
-              onChange={(v) => { setRollReason(v ?? ""); setRollError(""); }}
+              onChange={(v) => { attemptKeys.current.delete(`rollback:${rolling.id}`); setRollReason(v ?? ""); setRollError(""); }}
             />
             {rollError && <Alert p={8} color="red" role="alert">{rollError}</Alert>}
             <Group justify="flex-end" gap={8}>

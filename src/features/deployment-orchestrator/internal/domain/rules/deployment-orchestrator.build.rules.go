@@ -54,6 +54,9 @@ func validateBuiltSource(req contracts.DeployRequest) error {
 	if !IsPlatformBuilt(req.BuildMode) {
 		return nil
 	}
+	if err := rejectForgedProvenance(req); err != nil {
+		return err
+	}
 	if req.RepositoryID == "" {
 		return fieldError(contracts.PointerRepositoryID, contracts.MsgBuildSource, contracts.RuleBuildSource)
 	}
@@ -68,6 +71,26 @@ func validateBuiltSource(req contracts.DeployRequest) error {
 	}
 	if req.ContextDir == "" {
 		return fieldError(contracts.PointerContextDir, contracts.MsgBuildSource, contracts.RuleBuildSource)
+	}
+	return nil
+}
+
+func rejectForgedProvenance(req contracts.DeployRequest) error {
+	asserted := []struct {
+		pointer string
+		set     bool
+	}{
+		{contracts.PointerRepoOwner, req.RepositoryOwner != ""},
+		{contracts.PointerRepoName, req.RepositoryName != ""},
+		{contracts.PointerRepoURL, req.RepositoryURL != ""},
+		{contracts.PointerCommitMessage, req.CommitMessage != ""},
+		{contracts.PointerCommitAuthor, req.CommitAuthor != ""},
+		{contracts.PointerBuildDuration, req.BuildDurationMs != 0},
+	}
+	for _, field := range asserted {
+		if field.set {
+			return fieldError(field.pointer, contracts.MsgBuildProvenance, contracts.RuleBuildProvenance)
+		}
 	}
 	return nil
 }
@@ -97,4 +120,20 @@ func validBuildName(name string) bool {
 
 func ValidBuiltDigest(digest string) bool {
 	return buildDigestOutput.MatchString(digest)
+}
+
+func ValidImageRepository(repository string) bool {
+	if repository == "" || strings.Contains(repository, "@") || strings.Contains(repository, contracts.ParentPathSegment) {
+		return false
+	}
+	if strings.IndexFunc(repository, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return false
+	}
+	last := repository[strings.LastIndex(repository, contracts.PathSeparator)+1:]
+	return last != "" && !strings.Contains(last, ":")
+}
+
+func RepositoryWithin(repository, prefix string) bool {
+	root := strings.TrimSuffix(prefix, contracts.PathSeparator)
+	return root != "" && strings.HasPrefix(repository, root+contracts.PathSeparator)
 }

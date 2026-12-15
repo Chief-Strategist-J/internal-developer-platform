@@ -7,6 +7,8 @@ import { derivedNumberValue, FORM_DERIVED_NUMBERS, FORM_FIELD_SOURCES, FORM_LIST
 import { FORM_FIELD_TEXTS } from "../form-field-hints";
 import { useListRows } from "../use-backend-list";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../utils.create";
+import { newIdempotencyKey } from "../utils.keys";
+import { shouldClearPick, shouldFillDerived } from "../utils.picks";
 import { CreateRecordDialog } from "./create-dialog";
 import { LabelWithHint } from "./info-hint";
 import FORMS from "../create-forms.json";
@@ -92,6 +94,8 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
   const api = useListRows(FORM_LIST_KINDS(path), token, shown);
   const [creatingFor, setCreatingFor] = useState<string | null>(null);
   const lastParent = useRef<Record<string, string>>({});
+  const touched = useRef<Set<string>>(new Set());
+  const recentlyCreated = useRef<Set<string>>(new Set());
   // Keep API-backed fields valid: clear a pick that is no longer offered, and refill derived numbers when their parent changes.
   useEffect(() => {
     if (!api.loaded) return;
@@ -99,7 +103,8 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
       let next = v;
       for (const [name, src] of Object.entries(sources)) {
         const current = v[name];
-        if (typeof current === "string" && current && !optionsForFormField(src, api.rows[src.kind] ?? [], v).some((o) => o.value === current)) next = { ...next, [name]: "" };
+        const offered = optionsForFormField(src, api.rows[src.kind] ?? [], v).some((o) => o.value === current);
+        if (shouldClearPick({ value: current, offered, listLoaded: api.loaded, listError: api.errors[src.kind] ?? "", recentlyCreated: recentlyCreated.current })) next = { ...next, [name]: "" };
       }
       for (const [name, spec] of Object.entries(derivedSpecs)) {
         const parent = String(v[spec.parent] ?? "");
@@ -108,12 +113,12 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
           if (next[name] !== (derived ?? "")) next = { ...next, [name]: derived ?? "" };
         } else if (lastParent.current[name] !== parent) {
           lastParent.current[name] = parent;
-          next = { ...next, [name]: derived ?? "" };
+          if (shouldFillDerived(next[name], touched.current.has(name))) next = { ...next, [name]: derived ?? "" };
         }
       }
       return next;
     });
-  }, [api.rows, api.loaded, values]);
+  }, [api.rows, api.errors, api.loaded, values]);
   useEffect(() => {
     if (!shown || !token || !action) return;
     let alive = true;
@@ -139,6 +144,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
 
   const set = (name: string, value: unknown) => {
     if (lifecycle !== "idle") setLifecycle("idle");
+    touched.current.add(name);
     setValues((v) => ({ ...v, [name]: value }));
     setFieldErrors((prev) => {
       if (!(name in prev)) return prev;
@@ -163,7 +169,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
     setSaving(true);
     setLifecycle("loading");
     try {
-      const key = crypto.randomUUID();
+      const key = newIdempotencyKey();
       const own = Object.fromEntries(fields.filter((f) => tenant && TENANT_FIELDS.includes(f.name)).map((f) => [f.name, tenant]));
       const filled: Record<string, unknown> = { ...values, ...own };
       const app = String((appName ? values[appName] : values["name"]) ?? "");
@@ -236,7 +242,7 @@ export function AddRecord({ path, token, open = false, onAdded }: AddRecordProps
           onCreated={(created) => {
             void api.reload();
             const made = String(created[s.valueKey] ?? created[name] ?? "");
-            if (made) set(name, made);
+            if (made) { recentlyCreated.current.add(made); set(name, made); }
           }}
         />
       ))}

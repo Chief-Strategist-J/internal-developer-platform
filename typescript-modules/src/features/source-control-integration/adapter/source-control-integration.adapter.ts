@@ -10,12 +10,13 @@ ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION HTTP ADAPTER (v3.0 OpenAPI v1
    - Zero inline comments below this header.
 */
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import {
   ActionOutcome, API_BASE, BindingDraft, BuildWorkflowProposal, Branch, BranchProtection, RepositoryService, RepositoryServicePage, CiBinding, CiRun, Commit, CommitDetail,
   CommitDiff, CommitFile, CommitFilters, CommitPage, CommitPullRequest, CompareResult, Connection,
   ConnectionAction, ConnectionDraft, ConnectionUpdateDraft, CursorPage, DeadLetterItem, Detection, DockerfileInspection, ErrorKind,
   FieldProblem, GitHubOAuthExchangeDraft, GitHubOAuthExchangeResult, LocalGitDraft, LocalGitJobDetail,
-  LocalGitJobView, LocalGitStatus, Organization, PROBLEM_TEXT, Provider, RemoteRepository, Repository, RepositoryDockerfile,
+  LocalGitJobView, LocalGitStatus, Organization, PROBLEM_TEXT, Provider, RemoteRepository, Repository,
   RepositoryDraft, ScmError, SyncRepositoriesDraft, TriggerDraft, Workflow, WorkflowArtifact, WorkflowJob,
   WorkflowLogsResult, WorkflowRunDetail, WorkflowRunFilters
 } from "../models/source-control-integration.model";
@@ -363,10 +364,10 @@ export function buildRequestInit(opts: BuildRequestInitOptions): RequestInit {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${opts.token}`,
     Accept: `application/json, ${PROBLEM_JSON}`,
-    "X-Request-Id": opts.requestId ?? crypto.randomUUID()
+    "X-Request-Id": opts.requestId ?? newIdempotencyKey()
   };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  if (unsafe) headers["Idempotency-Key"] = opts.idempotencyKey ?? crypto.randomUUID();
+  if (unsafe) headers["Idempotency-Key"] = opts.idempotencyKey ?? newIdempotencyKey();
   if (opts.version) headers["If-Match"] = `"${opts.version}"`;
   return {
     method: opts.method,
@@ -695,23 +696,6 @@ export class SourceControlHttpAdapter {
   ): Promise<Result<CommitPage, ScmError>> {
     const res = await this.commitsPage(token, repositoryId, { branch, cursor }, signal);
     return mapResult(res, (page) => ({ items: page.items, nextCursor: page.nextCursor }));
-  }
-
-  public async dockerfiles(
-    token: string,
-    repositoryId: string,
-    ref: string,
-    signal?: AbortSignal
-  ): Promise<Result<readonly RepositoryDockerfile[], ScmError>> {
-    const res = await this.call<RepositoryDockerfile[]>(
-      token,
-      "GET",
-      `${API_BASE}/repositories/${enc(repositoryId)}/dockerfiles${buildQueryString({ ref })}`,
-      undefined,
-      undefined,
-      signal
-    );
-    return mapResult(res, (env) => env.data ?? []);
   }
 
   public async services(

@@ -8,11 +8,11 @@
 -- compatibility:  BACKWARD_COMPATIBLE (n_minus_1 safe; old writers omit both columns)
 -- contract_rev:   2.0
 -- lock_timeout:   3s
--- statement_timeout: 10s
+-- statement_timeout: 120s
 -- recipe:         COLUMN | CHECK | INDEX
 
 SET lock_timeout = '3s';
-SET statement_timeout = '10s';
+SET statement_timeout = '120s';
 
 ALTER TABLE automated_rollback.rollback_events
     ADD COLUMN IF NOT EXISTS deploy_run_id VARCHAR(128),

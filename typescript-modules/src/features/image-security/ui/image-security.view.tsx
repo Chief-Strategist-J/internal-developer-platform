@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconContainer, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -92,7 +93,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
     e.preventDefault();
     setBusy(true);
     const res = await api.createWaiver(token, waiverDigest, {
-      exceptionId: `waiv_${crypto.randomUUID()}`,
+      exceptionId: `waiv_${newIdempotencyKey()}`,
       cveId: waiverCve,
       approvedBy: waiverApprover,
       reason: waiverReason,

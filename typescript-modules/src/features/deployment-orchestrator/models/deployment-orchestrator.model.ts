@@ -89,14 +89,6 @@ export function dockerfileFolderLabel(contextDir: string): string {
   return ROOT_DIRS.includes(contextDir) ? REPOSITORY_ROOT_LABEL : contextDir;
 }
 
-export function dockerfileOptionLabel(d: DockerfileOptionInput): string {
-  return [d.fileName || d.path, `folder ${dockerfileFolderLabel(d.contextDir)}`, d.suggestedServiceName && `service ${d.suggestedServiceName}`].filter(Boolean).join(" | ");
-}
-
-export function dockerfileCountNote(count: number): string {
-  return count > 1 ? `${count} Dockerfiles found. Each one is a separate service candidate.` : "";
-}
-
 export function prefillFromDockerfile(
   current: { serviceName: string; port: number | "" },
   detected: Pick<Source, "suggestedServiceName" | "detectedPorts">
@@ -160,7 +152,7 @@ export function repositoryLinkUrl(run: Pick<DeploymentRunModel, "repository_url"
   try {
     const url = new URL(run.repository_url);
     const path = url.pathname.replace(/\/+$/, "");
-    return LINK_PROTOCOLS.includes(url.protocol) && path === `/${run.repository_owner}/${run.repository_name}` ? url.href : undefined;
+    return LINK_PROTOCOLS.includes(url.protocol) && path === `/${run.repository_owner}/${run.repository_name}` ? `${url.origin}${path}` : undefined;
   } catch {
     return undefined;
   }
@@ -206,7 +198,9 @@ export const BUILD_WORKFLOW_MISSING_CODE = "BUILD_WORKFLOW_MISSING";
 export const isPlatformBuild = (mode: BuildMode): boolean => mode !== "local";
 
 export function buildSourcePayload(source: Source, buildMode: BuildMode): Pick<DeployRunRequestModel, "repository_id" | "repository_owner" | "repository_name" | "ref" | "commit_sha" | "dockerfile_path" | "context_dir" | "build_target" | "compose_file" | "compose_service" | "build_mode"> {
-  const repo = source.repositoryId ? { repository_id: source.repositoryId, repository_owner: source.owner, repository_name: source.name, ref: source.ref, commit_sha: source.commitSha } : {};
+  // Server and CI builds derive owner/name server-side and reject them (DO-BUILD-PROVENANCE); only local mode sends them.
+  const identity = isPlatformBuild(buildMode) ? {} : { repository_owner: source.owner, repository_name: source.name };
+  const repo = source.repositoryId ? { repository_id: source.repositoryId, ...identity, ref: source.ref, commit_sha: source.commitSha } : {};
   const dockerfile = source.dockerfilePath ? { dockerfile_path: source.dockerfilePath } : {};
   if (!isPlatformBuild(buildMode)) return { ...repo, ...dockerfile };
   return {
@@ -290,6 +284,18 @@ export function nextPollDelayMs(consecutiveErrors: number): number {
 
 export function shouldContinuePolling(run: RunProgressCheck, consecutiveErrors: number): boolean {
   return !isTerminalRunStatus(run.status) && consecutiveErrors < POLL_MAX_CONSECUTIVE_ERRORS;
+}
+
+/** A run stuck in a non-terminal status is watched for at most this long, then the user decides to resume. */
+export const POLL_MAX_RUN_MS = 15 * 60 * 1000;
+
+export type PollDecision = "poll" | "pause-hidden" | "done" | "errors" | "ceiling";
+
+export function pollDecision(o: { status: string; consecutiveErrors: number; watchedMs: number; hidden: boolean }): PollDecision {
+  if (isTerminalRunStatus(o.status)) return "done";
+  if (o.consecutiveErrors >= POLL_MAX_CONSECUTIVE_ERRORS) return "errors";
+  if (o.watchedMs >= POLL_MAX_RUN_MS) return "ceiling";
+  return o.hidden ? "pause-hidden" : "poll";
 }
 
 export const SERVICE_KIND_LABELS = { compose: "Compose service", dockerfile: "Dockerfile", image: "Image only" } as const;

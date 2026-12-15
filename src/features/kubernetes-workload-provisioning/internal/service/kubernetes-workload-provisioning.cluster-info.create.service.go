@@ -42,13 +42,34 @@ func (s *ClusterInfoService) CreateNamespace(ctx context.Context, who CreateActo
 	if err != nil {
 		return contracts.CreateResult{}, err
 	}
+	if err = s.checkNamespaceCap(ctx, who.TenantID); err != nil {
+		return contracts.CreateResult{}, err
+	}
 	spec := contracts.NamespaceCreateSpec{
 		Name: req.Name, QuotaName: s.params.QuotaName, Quota: preset,
 		Labels: map[string]string{s.params.TenantLabelKey: who.TenantID, contracts.LabelManagedBy: contracts.ManagedByValue},
 	}
-	return s.applyCreate(ctx, who, applyPlan{kind: "Namespace", name: req.Name, action: contracts.AuditActionCreateNS}, func(dry bool) error {
+	result, err := s.applyCreate(ctx, who, applyPlan{kind: "Namespace", name: req.Name, action: contracts.AuditActionCreateNS}, func(dry bool) error {
 		return s.writer.CreateNamespace(ctx, spec, dry)
 	})
+	if sharedErrors.IsConflictError(err) {
+		return result, sharedErrors.NewValidationError(contracts.MsgNamespaceReserved)
+	}
+	return result, err
+}
+
+func (s *ClusterInfoService) checkNamespaceCap(ctx context.Context, tenant string) error {
+	if tenant == "" {
+		return sharedErrors.NewUnauthorizedError("authenticated tenant principal is required")
+	}
+	page, err := s.reader.TenantNamespaces(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	if page.Truncated || len(page.Items) >= s.params.MaxNamespaces {
+		return sharedErrors.NewPlanLimitReachedError(contracts.RuleNamespaceCap, "namespace limit reached for this tenant")
+	}
+	return nil
 }
 
 func (s *ClusterInfoService) CreateClaim(ctx context.Context, who CreateActor, req contracts.CreateClaimRequest) (contracts.CreateResult, error) {
@@ -58,7 +79,7 @@ func (s *ClusterInfoService) CreateClaim(ctx context.Context, who CreateActor, r
 	if _, err := s.scope(ctx, who.TenantID, req.Namespace); err != nil {
 		return contracts.CreateResult{}, err
 	}
-	classes, err := s.reader.StorageClasses(ctx)
+	classes, err := s.storageClassPage(ctx)
 	if err != nil {
 		return contracts.CreateResult{}, err
 	}

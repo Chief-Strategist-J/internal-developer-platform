@@ -19,6 +19,7 @@ import (
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 
+	"golang.org/x/sync/errgroup"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 )
@@ -66,21 +67,54 @@ func mapClusterError(err error) error {
 	return sharedErrors.NewDownstreamUnavailableError("cluster could not be read")
 }
 
+func (a *ClusterInfoAdapter) each(count int, fn func(i int) error) error {
+	var g errgroup.Group
+	g.SetLimit(max(1, a.params.ListConcurrency))
+	for i := range count {
+		g.Go(func() error { return fn(i) })
+	}
+	return g.Wait()
+}
+
+type nsResult[T any] struct {
+	items []T
+	more  bool
+	err   error
+}
+
+func fanOut[T any](ctx context.Context, a *ClusterInfoAdapter, namespaces []string, list func(context.Context, string) ([]T, bool, error)) ([]nsResult[T], error) {
+	res := make([]nsResult[T], len(namespaces))
+	err := a.each(len(namespaces), func(i int) error {
+		res[i].items, res[i].more, res[i].err = list(ctx, namespaces[i])
+		return nil
+	})
+	return res, err
+}
+
 func collect[T any](ctx context.Context, a *ClusterInfoAdapter, namespaces []string, list func(context.Context, string) ([]T, bool, error)) (contracts.ListPage[T], error) {
+	return collectBy(ctx, a, namespaces, list, nil)
+}
+
+func collectBy[T any](ctx context.Context, a *ClusterInfoAdapter, namespaces []string, list func(context.Context, string) ([]T, bool, error), less func(x, y T) bool) (contracts.ListPage[T], error) {
 	page := contracts.ListPage[T]{Items: []T{}}
+	res, err := fanOut(ctx, a, namespaces, list)
+	if err != nil {
+		return page, err
+	}
 	failed := 0
-	for _, ns := range namespaces {
-		if len(page.Items) >= a.params.MaxItems {
-			page.Truncated = true
-			break
-		}
-		items, more, err := list(ctx, ns)
-		if err != nil {
+	for _, r := range res {
+		if r.err != nil {
 			failed++
 			continue
 		}
-		page.Items = append(page.Items, items...)
-		page.Truncated = page.Truncated || more
+		page.Items = append(page.Items, r.items...)
+		page.Truncated = page.Truncated || r.more
+	}
+	if less != nil {
+		sort.SliceStable(page.Items, func(i, j int) bool { return less(page.Items[i], page.Items[j]) })
+	}
+	if len(page.Items) > a.params.MaxItems {
+		page.Items, page.Truncated = page.Items[:a.params.MaxItems], true
 	}
 	page.Partial = failed > 0
 	if failed > 0 && failed == len(namespaces) {

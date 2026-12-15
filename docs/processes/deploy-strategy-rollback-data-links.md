@@ -24,4 +24,4 @@ Features never import each other. Links are soft id references validated at writ
 20261215130000/130100 rollback; 131000/131100 strategies; 132000/132100 orchestrator; 133000 strategy_catalog; 134000 rollback_reasons.
 
 ## Seeds
-`database/seeds/reference/standard-parameters.sql` (+ `.down.sql`), run by `scripts/migrate/seed-reference.sh [--down]`. Upserts by natural key, so a second run yields the same rows.
+Reference rows are loaded by data migrations 20261215135000_seed_strategy_catalog and 20261215135100_seed_rollback_reasons (idempotent upserts by natural key, down deletes only the seeded keys). There is no separate seed script.

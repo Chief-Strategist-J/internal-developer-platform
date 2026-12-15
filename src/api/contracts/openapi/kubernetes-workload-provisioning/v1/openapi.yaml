@@ -208,7 +208,7 @@ paths:
   /api/v1/cluster/overview:
     get:
       summary: Cluster identity and health summary
-      description: Server version, provider, reachability, nodes ready, pods by phase and warning events for the tenant. Reachable false with partial true when the cluster cannot be read.
+      description: Reachability, nodes ready, pods by phase and warning events for the tenant. Cluster name, server version, platform and provider are returned to platform operators only and are empty for tenants. Reachable false with partial true when the cluster cannot be read.
       operationId: getClusterOverview
       responses:
         '200': { description: Overview., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterOverview' } } } }
@@ -217,11 +217,11 @@ paths:
         '503': { description: Cluster information switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
   /api/v1/cluster/nodes:
     get:
-      summary: List cluster nodes
-      description: Roles, readiness, conditions, kubelet version, OS, architecture, zone, region, capacity, allocatable and taints. Cursor paginated.
+      summary: List cluster nodes (platform operators) or the node aggregate (tenants)
+      description: Platform operators (wildcard permission) get roles, readiness, conditions, kubelet version, OS, architecture, zone, region, capacity, allocatable and taints, cursor paginated with limit and cursor. Every other caller gets only the aggregate (ready and not ready counts and total allocatable) and never a node name.
       operationId: listClusterNodes
       responses:
-        '200': { description: Nodes., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '200': { description: Nodes for platform operators (ClusterList) or the node aggregate for tenants (ClusterNodeAggregate)., content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ClusterList' }, { $ref: '#/components/schemas/ClusterNodeAggregate' } ] } } } }
         '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
         '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
         '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
@@ -237,10 +237,10 @@ paths:
         '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
     post:
       summary: Create a namespace for the caller's tenant
-      description: Server-side dry run first, then apply. With dryRun=true nothing is applied (200). Optional quota preset from declared presets.
+      description: Server-side dry run first, then apply. With dryRun=true nothing is applied (200). The quota preset is optional and defaults to the declared default preset; a quota is always created. Reserved names, namespaces that already exist (for any tenant, labelled or not) and unknown presets all return 400 with the same generic message so existence of other tenants' namespaces is not revealed.
       operationId: createClusterNamespace
       parameters:
-      - { name: dryRun, in: query, required: false, schema: { type: boolean } }
+      - { name: dryRun, in: query, required: false, description: 'Boolean parsed with strconv.ParseBool (true, 1, t, false, 0, f, case variants). Any other non-empty value is 400 and nothing is created.', schema: { type: string } }
       - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
       requestBody:
         required: true
@@ -248,10 +248,10 @@ paths:
       responses:
         '200': { description: Dry run accepted., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
         '201': { description: Namespace created., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
-        '400': { description: Validation failed or Idempotency-Key missing., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '400': { description: Validation failed (bad dryRun value, reserved or existing namespace name, unknown preset) or Idempotency-Key missing., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
         '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
         '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
-        '409': { description: Namespace already exists., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '422': { description: The tenant reached the declared maximum number of namespaces (PLAN_LIMIT_REACHED)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
         '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
   /api/v1/cluster/network/services:
     get:
@@ -310,7 +310,7 @@ paths:
       description: Storage class must exist in the cluster, access mode and size must be inside the declared bounds. Server-side dry run first, then apply.
       operationId: createClusterClaim
       parameters:
-      - { name: dryRun, in: query, required: false, schema: { type: boolean } }
+      - { name: dryRun, in: query, required: false, description: 'Boolean parsed with strconv.ParseBool. Any other non-empty value is 400 and nothing is created.', schema: { type: string } }
       - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
       requestBody:
         required: true
@@ -327,7 +327,7 @@ paths:
   /api/v1/cluster/volumes/persistent-volumes:
     get:
       summary: List persistent volumes bound to the tenant's claims
-      description: Capacity, reclaim policy, phase, claim reference, storage class and source type; only volumes whose claim is in a namespace the tenant may see.
+      description: Capacity, reclaim policy, phase, claim reference, storage class and source type. Volumes are resolved from the tenant's claims (claim volumeName, then the volume whose claimRef points back at that claim), so a tenant with many claims is never cut short by a cluster-wide list bound. truncated is true when the claim list hit the declared bound, partial is true when any claim or volume read failed. Cursor paginated with limit and cursor.
       operationId: listClusterPersistentVolumes
       parameters:
       - { name: namespace, in: query, required: false, schema: { type: string } }
@@ -340,7 +340,7 @@ paths:
   /api/v1/cluster/volumes/storage-classes:
     get:
       summary: List storage classes
-      description: Provisioner, reclaim policy, volume binding mode, expansion support and the default flag. These are the classes a new claim may use.
+      description: Name, reclaim policy, volume binding mode, expansion support and the default flag; these are the classes a new claim may use. The provisioner is returned to platform operators only and is empty for tenants.
       operationId: listClusterStorageClasses
       responses:
         '200': { description: Storage classes., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
@@ -434,6 +434,16 @@ components:
       properties:
         identity: { type: object }
         health: { type: object }
+        partial: { type: boolean }
+    ClusterNodeAggregate:
+      type: object
+      additionalProperties: false
+      required: [nodesReady, nodesNotReady, allocatable, truncated, partial]
+      properties:
+        nodesReady: { type: integer }
+        nodesNotReady: { type: integer }
+        allocatable: { type: object }
+        truncated: { type: boolean }
         partial: { type: boolean }
     ClusterNetworkPolicyReport:
       type: object

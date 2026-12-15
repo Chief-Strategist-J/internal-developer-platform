@@ -4,12 +4,12 @@ feature: automated-rollback
 contract_rev: "2.0"
 transactional: true
 lock_timeout: 3s
-statement_timeout: 10s
-lock_impact: low
+statement_timeout: 120s
+lock_impact: medium
 locks:
   - object: automated_rollback.rollback_events
     mode: ACCESS_EXCLUSIVE
-    note: additive nullable deploy_run_id, image_digest with constant default, two NOT VALID checks, partial index on an empty-for-old-rows column
+    note: additive nullable deploy_run_id, image_digest with constant default, two NOT VALID checks, partial index built non-concurrently (the runner only accepts schema-qualified CONCURRENTLY index names, which PostgreSQL rejects), so statement_timeout is 120s and the index build blocks writes for its duration
 replica_impact:
   wal: negligible (catalog rows only)
   replay_lag: none expected

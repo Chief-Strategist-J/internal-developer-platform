@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 const (
@@ -493,23 +495,8 @@ func (d *DockerfileQuery) Normalize() error {
 	return nil
 }
 
-func IsDockerfileName(base string) bool {
-	return base == DockerfileBaseName || strings.HasPrefix(base, DockerfilePrefix) || strings.HasSuffix(base, DockerfileSuffix)
-}
-
 func ValidRepoRelativePath(p string) bool {
-	if p == "" || len(p) > DockerfileFieldMaxLen || strings.HasPrefix(p, PathSeparatorSlash) || strings.ContainsAny(p, "\\") {
-		return false
-	}
-	if strings.IndexFunc(p, unicode.IsControl) >= 0 {
-		return false
-	}
-	for _, seg := range strings.Split(p, PathSeparatorSlash) {
-		if seg == ParentPathSegmentDotDot || seg == "" {
-			return false
-		}
-	}
-	return true
+	return dockerfiles.ValidRelativePath(p, DockerfileFieldMaxLen)
 }
 
 func (s *ServicesQuery) Normalize() error {
@@ -528,7 +515,7 @@ func (d *DockerfileInspectQuery) Normalize() error {
 	if err := d.DockerfileQuery.Normalize(); err != nil {
 		return err
 	}
-	if !ValidRepoRelativePath(d.Path) || !IsDockerfileName(path.Base(d.Path)) {
+	if !ValidRepoRelativePath(d.Path) || !dockerfiles.IsDockerfileName(path.Base(d.Path)) {
 		return invalid("path must be a repository relative Dockerfile path")
 	}
 	return nil

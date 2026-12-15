@@ -11,11 +11,13 @@ package adapters
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -86,35 +88,81 @@ func accessModes(modes []corev1.PersistentVolumeAccessMode) []string {
 
 func (a *ClusterInfoAdapter) PersistentVolumes(ctx context.Context, namespaces []string) (contracts.ListPage[contracts.PersistentVolumeInfo], error) {
 	page := contracts.ListPage[contracts.PersistentVolumeInfo]{Items: []contracts.PersistentVolumeInfo{}}
-	cs, err := a.clientset()
+	bound, err := collect(ctx, a, namespaces, a.listBoundClaims)
+	page.Truncated, page.Partial = bound.Truncated, bound.Partial
 	if err != nil {
 		return page, err
 	}
-	var list *corev1.PersistentVolumeList
-	err = a.call(ctx, true, func(c context.Context) (e error) {
-		list, e = cs.CoreV1().PersistentVolumes().List(c, metav1.ListOptions{Limit: int64(a.params.MaxItems)})
-		return e
-	})
-	if err != nil {
-		return page, err
-	}
-	visible := stringSet(namespaces)
-	for _, pv := range list.Items {
-		if pv.Spec.ClaimRef != nil && visible[pv.Spec.ClaimRef.Namespace] {
-			page.Items = append(page.Items, toVolumeInfo(pv))
+	volumes, partial, err := a.fetchVolumes(ctx, bound.Items)
+	page.Partial = page.Partial || partial
+	for _, pv := range volumes {
+		if pv != nil {
+			page.Items = append(page.Items, *pv)
 		}
 	}
 	sort.Slice(page.Items, func(i, j int) bool { return page.Items[i].Name < page.Items[j].Name })
-	page.Truncated = list.Continue != ""
-	return page, nil
+	return page, err
 }
 
-func stringSet(values []string) map[string]bool {
-	out := make(map[string]bool, len(values))
-	for _, v := range values {
-		out[v] = true
+type boundClaim struct {
+	namespace string
+	claim     string
+	volume    string
+}
+
+func (a *ClusterInfoAdapter) listBoundClaims(ctx context.Context, ns string) ([]boundClaim, bool, error) {
+	cs, err := a.clientset()
+	if err != nil {
+		return nil, false, err
 	}
-	return out
+	var claims *corev1.PersistentVolumeClaimList
+	err = a.call(ctx, true, func(c context.Context) (e error) {
+		claims, e = cs.CoreV1().PersistentVolumeClaims(ns).List(c, metav1.ListOptions{Limit: int64(a.params.MaxItems)})
+		return e
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	out := []boundClaim{}
+	for _, pvc := range claims.Items {
+		if pvc.Spec.VolumeName != "" {
+			out = append(out, boundClaim{namespace: ns, claim: pvc.Name, volume: pvc.Spec.VolumeName})
+		}
+	}
+	return out, claims.Continue != "", nil
+}
+
+func (a *ClusterInfoAdapter) fetchVolumes(ctx context.Context, claims []boundClaim) ([]*contracts.PersistentVolumeInfo, bool, error) {
+	got, failed := make([]*contracts.PersistentVolumeInfo, len(claims)), make([]bool, len(claims))
+	err := a.each(len(claims), func(i int) error {
+		got[i], failed[i] = a.getVolume(ctx, claims[i])
+		return nil
+	})
+	return got, slices.Contains(failed, true), err
+}
+
+func (a *ClusterInfoAdapter) getVolume(ctx context.Context, claim boundClaim) (*contracts.PersistentVolumeInfo, bool) {
+	cs, err := a.clientset()
+	if err != nil {
+		return nil, true
+	}
+	var pv *corev1.PersistentVolume
+	err = a.call(ctx, true, func(c context.Context) error {
+		got, e := cs.CoreV1().PersistentVolumes().Get(c, claim.volume, metav1.GetOptions{})
+		if k8serrors.IsNotFound(e) {
+			return nil
+		}
+		pv = got
+		return e
+	})
+	if err != nil {
+		return nil, true
+	}
+	if pv == nil || pv.Spec.ClaimRef == nil || pv.Spec.ClaimRef.Namespace != claim.namespace || pv.Spec.ClaimRef.Name != claim.claim {
+		return nil, false
+	}
+	info := toVolumeInfo(*pv)
+	return &info, false
 }
 
 func toVolumeInfo(pv corev1.PersistentVolume) contracts.PersistentVolumeInfo {
