@@ -110,6 +110,7 @@ type WorkloadModule struct {
 	svc     *service.WorkloadProvisioningService
 	handler *restv1.KubernetesWorkloadHandler
 	router  *restv1.KubernetesWorkloadRouter
+	cluster *restv1.ClusterInfoRouter
 }
 
 func BuildModule(deps ModuleDeps) *WorkloadModule {
@@ -119,7 +120,7 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	wireServiceGuards(svc, deps)
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &WorkloadModule{svc: svc, handler: handler, router: router}
+	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps)}
 }
 
 func wireK8sClientAdapter(deps ModuleDeps) ports.K8sClientPort {
@@ -156,6 +157,9 @@ func (m *WorkloadModule) Provides() []string                   { return nil }
 func (m *WorkloadModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
+	}
+	if m.cluster != nil {
+		m.cluster.RegisterRoutes(mux)
 	}
 }
 

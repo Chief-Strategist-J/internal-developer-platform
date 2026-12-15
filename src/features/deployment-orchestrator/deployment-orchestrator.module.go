@@ -54,6 +54,11 @@ type ModuleDeps struct {
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	ProcessEngine         ProcessEngine
+	ImageBuilder          ImageBuilderBridge
+	CIBuild               CIBuildBridge
+	BuildEntitlement      BuildEntitlementBridge
+	ImageGate             ImageGateBridge
+	StrategyPlans         StrategyPlanBridge
 }
 
 type DeploymentOrchestratorModule struct {
@@ -84,8 +89,10 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	if inventory := resolveInventory(deps); inventory != nil {
 		svc.WithInventory(inventory)
 	}
+	wireBuild(svc, deps)
+	wireStrategyPlans(svc, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: []kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, buildWorkerLifecycles(svc, deps)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {

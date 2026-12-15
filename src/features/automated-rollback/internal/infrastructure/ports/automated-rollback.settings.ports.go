@@ -30,3 +30,8 @@ type OutboxPort interface {
 type EventPublisherPort interface {
 	Publish(ctx context.Context, rec contracts.OutboxRecord) error
 }
+
+type ReasonRepositoryPort interface {
+	ListReasons(ctx context.Context, tenantID string) ([]contracts.RollbackReason, error)
+	CreateReason(ctx context.Context, tenantID, actorID string, reason contracts.RollbackReason) (bool, error)
+}

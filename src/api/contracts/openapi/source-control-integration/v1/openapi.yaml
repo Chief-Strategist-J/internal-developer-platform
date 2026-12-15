@@ -979,6 +979,215 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles:
+    get:
+      operationId: listRepositoryDockerfiles
+      summary: List repository Dockerfiles
+      description: Lists every Dockerfile, Dockerfile.* and *.Dockerfile path at a branch or commit ref (default branch when ref is omitted), each with its build context directory.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile entries envelope (data is a list of DockerfileEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DockerfileEntry'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles/inspect:
+    get:
+      operationId: inspectRepositoryDockerfile
+      summary: Inspect one repository Dockerfile
+      description: Reads one Dockerfile through the GitHub contents API and returns a bounded summary (stages, base images, exposed ports, entrypoint, cmd, user, workdir). ENV, ARG, LABEL values and the file body are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          description: Repository-root relative Dockerfile path
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile detail envelope (data is a DockerfileDetail)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DockerfileDetail'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository or file not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/services:
+    get:
+      operationId: listRepositoryServices
+      summary: List deployable services of a repository
+      description: Returns the unified, deduplicated list of deployable services at a branch or commit ref - compose services merged with their Dockerfile, standalone Dockerfiles, and image-only compose services. Environment values, commands and volume paths are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive contains filter on name, path and image (max 64 characters)
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: Services envelope (data is a list of ServiceEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ServiceEntry'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/source-control/repositories/{id}/commits/{sha}/diff:
     get:
       operationId: getCommitDiff
@@ -1708,6 +1917,69 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
           description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/build-workflow/proposal:
+    post:
+      operationId: proposeRepositoryBuildWorkflow
+      summary: Propose the IDP build workflow by pull request
+      description: >-
+        Opens a branch and a pull request that adds .github/workflows/idp-build.yml (the only write the platform makes to a customer repository for ci builds).
+        Never writes or force-pushes the default branch; requires the write-branch and open-pr purposes. Idempotent: the same Idempotency-Key and
+        baseBranch return the same pull request (200 replay, 201 first creation).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - baseBranch
+              properties:
+                baseBranch:
+                  type: string
+                  description: Branch the pull request targets (usually the default branch).
+      responses:
+        '201':
+          description: Pull request opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '200':
+          description: Replay of an earlier identical proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: RULE_VIOLATED (missing purpose, inactive connection) or IDEMPOTENCY_KEY_REUSED
           content:
             application/problem+json:
               schema:
@@ -2489,6 +2761,15 @@ components:
           type: string
         hasMore:
           type: boolean
+        partial:
+          type: boolean
+          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete.
+        warnings:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: Bounded notes naming the stop reason and skipped top-level paths (no file content).
     ProblemDetails:
       type: object
       additionalProperties: false
@@ -2519,6 +2800,62 @@ components:
           type: string
         requestId:
           type: string
+    ServiceEntry:
+      type: object
+      additionalProperties: false
+      required: [name, kind, composeFile, dockerfilePath, contextDir, buildTarget, image, ports, dependsOn, profiles, isOverride, buildable, warnings]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [compose, dockerfile, image]}
+        composeFile: {type: string, description: Repository-root relative compose file path, empty for standalone Dockerfiles}
+        dockerfilePath: {type: string, description: Repository-root relative Dockerfile path}
+        contextDir: {type: string, description: Repository-root relative build context}
+        buildTarget: {type: string}
+        image: {type: string}
+        ports: {type: array, items: {type: integer}}
+        dependsOn: {type: array, items: {type: string}}
+        profiles: {type: array, items: {type: string}}
+        isOverride: {type: boolean}
+        buildable: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+    DockerfileDetail:
+      type: object
+      additionalProperties: false
+      required: [path, fileName, contextDir, suggestedServiceName, stages, baseImages, exposedPorts, entrypoint, cmd, user, workdir, truncated]
+      properties:
+        path: {type: string}
+        fileName: {type: string}
+        contextDir: {type: string}
+        suggestedServiceName: {type: string}
+        stages: {type: integer}
+        baseImages: {type: array, items: {type: string}}
+        exposedPorts: {type: array, items: {type: integer}}
+        entrypoint: {type: string, description: Original ENTRYPOINT text of the final stage, length bounded}
+        cmd: {type: string, description: Original CMD text of the final stage, length bounded}
+        user: {type: string}
+        workdir: {type: string}
+        truncated: {type: boolean, description: True when the file exceeded the read bound}
+    DockerfileEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - path
+      - fileName
+      - contextDir
+      - suggestedServiceName
+      properties:
+        path:
+          type: string
+          description: Repository-root relative path of the Dockerfile.
+        fileName:
+          type: string
+          description: Base name of the Dockerfile.
+        suggestedServiceName:
+          type: string
+          description: Sanitized last segment of contextDir, or the repository name at the repository root.
+        contextDir:
+          type: string
+          description: Repository-root relative directory containing the Dockerfile; "." for the repository root.
     GenericEnvelope:
       type: object
       required:

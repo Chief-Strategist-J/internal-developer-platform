@@ -35,20 +35,22 @@ INSERT INTO automated_rollback.rollback_events (
     tenant_id, id, public_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
     reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
     correlation_id, version, created_at, updated_at,
-    page_outcome, outcome, stable_at, git_synced_at, outcome_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23);`
+    page_outcome, outcome, stable_at, git_synced_at, outcome_at, deploy_run_id, image_digest
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25);`
 
 	QueryGetRollbackByPublicID = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at,
+       deploy_run_id, image_digest
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1 AND public_id = $2;`
 
 	QueryListRollbacksByTenant = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at,
+       deploy_run_id, image_digest
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1
 ORDER BY created_at DESC, id DESC;`

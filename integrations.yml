@@ -1341,6 +1341,34 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-02-28"
 
+  - id: kubernetes-workload-provisioning-cluster-info
+    class: infrastructure
+    status: active
+    owner_feature: kubernetes-workload-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The operator needs cluster, network, volume, workload and event facts of the namespaces the tenant owns, and may create a namespace or a claim."
+    port: "kubernetes-workload-provisioning.cluster_read.port"
+    adapters: [kubernetes]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "kubeconfig or in-cluster service account (read: nodes, namespaces, services, endpointslices, ingresses, networkpolicies, pvc, pv, storageclasses, pods, events, apps, batch, hpa, resourcequotas, limitranges; write: create namespaces, resourcequotas, persistentvolumeclaims; never secrets or configmaps)"
+    secrets: []
+    egress_hosts: ["kubernetes.default.svc:443"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml kubernetes.cluster_info.timeout_seconds" }
+      response.max_items: { value: 200, formula: M-04, source: "decision: config/default.yaml kubernetes.cluster_info.max_items" }
+      cache.ttl: { value: "15s", formula: M-42, source: "decision: config/default.yaml kubernetes.cluster_info.cache_ttl_seconds" }
+    idempotency: "reads are safe; creates require Idempotency-Key and are never retried by the executor"
+    degradation: fail-closed
+    kill_switch: "kubernetes.cluster_info.enabled"
+    runbook: "docs/processes/kubernetes-cluster-network-volume-info.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"
+
   - id: deployment-orchestrator-image-security
     class: cross-feature
     status: active
@@ -2427,7 +2455,7 @@ integrations:
     oncall: platform-core-oncall
     direction: outbound
     channel: ask
-    ask_justification: "Verifies GitHub App/OAuth/PAT connections, explores orgs/branches/commits/protection, opens PRs, and dispatches GitHub Actions runs."
+    ask_justification: "Verifies GitHub App/OAuth/PAT connections, explores orgs/branches/commits/protection, lists repository file trees to discover Dockerfiles, reads single Dockerfiles and up to 20 compose files through the contents API to summarise them (a failing file degrades to a per-file warning, never fails the call) (same integration, one more read; contents are parsed in memory and never stored or logged), opens PRs, and dispatches GitHub Actions runs."
     port: "source-control-integration.provider.port"
     adapters: [github]
     trust_zone: Z2
@@ -2454,7 +2482,7 @@ integrations:
       slo.latency: { value: "1500ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
     idempotency: "{tenant_id}:{parent}:v:{integration}:{ordinal}"
     degradation: fail-closed
-    user_effect: "Marks active connection DEGRADED on upstream 401/403 and returns 503 DEPENDENCY_UNAVAILABLE (H-31); reads of cached platform records remain available."
+    user_effect: "Marks active connection DEGRADED on upstream 401/403 and returns 503 DEPENDENCY_UNAVAILABLE (H-31); reads of cached platform records remain available. A truncated GitHub file tree falls back to a bounded breadth-first walk of per-directory tree reads (I-06); when a bound or provider limit stops the walk, the list is returned with meta.partial=true and meta.warnings, and a failure of the first tree call is 503 DEPENDENCY_UNAVAILABLE."
     kill_switch: "source_control_integration.outbound_kill_switch"
     runbook: "docs/features/source-control-integration/failure-cases.md"
     exit_plan: "docs/exit/platform-integrations.md"

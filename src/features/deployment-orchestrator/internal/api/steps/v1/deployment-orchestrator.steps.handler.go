@@ -260,7 +260,7 @@ func (h *DeploymentStepsHandler) persistOutcomeAndOutbox(ctx context.Context, ta
 	if h.deps.Durability == nil {
 		return nil
 	}
-	payload, _ := json.Marshal(outIn.Run)
+	payload, _ := json.Marshal(outIn.Run.WithoutPersonalData())
 	outcome := contracts.ProcessOutcomeRecord{
 		ID: "pout_" + outIn.Run.ID, TenantID: outIn.Run.TenantID,
 		ProcessID: task.ProcessID, InstanceID: task.InstanceID, RunID: outIn.Run.ID,

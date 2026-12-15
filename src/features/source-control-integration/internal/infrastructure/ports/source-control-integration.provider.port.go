@@ -65,6 +65,8 @@ type GitExplorer interface {
 type CommitExplorer interface {
 	ListCommitsPage(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitQuery) ([]contracts.CommitSummary, error)
 	GetCommit(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, sha string) (contracts.CommitDetail, error)
+	ListTreePaths(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, ref string) (contracts.TreeListing, error)
+	ReadRepoFile(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, ref, filePath string) (contracts.FileContent, error)
 	GetCommitDiff(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, sha string) (contracts.CommitDiff, error)
 	ListCommitPullRequests(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitRefQuery) ([]contracts.CommitPullRequest, error)
 	ListCommitWorkflowRuns(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, q contracts.CommitRefQuery) ([]contracts.WorkflowRunDetail, error)

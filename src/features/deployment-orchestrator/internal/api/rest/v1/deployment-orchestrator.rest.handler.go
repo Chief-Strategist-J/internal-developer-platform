@@ -65,6 +65,13 @@ func ownTenant(r *http.Request, claimed string) string {
 	return claimed
 }
 
+func principalSubjectID(r *http.Request) string {
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
+		return strings.TrimSpace(sub.ID)
+	}
+	return ""
+}
+
 func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.create.handler", func(ctx context.Context) error {
 		var req contracts.DeployRequest
@@ -78,6 +85,7 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			return nil
 		}
 		req.TenantID = ownTenant(r, req.TenantID)
+		req.TriggeredBy = principalSubjectID(r)
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", req.TenantID),
 			attribute.String("service.name", req.ServiceName),
@@ -87,8 +95,47 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		writeCreatedRun(w, r.WithContext(ctx), ctx, run)
+		return nil
+	})
+}
+
+func writeCreatedRun(w http.ResponseWriter, r *http.Request, ctx context.Context, run contracts.DeploymentRun) {
+	setSpanHeader(w, ctx)
+	status := http.StatusCreated
+	if run.BuildMode == contracts.BuildModeServer || run.BuildMode == contracts.BuildModeCI {
+		status = http.StatusAccepted
+		w.Header().Set("Location", constants.EndpointDeploymentsPrefix+run.ID)
+	}
+	middleware.WriteSuccessEnvelope(w, r, status, run)
+}
+
+func (h *DeploymentOrchestratorHandler) HandleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.rollback.handler", func(ctx context.Context) error {
+		rest := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)
+		runID := strings.TrimSuffix(rest, constants.EndpointDeploymentRollbackSuffix)
+		if !contracts.ValidRunID(runID) {
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid deployment run id"))
+			return nil
+		}
+		var in contracts.RollbackDeploymentRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
+			setSpanHeader(w, ctx)
+			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			return nil
+		}
+		run, created, err := h.svc.RollbackDeployment(ctx, ownTenant(r, ""), runID, principalSubjectID(r), in)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
 		setSpanHeader(w, ctx)
-		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusCreated, run)
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		w.Header().Set("Location", constants.EndpointDeploymentsPrefix+run.ID)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), status, run)
 		return nil
 	})
 }

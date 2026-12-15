@@ -13,6 +13,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
@@ -27,6 +28,32 @@ type DeploymentStrategiesService struct {
 	repo     ports.RepositoryPort
 	traffic  ports.TrafficPort
 	workflow *workflows.CanaryRolloutWorkflow
+	runs     ports.DeployRunLookupPort
+}
+
+func (s *DeploymentStrategiesService) SetDeployRunLookup(runs ports.DeployRunLookupPort) {
+	s.runs = runs
+}
+
+func (s *DeploymentStrategiesService) applyDeployRun(ctx context.Context, input contracts.StartRolloutInput) (contracts.StartRolloutInput, error) {
+	if strings.TrimSpace(input.DeployRunID) == "" {
+		return input, nil
+	}
+	runID, err := contracts.ValidateDeployRunID(input.DeployRunID)
+	if err != nil {
+		return input, err
+	}
+	if s.runs == nil {
+		return input, errors.NewDownstreamUnavailableError(contracts.MsgDeployRunBridgeDown)
+	}
+	run, found, err := s.runs.GetRunSummary(ctx, input.TenantID, runID)
+	if err != nil {
+		return input, err
+	}
+	if !found {
+		return input, errors.NewRuleViolationError(contracts.RuleIDDS01, contracts.MsgDeployRunNotFound)
+	}
+	return contracts.ApplyRunToStart(input, run)
 }
 
 func NewDeploymentStrategiesService(
@@ -52,6 +79,9 @@ func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *cont
 	if err := contracts.ValidateRolloutPlan(*plan); err != nil {
 		return errors.NewValidationError(err.Error())
 	}
+	if err := s.defaultPlanReplicas(ctx, plan); err != nil {
+		return err
+	}
 	if plan.ID == "" {
 		plan.ID = fmt.Sprintf("plan-%d", time.Now().UnixNano())
 	}
@@ -73,6 +103,10 @@ func (s *DeploymentStrategiesService) ListPlans(ctx context.Context, tenantID st
 }
 
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
+	input, err := s.applyDeployRun(ctx, input)
+	if err != nil {
+		return nil, err
+	}
 	plan, active, err := s.validateAndCheckActive(ctx, input)
 	if err != nil {
 		return nil, err
@@ -122,6 +156,7 @@ func buildNewExecution(input contracts.StartRolloutInput, planID string) contrac
 		PublicID:      fmt.Sprintf("dexec_%026x", time.Now().UnixNano()),
 		TenantID:      input.TenantID,
 		PlanID:        planID,
+		DeployRunID:   input.DeployRunID,
 		WorkloadID:    input.WorkloadID,
 		TargetImage:   input.TargetImage,
 		Status:        contracts.RolloutStatusInitializing,

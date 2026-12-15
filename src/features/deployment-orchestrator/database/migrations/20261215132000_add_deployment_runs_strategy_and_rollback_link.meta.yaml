@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261215132000"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.deployment_runs
+    mode: ACCESS_EXCLUSIVE
+    note: additive nullable columns with a constant default, three NOT VALID checks, two partial indexes created non-concurrently on a small runs table
+replica_impact:
+  wal: negligible (catalog rows plus two small partial indexes)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

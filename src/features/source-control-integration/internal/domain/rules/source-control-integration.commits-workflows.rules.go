@@ -12,6 +12,7 @@ package rules
 import (
 	"fmt"
 	"math"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -171,4 +172,20 @@ func CanonicalInputsDigest(inputs map[string]string) string {
 		parts = append(parts, k+"="+inputs[k])
 	}
 	return digest(parts...)
+}
+
+func IsDockerfileName(base string) bool {
+	return contracts.IsDockerfileName(base)
+}
+
+func FilterDockerfiles(paths []string, repoName string) []contracts.DockerfileEntry {
+	out := make([]contracts.DockerfileEntry, 0)
+	for _, p := range paths {
+		if IsDockerfileName(path.Base(p)) {
+			dir := path.Dir(p)
+			out = append(out, contracts.DockerfileEntry{Path: p, FileName: path.Base(p), ContextDir: dir, SuggestedServiceName: SuggestServiceName(dir, repoName)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
 }

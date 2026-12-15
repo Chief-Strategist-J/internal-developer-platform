@@ -72,6 +72,15 @@ type deployRequest struct {
 	RepositoryID    string `json:"repository_id,omitempty"`
 	Ref             string `json:"ref,omitempty"`
 	CommitSHA       string `json:"commit_sha,omitempty"`
+	DockerfilePath  string `json:"dockerfile_path,omitempty"`
+	BuildMode       string `json:"build_mode,omitempty"`
+	RepositoryOwner string `json:"repository_owner,omitempty"`
+	RepositoryName  string `json:"repository_name,omitempty"`
+	ContextDir      string `json:"context_dir,omitempty"`
+	RepositoryURL   string `json:"repository_url,omitempty"`
+	CommitMessage   string `json:"commit_message,omitempty"`
+	CommitAuthor    string `json:"commit_author,omitempty"`
+	BuildDurationMs int64  `json:"build_duration_ms,omitempty"`
 }
 
 type stageResult struct {
@@ -88,6 +97,20 @@ type deployRun struct {
 	Status        string        `json:"status"`
 	EndpointURL   string        `json:"endpoint_url"`
 	FailureReason string        `json:"failure_reason"`
+	Namespace     string        `json:"namespace"`
+	ImageRepo     string        `json:"image_repository"`
+	ImageDigest   string        `json:"image_digest"`
+	BuildMode     string        `json:"build_mode"`
+	Dockerfile    string        `json:"dockerfile_path"`
+	RepoOwner     string        `json:"repository_owner"`
+	RepoName      string        `json:"repository_name"`
+	Ref           string        `json:"ref"`
+	CommitSHA     string        `json:"commit_sha"`
+	ContextDir    string        `json:"context_dir"`
+	RepoURL       string        `json:"repository_url"`
+	CommitMessage string        `json:"commit_message"`
+	BuildMs       int64         `json:"build_duration_ms"`
+	TriggeredBy   string        `json:"triggered_by"`
 	Stages        []stageResult `json:"stages"`
 }
 
@@ -435,21 +458,43 @@ func parseDeployArgs(args []string) (string, deployRequest, error) {
 	fs.IntVar(&req.Port, "port", 0, "Container port (default: EXPOSE in the Dockerfile)")
 	fs.IntVar(&req.Replicas, "replicas", 1, "Replica count")
 	fs.StringVar(&req.Strategy, "strategy", "rolling", "Deployment strategy")
+	fs.StringVar(&req.DockerfilePath, "dockerfile", "", "Dockerfile path relative to the directory (default: auto-detected)")
+	fs.StringVar(&req.BuildMode, "build-mode", buildModeLocal, "Build mode: local (docker build here) or ci (premium, not available yet)")
 	if err := fs.Parse(flagArgs); err != nil {
 		return "", deployRequest{}, err
+	}
+	if err := validateBuildMode(req.BuildMode); err != nil {
+		return "", deployRequest{}, err
+	}
+	if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
+		picked, pickErr := resolveDockerfile(target, req.DockerfilePath)
+		if pickErr != nil {
+			return "", deployRequest{}, pickErr
+		}
+		req.DockerfilePath = picked
 	}
 	if req.Namespace == "" {
 		req.Namespace = req.Environment
 	}
 	if req.Port == 0 {
-		req.Port = dockerfilePort(target)
+		req.Port = dockerfilePort(target, req.DockerfilePath)
 	}
 	return target, req, nil
 }
 
-func dockerfilePort(dir string) int {
+func dockerfileOrDefault(dockerfile string) string {
+	if dockerfile == "" {
+		return dockerfileBaseName
+	}
+	return dockerfile
+}
+
+func dockerfilePort(dir, dockerfile string) int {
 	port := defaultDeployPort
-	raw, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if dockerfile == "" {
+		dockerfile = dockerfileBaseName
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, dockerfile))
 	if err != nil {
 		return port
 	}
@@ -473,6 +518,10 @@ func printDeployPlan(req deployRequest) {
 
 func printDeploySummary(run deployRun) {
 	fmt.Printf("[SUCCESS] Run: %s | Status: %s | URL: %s\n", run.ID, run.Status, run.EndpointURL)
+	fmt.Printf(summaryBuiltFrom, run.RepoURL, run.Ref, run.CommitSHA, run.CommitMessage, run.Dockerfile, run.ContextDir, run.BuildMode, run.BuildMs)
+	fmt.Printf(summaryImage, run.ImageRepo, run.ImageDigest)
+	fmt.Printf(summaryDeployedTo, run.Environment, run.Namespace, run.EndpointURL)
+	fmt.Printf(summaryTriggeredBy, run.TriggeredBy)
 	for _, st := range run.Stages {
 		fmt.Printf("  - %-32s %-8s (%dms) %s\n", st.Stage, st.Status, st.DurationMs, st.Message)
 	}
@@ -484,8 +533,10 @@ func runDeploy(ctx context.Context, args []string) error {
 		return err
 	}
 	err = instrument.Span(ctx, "idp-cli.deploy.prepare_image", func(_ context.Context) error {
-		r, d, n, prepErr := prepareImage(target, payload.ServiceName)
+		started := time.Now()
+		r, d, n, prepErr := prepareImage(target, payload.ServiceName, payload.DockerfilePath)
 		payload.ImageRepository, payload.ImageDigest, payload.ServiceName = r, d, n
+		payload.BuildDurationMs = time.Since(started).Milliseconds()
 		return prepErr
 	})
 	if err != nil {
@@ -604,9 +655,17 @@ func inspectAndImportImage(imageRef string) (string, error) {
 	return strings.TrimSpace(string(digestOut)), nil
 }
 
-func prepareImageFromDir(target string, explicitName string) (string, string, string, error) {
-	dockerfile := filepath.Join(target, "Dockerfile")
-	if _, dfErr := os.Stat(dockerfile); dfErr != nil {
+func dockerBuildArgs(imageRepo, dockerfile, absDir string) []string {
+	args := []string{"build", "-t", imageRepo}
+	if dockerfile != "" {
+		args = append(args, dockerfileFlagName, filepath.Join(absDir, dockerfile))
+	}
+	return append(args, absDir)
+}
+
+func prepareImageFromDir(target string, explicitName string, dockerfile string) (string, string, string, error) {
+	dockerfilePath := filepath.Join(target, dockerfileOrDefault(dockerfile))
+	if _, dfErr := os.Stat(dockerfilePath); dfErr != nil {
 		return "", "", "", fmt.Errorf("directory %s does not contain a Dockerfile", target)
 	}
 	absDir, _ := filepath.Abs(target)
@@ -616,7 +675,7 @@ func prepareImageFromDir(target string, explicitName string) (string, string, st
 	}
 	imageRepo := name + ":latest"
 	fmt.Printf("[INFO] Building %s from %s...\n", imageRepo, absDir)
-	if err := runStreamed("docker", "build", "-t", imageRepo, absDir); err != nil {
+	if err := runStreamed("docker", dockerBuildArgs(imageRepo, dockerfile, absDir)...); err != nil {
 		return "", "", "", err
 	}
 	digest, err := inspectAndImportImage(imageRepo)
@@ -657,10 +716,10 @@ func preparePrebuiltImage(target string, explicitName string) (string, string, s
 	return target, digest, name, nil
 }
 
-func prepareImage(target string, explicitName string) (string, string, string, error) {
+func prepareImage(target string, explicitName string, dockerfile string) (string, string, string, error) {
 	info, statErr := os.Stat(target)
 	if statErr == nil && info.IsDir() {
-		return prepareImageFromDir(target, explicitName)
+		return prepareImageFromDir(target, explicitName, dockerfile)
 	}
 	return preparePrebuiltImage(target, explicitName)
 }

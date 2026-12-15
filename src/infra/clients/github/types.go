@@ -185,6 +185,18 @@ type RefResponse struct {
 	} `json:"object"`
 }
 
+type TreeEntry struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
+}
+
+type TreeResponse struct {
+	SHA       string      `json:"sha"`
+	Tree      []TreeEntry `json:"tree"`
+	Truncated bool        `json:"truncated"`
+}
+
 type CreateRefRequest struct {
 	Ref string `json:"ref"`
 	SHA string `json:"sha"`

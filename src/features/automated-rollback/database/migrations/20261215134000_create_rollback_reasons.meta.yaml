@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261215134000"
+feature: automated-rollback
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: automated_rollback.rollback_reasons
+    mode: ACCESS_EXCLUSIVE
+    note: new table, no existing readers
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: Global reference data without tenant_id; rows are loaded by the reference seed (database/seeds/reference), never by this migration.
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data
