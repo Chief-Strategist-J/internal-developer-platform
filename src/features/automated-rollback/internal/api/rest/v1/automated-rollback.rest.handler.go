@@ -179,6 +179,21 @@ func (h *AutomatedRollbackHandler) HandleListRollbacks(w http.ResponseWriter, r 
 	})
 }
 
+func (h *AutomatedRollbackHandler) HandlePreviewRollbackTarget(w http.ResponseWriter, r *http.Request) {
+	_ = wrapHandler(r, "preview_rollback_target", func(ctx context.Context) error {
+		tenant, ok := principalTenantOr401(w, r)
+		if !ok {
+			return nil
+		}
+		preview, err := h.svc.PreviewRollbackTarget(ctx, tenant, r.URL.Query().Get(constants.QueryParamDeployRunID))
+		if err != nil {
+			return failHandler(ctx, w, r, err, http.StatusUnprocessableEntity)
+		}
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, preview)
+		return nil
+	})
+}
+
 func (h *AutomatedRollbackHandler) HandleGetRollback(w http.ResponseWriter, r *http.Request) {
 	_ = wrapHandler(r, "get_rollback", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)

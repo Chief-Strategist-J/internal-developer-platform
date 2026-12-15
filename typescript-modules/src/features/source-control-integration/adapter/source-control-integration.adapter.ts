@@ -10,10 +10,11 @@ ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION HTTP ADAPTER (v3.0 OpenAPI v1
    - Zero inline comments below this header.
 */
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import {
-  ActionOutcome, API_BASE, BindingDraft, Branch, BranchProtection, CiBinding, CiRun, Commit, CommitDetail,
+  ActionOutcome, API_BASE, BindingDraft, BuildWorkflowProposal, Branch, BranchProtection, RepositoryService, RepositoryServicePage, CiBinding, CiRun, Commit, CommitDetail,
   CommitDiff, CommitFile, CommitFilters, CommitPage, CommitPullRequest, CompareResult, Connection,
-  ConnectionAction, ConnectionDraft, ConnectionUpdateDraft, CursorPage, DeadLetterItem, Detection, ErrorKind,
+  ConnectionAction, ConnectionDraft, ConnectionUpdateDraft, CursorPage, DeadLetterItem, Detection, DockerfileInspection, ErrorKind,
   FieldProblem, GitHubOAuthExchangeDraft, GitHubOAuthExchangeResult, LocalGitDraft, LocalGitJobDetail,
   LocalGitJobView, LocalGitStatus, Organization, PROBLEM_TEXT, Provider, RemoteRepository, Repository,
   RepositoryDraft, ScmError, SyncRepositoriesDraft, TriggerDraft, Workflow, WorkflowArtifact, WorkflowJob,
@@ -29,6 +30,10 @@ export interface EnvelopeMeta {
   page?: {
     nextCursor?: string;
     hasMore?: boolean;
+    /** Recursive discovery stopped early (omitted when false). */
+    partial?: boolean;
+    /** Why discovery stopped early, at most 10 (omitted when empty). */
+    warnings?: string[];
   };
 }
 
@@ -359,10 +364,10 @@ export function buildRequestInit(opts: BuildRequestInitOptions): RequestInit {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${opts.token}`,
     Accept: `application/json, ${PROBLEM_JSON}`,
-    "X-Request-Id": opts.requestId ?? crypto.randomUUID()
+    "X-Request-Id": opts.requestId ?? newIdempotencyKey()
   };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  if (unsafe) headers["Idempotency-Key"] = opts.idempotencyKey ?? crypto.randomUUID();
+  if (unsafe) headers["Idempotency-Key"] = opts.idempotencyKey ?? newIdempotencyKey();
   if (opts.version) headers["If-Match"] = `"${opts.version}"`;
   return {
     method: opts.method,
@@ -691,6 +696,61 @@ export class SourceControlHttpAdapter {
   ): Promise<Result<CommitPage, ScmError>> {
     const res = await this.commitsPage(token, repositoryId, { branch, cursor }, signal);
     return mapResult(res, (page) => ({ items: page.items, nextCursor: page.nextCursor }));
+  }
+
+  public async services(
+    token: string,
+    repositoryId: string,
+    ref: string,
+    query = "",
+    signal?: AbortSignal
+  ): Promise<Result<RepositoryServicePage, ScmError>> {
+    const res = await this.call<RepositoryService[]>(
+      token,
+      "GET",
+      `${API_BASE}/repositories/${enc(repositoryId)}/services${buildQueryString({ ref, q: query })}`,
+      undefined,
+      undefined,
+      signal
+    );
+    return mapResult(res, (env) => {
+      const page = extractCursorPage(env, (s) => s);
+      return { items: page.items, hasMore: page.hasMore, partial: Boolean(env.meta?.page?.partial), warnings: env.meta?.page?.warnings ?? [] };
+    });
+  }
+
+  public proposeBuildWorkflow(
+    token: string,
+    repositoryId: string,
+    baseBranch: string,
+    signal?: AbortSignal
+  ): Promise<Result<BuildWorkflowProposal, ScmError>> {
+    return this.send<BuildWorkflowProposal>(
+      token,
+      "POST",
+      `${API_BASE}/repositories/${enc(repositoryId)}/build-workflow/proposal`,
+      { baseBranch },
+      undefined,
+      signal
+    );
+  }
+
+  public async inspectDockerfile(
+    token: string,
+    repositoryId: string,
+    ref: string,
+    path: string,
+    signal?: AbortSignal
+  ): Promise<Result<DockerfileInspection | undefined, ScmError>> {
+    const res = await this.call<DockerfileInspection>(
+      token,
+      "GET",
+      `${API_BASE}/repositories/${enc(repositoryId)}/dockerfiles/inspect${buildQueryString({ ref, path })}`,
+      undefined,
+      undefined,
+      signal
+    );
+    return mapResult(res, (env) => env.data);
   }
 
   public commitDetail(

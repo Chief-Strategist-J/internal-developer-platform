@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const EVALUATE_PATH = "/api/v1/autoscaling/plans:evaluate";
 
@@ -159,7 +160,7 @@ export class AutoscalingHttpAdapter {
         headers: {
           ...buildAuthHeaders(token),
           "Content-Type": "application/json",
-          "Idempotency-Key": crypto.randomUUID()
+          "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
       });

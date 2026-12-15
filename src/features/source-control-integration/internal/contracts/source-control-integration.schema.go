@@ -11,10 +11,14 @@ package contracts
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"internal-developer-platform/src/shared/dockerfiles"
 )
 
 const (
@@ -389,6 +393,22 @@ type CommitRefQuery struct {
 	Page         ExplorerPage
 }
 
+type DockerfileQuery struct {
+	TenantID     string
+	RepositoryID string
+	Ref          string
+}
+
+type ServicesQuery struct {
+	DockerfileQuery
+	Q string
+}
+
+type DockerfileInspectQuery struct {
+	DockerfileQuery
+	Path string
+}
+
 type WorkflowListQuery struct {
 	TenantID     string
 	RepositoryID string
@@ -462,6 +482,43 @@ func ValidBranchRef(raw string) bool {
 		return false
 	}
 	return refPattern.MatchString(raw)
+}
+
+func (d *DockerfileQuery) Normalize() error {
+	d.Ref = clean(d.Ref)
+	if d.TenantID == "" || d.RepositoryID == "" {
+		return invalid("tenant and repositoryId are required")
+	}
+	if d.Ref != "" && !ValidBranchRef(d.Ref) && !ValidCommitSHA(d.Ref) {
+		return invalid("ref must be a valid branch name or commit sha")
+	}
+	return nil
+}
+
+func ValidRepoRelativePath(p string) bool {
+	return dockerfiles.ValidRelativePath(p, DockerfileFieldMaxLen)
+}
+
+func (s *ServicesQuery) Normalize() error {
+	s.Q = clean(s.Q)
+	if err := s.DockerfileQuery.Normalize(); err != nil {
+		return err
+	}
+	if len(s.Q) > ServiceQueryMaxLen || strings.IndexFunc(s.Q, unicode.IsControl) >= 0 {
+		return invalid("q must be a short plain text search term")
+	}
+	return nil
+}
+
+func (d *DockerfileInspectQuery) Normalize() error {
+	d.Path = clean(d.Path)
+	if err := d.DockerfileQuery.Normalize(); err != nil {
+		return err
+	}
+	if !ValidRepoRelativePath(d.Path) || !dockerfiles.IsDockerfileName(path.Base(d.Path)) {
+		return invalid("path must be a repository relative Dockerfile path")
+	}
+	return nil
 }
 
 func (c *CommitRefQuery) Normalize() error {

@@ -1,5 +1,7 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
-import { EffectiveSettingsModel, RollbackEventModel, TriggerRollbackModel } from "../models/automated-rollback.model";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { ROLLBACK_RULE_MESSAGES } from "../models/automated-rollback.descriptions";
+import { EffectiveSettingsModel, RollbackEventModel, RollbackTargetModel } from "../models/automated-rollback.model";
 
 const BASE = "/api/v1/automated-rollback";
 
@@ -24,8 +26,12 @@ export class AutomatedRollbackHttpAdapter {
     return this.call("PATCH", "/settings", token, { settings }, { "If-Match": `"${version}"` });
   }
 
-  public trigger(token: string, input: TriggerRollbackModel): Promise<Result<RollbackEventModel, Error>> {
-    return this.call("POST", "/rollbacks", token, input);
+  public trigger(token: string, body: Record<string, unknown>): Promise<Result<RollbackEventModel, Error>> {
+    return this.call("POST", "/rollbacks", token, body);
+  }
+
+  public getTarget(token: string, deployRunId: string): Promise<Result<RollbackTargetModel, Error>> {
+    return this.call("GET", `/rollbacks/targets?deployRunId=${encodeURIComponent(deployRunId)}`, token);
   }
 
   public reconcileGit(token: string, r: RollbackEventModel, mergedSha: string, rolloutHealthy: boolean): Promise<Result<unknown, Error>> {
@@ -51,17 +57,18 @@ export class AutomatedRollbackHttpAdapter {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() } : {}),
           ...extra
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });
       inspect?.(response);
-      const payload = await response.json().catch(() => null) as { data?: T; detail?: string; errors?: Array<{ pointer: string; detail: string }> } | null;
+      const payload = await response.json().catch(() => null) as { data?: T; detail?: string; errors?: Array<{ pointer: string; detail: string; rule?: string }> } | null;
       if (!response.ok || !payload || payload.data === undefined) {
         const fields = payload?.errors?.map((e) => `${e.pointer.split("/").pop()}: ${e.detail}`).join("; ");
         const stale = response.status === 412 ? "Someone else changed this. Reload and try again." : undefined;
-        return err(new Error(stale ?? fields ?? payload?.detail ?? `Request failed: HTTP ${response.status}`));
+        const rule = ROLLBACK_RULE_MESSAGES[payload?.errors?.find((e) => e.rule && ROLLBACK_RULE_MESSAGES[e.rule])?.rule ?? ""];
+        return err(new Error(stale ?? rule ?? fields ?? payload?.detail ?? `Request failed: HTTP ${response.status}`));
       }
       return ok(payload.data);
     } catch (e) {

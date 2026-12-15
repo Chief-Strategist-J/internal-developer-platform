@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const PLANS_PATH = "/api/v1/deployment-strategies/plans";
 const ROLLOUTS_PATH = "/api/v1/deployment-strategies/rollouts";
@@ -31,6 +32,7 @@ export interface RolloutPlanModel {
   steps: readonly CanaryStep[];
   failureThreshold: number;
   minSamples?: number;
+  replicas?: number;
   correlationId: string;
   version: number;
   createdAt: string;
@@ -44,6 +46,7 @@ export interface CreateRolloutPlanInput {
   steps: readonly CanaryStep[];
   failureThreshold: number;
   minSamples?: number;
+  replicas?: number;
 }
 
 export interface RolloutExecutionModel {
@@ -66,8 +69,9 @@ export interface RolloutExecutionModel {
 export interface StartRolloutInput {
   tenantId?: string;
   planId: string;
-  workloadId: string;
-  targetImage: string;
+  deployRunId?: string;
+  workloadId?: string;
+  targetImage?: string;
   migrationMetadata?: string;
 }
 
@@ -122,7 +126,7 @@ export class DeploymentStrategiesHttpAdapter {
         method: body ? "POST" : "GET",
         headers: {
           ...buildAuthHeaders(token),
-          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {})
+          ...(body ? { "Content-Type": "application/json", "Idempotency-Key": newIdempotencyKey() } : {})
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });

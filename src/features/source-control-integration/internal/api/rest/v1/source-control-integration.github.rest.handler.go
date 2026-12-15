@@ -29,6 +29,9 @@ const (
 	listRemoteReposFilter = "sci-remote-repos"
 	listBranchesFilter    = "sci-branches"
 	listCommitsFilter     = "sci-commits"
+	dockerfilesRefParam   = "ref"
+	dockerfilesPathParam  = "path"
+	servicesQueryParam    = "q"
 )
 
 type oauthExchangeBody struct {

@@ -53,11 +53,47 @@ type SnapshotConfig struct {
 }
 
 type KubernetesConfig struct {
-	Endpoint                string `yaml:"endpoint"`
-	KubeconfigPath          string `yaml:"kubeconfig_path"`
-	InventoryEnabled        bool   `yaml:"inventory_enabled"`
-	InventoryTimeoutSeconds int    `yaml:"inventory_timeout_seconds"`
-	InventoryMaxItems       int    `yaml:"inventory_max_items"`
+	Endpoint                string            `yaml:"endpoint"`
+	KubeconfigPath          string            `yaml:"kubeconfig_path"`
+	InventoryEnabled        bool              `yaml:"inventory_enabled"`
+	InventoryTimeoutSeconds int               `yaml:"inventory_timeout_seconds"`
+	InventoryMaxItems       int               `yaml:"inventory_max_items"`
+	ClusterInfo             ClusterInfoConfig `yaml:"cluster_info"`
+}
+
+type ClusterQuotaPreset struct {
+	CPU                   string `yaml:"cpu"`
+	Memory                string `yaml:"memory"`
+	Pods                  string `yaml:"pods"`
+	PersistentVolumeClaim string `yaml:"persistentvolumeclaims"`
+	RequestsStorage       string `yaml:"requests_storage"`
+	LoadBalancers         string `yaml:"services_loadbalancers"`
+	EphemeralStorage      string `yaml:"ephemeral_storage"`
+}
+
+type ClusterInfoConfig struct {
+	Enabled             bool                          `yaml:"enabled"`
+	TimeoutSeconds      int                           `yaml:"timeout_seconds"`
+	MaxItems            int                           `yaml:"max_items"`
+	CacheTTLSeconds     int                           `yaml:"cache_ttl_seconds"`
+	CacheMaxEntries     int                           `yaml:"cache_max_entries"`
+	EventMessageMaxLen  int                           `yaml:"event_message_max_len"`
+	LabelValueMaxLen    int                           `yaml:"label_value_max_len"`
+	TenantLabelKey      string                        `yaml:"tenant_label_key"`
+	LegacyTenantLabel   string                        `yaml:"legacy_tenant_label_key"`
+	DefaultQuotaPreset  string                        `yaml:"default_quota_preset"`
+	MaxNamespaces       int                           `yaml:"max_namespaces_per_tenant"`
+	ListConcurrency     int                           `yaml:"list_concurrency"`
+	PartialCacheTTLSec  int                           `yaml:"partial_cache_ttl_seconds"`
+	EventMaxPages       int                           `yaml:"event_max_pages"`
+	ProtectedNames      []string                      `yaml:"protected_namespace_names"`
+	AppNameLabelKey     string                        `yaml:"app_name_label_key"`
+	DeployRunAnnotation string                        `yaml:"deploy_run_annotation"`
+	QuotaName           string                        `yaml:"quota_name"`
+	PVCMaxGi            int                           `yaml:"pvc_max_gi"`
+	AccessModes         []string                      `yaml:"access_modes"`
+	ProtectedPrefixes   []string                      `yaml:"protected_namespace_prefixes"`
+	QuotaPresets        map[string]ClusterQuotaPreset `yaml:"quota_presets"`
 }
 
 type ArgoCDConfig struct {
@@ -655,6 +691,52 @@ type AppConfig struct {
 	IncidentManagement       IncidentManagementConfig       `yaml:"incident_management"`
 	CentralizedObservability CentralizedObservabilityConfig `yaml:"centralized_observability"`
 	SourceControl            SourceControlIntegrationConfig `yaml:"source_control_integration"`
+	Build                    BuildConfig                    `yaml:"build"`
+}
+
+type BuildConfig struct {
+	ServerEnabled           bool     `yaml:"server_enabled"`
+	ServerExecutor          string   `yaml:"server_executor"`
+	HostAllowedEnvironments []string `yaml:"host_allowed_environments"`
+	IsolatedNamespace       string   `yaml:"isolated_namespace"`
+	IsolatedBuilderImage    string   `yaml:"isolated_builder_image"`
+	IsolatedFetchImage      string   `yaml:"isolated_fetch_image"`
+	IsolatedDeadlineSeconds int64    `yaml:"isolated_deadline_seconds"`
+	IsolatedTTLSeconds      int32    `yaml:"isolated_ttl_seconds"`
+	IsolatedCPURequest      string   `yaml:"isolated_cpu_request"`
+	IsolatedCPULimit        string   `yaml:"isolated_cpu_limit"`
+	IsolatedMemoryRequest   string   `yaml:"isolated_memory_request"`
+	IsolatedMemoryLimit     string   `yaml:"isolated_memory_limit"`
+	IsolatedPollSeconds     int      `yaml:"isolated_poll_seconds"`
+	IsolatedEphemeralReq    string   `yaml:"isolated_ephemeral_request"`
+	IsolatedEphemeralLimit  string   `yaml:"isolated_ephemeral_limit"`
+	IsolatedWorkspaceLimit  string   `yaml:"isolated_workspace_size_limit"`
+	IsolatedNetworkPolicy   string   `yaml:"isolated_network_policy"`
+	KeepImages              bool     `yaml:"keep_images"`
+	CIEnabled               bool     `yaml:"ci_enabled"`
+	ImageRepositoryPrefix   string   `yaml:"image_repository_prefix"`
+	AllowedRegistries       []string `yaml:"allowed_registries"`
+	ClusterNodeContainer    string   `yaml:"cluster_node_container"`
+	WorkspaceRoot           string   `yaml:"workspace_root"`
+	CIWorkflowID            string   `yaml:"ci_workflow_id"`
+	CIArtifactName          string   `yaml:"ci_artifact_name"`
+	BatchSize               int      `yaml:"batch_size"`
+	WorkerIntervalSeconds   int      `yaml:"worker_interval_seconds"`
+	WorkerTickTimeoutSecs   int      `yaml:"worker_tick_timeout_seconds"`
+	WorkerShutdownSecs      int      `yaml:"worker_shutdown_timeout_seconds"`
+	MaxConcurrentBuilds     int      `yaml:"max_concurrent_builds"`
+	ClaimLeaseSeconds       int      `yaml:"claim_lease_seconds"`
+	CIPollIntervalSeconds   int      `yaml:"ci_poll_interval_seconds"`
+	StageTimeoutSeconds     int      `yaml:"stage_timeout_seconds"`
+	TotalDeadlineSeconds    int      `yaml:"total_deadline_seconds"`
+	DockerTimeoutSeconds    int      `yaml:"docker_timeout_seconds"`
+	MaxLogBytes             int      `yaml:"max_log_bytes"`
+	MaxArchiveBytes         int      `yaml:"max_archive_bytes"`
+	MaxExtractBytes         int64    `yaml:"max_extract_bytes"`
+	MaxExtractFiles         int      `yaml:"max_extract_files"`
+	MaxExtractDepth         int      `yaml:"max_extract_depth"`
+	MaxExtractPathLen       int      `yaml:"max_extract_path_len"`
+	ExtractDirMode          uint32   `yaml:"extract_dir_mode"`
 }
 
 func resolveConfigPaths(configPathOrDir string) (string, string) {

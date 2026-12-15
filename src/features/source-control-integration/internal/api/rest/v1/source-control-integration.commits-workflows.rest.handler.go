@@ -410,3 +410,71 @@ func (h *SourceControlHandler) HandleCancelWorkflowRun(w http.ResponseWriter, r 
 		return h.svc.CancelWorkflowRun(r.Context(), cmd)
 	})
 }
+
+func (h *SourceControlHandler) HandleListDockerfiles(w http.ResponseWriter, r *http.Request) {
+	traced(w, r, "list_dockerfiles", func(req *http.Request) error {
+		sub, err := subjectFrom(req)
+		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req, dockerfilesRefParam); err != nil {
+			return err
+		}
+		files, meta, err := h.svc.ListDockerfiles(req.Context(), contracts.DockerfileQuery{
+			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Ref: req.URL.Query().Get(dockerfilesRefParam),
+		})
+		if err != nil {
+			return err
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, discoveryPageMeta(meta)), http.StatusOK, files, 0)
+		return nil
+	})
+}
+
+func (h *SourceControlHandler) HandleInspectDockerfile(w http.ResponseWriter, r *http.Request) {
+	traced(w, r, "inspect_dockerfile", func(req *http.Request) error {
+		sub, err := subjectFrom(req)
+		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req, dockerfilesRefParam, dockerfilesPathParam); err != nil {
+			return err
+		}
+		query := req.URL.Query()
+		detail, err := h.svc.InspectDockerfile(req.Context(), contracts.DockerfileInspectQuery{
+			DockerfileQuery: contracts.DockerfileQuery{TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Ref: query.Get(dockerfilesRefParam)},
+			Path:            query.Get(dockerfilesPathParam),
+		})
+		if err != nil {
+			return err
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, detail, 0)
+		return nil
+	})
+}
+
+func (h *SourceControlHandler) HandleListServices(w http.ResponseWriter, r *http.Request) {
+	traced(w, r, "list_services", func(req *http.Request) error {
+		sub, err := subjectFrom(req)
+		if err != nil {
+			return err
+		}
+		if err := validateQueryParams(req, dockerfilesRefParam, servicesQueryParam); err != nil {
+			return err
+		}
+		query := req.URL.Query()
+		services, meta, err := h.svc.ListServices(req.Context(), contracts.ServicesQuery{
+			DockerfileQuery: contracts.DockerfileQuery{TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Ref: query.Get(dockerfilesRefParam)},
+			Q:               query.Get(servicesQueryParam),
+		})
+		if err != nil {
+			return err
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, discoveryPageMeta(meta)), http.StatusOK, services, 0)
+		return nil
+	})
+}
+
+func discoveryPageMeta(meta contracts.DiscoveryMeta) *types.PageMeta {
+	return &types.PageMeta{HasMore: false, Partial: meta.Partial, Warnings: meta.Warnings}
+}

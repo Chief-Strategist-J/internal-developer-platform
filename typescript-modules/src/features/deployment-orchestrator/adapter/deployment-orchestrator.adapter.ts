@@ -1,10 +1,13 @@
 import { ok, err, Result } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 
 export interface DeploymentOrchestratorApiPort {
-  triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>>;
+  triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
   listDeployments(tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel[], Error>>;
   getDeploymentById(id: string, tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>>;
+  rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
 }
 
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort {
@@ -14,21 +17,39 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     this.baseUrl = baseUrl;
   }
 
-  public async triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>> {
+  public async triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
     try {
       const response = await fetch(`${this.baseUrl}/api/v1/deployments`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "Idempotency-Key": `fe-${input.service_name}-${Date.now()}`,
+          "Idempotency-Key": idempotencyKey ?? newIdempotencyKey(),
           "X-Trace-Id": traceId ?? "00-fe-orchestrator-deploy"
         },
         body: JSON.stringify(input)
       });
-      const envelope = await response.json() as { data?: DeploymentRunModel; error?: string };
+      const envelope = await response.json().catch(() => ({})) as { data?: DeploymentRunModel; error?: string; detail?: string; title?: string; code?: string; errors?: { rule?: string }[] };
       if (!response.ok || !envelope.data) {
-        return err(new Error(envelope.error ?? `Failed to trigger deployment: HTTP ${response.status}`));
+        return err(Object.assign(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.error ?? envelope.title ?? `Failed to trigger deployment: HTTP ${response.status}`), { code: envelope.code ?? "" }));
+      }
+      return ok(envelope.data);
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  /** 201 creates a rollback run, 200 returns the rollback that already exists for this run. */
+  public async rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/v1/deployments/${encodeURIComponent(id)}/rollback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}`, "Idempotency-Key": idempotencyKey ?? newIdempotencyKey() },
+        body: JSON.stringify({ reason })
+      });
+      const envelope = await response.json().catch(() => ({})) as { data?: DeploymentRunModel; detail?: string; title?: string; errors?: { rule?: string }[] };
+      if (!response.ok || !envelope.data) {
+        return err(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.title ?? `Rollback failed: HTTP ${response.status}`));
       }
       return ok(envelope.data);
     } catch (e) {

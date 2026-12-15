@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Badge, Button, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
-import { IconRefresh, IconRotateClockwise } from "@tabler/icons-react";
-import { DeadLetterItem, Repository } from "../../models/source-control-integration.model";
+import { Badge, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
+import { IconAlertTriangle, IconRefresh, IconRotateClockwise } from "@tabler/icons-react";
+import { AppButton } from "../../../../shared/ui/action-button";
+import { SectionHeader } from "../../../../shared/ui/section-header";
 import { resolveRepositoryLabel } from "../../controller/source-control-integration.controller";
+import { DeadLetterItem, Repository } from "../../models/source-control-integration.model";
 
 const fmtDate = (v?: string): string => (v ? new Date(v).toLocaleString() : "—");
 
@@ -24,88 +26,92 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
   const repoList = p.repos ?? [];
 
   return (
-    <Stack gap="sm">
-      <Paper withBorder p="sm" bg="var(--bg-surface-elevated)">
-        <Group justify="space-between" wrap="wrap" gap="xs">
-          <div>
-            <Text fw={600} size="sm">Webhook dead-letter queue</Text>
-            <Text size="xs" c="dimmed">Inspect exhausted webhook deliveries and replay them idempotently.</Text>
-          </div>
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<IconRefresh size={13} aria-hidden="true" />}
-            loading={p.loading}
-            onClick={p.onRefresh}
-          >
-            Refresh DLQ
-          </Button>
-        </Group>
-      </Paper>
-
+    <Stack gap={16} w="100%">
       {p.loading && p.items.length === 0 ? (
-        <Stack gap="xs">
+        <Stack gap={8}>
           <Skeleton height={34} />
           <Skeleton height={34} />
           <Skeleton height={34} />
         </Stack>
       ) : (
-        <Paper withBorder p="sm">
-          <Table.ScrollContainer minWidth={860}>
-            <Table striped highlightOnHover>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>ID</Table.Th>
-                  <Table.Th>Repository</Table.Th>
-                  <Table.Th>Delivery</Table.Th>
-                  <Table.Th>Event</Table.Th>
-                  <Table.Th ta="right">Attempts</Table.Th>
-                  <Table.Th>Last error</Table.Th>
-                  <Table.Th>Dead-lettered</Table.Th>
-                  <Table.Th ta="right">Actions</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {p.items.map((item) => (
-                  <Table.Tr key={item.id}>
-                    <Table.Td>
-                      <Button variant="subtle" size="compact-xs" px={4} ml={-4} onClick={() => setSelected(item)}>
-                        <Code>{item.id.slice(0, 12)}</Code>
-                      </Button>
-                    </Table.Td>
-                    <Table.Td>{resolveRepositoryLabel(repoList, item.repositoryId)}</Table.Td>
-                    <Table.Td><Code>{item.deliveryId}</Code></Table.Td>
-                    <Table.Td><Badge size="xs" variant="light">{item.eventType}</Badge></Table.Td>
-                    <Table.Td ta="right" className="tabular-nums">{item.attempts}</Table.Td>
-                    <Table.Td maw={260}>
-                      <Text size="xs" truncate>{item.lastError}</Text>
-                    </Table.Td>
-                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{fmtDate(item.deadLetteredAt)}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" justify="end" wrap="nowrap">
-                        <Button size="compact-xs" variant="default" onClick={() => setSelected(item)}>Inspect</Button>
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          leftSection={<IconRotateClockwise size={12} aria-hidden="true" />}
-                          loading={p.busy}
-                          onClick={() => p.onReplay(item.id)}
-                        >
-                          Replay
-                        </Button>
-                      </Group>
-                    </Table.Td>
+        <Paper withBorder w="100%" p={16}>
+          <Stack gap={16}>
+            <SectionHeader
+              title="Webhook dead-letter queue"
+              count={p.items.length}
+              subtitle="Inspect exhausted webhook deliveries and replay them idempotently."
+              icon={<IconAlertTriangle size={15} aria-hidden="true" />}
+              actions={
+                <AppButton
+                  compact
+                  intent="secondary"
+                  leftSection={<IconRefresh size={13} aria-hidden="true" />}
+                  loading={p.loading}
+                  onClick={p.onRefresh}
+                >
+                  Refresh DLQ
+                </AppButton>
+              }
+            />
+            <Table.ScrollContainer minWidth={860}>
+              <Table striped highlightOnHover fz="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>ID</Table.Th>
+                    <Table.Th>Repository</Table.Th>
+                    <Table.Th>Delivery</Table.Th>
+                    <Table.Th>Event</Table.Th>
+                    <Table.Th ta="right">Attempts</Table.Th>
+                    <Table.Th>Last error</Table.Th>
+                    <Table.Th>Dead-lettered</Table.Th>
+                    <Table.Th ta="right">Actions</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-          {!p.items.length && <Text size="sm" c="dimmed" mt="xs">No dead-lettered webhooks.</Text>}
-          {p.hasMore && p.onLoadMore && (
-            <Button size="xs" variant="default" mt="sm" loading={p.loading} onClick={p.onLoadMore}>
-              Load more dead letters
-            </Button>
-          )}
+                </Table.Thead>
+                <Table.Tbody>
+                  {p.items.map((item) => (
+                    <Table.Tr key={item.id}>
+                      <Table.Td>
+                        <AppButton intent="ghost" compact px={8} onClick={() => setSelected(item)}>
+                          <Code className="tabular-nums">{item.id.slice(0, 12)}</Code>
+                        </AppButton>
+                      </Table.Td>
+                      <Table.Td>{resolveRepositoryLabel(repoList, item.repositoryId)}</Table.Td>
+                      <Table.Td><Code className="tabular-nums">{item.deliveryId}</Code></Table.Td>
+                      <Table.Td><Badge size="xs" variant="light">{item.eventType}</Badge></Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{item.attempts}</Table.Td>
+                      <Table.Td maw={260}>
+                        <Text size="sm" truncate>{item.lastError}</Text>
+                      </Table.Td>
+                      <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{fmtDate(item.deadLetteredAt)}</Table.Td>
+                      <Table.Td ta="right">
+                        <Group gap={8} justify="flex-end" wrap="nowrap">
+                          <AppButton compact intent="secondary" onClick={() => setSelected(item)}>Inspect</AppButton>
+                          <AppButton
+                            compact
+                            intent="subtle"
+                            leftSection={<IconRotateClockwise size={12} aria-hidden="true" />}
+                            loading={p.busy}
+                            confirmTitle="Replay dead-lettered webhook"
+                            confirmMessage={`Replay webhook delivery ${item.deliveryId} through the ingestion pipeline?`}
+                            confirmLabel="Replay webhook"
+                            onClick={() => p.onReplay(item.id)}
+                          >
+                            Replay
+                          </AppButton>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+            {!p.items.length && <Text size="sm" c="dimmed">No dead-lettered webhooks.</Text>}
+            {p.hasMore && p.onLoadMore && (
+              <AppButton compact intent="secondary" loading={p.loading} onClick={p.onLoadMore}>
+                Load more dead letters
+              </AppButton>
+            )}
+          </Stack>
         </Paper>
       )}
 
@@ -119,32 +125,35 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
         closeOnEscape
       >
         {selected && (
-          <Stack gap="sm">
-            <Text size="xs" c="dimmed">Entry ID: <Code>{selected.id}</Code></Text>
-            <Text size="xs">Repository: <strong>{resolveRepositoryLabel(repoList, selected.repositoryId)}</strong></Text>
-            <Text size="xs">Connection ID: <Code>{selected.connectionId}</Code></Text>
-            <Text size="xs">Event Type: <Badge size="xs" variant="light">{selected.eventType}</Badge></Text>
-            <Text size="xs">Outcome: {selected.outcome} | Attempts: {selected.attempts}</Text>
-            <Text size="xs" className="tabular-nums">Received: {fmtDate(selected.receivedAt)}</Text>
-            <Text size="xs" className="tabular-nums">Dead-lettered: {fmtDate(selected.deadLetteredAt)}</Text>
-            <Text size="xs" fw={600}>Last error detail</Text>
+          <Stack gap={16}>
+            <Text size="sm" c="dimmed" className="tabular-nums">Entry ID: <Code>{selected.id}</Code></Text>
+            <Text size="sm">Repository: <strong>{resolveRepositoryLabel(repoList, selected.repositoryId)}</strong></Text>
+            <Text size="sm" className="tabular-nums">Connection ID: <Code>{selected.connectionId}</Code></Text>
+            <Text size="sm">Event Type: <Badge size="xs" variant="light">{selected.eventType}</Badge></Text>
+            <Text size="sm" className="tabular-nums">Outcome: {selected.outcome} | Attempts: {selected.attempts}</Text>
+            <Text size="sm" className="tabular-nums">Received: {fmtDate(selected.receivedAt)}</Text>
+            <Text size="sm" className="tabular-nums">Dead-lettered: {fmtDate(selected.deadLetteredAt)}</Text>
+            <Text size="sm" fw={600}>Last error detail</Text>
             <ScrollArea.Autosize mah={240} type="auto">
               <Code block>{selected.lastError || "No error message recorded."}</Code>
             </ScrollArea.Autosize>
-            <Group justify="flex-end" gap="xs">
-              <Button size="xs" variant="default" onClick={() => setSelected(null)}>
+            <Group justify="flex-end" gap={8}>
+              <AppButton compact intent="secondary" onClick={() => setSelected(null)}>
                 Close
-              </Button>
-              <Button
-                size="xs"
+              </AppButton>
+              <AppButton
+                compact
                 loading={p.busy}
+                confirmTitle="Replay dead-lettered webhook"
+                confirmMessage={`Replay webhook delivery ${selected.deliveryId} through the ingestion pipeline?`}
+                confirmLabel="Replay webhook"
                 onClick={() => {
                   p.onReplay(selected.id);
                   setSelected(null);
                 }}
               >
                 Replay webhook
-              </Button>
+              </AppButton>
             </Group>
           </Stack>
         )}

@@ -68,6 +68,8 @@ Repository, branch and commit are read from the git remote of the folder and lin
   --port <int>           Container port (default: Dockerfile EXPOSE or 8080)
   --replicas <int>       Replica count (default: 1)
   --strategy <string>    Deployment strategy (default: rolling)
+  --dockerfile <path>    Dockerfile to build, relative to the directory (default: auto-detected; fails with the list when several exist)
+  --build-mode <mode>    local (default, docker build on this machine) or ci (premium, not available yet)
 `
 
 const helpViewText = `Usage: idp view [local]
@@ -153,7 +155,7 @@ _idp() {
         start|stop) _values 'mode' stack local --help ;;
         view) _values 'mode' local --help ;;
         install) _values 'flags' --force --bootstrap-gcp --help ;;
-        deploy) _values 'flags' --name --env --namespace --tenant --port --replicas --strategy --help ;;
+        deploy) _values 'flags' --name --env --namespace --tenant --port --replicas --strategy --dockerfile --build-mode --help ;;
         help) _values 'topic' install start stop deploy view run ai completion ;;
       esac ;;
     tgt)

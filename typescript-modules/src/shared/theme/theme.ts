@@ -13,69 +13,142 @@ export const THEME_STATUS_COLOR = {
   neutral: "gray"
 } as const;
 
+export const UI_SPACE = {
+  sm: 8,
+  lg: 16
+} as const;
+
 export const theme = createTheme({
   primaryColor: "olive",
   primaryShade: { light: 7, dark: 5 },
   colors: { olive, sand },
-  fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-  fontFamilyMonospace: "'JetBrains Mono', ui-monospace, monospace",
-  fontSizes: { xs: "0.75rem", sm: "0.8125rem", md: "0.875rem", lg: "1rem", xl: "1.125rem" },
+  fontFamily: "var(--font-sans), Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif",
+  fontFamilyMonospace: "var(--font-mono), 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+  fontSizes: { xs: "0.8125rem", sm: "0.875rem", md: "0.9375rem", lg: "1.125rem", xl: "1.375rem" },
   headings: {
-    fontFamily: "Inter, system-ui, sans-serif",
-    fontWeight: "600",
-    sizes: { h1: { fontSize: "1.375rem" }, h2: { fontSize: "1.125rem" }, h3: { fontSize: "1rem" }, h4: { fontSize: "0.875rem" } }
+    fontFamily: "var(--font-display), 'Plus Jakarta Sans', var(--font-sans), Roboto, sans-serif",
+    fontWeight: "500",
+    sizes: {
+      h1: { fontSize: "1.75rem", lineHeight: "1.25", fontWeight: "500" },
+      h2: { fontSize: "1.5rem", lineHeight: "1.3", fontWeight: "500" },
+      h3: { fontSize: "1.125rem", lineHeight: "1.35", fontWeight: "500" },
+      h4: { fontSize: "1rem", lineHeight: "1.4", fontWeight: "500" }
+    }
   },
-  spacing: { xs: "0.375rem", sm: "0.5rem", md: "0.75rem", lg: "1rem", xl: "1.5rem" },
-  defaultRadius: "md",
+  spacing: { xs: "0.5rem", sm: "0.5rem", md: "0.5rem", lg: "1rem", xl: "1rem" },
+  radius: { xs: "8px", sm: "8px", md: "8px", lg: "16px", xl: "16px" },
+  defaultRadius: "sm",
   cursorType: "pointer",
   autoContrast: true,
   components: {
-    Paper: { defaultProps: { withBorder: true, p: "md", radius: "md" } },
+    Stack: { defaultProps: { gap: UI_SPACE.lg } },
+    Group: { defaultProps: { gap: UI_SPACE.sm } },
+    SimpleGrid: { defaultProps: { spacing: UI_SPACE.lg, verticalSpacing: UI_SPACE.lg } },
+    Grid: { defaultProps: { gutter: UI_SPACE.lg } },
+    Paper: { defaultProps: { withBorder: true, p: UI_SPACE.lg, radius: "lg", shadow: "none" } },
+    Card: { defaultProps: { withBorder: true, p: UI_SPACE.lg, radius: "lg", shadow: "none" } },
     Alert: {
-      defaultProps: { radius: "md", p: "sm" },
+      defaultProps: { radius: "lg", p: UI_SPACE.lg },
       styles: { message: { color: "var(--text-primary)" }, title: { color: "var(--text-primary)" } }
     },
     Fieldset: {
-      defaultProps: { radius: "md", p: "sm" },
-      styles: { legend: { fontWeight: 600, fontSize: "var(--mantine-font-size-xs)" } }
-    },
-    Button: { defaultProps: { size: "xs" } },
-    TextInput: { defaultProps: { size: "xs" } },
-    PasswordInput: { defaultProps: { size: "xs" } },
-    Select: { defaultProps: { size: "xs" } },
-    NativeSelect: { defaultProps: { size: "xs" } },
-    Autocomplete: { defaultProps: { size: "xs" } },
-    TagsInput: { defaultProps: { size: "xs" } },
-    NumberInput: { defaultProps: { size: "xs" } },
-    Textarea: { defaultProps: { size: "xs" } },
-    JsonInput: { defaultProps: { size: "xs" } },
-    Checkbox: { defaultProps: { size: "xs" } },
-    Switch: { defaultProps: { size: "xs" } },
-    Table: {
-      defaultProps: { verticalSpacing: "xs", striped: true, highlightOnHover: true, withTableBorder: true },
+      defaultProps: { radius: "lg", p: UI_SPACE.lg },
       styles: {
-        th: {
-          fontSize: "0.6875rem",
+        legend: {
+          fontWeight: 500,
+          fontSize: "var(--mantine-font-size-xs)",
+          paddingInline: UI_SPACE.sm,
+          background: "var(--bg-surface-elevated)",
+          border: "1px solid var(--border-subtle)",
           textTransform: "uppercase",
           letterSpacing: "0.04em",
-          color: "var(--text-secondary)",
-          fontWeight: 600,
-          whiteSpace: "nowrap"
+          borderRadius: "var(--mantine-radius-sm)"
+        }
+      }
+    },
+    Popover: { defaultProps: { radius: "lg", shadow: "none" } },
+    Tabs: {
+      styles: {
+        list: { gap: UI_SPACE.sm, borderBottom: "1px solid var(--border-subtle)" },
+        tab: {
+          paddingInline: UI_SPACE.lg,
+          paddingBlock: UI_SPACE.sm,
+          fontWeight: 500,
+          fontSize: "var(--mantine-font-size-sm)",
+          borderRadius: "var(--mantine-radius-sm) var(--mantine-radius-sm) 0 0",
+          transition: "color 150ms var(--ease-ui), background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui)"
+        }
+      }
+    },
+    Button: { defaultProps: { size: "sm", radius: "xl" } },
+    ActionIcon: { defaultProps: { size: "md", radius: "xl" } },
+    TextInput: { defaultProps: { size: "sm", radius: "sm" } },
+    PasswordInput: { defaultProps: { size: "sm", radius: "sm" } },
+    Select: { defaultProps: { size: "sm", radius: "sm" } },
+    NativeSelect: { defaultProps: { size: "sm", radius: "sm" } },
+    Autocomplete: { defaultProps: { size: "sm", radius: "sm" } },
+    TagsInput: { defaultProps: { size: "sm", radius: "sm" } },
+    MultiSelect: { defaultProps: { size: "sm", radius: "sm" } },
+    PillsInput: { defaultProps: { size: "sm", radius: "sm" } },
+    FileInput: { defaultProps: { size: "sm", radius: "sm" } },
+    NumberInput: { defaultProps: { size: "sm", radius: "sm" } },
+    Textarea: { defaultProps: { size: "sm", radius: "sm" } },
+    JsonInput: { defaultProps: { size: "sm", radius: "sm" } },
+    Checkbox: { defaultProps: { size: "sm", radius: "sm" } },
+    Switch: { defaultProps: { size: "sm" } },
+    SegmentedControl: { defaultProps: { size: "sm", radius: "xl" } },
+    Pill: { defaultProps: { radius: "md" } },
+    Table: {
+      defaultProps: {
+        verticalSpacing: UI_SPACE.sm,
+        horizontalSpacing: UI_SPACE.lg,
+        striped: true,
+        highlightOnHover: true,
+        withTableBorder: true,
+        stickyHeader: true,
+        fz: "sm"
+      },
+      styles: {
+        table: {
+          borderColor: "var(--border-subtle)"
+        },
+        thead: {
+          backgroundColor: "var(--bg-surface-elevated)"
+        },
+        th: {
+          fontSize: "0.75rem",
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          color: "var(--mantine-color-dimmed)",
+          fontWeight: 500,
+          whiteSpace: "nowrap",
+          backgroundColor: "var(--bg-surface-elevated)",
+          borderBottom: "1px solid var(--border-subtle)"
+        },
+        td: {
+          fontVariantNumeric: "tabular-nums"
         }
       }
     },
     Modal: {
+      defaultProps: { radius: "lg", shadow: "none" },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)" },
-        title: { fontWeight: 600 }
+        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        body: { padding: UI_SPACE.lg },
+        title: { fontWeight: 500 }
       }
     },
     Drawer: {
+      defaultProps: { radius: "lg", shadow: "none" },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)" },
-        title: { fontWeight: 600 }
+        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        body: { padding: UI_SPACE.lg },
+        title: { fontWeight: 500 }
       }
     },
-    Badge: { styles: { root: { textTransform: "none" } } }
+    Badge: {
+      defaultProps: { radius: "md" },
+      styles: { root: { textTransform: "none" } }
+    }
   }
 });

@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/image-security";
 
@@ -144,7 +145,7 @@ export class ImageSecurityHttpAdapter {
     const tenantId = entry.tenantId || decodeTenantFromJwt(token);
     const body: RuntimeDigestInventoryEntry = {
       ...entry,
-      id: entry.id || `inv_${crypto.randomUUID()}`,
+      id: entry.id || `inv_${newIdempotencyKey()}`,
       tenantId,
       lastScannedAt: entry.lastScannedAt || new Date().toISOString()
     };
@@ -220,7 +221,7 @@ export class ImageSecurityHttpAdapter {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {}),
-          ...(isMutation ? { "Idempotency-Key": crypto.randomUUID() } : {}),
+          ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})

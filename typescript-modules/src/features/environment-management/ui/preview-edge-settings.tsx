@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Alert, Button, Group, Paper, SimpleGrid, Stack, TextInput, Title } from "@mantine/core";
+import { Alert, Group, Paper, SimpleGrid, Stack } from "@mantine/core";
+import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
+import { AppTextInput } from "../../../shared/ui/inputs";
+import { SectionHeader } from "../../../shared/ui/section-header";
 import { EnvironmentManagementHttpAdapter, PreviewEdgeSettings } from "../adapter/environment-management.adapter";
 
 const EMPTY: PreviewEdgeSettings = { dnsProjectId: "", dnsZone: "", iapBackendService: "" };
@@ -15,6 +18,7 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
   const [values, setValues] = useState<PreviewEdgeSettings>(EMPTY);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
 
   useEffect(() => {
     void api.getPreviewEdgeSettings(token).then((res) => {
@@ -26,26 +30,39 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setLifecycle("loading");
     const res = await api.savePreviewEdgeSettings(token, values);
     setBusy(false);
     if (res.success) setValues(res.data);
+    setLifecycle(res.success ? "success" : "error");
     setNotice(res.success ? { ok: true, text: "Saved." } : { ok: false, text: res.error.message });
   };
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Title order={4}>Preview environment teardown (Google Cloud, platform admin only)</Title>
+    <Paper withBorder p={16} w="100%">
+      <Stack gap={8}>
+        <SectionHeader title="Preview environment teardown (Google Cloud, platform admin only)" />
         <form onSubmit={(e) => void save(e)}>
-          <Stack gap="sm">
-            {notice && <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
-            <SimpleGrid cols={{ base: 1, md: 3 }}>
+          <Stack gap={8}>
+            {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+            <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
               {FIELDS.map((f) => (
-                <TextInput key={f.key} label={f.label} description={f.description} value={values[f.key]} onChange={(e) => { const value = e.currentTarget.value; setValues((v) => ({ ...v, [f.key]: value })); }} />
+                <AppTextInput
+                  key={f.key}
+                  clearable
+                  label={f.label}
+                  description={f.description}
+                  value={values[f.key]}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value;
+                    setLifecycle("idle");
+                    setValues((v) => ({ ...v, [f.key]: value }));
+                  }}
+                />
               ))}
             </SimpleGrid>
-            <Group justify="flex-end">
-              <Button type="submit" loading={busy}>Save</Button>
+            <Group justify="flex-end" gap={8}>
+              <AppButton type="submit" loading={busy} lifecycle={lifecycle} loadingText="Saving…" successText="Saved" errorText="Save failed">Save</AppButton>
             </Group>
           </Stack>
         </form>

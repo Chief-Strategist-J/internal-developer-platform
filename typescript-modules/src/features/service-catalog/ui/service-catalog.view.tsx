@@ -1,13 +1,16 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { word } from "../../../shared/utils.plain";
 import React, { useState } from "react";
-import { Alert, Badge, Button, Code, Group, Loader, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Group, Loader, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
 import { authHeaders } from "../../../shared/utils.live";
-import { ServiceCatalogState } from "../state/service-catalog.state";
+import { word } from "../../../shared/utils.plain";
 import { ServiceCatalogController } from "../controller/service-catalog.controller";
 import { ServiceDescriptorModel } from "../models/service-catalog.model";
+import { ServiceCatalogState } from "../state/service-catalog.state";
 
 export interface ServiceCatalogViewProps {
   state: ServiceCatalogState;
@@ -48,51 +51,73 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
   };
 
   return (
-    <Stack>
-      <Paper withBorder p="md">
-        <Group justify="space-between" mb="sm" wrap="wrap" gap="sm">
-          <Title order={4}>Services</Title>
-          <Group wrap="wrap" gap="xs">
-            <TextInput w={{ base: "100%", sm: 220 }} aria-label="Filter services" placeholder="Filter services…" value={state.filterKeyword} onChange={(e) => void controller.setFilter(e.currentTarget.value, state.filterLifecycle)} />
-            <Button variant="default" disabled={!token} onClick={() => void controller.fetchCatalog(token)}>Refresh</Button>
-          </Group>
-        </Group>
+    <Stack gap={16} w="100%">
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Services"
+            count={filtered.length}
+            actions={
+              <Group wrap="wrap" gap={8}>
+                <AppTextInput isSearch clearable w={{ base: "100%", sm: 320 }} aria-label="Filter services" placeholder="Filter services…" value={state.filterKeyword} onChange={(e) => void controller.setFilter(e.currentTarget.value, state.filterLifecycle)} />
+                <AppButton compact intent="secondary" disabled={!token} onClick={() => void controller.fetchCatalog(token)}>Refresh</AppButton>
+              </Group>
+            }
+          />
 
-        {state.isLoading && <Loader size="sm" aria-label="Loading services" />}
-        {state.hasError && <Alert color="red">{state.errorMessage}</Alert>}
-        {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
+          {state.isLoading && <Loader size="sm" aria-label="Loading services" />}
+          {state.hasError && <Alert p={8} color="red">{state.errorMessage}</Alert>}
+          {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert p={8} variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
 
-        {!state.isLoading && filtered.length > 0 && (
-          <Table.ScrollContainer minWidth={640}>
-            <Table>
-              <Table.Thead><Table.Tr><Table.Th>Service ID</Table.Th><Table.Th>Name</Table.Th><Table.Th>Tenant</Table.Th><Table.Th>Owner</Table.Th><Table.Th>Lifecycle</Table.Th><Table.Th>Status</Table.Th></Table.Tr></Table.Thead>
-              <Table.Tbody>
-                {filtered.map((s: ServiceDescriptorModel) => (
-                  <Table.Tr key={s.id}>
-                    <Table.Td><Code>{s.id}</Code></Table.Td><Table.Td>{s.name}</Table.Td><Table.Td>{s.tenantId}</Table.Td><Table.Td>{s.owner}</Table.Td>
-                    <Table.Td><Badge size="xs" variant="light">{word(s.lifecycle)}</Badge></Table.Td><Table.Td><Badge size="xs" variant="dot" color={s.status === "ACTIVE" ? "green" : "gray"}>{word(s.status)}</Badge></Table.Td>
+          {!state.isLoading && filtered.length > 0 && (
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Service ID</Table.Th>
+                    <Table.Th>Name</Table.Th>
+                    <Table.Th>Tenant</Table.Th>
+                    <Table.Th>Owner</Table.Th>
+                    <Table.Th>Lifecycle</Table.Th>
+                    <Table.Th>Status</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
+                </Table.Thead>
+                <Table.Tbody>
+                  {filtered.map((s: ServiceDescriptorModel) => (
+                    <Table.Tr key={s.id}>
+                      <Table.Td><Code className="tabular-nums">{s.id}</Code></Table.Td>
+                      <Table.Td>{s.name}</Table.Td>
+                      <Table.Td>{s.tenantId}</Table.Td>
+                      <Table.Td>{s.owner}</Table.Td>
+                      <Table.Td><Badge size="xs" variant="light">{word(s.lifecycle)}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" variant="dot" color={s.status === "ACTIVE" ? "green" : "gray"}>{word(s.status)}</Badge></Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </Stack>
       </Paper>
 
-      <Paper withBorder p="md">
-        <Title order={4} mb="sm">Register a service</Title>
-        <form onSubmit={handleRegister}>
-          <SimpleGrid cols={{ base: 1, md: 2 }}>
-            <RefInput label="Service ID" placeholder="my-service" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
-            <TextInput label="Display name" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
-            <TextInput label="Owner email" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
-            <Select label="Stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
-          </SimpleGrid>
-          <Group mt="md">
-            <Button type="submit" disabled={!token}>Register</Button>
-            {!token && <Text size="xs" c="dimmed">Sign in to register.</Text>}
-          </Group>
-        </form>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Register a service" />
+          <form onSubmit={handleRegister}>
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+                <RefInput label="Service ID" description="Unique slug identifying this service across platform catalogs" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
+                <AppTextInput clearable label="Display name" description="Human-readable service name shown in dashboards" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
+                <AppTextInput clearable label="Owner email" description="Primary team or owner contact email for this service" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
+                <AppSelect searchable label="Stage" description="Current operational maturity lifecycle stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
+              </SimpleGrid>
+              <Group justify="flex-end" align="center" gap={8}>
+                {!token && <Text size="sm" c="dimmed">Sign in to register.</Text>}
+                <AppButton type="submit" lifecycle={state.isLoading ? "loading" : state.hasError ? "error" : "idle"} disabled={!token}>Register</AppButton>
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
       </Paper>
     </Stack>
   );

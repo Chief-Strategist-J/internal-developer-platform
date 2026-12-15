@@ -30,6 +30,7 @@ import (
 var (
 	orchestratorNaturalConstraints = map[string]string{
 		"do_runs_tenant_id_uq":           "deployment_run",
+		"do_runs_rollback_once_uq":       "deployment_run_rollback",
 		"do_step_results_key_uq":         "step_result",
 		"do_process_outcome_instance_uq": "process_outcome",
 	}
@@ -103,7 +104,12 @@ func (r *PostgresOrchestratorRepository) SaveRun(ctx context.Context, run contra
 				run.ID, run.TenantID, run.ServiceName, run.Namespace, run.Environment,
 				run.ImageRepository, run.ImageDigest, run.Port, run.Replicas, run.Strategy,
 				string(run.Status), run.EndpointURL, run.FailureReason, string(stagesBytes),
-				run.CreatedAt.UTC(), run.UpdatedAt.UTC())
+				run.CreatedAt.UTC(), run.UpdatedAt.UTC(), run.DockerfilePath, run.BuildMode,
+				run.RepositoryID, run.RepositoryOwner, run.RepositoryName, run.Ref, run.CommitSHA,
+				run.ContextDir, run.RepositoryURL, run.CommitMessage, run.CommitAuthor, run.BuildDurationMs, run.TriggeredBy,
+				run.ComposeFile, run.ComposeService, run.BuildTarget, run.BuildProvider, run.CIRunID, run.CIRunURL,
+				nullTime(run.BuildStartedAt), nullTime(run.BuildFinishedAt), run.BuildRequest,
+				nullableText(run.StrategyID), nullableText(run.RolledBackFromRunID), run.RollbackReason)
 			return mapOrchestratorDBError(execErr)
 		})
 	})
@@ -130,7 +136,9 @@ func persistRunAndTransition(ctx context.Context, tx *sql.Tx, run contracts.Depl
 	}
 	res, execErr := tx.ExecContext(ctx, queries.UpdateDeploymentRun,
 		run.TenantID, run.ID, string(run.Status), run.EndpointURL,
-		run.FailureReason, stagesJSON, run.UpdatedAt.UTC())
+		run.FailureReason, stagesJSON, run.UpdatedAt.UTC(),
+		run.ImageRepository, run.ImageDigest, run.BuildProvider, run.CIRunID, run.CIRunURL,
+		nullTime(run.BuildStartedAt), nullTime(run.BuildFinishedAt), run.BuildDurationMs)
 	if execErr != nil {
 		return mapOrchestratorDBError(execErr)
 	}
@@ -152,13 +160,23 @@ type deploymentRowScanner interface {
 
 func scanDeploymentRun(s deploymentRowScanner, out *contracts.DeploymentRun) error {
 	var statusStr, stagesRaw string
+	var startedAt, finishedAt sql.NullTime
+	var strategyID, rolledBackFrom sql.NullString
 	err := s.Scan(
 		&out.ID, &out.TenantID, &out.ServiceName, &out.Namespace, &out.Environment,
 		&out.ImageRepository, &out.ImageDigest, &out.Port, &out.Replicas, &out.Strategy,
-		&statusStr, &out.EndpointURL, &out.FailureReason, &stagesRaw, &out.CreatedAt, &out.UpdatedAt)
+		&statusStr, &out.EndpointURL, &out.FailureReason, &stagesRaw, &out.CreatedAt, &out.UpdatedAt,
+		&out.DockerfilePath, &out.BuildMode,
+		&out.RepositoryID, &out.RepositoryOwner, &out.RepositoryName, &out.Ref, &out.CommitSHA,
+		&out.ContextDir, &out.RepositoryURL, &out.CommitMessage, &out.CommitAuthor, &out.BuildDurationMs, &out.TriggeredBy,
+		&out.ComposeFile, &out.ComposeService, &out.BuildTarget, &out.BuildProvider, &out.CIRunID, &out.CIRunURL,
+		&startedAt, &finishedAt, &out.BuildRequest,
+		&strategyID, &rolledBackFrom, &out.RollbackReason)
 	if err != nil {
 		return err
 	}
+	out.StrategyID, out.RolledBackFromRunID = strategyID.String, rolledBackFrom.String
+	out.BuildStartedAt, out.BuildFinishedAt = startedAt.Time, finishedAt.Time
 	out.Status = contracts.RunStatus(statusStr)
 	if stagesRaw != "" {
 		_ = json.Unmarshal([]byte(stagesRaw), &out.Stages)
@@ -187,6 +205,38 @@ func (r *PostgresOrchestratorRepository) GetRunByID(ctx context.Context, tenantI
 		}
 		return &out, nil
 	})
+}
+
+func nullableText(v string) sql.NullString {
+	return sql.NullString{String: v, Valid: v != ""}
+}
+
+func (r *PostgresOrchestratorRepository) queryOneRun(ctx context.Context, span, tenantID, query, arg string) (*contracts.DeploymentRun, error) {
+	return instrument.ClientSpanResult(ctx, span, func(ctx context.Context) (*contracts.DeploymentRun, error) {
+		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", tenantID)
+		var out contracts.DeploymentRun
+		found := false
+		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			scanErr := scanDeploymentRun(tx.QueryRowContext(ctx, query, tenantID, arg), &out)
+			if errors.Is(scanErr, sql.ErrNoRows) {
+				return nil
+			}
+			found = scanErr == nil
+			return mapOrchestratorDBError(scanErr)
+		})
+		if err != nil || !found {
+			return nil, err
+		}
+		return &out, nil
+	})
+}
+
+func (r *PostgresOrchestratorRepository) GetPreviousReadyRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
+	return r.queryOneRun(ctx, "db.select deployment_runs previous ready", tenantID, queries.SelectPreviousReadyRun, runID)
+}
+
+func (r *PostgresOrchestratorRepository) GetRollbackRunFor(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
+	return r.queryOneRun(ctx, "db.select deployment_runs rollback for", tenantID, queries.SelectRollbackRunFor, runID)
 }
 
 func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {

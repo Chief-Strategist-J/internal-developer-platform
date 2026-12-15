@@ -10,6 +10,7 @@ exposes: []
 asks:
   - image-security
   - policy-as-code
+  - deployment-strategies
 
 processes:
   owns: ["deployment-orchestrator.deploy-workload"]
@@ -72,6 +73,10 @@ events:
       visibility: internal
       schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.cancelled.json
       retention: 30d
+    - type: deployment.build.completed
+      visibility: internal
+      schema: contracts/asyncapi/deployment-orchestrator/v1/build.completed.json
+      retention: 400d
   consumes: []
 
 ports:
@@ -85,8 +90,21 @@ ports:
     adapters: [kubernetes, memory]
   - name: workload_inventory
     adapters: [kubernetes]
+  - name: build_entitlement
+    adapters: [config]
+  - name: image_builder
+    adapters: [bridge]
+  - name: ci_build
+    adapters: [bridge]
+  - name: image_gate
+    adapters: [default-skip]
+  - name: build_queue
+    adapters: [postgres, memory]
+  - name: strategy_plan
+    adapters: [bridge]
 
-lifecycles: []
+lifecycles:
+  - deployment-orchestrator-build-worker
 
 tiers: [rules, machine, postgres, rest, steps, process]
 
@@ -96,6 +114,14 @@ integrations:
   - deployment-orchestrator-policy-as-code
   - deployment-orchestrator-workload-provisioning
   - deployment-orchestrator-deployment-strategies
+  - deployment-orchestrator-strategy-plan-lookup
+
+tunables:
+  # api.* parameters; source: decision, bounds match varchar widths of deployment_runs (migration 20261215100000)
+  max_dockerfile_path_len: 512
+  max_repository_url_len: 512
+  max_commit_message_len: 256
+  max_commit_author_len: 128
 
 entities:
   - entity: deployment_runs
@@ -121,6 +147,30 @@ entities:
         default: none
         normalize: trim
         constraints: [do_runs_tenant_trimmed_ck, do_runs_tenant_id_uq]
+        mutability: immutable
+        data_class: internal
+      - name: strategy_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: [do_runs_strategy_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: rolled_back_from_run_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_runs_rb_from_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: rollback_reason
+        type: text
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: [do_runs_rb_reason_len_ck]
         mutability: immutable
         data_class: internal
       - name: service_name
@@ -219,6 +269,200 @@ entities:
         constraints: []
         mutability: mutable
         data_class: internal
+      # repository-root relative path of the Dockerfile that was built
+      - name: dockerfile_path
+        type: varchar(512)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: build_mode
+        type: varchar(16)
+        null: no
+        default: "'local'"
+        normalize: none
+        constraints: [do_runs_build_mode_ck]
+        mutability: immutable
+        data_class: internal
+      - name: repository_id
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # caller-asserted, not verified by the platform
+      - name: repository_owner
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # caller-asserted, not verified by the platform
+      - name: repository_name
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: ref
+        type: varchar(255)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: commit_sha
+        type: varchar(64)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # repository-root relative build context folder (caller-asserted)
+      - name: context_dir
+        type: varchar(512)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # caller-asserted normalized https remote URL
+      - name: repository_url
+        type: varchar(512)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # caller-asserted commit subject line from local git; never copied to outbox, logs, spans or metrics
+      - name: commit_message
+        type: varchar(256)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      # caller-asserted commit author name from local git. Personal data: erased or anonymised with the run on tenant erasure; never copied to outbox, logs, spans or metrics
+      - name: commit_author
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: personal
+      # caller-asserted docker build duration; 0 means not reported
+      - name: build_duration_ms
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [do_runs_build_duration_ck]
+        mutability: immutable
+        data_class: internal
+      # server-set from the verified principal; never accepted in the request body. Personal pseudonymous id: erased or anonymised with the run on tenant erasure, retained with the run (no separate retention)
+      - name: triggered_by
+        type: varchar(128)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: personal
+      - name: compose_file
+        type: varchar(512)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: compose_service
+        type: varchar(64)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: build_target
+        type: varchar(64)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: build_provider
+        type: varchar(32)
+        null: no
+        default: "''"
+        normalize: none
+        constraints: [do_runs_build_provider_ck]
+        mutability: mutable-by-worker
+        data_class: internal
+      - name: ci_run_id
+        type: varchar(64)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: mutable-by-worker
+        data_class: internal
+      - name: ci_run_url
+        type: varchar(512)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: mutable-by-worker
+        data_class: internal
+      - name: build_started_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable-by-worker
+        data_class: internal
+      - name: build_finished_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable-by-worker
+        data_class: internal
+      - name: build_claimed_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable-by-worker
+        data_class: internal
+      # snapshot of the validated request needed to resume an asynchronous build; contains commit_message and commit_author, so it is personal data erased with the run
+      - name: build_request_json
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: personal
       - name: version
         type: bigint
         null: no

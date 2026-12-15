@@ -1,0 +1,203 @@
+export const AUTO_REFRESH_INTERVAL_MS = 15_000;
+/** Rows per screen page. The size asked from the API is CLUSTER_PAGE_LIMIT in the model, which mirrors the API cap (200). */
+export const PAGE_SIZE = 25;
+export const MESSAGE_MAX_CHARS = 200;
+export const PERCENT_WARN = 80;
+export const PERCENT_CRITICAL = 95;
+export const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
+export const BYTE_STEP = 1024;
+export const MILLICORES_PER_CORE = 1000;
+export const PERCENT_MAX = 100;
+export const CREATE_OPTION = "__create__";
+export const ACCESS_MODES = ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"] as const;
+export const EVENT_WARNING = "Warning";
+export const SERVICE_TYPE_LOAD_BALANCER = "LoadBalancer";
+
+export const TABS = [
+  { id: "apps", label: "Applications" },
+  { id: "cluster", label: "Cluster" },
+  { id: "network", label: "Network" },
+  { id: "volumes", label: "Volumes" },
+  { id: "workloads", label: "Workloads and events" },
+  { id: "footprint", label: "Where is my app" }
+] as const;
+export type TabId = (typeof TABS)[number]["id"];
+
+/** Tone names resolved through Mantine colour names so no raw colours are hard-coded. */
+export type Tone = "green" | "yellow" | "red" | "gray";
+export const STATUS_TONES: Record<string, Tone> = {
+  healthy: "green", degraded: "yellow", unreachable: "red", unknown: "gray",
+  Bound: "green", Available: "green", Pending: "yellow", Released: "yellow", Lost: "red", Failed: "red",
+  Running: "green", Succeeded: "green", Active: "green", Terminating: "yellow", Normal: "gray", Warning: "yellow"
+};
+
+export const TEXT = {
+  signIn: "Sign in to see the cluster.",
+  loading: "Loading from the cluster.",
+  refresh: "Refresh",
+  autoRefresh: "Auto refresh",
+  refreshed: "Updated from the cluster.",
+  loadFailed: "The cluster could not be read.",
+  partial: "Partial data: the cluster did not answer for every resource, so some rows may be missing.",
+  truncated: "More rows exist than one page shows. Narrow the namespace to see them.",
+  moreRows: "More rows exist than are shown here. Load more to see them.",
+  loadMore: "Load more",
+  allNamespaces: "All namespaces",
+  namespaceLabel: "Namespace",
+  noRows: "Nothing was returned by the cluster for this list.",
+  opensNewTab: "(opens in a new tab)",
+  copy: "Copy",
+  copied: "Copied",
+  noDefaultDeny: "No default-deny policy",
+  hasDefaultDeny: "Default deny in place",
+  schedulable: "Schedulable",
+  cordoned: "Cordoned",
+  yes: "Yes",
+  no: "No",
+  none: "None",
+  ready: "Ready",
+  notReady: "Not ready",
+  previous: "Previous",
+  next: "Next",
+  viewInKubernetes: "View in Kubernetes",
+  footprintSearchTitle: "Find an application",
+  footprintRunId: "Deploy run id",
+  footprintService: "Service",
+  footprintNamespace: "Namespace",
+  footprintFind: "Find",
+  footprintNeedInput: "Enter a deploy run id, or a service together with its namespace.",
+  footprintEmpty: "The cluster has no footprint for this lookup yet.",
+  createNamespaceOption: "+ Create new namespace",
+  createClaimButton: "Create volume claim",
+  createNamespaceTitle: "Create namespace",
+  createClaimTitle: "Create persistent volume claim",
+  fieldName: "Name",
+  fieldClaimNamespace: "Namespace",
+  fieldStorageClass: "Storage class",
+  fieldAccessMode: "Access mode",
+  fieldSize: "Size",
+  check: "Check (dry run)",
+  create: "Create",
+  cancel: "Cancel",
+  checkOk: "The cluster accepts this request.",
+  checkBad: "The cluster rejects this request.",
+  needCheck: "Run the check before creating.",
+  created: "Created.",
+  noStorageClasses: "The cluster reports no storage classes, so a claim cannot be created yet.",
+  noNamespaces: "No namespaces are labelled for this tenant yet.",
+  reachable: "Reachable",
+  notReachable: "Not reachable",
+  serverVersion: "Server version",
+  provider: "Provider",
+  platform: "Platform",
+  healthPrefix: "Health",
+  nodesReady: "Nodes ready",
+  nodesNotReady: "Nodes not ready",
+  warningEvents: "Warning events",
+  namespacesShown: "Namespaces shown",
+  podsByPhase: "Pods by phase",
+  defaultLabel: "Default",
+  requests: "Requests",
+  limits: "Limits",
+  noQuota: "No quota set",
+  noUsage: "Live usage is not available (no metrics source). Capacity and allocatable are shown instead.",
+  activeJobs: "active jobs",
+  ingressNote: "Gateway routes and certificate expiry are not available yet.",
+  workloadKind: "Kind",
+  footprintNotFound: "Nothing found for this run: it may not have been deployed to a namespace you can see.",
+  footprintWorkloads: "Workloads",
+  footprintResolvedBy: "Found by",
+  footprintRun: "Deploy run",
+  footprintCommit: "Commit",
+  allPods: "All pods",
+  accepted: "would be created",
+  createdOk: "created",
+  newName: "Name"
+} as const;
+
+export const SECTIONS = {
+  apps: "Applications",
+  clusterHeader: "Cluster",
+  nodes: "Nodes",
+  namespaces: "Namespaces and quota",
+  services: "Services",
+  ingresses: "Ingresses and routes",
+  policies: "Network policies",
+  dns: "DNS name",
+  claims: "Persistent volume claims",
+  volumes: "Persistent volumes",
+  classes: "Storage classes",
+  capacity: "Capacity summary",
+  workloads: "Workloads",
+  pods: "Pods",
+  autoscalers: "Autoscalers",
+  events: "Events",
+  footprint: "Application footprint",
+  footprintUrls: "URLs",
+  footprintVolumes: "Volumes",
+  footprintAutoscaler: "Autoscaler",
+  footprintWarnings: "Warnings"
+} as const;
+
+/** Plain-language explanations shown behind every info icon (what it is, why it matters). */
+export const DESCRIPTIONS = {
+  tabs: "Each tab reads one part of the live cluster. Together they show where an application runs, how it is reached and where its data lives.",
+  apps: "Workloads found in the cluster and whether this platform deployed them. It ties a running application back to its code.",
+  clusterHeader: "The cluster is the set of machines that runs your applications. Its version and health tell you whether deployments can succeed at all.",
+  health: "Health summarises whether the cluster answers and whether its nodes are ready. A degraded cluster can fail or slow deployments.",
+  nodes: "Nodes are the machines that run your pods. If nodes are not ready or are full, new pods cannot start.",
+  roles: "A role says what a node does, such as running the control plane or running workloads.",
+  conditions: "Conditions are checks the node reports about itself, such as memory or disk pressure. Pressure makes the cluster evict pods.",
+  capacity: "Capacity is the total size of the node. Allocatable is what is left for pods after system needs. Scheduling is limited by allocatable, not capacity.",
+  taints: "A taint keeps pods away from a node unless they say they tolerate it. It explains why a pod will not start on some nodes.",
+  schedulable: "A cordoned node accepts no new pods, usually during maintenance.",
+  zone: "The zone is the failure area of the node. Spreading replicas across zones keeps the application up when one zone fails.",
+  namespaces: "A namespace is a separate area inside the cluster for one team or environment. A quota caps what it can use so one team cannot starve others. Only namespaces labelled app.kubernetes.io/part-of with your tenant name are shown; label a namespace that way to see it here.",
+  autoscalers: "An autoscaler adds or removes pods with load, between a minimum and a maximum.",
+  workloadKind: "Workloads of one kind are loaded at a time: deployments for services, stateful sets for data, daemon sets for one pod per node, jobs for one-off work and cron jobs for scheduled work.",
+  deployRun: "The deploy run and commit that created the workload, when it was deployed by this platform. They connect what runs to the code and the run that shipped it.",
+  quota: "Used against the hard limit. At the limit, new pods or claims in the namespace are refused.",
+  services: "A service gives pods one stable address inside the cluster, so other applications find them even as pods change.",
+  serviceType: "The type decides who can reach the service: only the cluster, every node, or the outside world through a load balancer.",
+  endpoints: "Ready endpoints are the pods currently receiving traffic. Zero ready means the service answers nothing.",
+  selector: "The selector is the label match that decides which pods back the service. A wrong selector means no traffic reaches your app.",
+  ingresses: "An ingress, or route, publishes a service to the outside world under a host name and path.",
+  tls: "Shows only the name of the secret that holds the certificate, never the certificate. Without it, traffic is not encrypted.",
+  policies: "A network policy limits which pods can talk to which. It is the firewall inside the cluster.",
+  defaultDeny: "Without a default-deny policy every pod in the namespace accepts traffic from any other pod. Adding one is the safe starting point.",
+  dns: "Other applications inside the cluster reach a service by this name. Copy it into configuration instead of using an address that can change.",
+  claims: "A persistent volume claim is an application's request for disk space. Data in a claim survives pod restarts.",
+  claimStatus: "Bound means storage was found. Pending means the cluster is still looking, and the pod waiting for it cannot start.",
+  claimCapacity: "Requested is what the application asked for. Allocated is what the storage actually gave.",
+  accessModes: "Access modes say how many nodes may use the volume at once and whether they may write. Not every storage type supports every mode.",
+  usedBy: "The pods that mount this claim. It shows what breaks if the claim is removed.",
+  volumes: "A persistent volume is the real disk behind a claim. It exists beside the claim, so it can outlive it.",
+  reclaim: "The reclaim policy says what happens to the disk when its claim is deleted: Delete erases the data, Retain keeps it for manual recovery.",
+  classes: "A storage class is a type of storage, such as fast or cheap, and the rule for creating it on request.",
+  provisioner: "The provisioner is the driver that creates the disks for this class.",
+  bindingMode: "Immediate creates the disk at once. Wait for first consumer waits until a pod needs it, so the disk lands in the right zone.",
+  expansion: "When allowed, a claim can be made bigger later without copying data.",
+  defaultClass: "The default class is used by claims that name no class.",
+  capacitySummary: "Totals across all claims and volumes, to see how much storage is requested compared with what is provided.",
+  workloads: "A workload is the controller that keeps the wanted number of pods running, such as a deployment.",
+  desiredReady: "Desired is how many pods should run. Ready is how many pass their health checks. A gap means the application is degraded.",
+  restarts: "A high restart count means the container keeps crashing. Check the last termination reason.",
+  termination: "The reason the previous container stopped, for example running out of memory. It is the first clue when a pod keeps restarting.",
+  resources: "Requests are what the pod reserves, limits are the most it may use. They decide where the pod fits and when it is stopped.",
+  pods: "A pod is the smallest running unit, holding your containers. The phase tells whether it is starting, running or failed.",
+  events: "Events are the cluster's own log of what happened to its objects. Warnings come first because they usually explain a failure.",
+  eventWarning: "A warning event means the cluster tried something and it did not work, such as failing to pull an image or schedule a pod.",
+  footprint: "Everything one deployment created in the cluster: its workload, pods, addresses, disks and warnings. It answers where the application is.",
+  footprintRun: "The deploy run id is shown on the Deployment screen. It links a run to what is now running in the cluster.",
+  footprintService: "Use a service name and namespace when you have no run id, to find what is running for it.",
+  hpa: "The autoscaler adds or removes pods with load, between a minimum and a maximum.",
+  createNamespace: "A namespace separates applications inside the cluster. Create one when a new team or environment needs its own area.",
+  fieldNamespaceName: "Lowercase letters, numbers and dashes. It cannot be renamed later.",
+  createClaim: "A claim reserves disk space for an application. Create one when the application keeps data that must survive restarts.",
+  fieldClaimName: "The name the application refers to when it mounts the disk.",
+  fieldClaimNamespace: "The claim can only be used by pods in the same namespace.",
+  fieldStorageClass: "Chooses the type of disk. The list comes from the cluster.",
+  fieldAccessMode: "ReadWriteOnce suits one pod writing at a time. Use many-node modes only when the storage supports them.",
+  fieldSize: "The amount of space to request, written with a unit. Some storage can grow later, but none can shrink."
+} as const;
+export type DescriptionKey = keyof typeof DESCRIPTIONS;

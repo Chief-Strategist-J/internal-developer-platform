@@ -235,6 +235,53 @@ export interface CommitFilters {
   until: string;
 }
 
+export type RepositoryServiceKind = "compose" | "dockerfile" | "image";
+
+export interface RepositoryService {
+  name: string;
+  kind: RepositoryServiceKind;
+  composeFile: string;
+  dockerfilePath: string;
+  contextDir: string;
+  buildTarget: string;
+  image: string;
+  ports: readonly number[];
+  dependsOn: readonly string[];
+  profiles: readonly string[];
+  isOverride: boolean;
+  buildable: boolean;
+  warnings: readonly string[];
+}
+
+export interface RepositoryServicePage {
+  items: readonly RepositoryService[];
+  hasMore: boolean;
+  /** meta.page.partial: the folder search stopped early. */
+  partial: boolean;
+  /** meta.page.warnings: plain strings such as "skipped path: <dir>". */
+  warnings: readonly string[];
+}
+
+export interface BuildWorkflowProposal {
+  pullRequestUrl: string;
+  branch: string;
+}
+
+export interface DockerfileInspection {
+  path: string;
+  fileName: string;
+  contextDir: string;
+  suggestedServiceName: string;
+  stages: number;
+  baseImages: readonly string[];
+  exposedPorts: readonly number[];
+  entrypoint: string;
+  cmd: string;
+  user: string;
+  workdir: string;
+  truncated: boolean;
+}
+
 export interface CommitPage {
   items: readonly Commit[];
   nextCursor: string;

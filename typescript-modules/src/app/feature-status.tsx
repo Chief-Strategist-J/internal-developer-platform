@@ -37,7 +37,7 @@ export function FeatureStatus({ name, planned, sources, token, unset, hasConsole
 
   const failed = checks?.filter((c) => c.error) ?? [];
   const total = checks?.reduce((n, c) => n + c.count, 0) ?? 0;
-  const design = { label: "Read the design", onClick: () => goTo("flow"), subtle: true };
+  const design = { label: "Open Create & Run", onClick: () => goTo("flow"), subtle: true };
   const items: StatusItem[] = [
     planned
       ? { title: "Build the backend", state: "now", detail: "Designed but not implemented yet.", actions: [design] }
@@ -58,7 +58,7 @@ export function FeatureStatus({ name, planned, sources, token, unset, hasConsole
         title: total > 0 ? "Data present" : "Create the first record",
         state: !checks ? "todo" : total > 0 ? "done" : "now",
         detail: !checks ? "Checked after sign in." : checks.map((c) => `${c.label}: ${c.error ? "unavailable" : c.count}`).join(" · "),
-        actions: [...(hasConsole ? [{ label: "Open console", onClick: () => goTo("console") }] : []), { label: "See how it works", onClick: () => goTo("flow"), subtle: true }]
+        actions: [...(hasConsole ? [{ label: "Open console", onClick: () => goTo("console") }] : []), { label: "Open Create & Run", onClick: () => goTo("flow"), subtle: true }]
       });
     }
   }

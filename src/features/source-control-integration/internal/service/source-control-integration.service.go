@@ -47,12 +47,13 @@ type SourceControlService struct {
 	rt        contracts.Runtime
 	cfg       contracts.Config
 	snapshots snapshot.Policy
+	trees     *treeCache
 }
 
 func NewSourceControlService(d Deps) *SourceControlService {
 	return &SourceControlService{
-		snapshots: d.Snapshots,
-		repo:      d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
+		snapshots: d.Snapshots, trees: newTreeCache(),
+		repo: d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
 		publisher: d.Publisher, notifier: d.Notifier, rt: d.Runtime, cfg: d.Config,
 	}
 }

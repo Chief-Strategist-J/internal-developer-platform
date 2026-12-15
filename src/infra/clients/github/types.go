@@ -33,6 +33,7 @@ type Config struct {
 	RetryMaxBackoff       time.Duration
 	MaxRetryAfter         time.Duration
 	CacheTTL              time.Duration
+	CacheMaxBytes         int64
 	LogDownload           LogDownloadConfig
 }
 
@@ -183,6 +184,18 @@ type RefResponse struct {
 	Object struct {
 		SHA string `json:"sha"`
 	} `json:"object"`
+}
+
+type TreeEntry struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
+}
+
+type TreeResponse struct {
+	SHA       string      `json:"sha"`
+	Tree      []TreeEntry `json:"tree"`
+	Truncated bool        `json:"truncated"`
 }
 
 type CreateRefRequest struct {
