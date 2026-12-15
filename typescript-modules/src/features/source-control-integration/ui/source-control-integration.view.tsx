@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Group, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Stack, Tabs, Text } from "@mantine/core";
 import { IconAlertTriangle, IconGitBranch, IconRefresh } from "@tabler/icons-react";
+import { AppButton } from "../../../shared/ui/action-button";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { SourceControlHttpAdapter } from "../adapter/source-control-integration.adapter";
 import {
@@ -160,7 +161,7 @@ export function SourceControlIntegrationViewComponent({
   const isKillSwitch = state.notice?.code === "SCI_KILL_SWITCH";
 
   return (
-    <Stack gap="md">
+    <Stack gap={16} w="100%">
       <ContextHeader
         connections={state.connections}
         repos={state.repos}
@@ -183,58 +184,59 @@ export function SourceControlIntegrationViewComponent({
 
       {state.notice && (
         <Alert
+          p={8}
           role={state.notice.ok ? "status" : "alert"}
           color={state.notice.ok ? "green" : isKillSwitch ? "orange" : "red"}
           withCloseButton
           icon={!state.notice.ok ? <IconAlertTriangle size={16} aria-hidden="true" /> : undefined}
           onClose={() => controller.clearNotice()}
         >
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Stack gap={2}>
-              <Text size="xs" fw={600}>{state.notice.text}</Text>
-              <Group gap="xs">
+          <Group justify="space-between" wrap="wrap" gap={8}>
+            <Stack gap={8}>
+              <Text size="sm" fw={600}>{state.notice.text}</Text>
+              <Group gap={8}>
                 {state.notice.code && <Badge size="xs" variant="outline">{state.notice.code}</Badge>}
-                {state.notice.traceId && <Text size="xs" c="dimmed">Trace: <Code>{state.notice.traceId}</Code></Text>}
+                {state.notice.traceId && <Text size="xs" c="dimmed">Trace: <Code className="tabular-nums">{state.notice.traceId}</Code></Text>}
                 {retryCountdown !== null && retryCountdown > 0 && (
-                  <Badge size="xs" color="orange" variant="light">Retry in {retryCountdown}s</Badge>
+                  <Badge size="xs" color="orange" variant="light" className="tabular-nums">Retry in {retryCountdown}s</Badge>
                 )}
               </Group>
             </Stack>
-            <Group gap="xs">
+            <Group gap={8}>
               {state.notice.status === 401 && (
-                <Button size="xs" variant="default" onClick={onSignIn}>Sign in again</Button>
+                <AppButton compact intent="secondary" onClick={onSignIn}>Sign in again</AppButton>
               )}
               {state.notice.reloadTarget === "connection" && conn && (
-                <Button
-                  size="xs"
-                  variant="default"
+                <AppButton
+                  compact
+                  intent="secondary"
                   leftSection={<IconRefresh size={12} aria-hidden="true" />}
                   onClick={() => void controller.reloadConnection(token, conn.publicId)}
                 >
                   Reload latest connection
-                </Button>
+                </AppButton>
               )}
               {state.notice.reloadTarget === "repository" && repo && (
-                <Button
-                  size="xs"
-                  variant="default"
+                <AppButton
+                  compact
+                  intent="secondary"
                   leftSection={<IconRefresh size={12} aria-hidden="true" />}
                   onClick={() => void controller.reloadRepository(token, repo.publicId)}
                 >
                   Reload latest repository
-                </Button>
+                </AppButton>
               )}
             </Group>
           </Group>
         </Alert>
       )}
 
-      <Tabs value={state.activeTab} onChange={(v) => v && controller.setTab(v as ScmTab)} keepMounted={false}>
+      <Tabs w="100%" value={state.activeTab} onChange={(v) => v && controller.setTab(v as ScmTab)} keepMounted={false}>
         <Tabs.List style={{ overflowX: "auto", flexWrap: "nowrap" }}>
-          <Tabs.Tab value="overview" rightSection={<Badge size="xs" variant="light" color="gray">{state.connections.length}</Badge>}>
+          <Tabs.Tab value="overview" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{state.connections.length}</Badge>}>
             Overview & Connections
           </Tabs.Tab>
-          <Tabs.Tab value="repositories" rightSection={<Badge size="xs" variant="light" color="gray">{state.repos.length}</Badge>}>
+          <Tabs.Tab value="repositories" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{state.repos.length}</Badge>}>
             Repositories & Branches
           </Tabs.Tab>
           <Tabs.Tab value="commits">Commits & Diff Inspector</Tabs.Tab>
@@ -243,14 +245,14 @@ export function SourceControlIntegrationViewComponent({
           <Tabs.Tab
             value="dlq"
             rightSection={
-              state.dlqItems.length > 0 ? <Badge size="xs" color="red" variant="filled">{state.dlqItems.length}</Badge> : undefined
+              state.dlqItems.length > 0 ? <Badge size="xs" color="red" variant="filled" className="tabular-nums">{state.dlqItems.length}</Badge> : undefined
             }
           >
             Webhooks & DLQ
           </Tabs.Tab>
         </Tabs.List>
 
-        <Tabs.Panel value="overview" pt="md">
+        <Tabs.Panel value="overview" pt={16}>
           <ConnectionsPanel
             providers={state.providers}
             secretPaths={state.secretPaths}
@@ -271,7 +273,7 @@ export function SourceControlIntegrationViewComponent({
           />
         </Tabs.Panel>
 
-        <Tabs.Panel value="repositories" pt="md">
+        <Tabs.Panel value="repositories" pt={16}>
           <RepositoriesPanel
             connections={state.connections}
             repos={state.repos}
@@ -318,9 +320,9 @@ export function SourceControlIntegrationViewComponent({
           />
         </Tabs.Panel>
 
-        <Tabs.Panel value="commits" pt="md">
+        <Tabs.Panel value="commits" pt={16}>
           {!repo ? (
-            <Alert variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
+            <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to inspect branches, commits, and diffs.
             </Alert>
           ) : (
@@ -355,9 +357,9 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="actions" pt="md">
+        <Tabs.Panel value="actions" pt={16}>
           {!repo ? (
-            <Alert variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
+            <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to explore GitHub Actions and CI bindings.
             </Alert>
           ) : (
@@ -403,9 +405,9 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="local" pt="md">
+        <Tabs.Panel value="local" pt={16}>
           {!repo ? (
-            <Alert variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
+            <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to run isolated local Git operations.
             </Alert>
           ) : (
@@ -435,7 +437,7 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="dlq" pt="md">
+        <Tabs.Panel value="dlq" pt={16}>
           <WebhookDlqPanel
             items={state.dlqItems}
             repos={state.repos}

@@ -73,7 +73,7 @@ export function KpiStrip({ kpi, activeTab, onNavigate }: KpiStripProps) {
   ];
 
   return (
-    <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="xs">
+    <SimpleGrid w="100%" cols={{ base: 2, sm: 3, lg: 6 }} spacing={8} verticalSpacing={8}>
       {cards.map((c) => {
         const Icon = c.Icon;
         const isActive = activeTab === c.tab;
@@ -83,8 +83,9 @@ export function KpiStrip({ kpi, activeTab, onNavigate }: KpiStripProps) {
             component="button"
             type="button"
             withBorder
+            w="100%"
             h="100%"
-            p="xs"
+            p={8}
             bg={isActive ? "var(--bg-surface-elevated)" : "var(--bg-surface)"}
             onClick={() => onNavigate(c.tab)}
             style={{
@@ -95,21 +96,21 @@ export function KpiStrip({ kpi, activeTab, onNavigate }: KpiStripProps) {
               justifyContent: "space-between",
               transition: "border-color 150ms ease, background-color 150ms ease",
               borderColor: isActive ? "var(--color-primary)" : undefined,
-              boxShadow: isActive ? "0 0 0 1px var(--color-primary)" : undefined
+              outline: isActive ? "1px solid var(--color-primary)" : undefined
             }}
           >
-            <Group justify="space-between" wrap="nowrap" gap="xs">
-              <Text size="xs" c="dimmed" fw={500} truncate>
+            <Group justify="space-between" wrap="nowrap" gap={8}>
+              <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }} truncate>
                 {c.label}
               </Text>
               <ThemeIcon size="xs" variant="light" color={c.color}>
                 <Icon size={12} aria-hidden="true" />
               </ThemeIcon>
             </Group>
-            <Text size="sm" fw={700} mt={4} className="tabular-nums" truncate>
+            <Text size="md" fw={600} mt={8} className="tabular-nums" truncate>
               {c.value}
             </Text>
-            <Text size="xs" c={c.tab === "dlq" && kpi.dlqCount > 0 ? "red" : "dimmed"} truncate>
+            <Text size="sm" c={c.tab === "dlq" && kpi.dlqCount > 0 ? "red" : "dimmed"} truncate>
               {c.hint}
             </Text>
           </Paper>

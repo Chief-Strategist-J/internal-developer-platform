@@ -31,6 +31,7 @@ export interface RolloutPlanModel {
   steps: readonly CanaryStep[];
   failureThreshold: number;
   minSamples?: number;
+  replicas?: number;
   correlationId: string;
   version: number;
   createdAt: string;
@@ -44,6 +45,7 @@ export interface CreateRolloutPlanInput {
   steps: readonly CanaryStep[];
   failureThreshold: number;
   minSamples?: number;
+  replicas?: number;
 }
 
 export interface RolloutExecutionModel {
@@ -66,8 +68,9 @@ export interface RolloutExecutionModel {
 export interface StartRolloutInput {
   tenantId?: string;
   planId: string;
-  workloadId: string;
-  targetImage: string;
+  deployRunId?: string;
+  workloadId?: string;
+  targetImage?: string;
   migrationMetadata?: string;
 }
 

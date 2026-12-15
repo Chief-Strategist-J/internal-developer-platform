@@ -3,13 +3,9 @@
 import { useLocalStorage } from "@mantine/hooks";
 
 export const MASTER_CATEGORIES = [
-  { key: "services", label: "Services", help: "Services you can pick when rolling back.", defaults: ["payments-api", "checkout-web", "search-svc"] },
-  { key: "reasons", label: "Rollback reasons", help: "Why a release was rolled back.", defaults: ["Error rate too high", "Latency too high", "Pods crashing", "Wrong behaviour", "Security issue"] },
-  { key: "approverRoles", label: "Approver roles", help: "Roles that can approve risky actions.", defaults: ["platform-oncall", "TenantOwner", "BudgetApprover", "DataOwner", "SecurityApprover"] },
-  { key: "segments", label: "SLO segments", help: "Ways to split an error budget.", defaults: ["region", "tenant_class"] },
-  { key: "environments", label: "Environments", help: "Where things run.", defaults: ["dev", "preview", "staging", "prod"] },
-  { key: "regions", label: "Regions", help: "Allowed cloud regions.", defaults: ["us-central1"] },
-  { key: "strategies", label: "Rollout strategies", help: "How a release goes out.", defaults: ["canary", "blue-green", "rolling"] },
+  { key: "approverRoles", label: "Approver roles", help: "Roles that can approve risky actions.", defaults: [] },
+  { key: "segments", label: "SLO segments", help: "Ways to split an error budget.", defaults: [] },
+  { key: "regions", label: "Regions", help: "Allowed cloud regions.", defaults: [] },
   { key: "severities", label: "Severities", help: "Vulnerability levels.", defaults: ["critical", "high", "medium", "low"] },
   { key: "signals", label: "Scaling signals", help: "What triggers autoscaling.", defaults: ["cpu", "requests per second", "queue depth"] },
   { key: "enforcementModes", label: "Policy modes", help: "What a broken policy does.", defaults: ["warn", "block"] },

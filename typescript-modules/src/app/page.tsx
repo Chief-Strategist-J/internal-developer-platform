@@ -1,40 +1,45 @@
 "use client";
 
-import React, { useEffect, useCallback, useMemo, useState } from "react";
-import { ActionIcon, Anchor, AppShell, Badge, Box, Burger, Button, Flex, Group, NavLink, ScrollArea, Text, TextInput, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Anchor, AppShell, Badge, Box, Burger, Flex, Group, Kbd, NavLink, ScrollArea, Text, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
-import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
-import { ServiceCatalogState, ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogViewComponent } from "../features/service-catalog/index";
-import { RoleBasedAccessControlState, RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
-import { DeploymentOrchestratorState, DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
-import { AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
-import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
-import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
-import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
-import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
-import { ConnectGitHub } from "./connect-github";
-import { SourcePicker } from "./source-picker";
-import { FeaturePage } from "../shared/ui/feature-page";
-import { SettingsPanel } from "../shared/ui/settings-panel";
-import { LiveData } from "../shared/ui/live-data";
-import { DevTools } from "../shared/ui/dev-tools";
-import { RefDataProvider } from "../shared/ui/ref-input";
+import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
+import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
+import { authHeaders } from "../shared/utils.live";
+import { readyRunOptions } from "./run-options";
 import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
-import { settingSpecs, FeatureDef, FEATURES } from "./flows";
-import { FEATURE_SOURCES } from "./sources";
-import { MasterDataPage } from "./master-data";
-import { FeatureStatus } from "./feature-status";
+import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
+import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
+import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
+import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlState, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
+import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
+import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
+import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
+import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
+import { AppActionIcon, AppButton } from "../shared/ui/action-button";
+import { DevTools } from "../shared/ui/dev-tools";
+import { FeaturePage } from "../shared/ui/feature-page";
+import { AppTextInput } from "../shared/ui/inputs";
+import { LiveData } from "../shared/ui/live-data";
 import type { DataSource } from "../shared/ui/live-data";
+import { RefDataProvider } from "../shared/ui/ref-input";
+import { SettingsPanel } from "../shared/ui/settings-panel";
+import { ConnectGitHub } from "./connect-github";
+import { FeatureStatus } from "./feature-status";
+import { FeatureDef, FEATURES, settingSpecs } from "./flows";
+import { MasterDataPage } from "./master-data";
+import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
+import { SourcePicker } from "./source-picker";
+import { StrategyPicker } from "./strategy-picker";
+import { FEATURE_SOURCES } from "./sources";
 
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
 const CLUSTER = "cluster-overview";
 const NO_SOURCES: readonly DataSource[] = [];
-// shortcut: the sign-in is kept in localStorage; move it to an HttpOnly cookie when real company login replaces dev-login.
 const SESSION = "idp-session";
 const RENEW_EARLY_MS = 60_000;
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
-// Release order: deploy, choose how to release, keep it in sync, and roll back if it goes wrong.
 const NAV = [
   { id: CLUSTER, name: "Cluster overview", category: "Delivery", planned: false },
   ...LISTED.filter((f) => f.category === "Delivery"),
@@ -47,15 +52,14 @@ const LINKS: ReadonlyArray<[string, string]> = [["API health", "/healthz"]];
 
 const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Delivery": IconRocket, "Environments": IconStack2, "Infrastructure": IconCloud, "Compute & Scaling": IconCpu, "Resilience": IconServer,
-  "Security": IconShieldLock, "Developer Experience": IconUsers, "FinOps": IconCoin, "Governance": IconGavel, "Observability": IconActivity, "SRE": IconUrgent, "Administration": IconDatabase
+  "Security": IconShieldLock, "Developer Experience": IconUsers, "Financial Operations": IconCoin, "Governance": IconGavel, "Observability": IconActivity, "Site Reliability Engineering": IconUrgent, "Administration": IconDatabase
 };
 
 function CategoryIcon({ category }: { category: string }) {
   const Icon = CATEGORY_ICONS[category] ?? IconRocket;
-  return <Icon size={13} />;
+  return <Icon size={16} />;
 }
 
-// Re-render after a controller call, since the existing state objects are plain classes.
 function observe<T extends object>(controller: T, methods: Array<keyof T>, done: () => void): T {
   for (const name of methods) {
     const original = (controller[name] as (...a: unknown[]) => Promise<unknown>).bind(controller);
@@ -67,17 +71,17 @@ function observe<T extends object>(controller: T, methods: Array<keyof T>, done:
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
   const hasScmParams = typeof window !== "undefined" && /(?:^|[?&])scm(Tab|Conn|Repo|Branch|Sha|Run|Job)=/.test(window.location.search);
   const [tab, setTab] = useState(
-    consoleView && (def.id === "source-control-integration" || hasScmParams) ? "console" : "flow"
+    consoleView ? "console" : (hasScmParams ? "console" : "flow")
   );
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const specs = useMemo(() => settingSpecs(def), [def]);
-  // shortcut: kept in this browser only, switch to the feature's settings API once it has one.
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
   const stored = { version: 0, settings: Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, { value, source: "tenant" as const }])) };
   return (
     <FeaturePage
       featureId={def.id}
       token={token}
+      console={consoleView}
       history={<LiveData sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} onSignIn={onSignIn} />}
       status={<FeatureStatus name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={Boolean(consoleView)} goTo={setTab} onSignIn={onSignIn} />}
       crumb={`${def.category} / ${def.name}`}
@@ -87,7 +91,6 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
       specs={specs}
       settings={<SettingsPanel specs={specs} live={stored} note="Saved in this browser only: this feature has no settings API yet, so the platform does not use these values." onSave={async (changes) => { setSaved({ ...saved, ...(changes as typeof saved) }); setNotice({ ok: true, text: "Saved in this browser." }); return true; }} />}
       notice={notice}
-      {...(consoleView ? { extraTabs: [{ id: "console", label: "Console", content: consoleView }] } : {})}
       tab={tab}
       onTab={setTab}
     />
@@ -97,12 +100,13 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
 export default function DeveloperPortalPage() {
   const [, setTick] = useState(0);
   const [selected, setSelected] = useState(NAV[0]!.id);
+  const [k8sFocus, setK8sFocus] = useState<ClusterFocus | null>(null);
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
   const [expires, setExpires] = useState(0);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
-  // Always the portal's own origin (next.config proxies to BACKEND_URL), so no browser call can hit CORS.
   const backendUrl = "";
 
   useEffect(() => {
@@ -110,6 +114,18 @@ export default function DeveloperPortalPage() {
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      e.preventDefault();
+      searchBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const apps = useMemo(() => {
@@ -131,7 +147,16 @@ export default function DeveloperPortalPage() {
     return res.success ? Object.fromEntries(res.data.map((r) => [r.publicId, `${r.owner}/${r.name}`])) : {};
   }, [backendUrl]);
   const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
-  // One click in local development; without the dev secret, fall back to the Access page form.
+  const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
+  const runOptions = readyRunOptions(apps.deployState.runs);
+  const needsRuns = selected === "deployment-strategies" || selected === "automated-rollback";
+  useEffect(() => {
+    if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
+  }, [apps, token, needsRuns]);
+  const loadRollbackTarget = useCallback(async (runId: string) => {
+    const res = await new AutomatedRollbackHttpAdapter(backendUrl).getTarget(token, runId);
+    return res.success ? res.data : null;
+  }, [backendUrl, token]);
   const signIn = async () => {
     const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
     const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
@@ -152,7 +177,6 @@ export default function DeveloperPortalPage() {
     setExpires(0);
     setTick((t) => t + 1);
   };
-  // Stay signed in across reloads, and renew shortly before the sign-in runs out.
   useEffect(() => {
     const saved = window.localStorage.getItem(SESSION);
     if (!saved) return;
@@ -191,61 +215,78 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} />,
+    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
-    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} />,
-    ...buildDeliveryInfraConsoles(consoleProps),
+    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} />,
+    ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)
   };
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <AppShell header={{ height: 52 }} navbar={{ width: 248, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding="md">
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group gap="xs" wrap="nowrap">
+    <AppShell header={{ height: 56 }} navbar={{ width: 264, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding={16}>
+      <AppShell.Header bg="var(--bg-surface)" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+        <Group h="100%" px={16} justify="space-between" wrap="nowrap" gap={8}>
+          <Group gap={8} wrap="nowrap">
             <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
-            <ThemeIcon size={28} radius="md" variant="light" color="olive">
-              <IconSitemap size={16} />
+            <ThemeIcon size={32} radius="md" variant="light" color="olive">
+              <IconSitemap size={18} />
             </ThemeIcon>
-            <Text fw={700} size="sm">Platform Portal</Text>
+            <Text size="lg" fw={500} style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
+            <Badge size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums">Version 1</Badge>
           </Group>
-          <Group gap="xs" wrap="nowrap">
-            <Group gap="xs" visibleFrom="md"><ConnectGitHub token={token} baseUrl={backendUrl} /><DevTools />{LINKS.map(([name, href]) => <Anchor key={name} size="xs" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}</Group>
+          <Group gap={8} wrap="nowrap">
+            <Group gap={8} visibleFrom="md">
+              <ConnectGitHub token={token} baseUrl={backendUrl} />
+              <DevTools />
+              {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
+            </Group>
             {token
-              ? <Button size="xs" variant="default" onClick={signOut}>Sign out</Button>
-              : <Button size="xs" onClick={() => void signIn()}>Sign in</Button>}
-            <ActionIcon variant="default" size="input-xs" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
+              ? <AppButton compact intent="secondary" onClick={signOut}>Sign out</AppButton>
+              : <AppButton compact onClick={() => void signIn()}>Sign in</AppButton>}
+            <AppActionIcon compact variant="default" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
               {scheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
-            </ActionIcon>
+            </AppActionIcon>
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar p="xs">
-        <Flex direction="column" h="100%">
-          <TextInput size="xs" mb="xs" aria-label="Search features" placeholder={`Search ${NAV.length} features…`} leftSection={<IconSearch size={14} />} value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+      <AppShell.Navbar p={16} bg="var(--bg-surface)">
+        <Flex direction="column" h="100%" gap={8}>
+          <Box ref={searchBoxRef}>
+            <AppTextInput
+              isSearch
+              clearable
+              compact
+              aria-label="Search features"
+              placeholder={`Search ${NAV.length} features…`}
+              value={query}
+              onChange={(e) => setQuery(e.currentTarget.value)}
+              rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}
+            />
+          </Box>
           <ScrollArea flex={1} type="hover" scrollbarSize={6}>
             {CATEGORIES.map((category) => {
               const items = matches.filter((f) => f.category === category);
               if (!items.length) return null;
               return (
                 <React.Fragment key={category}>
-                  <Text fz={10} fw={700} tt="uppercase" lts="0.06em" c="dimmed" mt="sm" mb={4} px="xs">{category}</Text>
+                  <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed" mt={16} mb={8} px={8}>{category}</Text>
                   {items.map((f) => (
                     <NavLink
                       key={f.id}
                       component="button"
-                      label={<Text size="xs" fw={f.id === selected ? 600 : 400} truncate>{f.name}</Text>}
+                      label={<Text size="sm" fw={f.id === selected ? 600 : 500} truncate>{f.name}</Text>}
                       active={f.id === selected}
+                      color={f.id === selected ? "olive" : undefined}
                       variant="light"
-                      py={5}
-                      px="xs"
-                      leftSection={<ThemeIcon size={20} variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
-                      style={{ borderRadius: "var(--mantine-radius-sm)" }}
+                      py={8}
+                      px={16}
+                      leftSection={<ThemeIcon size={28} radius="xl" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
+                      style={{ borderRadius: 16 }}
                       onClick={() => go(f.id)}
-                      rightSection={f.planned ? <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
+                      rightSection={f.planned ? <Badge size="sm" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
                     />
                   ))}
                 </React.Fragment>
@@ -256,10 +297,10 @@ export default function DeveloperPortalPage() {
       </AppShell.Navbar>
       <AppShell.Main>
         <RefDataProvider token={token} baseUrl={backendUrl}>
-          <Box maw={1440} mx="auto">
+          <Box w="100%">
             {selected === MASTER ? <MasterDataPage /> : def
               ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={() => void signIn()} />
-              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} />}
+              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={() => void signIn()} deployRuns={runOptions} />}
           </Box>
         </RefDataProvider>
       </AppShell.Main>

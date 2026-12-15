@@ -14,9 +14,11 @@ export function buildDeliveryInfraConsoles(props: {
   token: string;
   baseUrl: string;
   onSignIn: () => void;
+  deployRuns?: React.ComponentProps<typeof DeploymentStrategiesViewComponent>["deployRuns"];
 }): Record<string, React.ReactNode> {
+  const { deployRuns, ...common } = props;
   return {
-    "deployment-strategies": <DeploymentStrategiesViewComponent {...props} />,
+    "deployment-strategies": <DeploymentStrategiesViewComponent {...common} deployRuns={deployRuns} />,
     "gitops-reconciliation": <GitOpsReconciliationViewComponent {...props} />,
     "environment-management": <EnvironmentManagementViewComponent {...props} />,
     "infrastructure-as-code": <InfrastructureAsCodeViewComponent {...props} />,

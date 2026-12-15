@@ -1,9 +1,12 @@
 "use client";
 
-import { RefInput } from "../../../shared/ui/ref-input";
-import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Code, Fieldset, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   ClusterPostureReportModel,
   ClusterStatus,
@@ -32,20 +35,20 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   const [busy, setBusy] = useState(false);
 
   const [clusterId, setClusterId] = useState("");
-  const [projectId, setProjectId] = useState("idp-platform-dev");
+  const [projectId, setProjectId] = useState("");
   const [location, setLocation] = useState("us-central1");
   const [releaseChannel, setReleaseChannel] = useState<ReleaseChannel>("REGULAR");
-  const [kmsKeyName, setKmsKeyName] = useState("projects/idp/locations/us-central1/keyRings/gke/cryptoKeys/etcd");
+  const [kmsKeyName, setKmsKeyName] = useState("");
   const [privateCluster, setPrivateCluster] = useState(true);
   const [backupAgentEnabled, setBackupAgentEnabled] = useState(true);
 
-  const [gsaEmail, setGsaEmail] = useState("app-worker@idp-platform-dev.iam.gserviceaccount.com");
-  const [ksaName, setKsaName] = useState("app-worker");
-  const [namespace, setNamespace] = useState("payments");
-  const [owner, setOwner] = useState("platform-team");
-  const [costCenter, setCostCenter] = useState("cc-engineering");
-  const [workloadId, setWorkloadId] = useState("payments-worker");
-  const [activeIds, setActiveIds] = useState("payments-worker");
+  const [gsaEmail, setGsaEmail] = useState("");
+  const [ksaName, setKsaName] = useState("");
+  const [namespace, setNamespace] = useState("");
+  const [owner, setOwner] = useState("");
+  const [costCenter, setCostCenter] = useState("");
+  const [workloadId, setWorkloadId] = useState("");
+  const [activeIds, setActiveIds] = useState("");
 
   const load = useCallback(async () => {
     if (!token) {
@@ -151,61 +154,77 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   }
 
   return (
-    <Stack>
+    <Stack gap={16} w="100%">
       {notice && (
-        <Alert color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
           {notice.text}
         </Alert>
       )}
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Fieldset legend="Provision hardened GKE cluster">
-          <form onSubmit={(e) => void handleProvisionCluster(e)}>
-            <Stack gap="xs">
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <RefInput label="Cluster ID" placeholder="gke-prod-us-c1" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
-                <TextInput label="Project ID" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <TextInput label="Location" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
-                <Select label="Release channel" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
-              </SimpleGrid>
-              <TextInput label="Etcd KMS key" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
-              <Group wrap="wrap" gap="md">
-                <Switch label="Private nodes & endpoint" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
-                <Switch label="Backup for GKE" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
-              </Group>
-              <Button type="submit" loading={busy} w="fit-content">Provision cluster</Button>
-            </Stack>
-          </form>
-        </Fieldset>
-        <Fieldset legend="Provision Workload Identity binding">
-          <form onSubmit={(e) => void handleProvisionResource(e)}>
-            <Stack gap="xs">
-              <TextInput label="GSA email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <TextInput label="KSA name" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
-                <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                <TextInput label="Workload ID" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
-                <TextInput label="Owner" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
-                <TextInput label="Cost center" required value={costCenter} onChange={(e) => setCostCenter(e.currentTarget.value)} />
-              </SimpleGrid>
-              <Button type="submit" variant="default" loading={busy} w="fit-content">Provision cloud resource</Button>
-            </Stack>
-          </form>
-        </Fieldset>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Provision hardened Google Kubernetes Engine cluster" />
+            <form onSubmit={(e) => void handleProvisionCluster(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <RefInput label="Cluster ID" description="Unique identifier for the Kubernetes cluster" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Project ID" description="Google Cloud project hosting the cluster" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Location" description="Cloud region or zone for cluster control plane and nodes" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
+                  <AppSelect searchable label="Release channel" description="Managed Kubernetes upgrade cadence" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
+                </SimpleGrid>
+                <AppTextInput clearable label="Etcd Key Management Service key" description="Customer-managed encryption key protecting cluster etcd secrets" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
+                <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+                  <Group wrap="wrap" gap={16}>
+                    <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
+                    <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
+                  </Group>
+                  <AppButton type="submit" loading={busy}>Provision cluster</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Provision Workload Identity binding" />
+            <form onSubmit={(e) => void handleProvisionResource(e)}>
+              <Stack gap={8}>
+                <AppTextInput clearable label="Google Service Account email" description="Cloud Identity and Access Management service account email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Kubernetes Service Account name" description="In-cluster service account impersonating the cloud account" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
+                  <RefInput label="Namespace" description="Namespace owning the Kubernetes Service Account" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                </SimpleGrid>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Workload ID" description="Workload linked to this identity binding" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Owner" description="Team or engineer responsible for this cloud resource" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Cost center" description="Billing cost center attributed to this resource" required value={costCenter} onChange={(e) => setCostCenter(e.currentTarget.value)} />
+                </SimpleGrid>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy}>Provision cloud resource</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
       </SimpleGrid>
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Group justify="space-between" wrap="wrap" gap="sm">
-            <Title order={4}>Clusters ({clusters.length})</Title>
-            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-          </Group>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Clusters"
+            count={clusters.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
           <Table.ScrollContainer minWidth={700}>
-            <Table striped highlightOnHover>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
               <Table.Thead>
-                <Table.Tr><Table.Th>Cluster</Table.Th><Table.Th>Project</Table.Th><Table.Th>Location</Table.Th><Table.Th>Status</Table.Th><Table.Th>Posture</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+                <Table.Tr>
+                  <Table.Th>Cluster</Table.Th>
+                  <Table.Th>Project</Table.Th>
+                  <Table.Th>Location</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Posture</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
+                </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {clusters.map((c) => (
@@ -214,44 +233,48 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
                     <Table.Td>{c.spec.projectId}</Table.Td>
                     <Table.Td>{c.spec.location}</Table.Td>
                     <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
-                    <Table.Td><Badge size="xs" variant="light" color={c.posture.compliant ? "green" : "red"} style={{ fontVariantNumeric: "tabular-nums" }}>{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={c.posture.compliant ? "green" : "red"} className="tabular-nums">{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
                     <Table.Td ta="right">
-                      <Button size="compact-xs" variant="default" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</Button>
+                      <AppButton compact intent="secondary" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</AppButton>
                     </Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!clusters.length && <Alert variant="light" color="gray">No clusters provisioned yet.</Alert>}
+          {!clusters.length && <Alert p={8} variant="light" color="gray">No clusters provisioned yet.</Alert>}
         </Stack>
       </Paper>
       {posture && (
-        <Alert color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
-          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
+        <Alert p={8} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
+          <Text size="sm" className="tabular-nums">Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
         </Alert>
       )}
       {manifest && (
-        <Paper withBorder p="md">
-          <Stack gap="xs">
-            <Title order={5}>Generated KCC manifest (<Code>{manifest.resource_id}</Code>)</Title>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Generated Kubernetes Config Connector manifest" badge={<Code className="tabular-nums">{manifest.resource_id}</Code>} />
             <ScrollArea.Autosize mah={320}>
               <Code block>{manifest.manifest_yaml}</Code>
             </ScrollArea.Autosize>
           </Stack>
         </Paper>
       )}
-      <Paper withBorder p="md">
-        <Stack gap="sm">
-          <Title order={4}>Reconcile cloud resource ledger</Title>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Reconcile cloud resource ledger" />
           <form onSubmit={(e) => void handleReconcile(e)}>
-            <Group align="flex-end" wrap="wrap" gap="sm">
-              <TextInput label="Active workload IDs (comma-separated)" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} style={{ flex: "1 1 260px" }} />
-              <Button type="submit" variant="default" loading={busy}>Reconcile ledger</Button>
-            </Group>
+            <Grid align="flex-end" gutter={8}>
+              <Grid.Col span={{ base: 12, sm: 9 }}>
+                <AppTextInput clearable label="Active workload IDs (comma-separated)" description="Identifiers of currently active workloads used to detect orphaned cloud resources" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 3 }}>
+                <AppButton type="submit" intent="secondary" fullWidth loading={busy}>Reconcile ledger</AppButton>
+              </Grid.Col>
+            </Grid>
           </form>
           {ledgerReport && (
-            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
+            <Text size="sm" className="tabular-nums">Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
           )}
         </Stack>
       </Paper>
