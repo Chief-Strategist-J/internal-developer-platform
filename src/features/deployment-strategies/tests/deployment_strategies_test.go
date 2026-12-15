@@ -450,3 +450,18 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 		t.Fatalf("expected status ABORTING while canary RPS > 0 past abortMax, got %s", updated.Status)
 	}
 }
+
+func TestListPlans_ReturnsOnlyTheCallersPlans(t *testing.T) {
+	ctx := context.Background()
+	repo := adapters.NewMemoryRepositoryAdapter()
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		if err := repo.CreatePlan(ctx, contracts.RolloutPlan{ID: "plan-" + tenant, TenantID: tenant, Name: tenant}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := service.NewDeploymentStrategiesService(repo, adapters.NewFakeTrafficAdapter(), adapters.NewFakeOrchestratorAdapter(), adapters.NewFakeAnalysisAdapter(), adapters.NewFakeDRGuardAdapter())
+	plans, err := svc.ListPlans(ctx, "tenant-a")
+	if err != nil || len(plans) != 1 || plans[0].ID != "plan-tenant-a" {
+		t.Fatalf("want only tenant-a plan, got %+v err %v", plans, err)
+	}
+}

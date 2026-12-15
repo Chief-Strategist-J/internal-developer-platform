@@ -680,8 +680,8 @@ func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Co
 
 func (s *WorkloadProvisioningService) ListIncidentTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
 	return observability.RunTraced(ctx, "workload.service.list_timeline", func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
-		if tenantID == "" || workloadID == "" {
-			return nil, errors.NewValidationError("tenantId and workloadId are required")
+		if tenantID == "" {
+			return nil, errors.NewValidationError("tenantId is required")
 		}
 		return s.store.ListTimelineEvents(ctx, tenantID, workloadID, limit, offset)
 	}, attribute.String("tenant.id", tenantID), attribute.String("workload.id", workloadID))

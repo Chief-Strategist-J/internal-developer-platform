@@ -180,6 +180,12 @@ export function extractTenantFromToken(token: string): string {
   }
 }
 
+export interface PreviewEdgeSettings {
+  dnsProjectId: string;
+  dnsZone: string;
+  iapBackendService: string;
+}
+
 export class EnvironmentManagementHttpAdapter {
   constructor(private readonly baseUrl: string) {}
 
@@ -249,6 +255,14 @@ export class EnvironmentManagementHttpAdapter {
 
   public initializeProject(token: string, input: InitializeProjectInput): Promise<Result<TenantProjectModel, Error>> {
     return this.call<TenantProjectModel>(token, "POST", PROJECTS_INIT_PATH, input);
+  }
+
+  public getPreviewEdgeSettings(token: string): Promise<Result<PreviewEdgeSettings, Error>> {
+    return this.call<PreviewEdgeSettings>(token, "GET", "/v1/preview-edge-settings");
+  }
+
+  public savePreviewEdgeSettings(token: string, settings: PreviewEdgeSettings): Promise<Result<PreviewEdgeSettings, Error>> {
+    return this.call<PreviewEdgeSettings>(token, "PUT", "/v1/preview-edge-settings", settings);
   }
 
   private async call<T>(token: string, method: string, path: string, body?: unknown): Promise<Result<T, Error>> {

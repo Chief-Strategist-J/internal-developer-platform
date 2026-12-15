@@ -11,6 +11,7 @@ package sourcecontrolintegration
 
 import (
 	"database/sql"
+	"internal-developer-platform/src/shared/snapshot"
 	"net/http"
 	"time"
 
@@ -33,6 +34,7 @@ type ModuleDeps struct {
 	Notifier              ChangeNotifier
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	SnapshotMaxAge        time.Duration
 }
 
 type SourceControlModule struct {
@@ -57,6 +59,8 @@ func BuildModule(deps ModuleDeps) (*SourceControlModule, error) {
 		Notifier:  deps.Notifier,
 		Runtime:   contracts.DefaultRuntime(),
 		Config:    deps.Config,
+
+		Snapshots: snapshot.Policy{Store: db.NewSnapshotStore(deps.DB), MaxAge: deps.SnapshotMaxAge},
 	})
 	router := restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, deps.Config), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &SourceControlModule{

@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY PORTS (V.3 role 10)
 
  1. Role:
     - Defines outbound repository, control-plane, clock, and ID generator ports for
-      EnvironmentClass, EnvironmentType, Environment, EphemeralPreview, CrossEnvFlow,
-      Promotion, AccessRequest, OperationLedger, Outbox, Terraform PR/CI, and GCP posture.
+    EnvironmentClass, EnvironmentType, Environment, EphemeralPreview, CrossEnvFlow,
+    Promotion, AccessRequest, OperationLedger, Outbox, Terraform PR/CI, and GCP posture.
  2. Invariants:
     - Zero concrete adapter imports; zero inline comments below this header.
 */
@@ -105,4 +105,9 @@ type ArtifactAttestationPort interface {
 
 type GitHostPort interface {
 	CommitAndOpenPR(ctx context.Context, stackName, branchName, renderedJSON string) (string, error)
+}
+
+type EdgeSettingsStore interface {
+	LoadEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error)
+	SaveEdgeSettings(ctx context.Context, tenantRef, actor string, settings contracts.EdgeSettings) error
 }

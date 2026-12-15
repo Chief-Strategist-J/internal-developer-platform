@@ -1,4 +1,37 @@
+/*
+ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION MODELS (v3.0 strict contracts)
+
+1. Role:
+   - Defines all strict TypeScript models, OpenAPI v1 DTOs, port interfaces, error classes, and domain constants.
+2. Invariants:
+   - Zero `any`, zero raw credential/token fields, 64-bit upstream identifiers typed as strings, zero SAS URLs.
+   - SecretRefsPort decouples secrets-management so this feature contains zero cross-feature imports.
+   - Zero inline comments below this header.
+*/
 export const API_BASE = "/api/v1/source-control";
+
+export const SCM_TABS = ["overview", "repositories", "commits", "actions", "local", "dlq"] as const;
+export type ScmTab = (typeof SCM_TABS)[number];
+
+export interface ScmUrlParams {
+  tab: ScmTab;
+  conn: string;
+  repo: string;
+  branch: string;
+  sha: string;
+  run: string;
+  job: string;
+}
+
+export interface SecretRefsPort {
+  listActiveSecretPaths(token: string): Promise<readonly string[]>;
+}
+
+export interface CursorPage<T> {
+  items: readonly T[];
+  nextCursor: string;
+  hasMore: boolean;
+}
 
 export const CONNECTION_STATES = ["ACTIVE", "DEGRADED", "SUSPENDED", "REVOKED"] as const;
 export type ConnectionState = (typeof CONNECTION_STATES)[number];
@@ -13,6 +46,9 @@ export type LocalGitOp = (typeof LOCAL_GIT_OPS)[number];
 export const LOCAL_JOB_STATES = ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"] as const;
 export type LocalJobState = (typeof LOCAL_JOB_STATES)[number];
 
+export const BRANCH_POLICIES = ["pr-only", "direct-allowed"] as const;
+export type BranchPolicy = (typeof BRANCH_POLICIES)[number];
+
 export type ConnectionAction = "verify" | "suspend" | "resume" | "revoke";
 
 export const ACTIONS_BY_STATE: Readonly<Record<ConnectionState, readonly ConnectionAction[]>> = {
@@ -23,26 +59,53 @@ export const ACTIONS_BY_STATE: Readonly<Record<ConnectionState, readonly Connect
 };
 
 export const STATE_LABEL: Readonly<Record<ConnectionState | RunState, string>> = {
-  ACTIVE: "Active", DEGRADED: "Degraded", SUSPENDED: "Suspended", REVOKED: "Revoked",
-  QUEUED: "Queued", RUNNING: "Running", SUCCEEDED: "Succeeded", FAILED: "Failed", CANCELLED: "Cancelled"
+  ACTIVE: "Active",
+  DEGRADED: "Degraded",
+  SUSPENDED: "Suspended",
+  REVOKED: "Revoked",
+  QUEUED: "Queued",
+  RUNNING: "Running",
+  SUCCEEDED: "Succeeded",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled"
 };
+
 export const STATE_GLYPH: Readonly<Record<ConnectionState | RunState, string>> = {
-  ACTIVE: "✓", DEGRADED: "!", SUSPENDED: "‖", REVOKED: "✕",
-  QUEUED: "…", RUNNING: "▶", SUCCEEDED: "✓", FAILED: "✕", CANCELLED: "⊘"
+  ACTIVE: "✓",
+  DEGRADED: "!",
+  SUSPENDED: "‖",
+  REVOKED: "✕",
+  QUEUED: "…",
+  RUNNING: "▶",
+  SUCCEEDED: "✓",
+  FAILED: "✕",
+  CANCELLED: "⊘"
 };
+
 export const STATE_COLOR: Readonly<Record<ConnectionState | RunState, string>> = {
-  ACTIVE: "green", DEGRADED: "yellow", SUSPENDED: "gray", REVOKED: "red",
-  QUEUED: "gray", RUNNING: "olive", SUCCEEDED: "green", FAILED: "red", CANCELLED: "gray"
+  ACTIVE: "green",
+  DEGRADED: "yellow",
+  SUSPENDED: "gray",
+  REVOKED: "red",
+  QUEUED: "gray",
+  RUNNING: "olive",
+  SUCCEEDED: "green",
+  FAILED: "red",
+  CANCELLED: "gray"
 };
 
 export const ACTION_LABEL: Readonly<Record<ConnectionAction, string>> = {
-  verify: "Verify", suspend: "Suspend", resume: "Resume", revoke: "Revoke"
+  verify: "Verify",
+  suspend: "Suspend",
+  resume: "Resume",
+  revoke: "Revoke"
 };
+
 export const ACTION_WARNING: Readonly<Record<ConnectionAction, string>> = {
   verify: "Checks the stored credential against the provider now.",
   suspend: "Blocks every call to this provider until you resume it. Stored records stay readable.",
   resume: "Allows calls to this provider again after a fresh verification.",
-  revoke: "Permanently disconnects this host. This cannot be undone."
+  revoke: "Permanently disconnects this host and cancels open CI runs. This cannot be undone."
 };
 
 export const BASE_URL_SCHEME = "https:";
@@ -64,9 +127,47 @@ export interface Connection {
   baseUrl: string;
   authScheme: string;
   state: ConnectionState;
+  stateReason?: string;
   scopes: readonly string[];
   lastVerifiedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
   version: string;
+}
+
+export interface Organization {
+  login: string;
+  id: string;
+  description?: string;
+  avatarUrl?: string;
+}
+
+export interface RemoteRepository {
+  owner: string;
+  name: string;
+  fullName?: string;
+  defaultBranch?: string;
+  private?: boolean;
+  htmlUrl?: string;
+}
+
+export interface SyncRepositoriesDraft {
+  org: string;
+  branchPolicy: string;
+  purposes: readonly string[];
+}
+
+export interface GitHubOAuthExchangeDraft {
+  code: string;
+  redirectUri: string;
+  baseUrl: string;
+  secretName: string;
+}
+
+export interface GitHubOAuthExchangeResult {
+  provider: string;
+  login: string;
+  credentialRef: string;
 }
 
 export interface Repository {
@@ -74,11 +175,17 @@ export interface Repository {
   connectionId: string;
   owner: string;
   name: string;
+  defaultBranch?: string;
+  serviceRef?: string;
   purposes: readonly string[];
   capabilities: readonly string[];
+  branchPolicy?: string;
+  protectedBranches?: readonly string[];
   webhookStatus: string;
   state: string;
   version: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CiBinding {
@@ -86,10 +193,19 @@ export interface CiBinding {
   repositoryId: string;
   ciSystem: string;
   pipelineRef: string;
+  endpoint?: string;
+  defaultRef?: string;
   version: string;
+  createdAt?: string;
 }
 
-export interface Branch { name: string; commitSha?: string; headSha?: string; protected: boolean; isDefault?: boolean }
+export interface Branch {
+  name: string;
+  commitSha?: string;
+  headSha?: string;
+  protected: boolean;
+  isDefault?: boolean;
+}
 
 export interface BranchProtection {
   branch: string;
@@ -112,9 +228,23 @@ export interface Commit {
   deployedTo?: readonly string[];
 }
 
-export interface CommitPage { items: readonly Commit[]; nextCursor: string }
+export interface CommitFilters {
+  author: string;
+  path: string;
+  since: string;
+  until: string;
+}
 
-export interface CommitStats { additions: number; deletions: number; total: number }
+export interface CommitPage {
+  items: readonly Commit[];
+  nextCursor: string;
+}
+
+export interface CommitStats {
+  additions: number;
+  deletions: number;
+  total: number;
+}
 
 export interface CommitFile {
   sha: string;
@@ -137,7 +267,10 @@ export interface CommitDetail {
   files?: readonly CommitFile[];
 }
 
-export interface CommitDiff { sha: string; diff: string }
+export interface CommitDiff {
+  sha: string;
+  diff: string;
+}
 
 export interface CommitPullRequest {
   id: string;
@@ -170,6 +303,14 @@ export interface Workflow {
   htmlUrl?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface WorkflowRunFilters {
+  workflowId: string;
+  branch: string;
+  status: string;
+  event: string;
+  sha: string;
 }
 
 export interface WorkflowRunDetail {
@@ -220,7 +361,10 @@ export interface WorkflowArtifact {
   expiresAt?: string;
 }
 
-export interface WorkflowLogEntry { name: string; content: string }
+export interface WorkflowLogEntry {
+  name: string;
+  content: string;
+}
 
 export interface WorkflowLogsResult {
   runId: string;
@@ -238,7 +382,21 @@ export interface ActionOutcome {
   replayed?: boolean;
 }
 
-export interface LocalGitFileWrite { path: string; content: string }
+export interface InFlightAction {
+  operationId: string;
+  kind: "dispatch" | "rerun" | "rerun-failed" | "cancel";
+  targetId: string;
+  status: string;
+  workflowId?: string;
+  runId?: string;
+  ref?: string;
+  replayed?: boolean;
+}
+
+export interface LocalGitFileWrite {
+  path: string;
+  content: string;
+}
 
 export interface LocalGitParams {
   branch?: string;
@@ -299,7 +457,10 @@ export interface LocalGitJobView {
   finishedAt?: string;
 }
 
-export interface LocalGitJobDetail { job: LocalGitJobView; logs: readonly ExecutionLog[] }
+export interface LocalGitJobDetail {
+  job: LocalGitJobView;
+  logs: readonly ExecutionLog[];
+}
 
 export interface LocalGitDraft {
   operation: LocalGitOp;
@@ -325,19 +486,32 @@ export interface DeadLetterItem {
   deadLetteredAt?: string;
 }
 
-export interface RunStep { state: RunState; at: string }
+export interface RunStep {
+  state: RunState;
+  at: string;
+}
 
 export interface CiRun {
   publicId: string;
   bindingId: string;
+  externalId?: string;
+  externalUrl?: string;
   ref: string;
   commitSha: string;
   state: RunState;
   history: readonly RunStep[];
+  createdAt?: string;
   updatedAt: string;
+  finishedAt?: string;
 }
 
-export interface Detection { providerType: string; baseUrl: string; owner: string; name: string }
+export interface Detection {
+  providerType: string;
+  baseUrl: string;
+  owner: string;
+  name: string;
+  host?: string;
+}
 
 export interface ConnectionDraft {
   name: string;
@@ -345,24 +519,98 @@ export interface ConnectionDraft {
   authScheme: string;
   baseUrl: string;
   credentialRef: string;
+  caBundleRef?: string;
+}
+
+export interface ConnectionUpdateDraft {
+  name: string;
+  credentialRef: string;
 }
 
 export interface RepositoryDraft {
   connectionId: string;
   owner: string;
   name: string;
+  serviceRef?: string;
   purposes: readonly string[];
+  branchPolicy?: string;
+  protectedBranches?: readonly string[];
 }
 
-export interface BindingDraft { ciSystem: string; pipelineRef: string }
-export interface TriggerDraft { ref: string; commitSha: string }
-export interface WorkflowDispatchDraft { workflowId: string; ref: string; inputsText: string }
+export interface BindingDraft {
+  ciSystem: string;
+  pipelineRef: string;
+  endpoint?: string;
+  credentialRef?: string;
+  defaultRef?: string;
+}
+
+export interface TriggerDraft {
+  ref: string;
+  commitSha: string;
+}
+
+export interface WorkflowDispatchDraft {
+  workflowId: string;
+  ref: string;
+  inputsText: string;
+}
+
+export interface ParsedDiffLine {
+  kind: "hunk" | "add" | "del" | "ctx" | "meta";
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
+export interface ParsedDiffFile {
+  path: string;
+  oldPath: string;
+  header: string;
+  additions: number;
+  deletions: number;
+  lines: readonly ParsedDiffLine[];
+}
+
+export interface ScrubbedLogLine {
+  lineNumber: number;
+  text: string;
+  hasRedaction: boolean;
+}
+
+export interface KpiSummary {
+  activeConnections: number;
+  totalConnections: number;
+  loadedRepositories: number;
+  repositoriesHasMore: boolean;
+  branchProtected: boolean;
+  requiredApprovals: number;
+  ciPassed: number;
+  ciTotal: number;
+  workspaceState: string;
+  workspaceClean: boolean;
+  dlqCount: number;
+}
 
 export type ErrorKind =
-  | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "precondition_failed"
-  | "precondition_required" | "unprocessable" | "rate_limited" | "unavailable" | "server" | "network" | "invalid";
+  | "unauthenticated"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "precondition_failed"
+  | "precondition_required"
+  | "unprocessable"
+  | "rate_limited"
+  | "unavailable"
+  | "server"
+  | "network"
+  | "invalid";
 
-export interface FieldProblem { pointer: string; detail: string; rule?: string }
+export interface FieldProblem {
+  pointer: string;
+  detail: string;
+  rule?: string;
+}
 
 export class ScmError extends Error {
   constructor(
@@ -381,6 +629,15 @@ export class ScmError extends Error {
 }
 
 export const PROBLEM_TEXT: Readonly<Record<string, string>> = {
+  UNAUTHENTICATED: "Your session expired. Sign in again to continue.",
+  FORBIDDEN: "You do not have permission for this source control operation.",
+  VALIDATION_FAILED: "One or more fields failed validation.",
+  PRECONDITION_REQUIRED: "An optimistic concurrency ETag (If-Match) is required.",
+  PRECONDITION_FAILED: "Someone else changed this resource. Reload the latest version and try again.",
+  IDEMPOTENCY_KEY_MISSING: "An Idempotency-Key header is required for this mutation.",
+  IDEMPOTENCY_KEY_REUSED: "That idempotency key was already used with different parameters.",
+  RULE_VIOLATED: "The request violates a platform or provider policy rule.",
+  DEPENDENCY_UNAVAILABLE: "The source control provider or secret store is temporarily unavailable.",
   UNSUPPORTED_PROVIDER: "That provider is not available on this platform.",
   HOST_NOT_ALLOWED: "That host is not on your team's allowed list.",
   UNSUPPORTED_AUTH_SCHEME: "That provider does not support the chosen sign-in method.",
@@ -389,7 +646,6 @@ export const PROBLEM_TEXT: Readonly<Record<string, string>> = {
   PROVIDER_UNAVAILABLE: "The provider did not answer. Try again shortly.",
   REPOSITORY_NOT_ACCESSIBLE: "The provider says this repository does not exist or the credential cannot read it.",
   INSUFFICIENT_SCOPE: "The credential lacks a capability you asked for.",
-  PRECONDITION_FAILED: "Someone else changed this. Reload and try again.",
   THROTTLED: "The provider is rate limiting requests.",
   SCI_INVALID: "The source control request is invalid.",
   SCI_UNSUPPORTED_PROVIDER: "That provider is not available on this platform.",
@@ -414,5 +670,7 @@ export const PROBLEM_TEXT: Readonly<Record<string, string>> = {
   SCI_ILLEGAL_TRANSITION: "That action is not allowed in the current state.",
   SCI_ALREADY_TERMINAL: "That resource is already in a terminal state.",
   SCI_WORKFLOW_RULE: "The workflow dispatch or run action violates workflow rules.",
-  SCI_IDEMPOTENCY_REUSED: "That idempotency key was already used with different parameters."
+  SCI_IDEMPOTENCY_REUSED: "That idempotency key was already used with different parameters.",
+  SCI_DUPLICATE: "That resource already exists.",
+  SCI_NOT_FOUND: "The requested source control resource was not found."
 };

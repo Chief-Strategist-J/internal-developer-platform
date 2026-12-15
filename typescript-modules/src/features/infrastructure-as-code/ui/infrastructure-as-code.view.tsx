@@ -1,7 +1,9 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import {
   IaCCostSummaryModel,
   IaCDriftFindingModel,
@@ -141,11 +143,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   };
 
   if (!token) {
-    return (
-      <Alert title="Sign in to manage Infrastructure as Code">
-        <Button onClick={onSignIn}>Sign in</Button>
-      </Alert>
-    );
+    return <SignInRequired title="Sign in to manage Infrastructure as Code" onSignIn={onSignIn} />;
   }
 
   return (
@@ -157,118 +155,135 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       )}
       {cost && (
         <Alert color={cost.warning ? "orange" : "olive"} title="Tenant IaC cost posture">
-          <Group>
-            <Text size="sm">Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
-            <Text size="sm">Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
-            <Text size="sm">Headroom: <b>${cost.headroomUsd.toFixed(2)}</b></Text>
-            {cost.warning && <Badge color="orange">Budget warning</Badge>}
+          <Group wrap="wrap" gap="md">
+            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
+            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
+            <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Headroom: <b>${cost.headroomUsd.toFixed(2)}</b></Text>
+            {cost.warning && <Badge size="xs" color="orange">Budget warning</Badge>}
           </Group>
         </Alert>
       )}
       <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Fieldset legend="Plan & request infrastructure run">
-          <form onSubmit={(e) => void handleCreateRun(e)}>
-            <Stack gap="xs">
-              <Group grow>
-                <Select label="Cloud" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
-                <TextInput label="Environment" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
-              </Group>
-              <Group grow>
-                <Select
-                  label="Module"
-                  searchable
-                  placeholder="Select module"
-                  value={moduleName || null}
-                  onChange={(v) => {
-                    setModuleName(v ?? "");
-                    const found = modules.find((m) => m.name === v);
-                    if (found) setModuleVersion(found.version);
-                  }}
-                  data={modules.map((m) => ({ value: m.name, label: `${m.name} (${m.version})` }))}
-                />
-                <TextInput label="Version" required value={moduleVersion} onChange={(e) => setModuleVersion(e.currentTarget.value)} />
-              </Group>
-              <Group grow>
-                <TextInput label="Size class" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
-                <TextInput label="Region" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
-              </Group>
-              <Group>
-                <Button type="button" variant="default" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</Button>
-                <Button type="submit" loading={busy}>Create run</Button>
-              </Group>
-            </Stack>
-          </form>
-        </Fieldset>
-        <Fieldset legend="Budget & approval threshold settings">
-          <form onSubmit={(e) => void handleSaveSettings(e)}>
-            <Stack gap="xs">
-              <NumberInput label="Monthly budget (USD)" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
-              <NumberInput label="Approval threshold (USD)" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
-              <Button type="submit" variant="default" loading={busy} disabled={!settings} w="fit-content">Save settings</Button>
-            </Stack>
-          </form>
-        </Fieldset>
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Title order={4}>Plan &amp; request infrastructure run</Title>
+            <form onSubmit={(e) => void handleCreateRun(e)}>
+              <Stack gap="xs">
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  <Select label="Cloud" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
+                  <RefInput label="Environment" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
+                </SimpleGrid>
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  <Select
+                    label="Module"
+                    searchable
+                    placeholder="Select module"
+                    value={moduleName || null}
+                    onChange={(v) => {
+                      setModuleName(v ?? "");
+                      const found = modules.find((m) => m.name === v);
+                      if (found) setModuleVersion(found.version);
+                    }}
+                    data={modules.map((m) => ({ value: m.name, label: `${m.name} (${m.version})` }))}
+                  />
+                  <TextInput label="Version" required value={moduleVersion} onChange={(e) => setModuleVersion(e.currentTarget.value)} />
+                </SimpleGrid>
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  <TextInput label="Size class" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
+                  <TextInput label="Region" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
+                </SimpleGrid>
+                <Group wrap="wrap" gap="xs">
+                  <Button type="button" variant="default" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</Button>
+                  <Button type="submit" loading={busy}>Create run</Button>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Title order={4}>Budget &amp; approval threshold settings</Title>
+            <form onSubmit={(e) => void handleSaveSettings(e)}>
+              <Stack gap="xs">
+                <NumberInput label="Monthly budget (USD)" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
+                <NumberInput label="Approval threshold (USD)" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
+                <Group justify="flex-end">
+                  <Button type="submit" variant="default" loading={busy} disabled={!settings}>Save settings</Button>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
       </SimpleGrid>
       {preview && (
         <Alert color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
-          <Text size="sm">Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
+          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
         </Alert>
       )}
-      <Group justify="space-between">
-        <Text fw={700}>IaC runs ({runs.length})</Text>
-        <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-      </Group>
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr><Table.Th>Run ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Target</Table.Th><Table.Th>Status</Table.Th><Table.Th>Delta</Table.Th><Table.Th /></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {runs.map((r) => (
-              <Table.Tr key={r.id}>
-                <Table.Td>{r.id}</Table.Td>
-                <Table.Td>{r.module}@{r.moduleVersion}</Table.Td>
-                <Table.Td>{r.cloud} / {r.env}</Table.Td>
-                <Table.Td><Badge variant="dot" color={runBadgeColor(r.status)}>{r.status}</Badge></Table.Td>
-                <Table.Td>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="end">
-                    {r.status === "AWAITING_APPROVAL" && r.planHash && (
-                      <Button size="compact-xs" color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</Button>
-                    )}
-                    {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                      <Button size="compact-xs" variant="light" color="red" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</Button>
-                    )}
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!runs.length && <Text size="sm" c="dimmed">No IaC runs yet.</Text>}
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>IaC runs ({runs.length})</Title>
+            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
+          </Group>
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped highlightOnHover>
+              <Table.Thead>
+                <Table.Tr><Table.Th>Run ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Target</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Delta</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {runs.map((r) => (
+                  <Table.Tr key={r.id}>
+                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{r.id}</Code></Table.Td>
+                    <Table.Td>{r.module}@{r.moduleVersion}</Table.Td>
+                    <Table.Td>{r.cloud} / {r.env}</Table.Td>
+                    <Table.Td><Badge size="xs" variant="dot" color={runBadgeColor(r.status)}>{r.status}</Badge></Table.Td>
+                    <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>${r.cost.monthlyDelta.toFixed(2)}/mo</Table.Td>
+                    <Table.Td ta="right">
+                      <Group gap="xs" justify="flex-end" wrap="nowrap">
+                        {r.status === "AWAITING_APPROVAL" && r.planHash && (
+                          <Button size="compact-xs" color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</Button>
+                        )}
+                        {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
+                          <Button size="compact-xs" variant="light" color="red" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</Button>
+                        )}
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!runs.length && <Alert variant="light" color="gray">No IaC runs yet.</Alert>}
+        </Stack>
+      </Paper>
       {resources.length > 0 && (
-        <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-            <Table.Thead>
-              <Table.Tr><Table.Th>Resource ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Cloud / Env</Table.Th><Table.Th>Monthly</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {resources.map((res) => (
-                <Table.Tr key={res.id}>
-                  <Table.Td>{res.id}</Table.Td>
-                  <Table.Td>{res.module}</Table.Td>
-                  <Table.Td>{res.cloud} / {res.env}</Table.Td>
-                  <Table.Td>${res.monthlyUsd.toFixed(2)}</Table.Td>
-                  <Table.Td><Badge variant="light" color={res.status === "ACTIVE" ? "green" : "gray"}>{res.status}</Badge></Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Title order={4}>Managed resources ({resources.length})</Title>
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped>
+                <Table.Thead>
+                  <Table.Tr><Table.Th>Resource ID</Table.Th><Table.Th>Module</Table.Th><Table.Th>Cloud / Env</Table.Th><Table.Th ta="right">Monthly</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {resources.map((res) => (
+                    <Table.Tr key={res.id}>
+                      <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{res.id}</Code></Table.Td>
+                      <Table.Td>{res.module}</Table.Td>
+                      <Table.Td>{res.cloud} / {res.env}</Table.Td>
+                      <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>${res.monthlyUsd.toFixed(2)}</Table.Td>
+                      <Table.Td><Badge size="xs" variant="light" color={res.status === "ACTIVE" ? "green" : "gray"}>{res.status}</Badge></Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </Stack>
+        </Paper>
       )}
       {savings.length > 0 && (
-        <Group>
+        <Group wrap="wrap" gap="sm">
           {savings.map((s) => (
             <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
               <Button size="compact-xs" onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</Button>
@@ -277,10 +292,10 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Group>
       )}
       {drift.length > 0 && (
-        <Group>
+        <Group wrap="wrap" gap="sm">
           {drift.map((d) => (
             <Alert key={d.id} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
-              <Group gap="xs">
+              <Group gap="xs" wrap="wrap">
                 <Button size="compact-xs" variant="default" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</Button>
                 <Button size="compact-xs" variant="default" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</Button>
               </Group>

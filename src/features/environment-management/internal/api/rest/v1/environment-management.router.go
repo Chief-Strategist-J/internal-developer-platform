@@ -89,6 +89,7 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 	if r.regHandler == nil {
 		return
 	}
+	mux.HandleFunc(constants.EndpointPreviewEdgeSettings, r.platformAdmin(r.scoped(r.regHandler.HandlePreviewEdgeSettings)))
 	mux.HandleFunc(r.routePath("env_classes", constants.EndpointEnvClasses), r.methodSplit(r.regHandler.HandleEnvClasses))
 	mux.HandleFunc(r.routePath("env_types", constants.EndpointEnvTypes), r.methodSplit(r.regHandler.HandleEnvTypes))
 	mux.HandleFunc(r.routePath("environments_plan", constants.EndpointEnvironmentsPlan), r.guard(authz.ActionRead, r.scoped(r.regHandler.HandlePlanEnvironment)))
@@ -100,6 +101,13 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(r.routePath("flows", constants.EndpointFlows), r.methodSplit(r.scoped(r.regHandler.HandleFlows)))
 	mux.HandleFunc(r.routePath("flows_prefix", constants.EndpointFlowsPrefix), r.methodSplit(r.scoped(r.regHandler.HandleFlowByID)))
 	mux.HandleFunc(r.routePath("promotions_prefix", constants.EndpointPromotionsPrefix), r.methodSplit(r.scoped(r.regHandler.HandlePromotionByID)))
+}
+
+func (r *EnvironmentManagementRouter) platformAdmin(next http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle == nil {
+		return next
+	}
+	return r.rbacMiddle.RequirePermission(authz.ResourceAll, authz.ActionAll, next)
 }
 
 func (r *EnvironmentManagementRouter) scoped(next http.HandlerFunc) http.HandlerFunc {
@@ -128,7 +136,10 @@ func (r *EnvironmentManagementRouter) KernelRoutes() []kernel.Route {
 }
 
 func (r *EnvironmentManagementRouter) registryKernelRoutes() []kernel.Route {
+	edge := r.platformAdmin(r.scoped(r.regHandler.HandlePreviewEdgeSettings))
 	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
+		{Method: http.MethodPut, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
 		{Method: http.MethodPatch, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},

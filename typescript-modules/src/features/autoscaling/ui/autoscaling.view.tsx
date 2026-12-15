@@ -1,7 +1,9 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Switch, Table, TextInput, Title } from "@mantine/core";
 import {
   AutoscalingHttpAdapter,
   EvaluatePlanInput,
@@ -169,11 +171,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
   };
 
   if (!token) {
-    return (
-      <Alert title="Sign in to evaluate autoscaling plans">
-        <Button onClick={onSignIn}>Sign in</Button>
-      </Alert>
-    );
+    return <SignInRequired title="Sign in to evaluate autoscaling plans" onSignIn={onSignIn} />;
   }
 
   return (
@@ -183,87 +181,101 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
           {notice.text}
         </Alert>
       )}
-      <Fieldset legend="Evaluate scaling plan against AS-INV-01..21">
-        <form onSubmit={(e) => void handleEvaluate(e)}>
-          <Stack gap="xs">
-            <SimpleGrid cols={{ base: 1, sm: 4 }}>
-              <TextInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-              <TextInput label="Workload name" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
-              <Select
-                label="Environment"
-                value={environment}
-                onChange={(v) => setEnvironment((v as ScalingEnvironment) || "PRODUCTION")}
-                data={["PRODUCTION", "NON_PRODUCTION"]}
-              />
-              <TextInput label="Tier" required value={tier} onChange={(e) => setTier(e.currentTarget.value)} />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 2, sm: 5 }}>
-              <Select label="Replica writer" value={writer} onChange={(v) => setWriter((v as ReplicaWriter) || "HPA")} data={["HPA", "KEDA", "NONE"]} />
-              <NumberInput label="Min replicas" min={0} value={minReplicas} onChange={(v) => setMinReplicas(Number(v) || 0)} />
-              <NumberInput label="Max replicas" min={1} value={maxReplicas} onChange={(v) => setMaxReplicas(Number(v) || 1)} />
-              <NumberInput label="Zones" min={1} value={zones} onChange={(v) => setZones(Number(v) || 1)} />
-              <Select label="Signal state" value={signalState} onChange={(v) => setSignalState((v as SignalState) || "AVAILABLE")} data={["AVAILABLE", "UNAVAILABLE"]} />
-            </SimpleGrid>
-            <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <Select label="VPA mode" value={vpaMode} onChange={(v) => setVpaMode((v as VPAMode) || "OFF")} data={["OFF", "RECOMMEND_ONLY", "IN_PLACE_OR_RECREATE"]} />
-              <NumberInput label="Projected spend (minor units)" min={0} value={projectedSpend} onChange={(v) => setProjectedSpend(Number(v) || 0)} />
-              <NumberInput label="Tenant budget (minor units)" min={0} value={tenantBudget} onChange={(v) => setTenantBudget(Number(v) || 0)} />
-            </SimpleGrid>
-            <Group>
-              <Switch label="Scale to zero" checked={scaleToZero} onChange={(e) => setScaleToZero(e.currentTarget.checked)} />
-              <Switch label="Synchronous API" checked={synchronousApi} onChange={(e) => setSynchronousApi(e.currentTarget.checked)} />
-              <Switch label="Topology spread declared" checked={topologySpreadDeclared} onChange={(e) => setTopologySpreadDeclared(e.currentTarget.checked)} />
-            </Group>
-            <Button type="submit" loading={busy} w="fit-content">Evaluate plan</Button>
-          </Stack>
-        </form>
-      </Fieldset>
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Title order={4}>Evaluate scaling plan against AS-INV-01..21</Title>
+          <form onSubmit={(e) => void handleEvaluate(e)}>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
+                <RefInput label="Namespace" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <RefInput label="Workload name" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
+                <Select
+                  label="Environment"
+                  value={environment}
+                  onChange={(v) => setEnvironment((v as ScalingEnvironment) || "PRODUCTION")}
+                  data={["PRODUCTION", "NON_PRODUCTION"]}
+                />
+                <TextInput label="Tier" required value={tier} onChange={(e) => setTier(e.currentTarget.value)} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }}>
+                <Select label="Replica writer" value={writer} onChange={(v) => setWriter((v as ReplicaWriter) || "HPA")} data={["HPA", "KEDA", "NONE"]} />
+                <NumberInput label="Min replicas" min={0} value={minReplicas} onChange={(v) => setMinReplicas(Number(v) || 0)} />
+                <NumberInput label="Max replicas" min={1} value={maxReplicas} onChange={(v) => setMaxReplicas(Number(v) || 1)} />
+                <NumberInput label="Zones" min={1} value={zones} onChange={(v) => setZones(Number(v) || 1)} />
+                <Select label="Signal state" value={signalState} onChange={(v) => setSignalState((v as SignalState) || "AVAILABLE")} data={["AVAILABLE", "UNAVAILABLE"]} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <Select label="VPA mode" value={vpaMode} onChange={(v) => setVpaMode((v as VPAMode) || "OFF")} data={["OFF", "RECOMMEND_ONLY", "IN_PLACE_OR_RECREATE"]} />
+                <NumberInput label="Projected spend (minor units)" min={0} value={projectedSpend} onChange={(v) => setProjectedSpend(Number(v) || 0)} />
+                <NumberInput label="Tenant budget (minor units)" min={0} value={tenantBudget} onChange={(v) => setTenantBudget(Number(v) || 0)} />
+              </SimpleGrid>
+              <Group wrap="wrap" gap="md">
+                <Switch label="Scale to zero" checked={scaleToZero} onChange={(e) => setScaleToZero(e.currentTarget.checked)} />
+                <Switch label="Synchronous API" checked={synchronousApi} onChange={(e) => setSynchronousApi(e.currentTarget.checked)} />
+                <Switch label="Topology spread declared" checked={topologySpreadDeclared} onChange={(e) => setTopologySpreadDeclared(e.currentTarget.checked)} />
+              </Group>
+              <Group justify="flex-end">
+                <Button type="submit" loading={busy}>Evaluate plan</Button>
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Paper>
       {latest && (
-        <Stack gap="xs">
-          <Group>
-            <Text fw={700}>Latest guardrail verdict:</Text>
-            <Badge color={latest.allowed ? "green" : "red"} variant="filled">{latest.allowed ? "ALLOWED" : "DENIED"}</Badge>
-          </Group>
-          {latest.violations.length > 0 && (
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Group justify="space-between" wrap="wrap" gap="sm">
+              <Title order={4}>Latest guardrail verdict</Title>
+              <Badge size="xs" color={latest.allowed ? "green" : "red"} variant="filled">{latest.allowed ? "ALLOWED" : "DENIED"}</Badge>
+            </Group>
+            {latest.violations.length > 0 ? (
+              <Table.ScrollContainer minWidth={640}>
+                <Table striped>
+                  <Table.Thead>
+                    <Table.Tr><Table.Th>Invariant</Table.Th><Table.Th>Code</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Message</Table.Th></Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {latest.violations.map((v) => (
+                      <Table.Tr key={`${v.invariant}-${v.code}`}>
+                        <Table.Td><Code>{v.invariant}</Code></Table.Td>
+                        <Table.Td><Code>{v.code}</Code></Table.Td>
+                        <Table.Td><Badge size="xs" color={v.severity === "PAGE" ? "red" : "orange"} variant="light">{v.severity}</Badge></Table.Td>
+                        <Table.Td>{v.message}</Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+            ) : (
+              <Alert variant="light" color="green">0 invariant violations detected.</Alert>
+            )}
+          </Stack>
+        </Paper>
+      )}
+      {history.length > 0 && (
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Title order={4}>Evaluation history ({history.length})</Title>
             <Table.ScrollContainer minWidth={600}>
-  <Table striped>
+              <Table striped>
                 <Table.Thead>
-                  <Table.Tr><Table.Th>Invariant</Table.Th><Table.Th>Code</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Message</Table.Th></Table.Tr>
+                  <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Env</Table.Th><Table.Th ta="right">Replicas</Table.Th><Table.Th>Verdict</Table.Th><Table.Th ta="right">Violations</Table.Th></Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {latest.violations.map((v) => (
-                    <Table.Tr key={`${v.invariant}-${v.code}`}>
-                      <Table.Td>{v.invariant}</Table.Td>
-                      <Table.Td>{v.code}</Table.Td>
-                      <Table.Td><Badge color={v.severity === "PAGE" ? "red" : "orange"} variant="light">{v.severity}</Badge></Table.Td>
-                      <Table.Td>{v.message}</Table.Td>
+                  {history.map((item) => (
+                    <Table.Tr key={item.id}>
+                      <Table.Td>{item.workload}</Table.Td>
+                      <Table.Td>{item.environment}</Table.Td>
+                      <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>{item.minReplicas}..{item.maxReplicas}</Table.Td>
+                      <Table.Td><Badge size="xs" color={item.evaluation.allowed ? "green" : "red"} variant="dot">{item.evaluation.allowed ? "ALLOWED" : "DENIED"}</Badge></Table.Td>
+                      <Table.Td ta="right" style={{ fontVariantNumeric: "tabular-nums" }}>{item.evaluation.violations.length}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
               </Table>
             </Table.ScrollContainer>
-          )}
-        </Stack>
-      )}
-      {history.length > 0 && (
-        <Table.ScrollContainer minWidth={600}>
-  <Table striped>
-            <Table.Thead>
-              <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Env</Table.Th><Table.Th>Replicas</Table.Th><Table.Th>Verdict</Table.Th><Table.Th>Violations</Table.Th></Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {history.map((item) => (
-                <Table.Tr key={item.id}>
-                  <Table.Td>{item.workload}</Table.Td>
-                  <Table.Td>{item.environment}</Table.Td>
-                  <Table.Td>{item.minReplicas}..{item.maxReplicas}</Table.Td>
-                  <Table.Td><Badge color={item.evaluation.allowed ? "green" : "red"} variant="dot">{item.evaluation.allowed ? "ALLOWED" : "DENIED"}</Badge></Table.Td>
-                  <Table.Td>{item.evaluation.violations.length}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+          </Stack>
+        </Paper>
       )}
     </Stack>
   );

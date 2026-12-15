@@ -265,7 +265,6 @@ func buildLocalFrontendEnv(settings config.CLISettings) []string {
 	return append(env,
 		"DEV_BOOTSTRAP_SECRET="+secret,
 		"BACKEND_URL="+backendURL,
-		"NEXT_PUBLIC_BACKEND_URL="+backendURL,
 	)
 }
 

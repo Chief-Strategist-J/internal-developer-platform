@@ -310,12 +310,15 @@ func missingDNSTeardownConfig(project, zone string) []string {
 
 func dnsTeardownConfigMessage(missing []string) string {
 	return "DNS-first preview teardown cannot run: set " + strings.Join(missing, " and ") +
-		" to the Cloud DNS project and managed zone that hold the preview records; teardown stays fail-closed so DNS records are never orphaned"
+		" to the Cloud DNS project and managed zone that hold the preview records, or save them under Environments in the portal; teardown stays fail-closed so DNS records are never orphaned"
 }
 
 func (a *ControlPlaneHTTPAdapter) CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error {
-	dnsProj := strings.TrimSpace(a.cfg.CloudDNSProjectID)
-	dnsZone := strings.TrimSpace(a.cfg.CloudDNSZone)
+	edge, err := a.edgeSettings(ctx, preview.TenantRef)
+	if err != nil {
+		return err
+	}
+	dnsProj, dnsZone := edge.DNSProjectID, edge.DNSZone
 	if missing := missingDNSTeardownConfig(dnsProj, dnsZone); len(missing) > 0 {
 		return errors.NewDownstreamUnavailableError(dnsTeardownConfigMessage(missing))
 	}
@@ -329,11 +332,23 @@ func (a *ControlPlaneHTTPAdapter) CleanupPreviewEdgeResources(ctx context.Contex
 	}); err != nil && !strings.Contains(err.Error(), "404") {
 		return err
 	}
-	return a.revokePreviewIAPBinding(ctx, dnsProj, preview)
+	return a.revokePreviewIAPBinding(ctx, edge, preview)
 }
 
-func (a *ControlPlaneHTTPAdapter) revokePreviewIAPBinding(ctx context.Context, projectID string, preview contracts.EphemeralPreview) error {
-	svc := strings.TrimSpace(a.cfg.IAPBackendService)
+func (a *ControlPlaneHTTPAdapter) edgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {
+	fallback := contracts.EdgeSettings{
+		DNSProjectID: strings.TrimSpace(a.cfg.CloudDNSProjectID), DNSZone: strings.TrimSpace(a.cfg.CloudDNSZone),
+		IAPBackendService: strings.TrimSpace(a.cfg.IAPBackendService),
+	}
+	if a.cfg.EdgeSettings == nil {
+		return fallback, nil
+	}
+	saved, err := a.cfg.EdgeSettings(ctx, tenantRef)
+	return saved.Over(fallback), err
+}
+
+func (a *ControlPlaneHTTPAdapter) revokePreviewIAPBinding(ctx context.Context, edge contracts.EdgeSettings, preview contracts.EphemeralPreview) error {
+	projectID, svc := edge.DNSProjectID, edge.IAPBackendService
 	if svc == "" {
 		return errors.NewDownstreamUnavailableError("iap_backend_service required for preview teardown")
 	}

@@ -128,7 +128,7 @@ func (a *MemoryWorkloadRepositoryAdapter) ListTimelineEvents(ctx context.Context
 	var matched []contracts.IncidentTimelineEvent
 	for i := len(a.timeline) - 1; i >= 0; i-- {
 		ev := a.timeline[i]
-		if ev.TenantID == tenantID && ev.WorkloadID == workloadID {
+		if ev.TenantID == tenantID && (workloadID == "" || ev.WorkloadID == workloadID) {
 			matched = append(matched, ev)
 		}
 	}

@@ -122,6 +122,47 @@ func finalizePlanScan(plan *contracts.RolloutPlan, strategyTypeStr string, steps
 	return plan, nil
 }
 
+func (a *PostgresRepositoryAdapter) ListPlans(ctx context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
+	var out []contracts.RolloutPlan
+	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.list_plans", func(ctx context.Context) error {
+		if a.db == nil {
+			return errors.NewInternalError("postgres database connection is nil")
+		}
+		rows, err := a.db.QueryContext(ctx, queries.QueryListPlansByTenant, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to list rollout plans: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		out, err = scanPlans(rows)
+		return err
+	},
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "SELECT"),
+		attribute.String("db.sql.table", "deployment_strategies.rollout_plans"),
+	)
+	return out, err
+}
+
+func scanPlans(rows *sql.Rows) ([]contracts.RolloutPlan, error) {
+	out := []contracts.RolloutPlan{}
+	for rows.Next() {
+		var plan contracts.RolloutPlan
+		var strategy string
+		var steps []byte
+		if err := rows.Scan(
+			&plan.ID, &plan.PublicID, &plan.TenantID, &plan.Name, &strategy, &steps,
+			&plan.FailureThreshold, &plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan rollout plan: %w", err)
+		}
+		if _, err := finalizePlanScan(&plan, strategy, steps); err != nil {
+			return nil, err
+		}
+		out = append(out, plan)
+	}
+	return out, rows.Err()
+}
+
 func (a *PostgresRepositoryAdapter) CreateExecution(ctx context.Context, execution contracts.RolloutExecution) error {
 	return observability.WithClientSpan(ctx, "deployment_strategies.postgres.create_execution", func(ctx context.Context) error {
 		return a.execInsertExecution(ctx, execution)

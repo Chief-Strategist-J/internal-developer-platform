@@ -104,6 +104,10 @@ export class DeploymentStrategiesHttpAdapter {
     return this.call<RolloutExecutionModel>(token, `${ROLLOUTS_PATH}/${encodeURIComponent(executionId)}`);
   }
 
+  public listPlans(token: string): Promise<Result<readonly RolloutPlanModel[], Error>> {
+    return this.call<RolloutPlanModel[]>(token, PLANS_PATH);
+  }
+
   public createPlan(token: string, input: CreateRolloutPlanInput): Promise<Result<RolloutPlanModel, Error>> {
     return this.call<RolloutPlanModel>(token, PLANS_PATH, input);
   }

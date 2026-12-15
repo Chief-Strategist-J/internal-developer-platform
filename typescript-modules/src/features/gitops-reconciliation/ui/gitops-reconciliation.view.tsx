@@ -1,7 +1,9 @@
 "use client";
 
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Fieldset, Group, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Code, Fieldset, Group, Paper, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
 import {
   ClusterRing,
   DetailedDriftReportModel,
@@ -121,11 +123,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
   };
 
   if (!token) {
-    return (
-      <Alert title="Sign in to manage GitOps reconciliations">
-        <Button onClick={onSignIn}>Sign in</Button>
-      </Alert>
-    );
+    return <SignInRequired title="Sign in to manage GitOps reconciliations" onSignIn={onSignIn} />;
   }
 
   return (
@@ -139,10 +137,10 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
         <Fieldset legend="Trigger GitOps reconciliation">
           <form onSubmit={(e) => void handleTriggerSync(e)}>
             <Stack gap="xs">
-              <TextInput label="Service ID" placeholder="payments-svc" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
+              <RefInput label="Service ID" placeholder="payments-svc" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
               <TextInput label="Application name" placeholder="payments-prod" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
               <TextInput label="Target revision" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
-              <Group>
+              <Group wrap="wrap" gap="md">
                 <Switch label="Prune orphaned resources" checked={prune} onChange={(e) => setPrune(e.currentTarget.checked)} />
                 <Switch label="Dry run" checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
               </Group>
@@ -153,11 +151,11 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
         <Fieldset legend="Fleet ring rollout">
           <form onSubmit={(e) => void handleFleetRollout(e)}>
             <Stack gap="xs">
-              <Group grow>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label="App name" placeholder="payments-prod" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
                 <TextInput label="Target revision" placeholder="abc1234" required value={fleetRevision} onChange={(e) => setFleetRevision(e.currentTarget.value)} />
-              </Group>
-              <Group grow>
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label="Cluster" required value={fleetCluster} onChange={(e) => setFleetCluster(e.currentTarget.value)} />
                 <Select
                   label="Ring"
@@ -165,56 +163,60 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
                   onChange={(v) => setFleetRing((v as ClusterRing) || "CANARY")}
                   data={["CANARY", "STAGING", "PROD_WAVE_1", "PROD_WAVE_2"]}
                 />
-              </Group>
-              <Group grow>
-                <TextInput label="Namespace" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                <RefInput label="Namespace" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
                 <TextInput label="Project" required value={fleetProject} onChange={(e) => setFleetProject(e.currentTarget.value)} />
-              </Group>
+              </SimpleGrid>
               <Button type="submit" variant="default" loading={busy} w="fit-content">Run fleet rollout</Button>
             </Stack>
           </form>
         </Fieldset>
       </SimpleGrid>
-      <Group justify="space-between">
-        <Text fw={700}>Reconciliations</Text>
-        <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
-      </Group>
-      <Table.ScrollContainer minWidth={600}>
-  <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Application</Table.Th>
-              <Table.Th>Service</Table.Th>
-              <Table.Th>Target revision</Table.Th>
-              <Table.Th>Sync phase</Table.Th>
-              <Table.Th>Health</Table.Th>
-              <Table.Th>Updated</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {items.map((rec) => (
-              <Table.Tr key={rec.id}>
-                <Table.Td>{rec.appName}</Table.Td>
-                <Table.Td>{rec.serviceId}</Table.Td>
-                <Table.Td>{rec.targetRevision}</Table.Td>
-                <Table.Td>
-                  <Badge variant="dot" color={PHASE_COLORS[rec.syncPhase]}>{rec.syncPhase}</Badge>
-                </Table.Td>
-                <Table.Td>
-                  <Badge variant="light" color={HEALTH_COLORS[rec.healthStatus]}>{rec.healthStatus}</Badge>
-                </Table.Td>
-                <Table.Td>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
-                <Table.Td>
-                  <Button size="compact-xs" variant="default" onClick={() => void inspectDrift(rec.id)}>Drift diff</Button>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {!items.length && <Text size="sm" c="dimmed">No reconciliations yet.</Text>}
-      {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Title order={4}>Reconciliations</Title>
+            <Button variant="default" size="xs" loading={busy} onClick={() => void load()}>Refresh</Button>
+          </Group>
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Application</Table.Th>
+                  <Table.Th>Service</Table.Th>
+                  <Table.Th>Target revision</Table.Th>
+                  <Table.Th>Sync phase</Table.Th>
+                  <Table.Th>Health</Table.Th>
+                  <Table.Th>Updated</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {items.map((rec) => (
+                  <Table.Tr key={rec.id}>
+                    <Table.Td>{rec.appName}</Table.Td>
+                    <Table.Td><Code>{rec.serviceId}</Code></Table.Td>
+                    <Table.Td><Code style={{ fontVariantNumeric: "tabular-nums" }}>{rec.targetRevision}</Code></Table.Td>
+                    <Table.Td>
+                      <Badge size="xs" variant="dot" color={PHASE_COLORS[rec.syncPhase]}>{rec.syncPhase}</Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <Badge size="xs" variant="light" color={HEALTH_COLORS[rec.healthStatus]}>{rec.healthStatus}</Badge>
+                    </Table.Td>
+                    <Table.Td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{new Date(rec.updatedAt).toLocaleString()}</Table.Td>
+                    <Table.Td ta="right">
+                      <Button size="compact-xs" variant="default" onClick={() => void inspectDrift(rec.id)}>Drift diff</Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!items.length && <Alert variant="light" color="gray">No reconciliations yet.</Alert>}
+          {nextCursor && <Button variant="default" w="fit-content" onClick={() => void load(nextCursor)}>Load more</Button>}
+        </Stack>
+      </Paper>
       {driftReport && (
         <Alert color={driftReport.hasDrift ? "orange" : "green"} title={`Drift diff: ${driftReport.appName} (${driftReport.targetRevision})`} withCloseButton onClose={() => setDriftReport(null)}>
           <Text size="sm">Total drift: {driftReport.totalDriftCount} · Ignored: {driftReport.ignoredCount} · Auto-sync eligible: {driftReport.canAutoSync ? "Yes" : "No"}</Text>

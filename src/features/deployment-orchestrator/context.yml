@@ -83,6 +83,8 @@ ports:
     adapters: [bridge]
   - name: rollout
     adapters: [kubernetes, memory]
+  - name: workload_inventory
+    adapters: [kubernetes]
 
 lifecycles: []
 
