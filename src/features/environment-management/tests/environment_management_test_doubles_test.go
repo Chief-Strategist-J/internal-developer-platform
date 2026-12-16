@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT TEST-ONLY DOUBLES (V.
 
  1. Role:
     - Isolates in-memory repositories and GCP/control-plane stubs strictly within *_test.go
-      so zero in-memory bypass code exists in production adapters or modules.
+    so zero in-memory bypass code exists in production adapters or modules.
  2. Invariants:
     - Compiled only under `go test`; zero inline comments below this header; <= 30 lines per function.
 */
@@ -105,25 +105,25 @@ func (a *memoryProjectProvisionerAdapter) BatchEnableAPIs(_ context.Context, pro
 }
 
 type memoryControlPlaneAdapter struct {
-	mu              sync.RWMutex
-	CommittedPRs    map[string]string
-	PAMGrants       map[string]int64
-	DryRunStagedFlows  map[string]bool
-	DryRunViolations   map[string]bool
-	CleanedPreviewEdge map[string]bool
+	mu                   sync.RWMutex
+	CommittedPRs         map[string]string
+	PAMGrants            map[string]int64
+	DryRunStagedFlows    map[string]bool
+	DryRunViolations     map[string]bool
+	CleanedPreviewEdge   map[string]bool
 	ProvisionedClusters  map[string]string
 	ExecutedPlanHashes   []string
 	AdoptPlanJSON        string
 	PlanHashOverride     string
 	ExpectedPlanHashFail bool
 	AppliedFlows         map[string][]string
-	RevokedFlows       map[string]bool
-	ExecutedSteps   []string
-	PublishedEvents []contracts.OutboxEvent
-	DriftResults    map[string]contracts.TerraformDriftResult
-	PostureOverride *contracts.PostureCheckInput
-	AuditOverride   *contracts.AdoptionAuditInput
-	Disabled        bool
+	RevokedFlows         map[string]bool
+	ExecutedSteps        []string
+	PublishedEvents      []contracts.OutboxEvent
+	DriftResults         map[string]contracts.TerraformDriftResult
+	PostureOverride      *contracts.PostureCheckInput
+	AuditOverride        *contracts.AdoptionAuditInput
+	Disabled             bool
 }
 
 func newMemoryControlPlaneAdapter() *memoryControlPlaneAdapter {
@@ -736,4 +736,16 @@ func (m *memoryRegistryAdapter) MarkOutboxPublished(_ context.Context, id string
 		}
 	}
 	return adapters.ErrRegistryNotFound
+}
+
+type failingPreviewCleanup struct {
+	*memoryControlPlaneAdapter
+	failID string
+}
+
+func (f *failingPreviewCleanup) CleanupPreviewEdgeResources(ctx context.Context, preview contracts.EphemeralPreview) error {
+	if preview.ID == f.failID {
+		return sharedErrors.NewDownstreamUnavailableError("dns/iap cleanup disabled")
+	}
+	return f.memoryControlPlaneAdapter.CleanupPreviewEdgeResources(ctx, preview)
 }

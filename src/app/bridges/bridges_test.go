@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -293,7 +294,7 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 		"protectedRefs":    []string{"refs/heads/main"},
 	})
 	ciRec := httptest.NewRecorder()
-	idMux.ServeHTTP(ciRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust", bytes.NewReader(ciBody)))
+	middlewaretest.As(idMux).ServeHTTP(ciRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust", bytes.NewReader(ciBody)))
 	if ciRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 ci-trust create, got %d body=%s", ciRec.Code, ciRec.Body.String())
 	}
@@ -316,19 +317,19 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 		"ref":              "refs/heads/main",
 	})
 	blockedRec := httptest.NewRecorder()
-	orchMux.ServeHTTP(blockedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
+	middlewaretest.As(orchMux).ServeHTTP(blockedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
 	if blockedRec.Code != http.StatusForbidden || !strings.Contains(blockedRec.Body.String(), "ID-10 violation") {
 		t.Fatalf("expected orchestrator 403 ProblemDetails before ci-trust approval, got code=%d body=%s", blockedRec.Code, blockedRec.Body.String())
 	}
 
 	appRec := httptest.NewRecorder()
-	idMux.ServeHTTP(appRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust/"+ciID+":approve", strings.NewReader(`{"approver":"sec-lead"}`)))
+	middlewaretest.As(idMux).ServeHTTP(appRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust/"+ciID+":approve", strings.NewReader(`{"approver":"sec-lead"}`)))
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 ci-trust approve, got %d body=%s", appRec.Code, appRec.Body.String())
 	}
 
 	allowedRec := httptest.NewRecorder()
-	orchMux.ServeHTTP(allowedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
+	middlewaretest.As(orchMux).ServeHTTP(allowedRec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(depPayload)))
 	if strings.Contains(allowedRec.Body.String(), `"status":"BLOCKED"`) {
 		t.Fatalf("expected orchestrator run to pass identity-integration gate once CI trust approved, got %s", allowedRec.Body.String())
 	}
@@ -353,7 +354,7 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 		"spiffeId": "spiffe://proj.svc.id.goog/ns/prod/sa/orders-sa",
 	})
 	wifRec := httptest.NewRecorder()
-	idMux.ServeHTTP(wifRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/workload-identities", bytes.NewReader(wifBody)))
+	middlewaretest.As(idMux).ServeHTTP(wifRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/workload-identities", bytes.NewReader(wifBody)))
 	if wifRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 WIF registration, got %d body=%s", wifRec.Code, wifRec.Body.String())
 	}
@@ -398,7 +399,7 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 		"tenantId": "t-rev", "issuerUrl": "https://rev-idp.example.com", "clientId": "c-rev",
 	})
 	issRec := httptest.NewRecorder()
-	idMux.ServeHTTP(issRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/issuers", bytes.NewReader(issBody)))
+	middlewaretest.As(idMux).ServeHTTP(issRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/issuers", bytes.NewReader(issBody)))
 	if issRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 issuer, got %d", issRec.Code)
 	}
@@ -407,7 +408,7 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 		"tenantId": "t-rev", "issuer": "https://rev-idp.example.com", "subject": "alice-rev", "status": "ACTIVE",
 	})
 	scimRec := httptest.NewRecorder()
-	idMux.ServeHTTP(scimRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/scim/v2/Users", bytes.NewReader(scimBody)))
+	middlewaretest.As(idMux).ServeHTTP(scimRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/scim/v2/Users", bytes.NewReader(scimBody)))
 	if scimRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 scim user, got %d", scimRec.Code)
 	}
@@ -420,7 +421,7 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 	delRec := httptest.NewRecorder()
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/users/"+uid, nil)
 	delReq.Header.Set("X-Tenant-Id", "t-rev")
-	idMux.ServeHTTP(delRec, delReq)
+	middlewaretest.As(idMux).ServeHTTP(delRec, delReq)
 	if delRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 suspend user, got %d body=%s", delRec.Code, delRec.Body.String())
 	}

@@ -9,9 +9,15 @@ provides:
   - mesh-traffic
 exposes:
   - DRGuardBridge
+  - PlanLookupProvider
 asks:
   - capability: authz
     reason: "Authorizes progressive rollout HTTP endpoints via middleware"
+    fallback: fail-closed
+  - feature: deployment-orchestrator
+    capability: deploy-run-lookup
+    bridge: src/app/bridges/orchestrator__deployrun.bridge.go
+    reason: "DS-03/DS-04: derives workloadId and targetImage from the deploy run a rollout executes; run ids are tenant-validated at write time"
     fallback: fail-closed
   - feature: disaster-recovery
     capability: dr-fencing-guard
@@ -33,6 +39,10 @@ ports:
     adapters: [postgres, memory]
   - name: dr
     adapters: [bridge, fake]
+  - name: deploy_run
+    adapters: [bridge]
+  - name: catalog
+    adapters: [postgres]
 roles:
   - rules
   - machine
@@ -80,6 +90,14 @@ entities:
         constraints: [ds_plans_strategy_ck]
         mutability: immutable
         data_class: internal
+      - name: replicas
+        type: integer
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [ds_plans_replicas_ck]
+        mutability: immutable
+        data_class: internal
     invariants:
       - text: "Canary weights and step tolerances remain bounded monotonically within declared failure_threshold (DS-01)"
         enforced_by: rollout_plan_transition
@@ -93,6 +111,14 @@ entities:
     history: event-log
     consistency_boundary: rollout_executions
     fields:
+      - name: deploy_run_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [ds_exec_deploy_run_fmt_ck]
+        mutability: immutable
+        data_class: internal
       - name: id
         type: varchar(128)
         null: no
@@ -173,3 +199,40 @@ entities:
     invariants:
       - text: "Prometheus metric verdicts are immutable post-evaluation and bind strictly to measured_value vs threshold_value (DS-02)"
         enforced_by: ds_analysis_verdict_ck
+  - entity: strategy_catalog
+    owner_feature: deployment-strategies
+    criticality: standard
+    nature: reference
+    schema: deployment_strategies
+    tenancy: global-reference
+    distribution: local
+    history: current-only
+    consistency_boundary: strategy_catalog
+    fields:
+      - name: key
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [strategy_catalog_pkey, ds_catalog_key_ck]
+        mutability: immutable
+        data_class: internal
+      - name: plan_strategy_type
+        type: varchar(32)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [ds_catalog_plan_type_ck]
+        mutability: mutable
+        data_class: internal
+      - name: parameters
+        type: jsonb
+        null: no
+        default: "'{}'"
+        normalize: none
+        constraints: [ds_catalog_params_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "plan_strategy_type is the one mapping between a plan kind and the orchestrator strategy text (the catalog key); rows are seeded by migration 20261215135000 and retired with active=false (DC-119a)"
+        enforced_by: ds_catalog_plan_type_ck

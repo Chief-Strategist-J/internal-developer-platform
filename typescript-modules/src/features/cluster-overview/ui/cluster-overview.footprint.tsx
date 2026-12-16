@@ -1,0 +1,84 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Alert, Group, Stack, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppTextInput } from "../../../shared/ui/inputs";
+import { LabelWithHint } from "../../../shared/ui/info-hint";
+import { DESCRIPTIONS, SECTIONS, TEXT } from "../constants/cluster-overview.constants";
+import { footprintQueryError, readyText, sortEvents } from "../controller/cluster-overview.helpers";
+import type { ClusterFocus, FootprintQuery, FootprintWire } from "../models/cluster-overview.model";
+import { DataTable, Hint, ResourceSection, StatusBadge, useResource } from "./cluster-overview.resource";
+import { autoscalerColumns, claimColumns, eventColumns, ingressColumns, resourceText, type TabProps } from "./cluster-overview.tabs";
+
+export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | null }) {
+  const [runId, setRunId] = useState(focus?.runId ?? "");
+  const [service, setService] = useState(focus?.service ?? "");
+  const [namespace, setNamespace] = useState(focus?.namespace ?? "");
+  const [query, setQuery] = useState<FootprintQuery | null>(focus && !footprintQueryError(focus) ? focus : null);
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    if (!focus) return;
+    setRunId(focus.runId ?? ""); setService(focus.service ?? ""); setNamespace(focus.namespace ?? "");
+    setQuery(footprintQueryError(focus) ? null : focus);
+  }, [focus]);
+  const resource = useResource<FootprintWire | null>(
+    async () => (query ? api.footprint(query) : { ok: true as const, data: null }),
+    auto, JSON.stringify(query)
+  );
+  const invalid = footprintQueryError({ runId, service, namespace });
+  return (
+    <Stack gap={16}>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); if (!invalid) setQuery({ runId, service, namespace }); }}>
+        <Stack gap={8}>
+          <Group gap={4}><Text fw={600}>{TEXT.footprintSearchTitle}</Text><Hint id="footprint" subject={TEXT.footprintSearchTitle} /></Group>
+          <Group align="flex-end" gap={8} wrap="wrap">
+            <AppTextInput label={<LabelWithHint label={TEXT.footprintRunId} hint={DESCRIPTIONS.footprintRun} />} value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
+            <AppTextInput label={<LabelWithHint label={TEXT.footprintService} hint={DESCRIPTIONS.footprintService} />} value={service} onChange={(e) => setService(e.currentTarget.value)} />
+            <AppTextInput label={TEXT.footprintNamespace} value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+            <AppButton compact type="submit" disabled={invalid}>{TEXT.footprintFind}</AppButton>
+          </Group>
+          {invalid && <Text size="xs" c="dimmed">{TEXT.footprintNeedInput}</Text>}
+        </Stack>
+      </form>
+      {query && (
+        <ResourceSection title={SECTIONS.footprint} hint="footprint" resource={resource} auto={{ value: auto, onChange: setAuto }}>
+          {(f) => !f ? null : (
+            <Stack gap={16}>
+              <Group gap={16} wrap="wrap">
+                <Text size="sm">{TEXT.footprintNamespace} {f.namespace}</Text>
+                {f.service && <Text size="sm">{TEXT.footprintService} {f.service}</Text>}
+                {f.resolvedBy && <Text size="sm">{TEXT.footprintResolvedBy} {f.resolvedBy}</Text>}
+                {f.deployRunId && <Text size="sm">{TEXT.footprintRun} {f.deployRunId}</Text>}
+                {f.commitSha && <Text size="sm" className="tabular-nums">{TEXT.footprintCommit} {f.commitSha.slice(0, 8)}</Text>}
+              </Group>
+              {f.workloads.length === 0 && f.pods.length === 0 && <Alert p={8} variant="light" color="gray">{TEXT.footprintEmpty}</Alert>}
+              <DataTable caption={SECTIONS.workloads} rows={f.workloads} rowKey={(w) => `${w.kind}/${w.name}`} columns={[
+                { header: "Workload", hint: "workloads", cell: (w) => `${w.kind} ${w.name}` },
+                { header: "Ready of desired", hint: "desiredReady", cell: (w) => <StatusBadge status={w.kind === "CronJob" || (w.ready >= w.desired && w.desired > 0) ? "healthy" : "degraded"} label={readyText(w)} /> },
+                { header: "Images", cell: (w) => w.images.join(", ") || TEXT.none }
+              ]} />
+              <DataTable caption={SECTIONS.pods} rows={f.pods} rowKey={(p) => p.name} columns={[
+                { header: "Pod", hint: "pods", cell: (p) => p.name },
+                { header: "Phase", cell: (p) => <StatusBadge status={p.phase} /> },
+                { header: "Restarts", hint: "restarts", cell: (p) => p.restarts },
+                { header: "Node", cell: (p) => p.node || TEXT.none },
+                { header: "Requests and limits", hint: "resources", cell: (p) => resourceText(p.requests, p.limits) }
+              ]} />
+              <DataTable caption={SECTIONS.services} rows={f.services} rowKey={(s) => s.name} columns={[
+                { header: "Service", hint: "services", cell: (s) => s.name },
+                { header: "Type", cell: (s) => s.type },
+                { header: "DNS name", hint: "dns", cell: (s) => s.dnsName },
+                { header: "Endpoints", hint: "endpoints", cell: (s) => `${s.endpointsReady} ${TEXT.ready.toLowerCase()}, ${s.endpointsNotReady} ${TEXT.notReady.toLowerCase()}` }
+              ]} />
+              <DataTable caption={SECTIONS.footprintUrls} rows={f.ingresses} rowKey={(i) => i.name} columns={ingressColumns(false)} />
+              <DataTable caption={SECTIONS.footprintVolumes} rows={f.claims} rowKey={(c) => c.name} columns={claimColumns()} />
+              <DataTable caption={SECTIONS.footprintAutoscaler} rows={f.autoscalers} rowKey={(a) => a.name} columns={autoscalerColumns()} />
+              <DataTable caption={SECTIONS.footprintWarnings} rows={sortEvents(f.warningEvents)} rowKey={(e) => `${e.objectName}/${e.reason}/${e.lastSeen}`} columns={eventColumns()} />
+            </Stack>
+          )}
+        </ResourceSection>
+      )}
+    </Stack>
+  );
+}

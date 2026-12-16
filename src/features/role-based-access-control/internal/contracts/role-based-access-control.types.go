@@ -14,6 +14,7 @@ const (
 	ActionScale         Action = "scale"
 	ActionExecute       Action = "execute"
 	ActionManageSecrets Action = "manage-secrets"
+	ActionIssueLease    Action = "issue-lease"
 	ActionAll           Action = "*"
 
 	ResourceAll            Resource = "*"
@@ -21,8 +22,10 @@ const (
 	ResourceServiceCatalog Resource = "service-catalog"
 	ResourceInfrastructure Resource = "infrastructure"
 	ResourceSecrets        Resource = "secrets"
+	ResourceAudit          Resource = "audit"
 	ResourceAuditLogs      Resource = "audit-logs"
 	ResourceCustomerPII    Resource = "customer-pii"
+	ResourceSourceControl  Resource = "source-control"
 
 	RolePlatformAdmin RoleName = "PlatformAdmin"
 	RoleDeveloper     RoleName = "Developer"

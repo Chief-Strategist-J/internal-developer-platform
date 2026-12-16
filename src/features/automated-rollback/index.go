@@ -11,7 +11,32 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOMATED ROLLBACK PUBLIC EXPORT BARREL (V.3
 
 package automatedrollback
 
-import "context"
+import (
+	"context"
+
+	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
+	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/ports"
+)
+
+type (
+	OutboxRecord   = contracts.OutboxRecord
+	EventPublisher = ports.EventPublisherPort
+)
+
+type DeployRun struct {
+	RunID           string
+	ServiceName     string
+	Environment     string
+	ImageRepository string
+	ImageDigest     string
+	CommitSHA       string
+	Ref             string
+}
+
+type DeployHistoryBridge interface {
+	GetRun(ctx context.Context, tenantID, runID string) (DeployRun, bool, error)
+	PreviousGoodRun(ctx context.Context, tenantID, runID string) (DeployRun, bool, error)
+}
 
 type RollbackBridgeProvider interface {
 	CheckReleaseAllowed(ctx context.Context, tenantID, serviceName, targetSHA string) (bool, string, error)

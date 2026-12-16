@@ -6,9 +6,12 @@ resources:
 secretGenerator:
   - name: platform-credentials
     literals:
-      - JWT_SECRET=platform-secure-jwt-signing-key-production
+      - JWT_SECRET=idp-dev-kind-cluster-jwt-signing-key
       - RBAC_BOOTSTRAP_SECRET=platform-dev-bootstrap-secret-32bytes
       - API_PAGE_CURSOR_SECRET=idp-dev-cursor-hmac-secret-dev-kind-cluster-key
+      - API_IDEMPOTENCY_FINGERPRINT_KEY=dev-only-6ff972faf79a80148234eae3bf82ba3f6a077de02f047daa
+      - SECRETS_DEV_KMS_KEY=770948f5152ae26bd2ca9a14f13bd0a1baba19a19a2aa7acc8d1ae02e58c1591
+      - INCIDENT_WEBHOOK_TOKENS=tenant-smoke:d5b7fe6134590e473bd1cadad75ab355315b52ec1d26173307ad1906e3b8e7ff
 generatorOptions:
   disableNameSuffixHash: true
 patches:
@@ -31,11 +34,19 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
-          name: JWT_SECRET
+          name: INCIDENT_WEBHOOK_TOKENS
           valueFrom:
             secretKeyRef:
               name: platform-credentials
-              key: JWT_SECRET
+              key: INCIDENT_WEBHOOK_TOKENS
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SECRETS_DEV_KMS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: SECRETS_DEV_KMS_KEY
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
@@ -52,6 +63,66 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: API_PAGE_CURSOR_SECRET
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: API_IDEMPOTENCY_FINGERPRINT_KEY
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: API_IDEMPOTENCY_FINGERPRINT_KEY
+  - target:
+      kind: Deployment
+      name: orchestration-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SECRETS_DEV_KMS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: SECRETS_DEV_KMS_KEY
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RBAC_BOOTSTRAP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: RBAC_BOOTSTRAP_SECRET
+  - target:
+      kind: Deployment
+      name: local-git-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SECRETS_DEV_KMS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: SECRETS_DEV_KMS_KEY
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RBAC_BOOTSTRAP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: platform-credentials
+              key: RBAC_BOOTSTRAP_SECRET
+  # shortcut: broker data is lost on restart; drop once IMG-02 stops denying the volume helper pod.
+  - target:
+      kind: StatefulSet
+      name: nats
+    patch: |-
+      - op: remove
+        path: /spec/volumeClaimTemplates
+      - op: add
+        path: /spec/template/spec/volumes
+        value:
+          - name: data
+            emptyDir: {}
   - target:
       kind: Ingress
       name: platform-api-ingress
@@ -59,3 +130,20 @@ patches:
       - op: replace
         path: /spec/ingressClassName
         value: nginx
+  - target:
+      kind: ConfigMap
+      name: internal-developer-platform-config
+    patch: |-
+      - op: replace
+        path: /data/APP_ENV
+        value: development
+      - op: add
+        path: /data/SECRETS_ALLOWED_DATABASE_HOSTS
+        value: postgres.dev.svc
+  - target:
+      kind: StatefulSet
+      name: postgres
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value: ["-c", "ssl=on", "-c", "ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem", "-c", "ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key"]

@@ -40,6 +40,12 @@ ports:
     adapters: [bridge]
   - name: policy-exception-guard
     adapters: [bridge]
+  - name: cluster-read
+    adapters: [k8s]
+  - name: cluster-write
+    adapters: [k8s]
+  - name: cluster-audit
+    adapters: [log]
 
 lifecycles: []
 

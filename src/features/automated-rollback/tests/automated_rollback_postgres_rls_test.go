@@ -74,7 +74,7 @@ func TestPostgres_RowLevelSecurityTenantIsolationAndLeastPrivilege(t *testing.T)
 	repo := adapters.NewPostgresRepositoryAdapter(db)
 	fk := adapters.NewFakeControlPlaneAdapter()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
+		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
 	tenantA := "rb-rls-a-" + uuid.NewString()[:8]
 	tenantB := "rb-rls-b-" + uuid.NewString()[:8]
@@ -110,8 +110,9 @@ func TestPostgres_RowLevelSecurityTenantIsolationAndLeastPrivilege(t *testing.T)
 	_ = tx.QueryRowContext(ctx, queries.TestQueryCountRollbackEvents).Scan(&countEvents)
 	_ = tx.QueryRowContext(ctx, queries.TestQueryCountServiceFreezes).Scan(&countFreezes)
 	_ = tx.QueryRowContext(ctx, queries.TestQueryCountOutboxEvents).Scan(&countOutbox)
-	if countEvents != 1 || countFreezes != 1 || countOutbox != 1 {
-		t.Fatalf("RLS isolation failed for %s: events=%d freezes=%d outbox=%d", tenantA, countEvents, countFreezes, countOutbox)
+	ledger := []contracts.LedgerEvent{contracts.LedgerEventInitiated, contracts.LedgerEventAborted, contracts.LedgerEventRevertPROpened}
+	if countEvents != 1 || countFreezes != 1 || countOutbox != len(ledger) {
+		t.Fatalf("RLS isolation failed for %s: events=%d freezes=%d outbox=%d want=%d", tenantA, countEvents, countFreezes, countOutbox, len(ledger))
 	}
 	if _, err := tx.ExecContext(ctx, queries.TestQueryDeleteRollbackEvent); !isPrivilegeViolation(err) {
 		t.Fatalf("svc_automated_rollback must not have DELETE privilege, got %v", err)

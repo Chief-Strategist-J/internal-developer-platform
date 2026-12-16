@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deployment-orchestrator.deploy-workload.compensated.v1",
+  "type": "object",
+  "required": ["id", "tenant_id", "status"],
+  "properties": {
+    "id": { "type": "string" },
+    "tenant_id": { "type": "string" },
+    "service_name": { "type": "string" },
+    "namespace": { "type": "string" },
+    "environment": { "type": "string" },
+    "image_repository": { "type": "string" },
+    "image_digest": { "type": "string" },
+    "port": { "type": "integer" },
+    "replicas": { "type": "integer" },
+    "strategy": { "type": "string" },
+    "status": { "type": "string" },
+    "endpoint_url": { "type": "string" },
+    "failure_reason": { "type": "string" },
+    "stages": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["stage", "status", "duration_ms"],
+        "properties": {
+          "stage": { "type": "string" },
+          "status": { "type": "string" },
+          "message": { "type": "string" },
+          "duration_ms": { "type": "integer" }
+        }
+      }
+    },
+    "created_at": { "type": "string" },
+    "updated_at": { "type": "string" }
+  }
+}

@@ -15,11 +15,6 @@ services:
     port: 9000
     protocol: "gRPC"
     description: "High-throughput Rust execution worker"
-  - name: "cpp-engine"
-    runtime: "cpp"
-    port: 9090
-    protocol: "gRPC/TCP"
-    description: "Low-latency C++ performance engine"
   - name: "envoy-gateway"
     runtime: "caddy/envoy"
     port: 8443

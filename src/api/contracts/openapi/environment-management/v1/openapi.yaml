@@ -3,6 +3,60 @@ info:
   title: 'internal-developer-platform :: environment-management API'
   version: 1.0.0
 paths:
+  /v1/preview-edge-settings:
+    get:
+      summary: Read preview teardown settings
+      description: Returns the Cloud DNS and IAP names saved for the caller's tenant.
+      operationId: getPreviewEdgeSettings
+      responses:
+        '200':
+          description: Saved settings
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      summary: Save preview teardown settings
+      description: Saves the Cloud DNS and IAP names used to tear down preview environments. Platform admin only.
+      operationId: savePreviewEdgeSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dnsProjectId:
+                  type: string
+                dnsZone:
+                  type: string
+                iapBackendService:
+                  type: string
+      responses:
+        '200':
+          description: Saved settings
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Invalid name
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/projects:initialize:
     post:
       summary: Initialize a new or existing GCP project via APIs only (CREATE_NEW

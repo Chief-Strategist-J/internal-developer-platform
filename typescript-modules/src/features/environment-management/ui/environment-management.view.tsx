@@ -1,0 +1,469 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
+import {
+  CrossEnvFlowModel,
+  EnvironmentClassModel,
+  EnvironmentManagementHttpAdapter,
+  EnvironmentMode,
+  EnvironmentModel,
+  EnvironmentPlanModel,
+  EnvironmentState,
+  EnvironmentTypeModel,
+  extractTenantFromToken,
+  FlowKind,
+  OnboardingMode,
+  TenantProjectModel
+} from "../adapter/environment-management.adapter";
+import { PreviewEdgeSettingsForm } from "./preview-edge-settings";
+
+const ENV_COLORS: Record<EnvironmentState, string> = {
+  REQUESTED: "olive",
+  PENDING_APPROVAL: "yellow",
+  ADOPTING: "yellow",
+  ADOPTION_BLOCKED: "red",
+  PROVISIONING: "olive",
+  READY: "green",
+  FAILED_NEEDS_HUMAN: "red",
+  TEARING_DOWN: "orange",
+  RETIRING: "orange",
+  RETIRED: "gray"
+};
+
+export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+  const api = useMemo(() => new EnvironmentManagementHttpAdapter(baseUrl), [baseUrl]);
+  const [envs, setEnvs] = useState<readonly EnvironmentModel[]>([]);
+  const [envClasses, setEnvClasses] = useState<readonly EnvironmentClassModel[]>([]);
+  const [envTypes, setEnvTypes] = useState<readonly EnvironmentTypeModel[]>([]);
+  const [flows, setFlows] = useState<readonly CrossEnvFlowModel[]>([]);
+  const [projects, setProjects] = useState<readonly TenantProjectModel[]>([]);
+  const [planResult, setPlanResult] = useState<EnvironmentPlanModel | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [regionError, setRegionError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  const [tenantRef, setTenantRef] = useState(() => extractTenantFromToken(token));
+  const [appRef, setAppRef] = useState("");
+  const [typeRef, setTypeRef] = useState("");
+  const [mode, setMode] = useState<EnvironmentMode>("create");
+  const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
+
+  const [flowSource, setFlowSource] = useState("");
+  const [flowTarget, setFlowTarget] = useState("");
+  const [flowKind, setFlowKind] = useState<FlowKind>("promotion");
+  const [flowTtl, setFlowTtl] = useState(3600);
+
+  const [gcpProjectId, setGcpProjectId] = useState("");
+  const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("CREATE_NEW");
+
+  useEffect(() => {
+    const derived = extractTenantFromToken(token);
+    if (derived) setTenantRef(derived);
+  }, [token]);
+
+  const load = useCallback(async () => {
+    if (!token) {
+      setEnvs([]);
+      setEnvClasses([]);
+      setEnvTypes([]);
+      setFlows([]);
+      setProjects([]);
+      return;
+    }
+    const [eRes, cRes, tRes, fRes, pRes] = await Promise.all([
+      api.listEnvironments(token),
+      api.listEnvClasses(token),
+      api.listEnvTypes(token),
+      api.listFlows(token),
+      api.listProjects(token)
+    ]);
+    if (eRes.success) setEnvs(eRes.data);
+    if (cRes.success) setEnvClasses(cRes.data);
+    if (tRes.success) {
+      setEnvTypes(tRes.data);
+      const firstType = tRes.data[0];
+      if (firstType && !typeRef) {
+        setTypeRef(firstType.id);
+        const cls = cRes.success ? cRes.data.find((c) => c.id === firstType.class_ref) : undefined;
+        if (cls?.allowed_regions.length && selectedRegions.length === 0) {
+          setSelectedRegions([cls.allowed_regions[0]!]);
+        }
+      }
+    }
+    if (fRes.success) setFlows(fRes.data);
+    if (pRes.success) setProjects(pRes.data);
+    const failed = [eRes, cRes, tRes, fRes, pRes].find((r) => !r.success);
+    if (failed && !failed.success) {
+      setNotice({ ok: false, text: failed.error.message });
+    }
+  }, [api, token, typeRef, selectedRegions.length]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const activeEnvType = envTypes.find((t) => t.id === typeRef);
+  const activeEnvClass = activeEnvType ? envClasses.find((c) => c.id === activeEnvType.class_ref) : undefined;
+  const allowedRegions = activeEnvClass
+    ? [...activeEnvClass.allowed_regions]
+    : [...new Set(envClasses.flatMap((c) => c.allowed_regions))];
+
+  const buildEnvInput = () => ({
+    tenant_ref: tenantRef.trim(),
+    app_ref: appRef.trim(),
+    type_ref: typeRef.trim(),
+    mode,
+    regions: selectedRegions
+  });
+
+  const handlePlan = async () => {
+    setRegionError(undefined);
+    setBusy(true);
+    const res = await api.planEnvironment(token, buildEnvInput());
+    setBusy(false);
+    if (!res.success) {
+      if (/region/i.test(res.error.message)) setRegionError(res.error.message);
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setPlanResult(res.data);
+    setNotice({ ok: true, text: `Plan ready (${res.data.cost_band}).` });
+  };
+
+  const handleCreateEnv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegionError(undefined);
+    setBusy(true);
+    const res = await api.createEnvironment(token, buildEnvInput());
+    setBusy(false);
+    if (!res.success) {
+      if (/region/i.test(res.error.message)) setRegionError(res.error.message);
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setAppRef("");
+    setPlanResult(null);
+    setNotice({ ok: true, text: `Environment ${res.data.env_uid} accepted (${res.data.state}).` });
+    await load();
+  };
+
+  const handleEnvAction = async (envUid: string, action: "verify" | "drift" | "retire") => {
+    setBusy(true);
+    const res =
+      action === "verify"
+        ? await api.verifyPosture(token, envUid)
+        : action === "drift"
+          ? await api.scanDrift(token, envUid)
+          : await api.retireEnvironment(token, envUid, "retain-snapshot");
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    if (action === "verify" && "passed" in res.data) {
+      setNotice({ ok: res.data.passed, text: res.data.passed ? `Posture verified for ${envUid}.` : `Posture violations: ${(res.data.violations ?? []).join(", ")}` });
+    } else if (action === "drift" && "drift_detected" in res.data) {
+      setNotice({ ok: !res.data.drift_detected, text: res.data.drift_detected ? `Drift detected on ${envUid}.` : `No drift detected on ${envUid}.` });
+    } else {
+      setNotice({ ok: true, text: `Retirement started for ${envUid}.` });
+    }
+    await load();
+  };
+
+  const handleCreateFlow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.createFlow(token, {
+      source_env: flowSource.trim(),
+      target_env: flowTarget.trim(),
+      kind: flowKind,
+      services: ["*"],
+      methods: ["GET", "POST"],
+      identities: ["workload"],
+      direction: "egress",
+      ttl_seconds: flowTtl
+    });
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setNotice({ ok: true, text: `Flow ${res.data.id} requested (${res.data.state}).` });
+    await load();
+  };
+
+  const handleInitProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.initializeProject(token, {
+      tenantId: tenantRef.trim(),
+      gcpProjectId: gcpProjectId.trim(),
+      mode: onboardingMode
+    });
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setGcpProjectId("");
+    setNotice({ ok: true, text: `GCP project ${res.data.gcpProjectId} (${res.data.status}) initialized.` });
+    await load();
+  };
+
+  if (!token) {
+    return <SignInRequired title="Sign in to manage environments" onSignIn={onSignIn} />;
+  }
+
+  return (
+    <Stack gap={16} w="100%">
+      {notice && (
+        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
+      )}
+      <PreviewEdgeSettingsForm api={api} token={token} />
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Plan or create environment" />
+            <form onSubmit={(e) => void handleCreateEnv(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
+                  <AppSelect
+                    searchable
+                    clearable={false}
+                    label="Environment type"
+                    description={
+                      activeEnvClass
+                        ? `Class: ${activeEnvClass.name} (${activeEnvClass.id})`
+                        : "Environment class template defining guardrails and quotas"
+                    }
+                    data={envTypes.map((t) => ({
+                      value: t.id,
+                      label: t.name && t.name !== t.id ? `${t.name} (${t.id})` : t.id
+                    }))}
+                    emptyMessage="No environment types registered yet"
+                    required
+                    value={typeRef || null}
+                    onChange={(v) => {
+                      const nextId = v ?? "";
+                      setTypeRef(nextId);
+                      setRegionError(undefined);
+                      const nextType = envTypes.find((t) => t.id === nextId);
+                      const nextClass = nextType ? envClasses.find((c) => c.id === nextType.class_ref) : undefined;
+                      if (nextClass?.allowed_regions.length) {
+                        const filtered = selectedRegions.filter((r) => nextClass.allowed_regions.includes(r));
+                        setSelectedRegions(filtered.length > 0 ? filtered : [nextClass.allowed_regions[0]!]);
+                      }
+                    }}
+                  />
+                  <AppSelect
+                    searchable
+                    label="Mode"
+                    description="Provision a new environment or adopt an existing one"
+                    value={mode}
+                    onChange={(v) => setMode((v as EnvironmentMode) || "create")}
+                    data={[
+                      { value: "create", label: "Create new" },
+                      { value: "adopt", label: "Adopt existing" }
+                    ]}
+                  />
+                </SimpleGrid>
+                <AppTagsInput
+                  clearable
+                  label="Allowed regions"
+                  description={
+                    allowedRegions.length > 0
+                      ? `Permitted by ${activeEnvClass?.name ?? "class"}: ${allowedRegions.join(", ")}`
+                      : "Select cloud regions permitted by the selected environment class"
+                  }
+                  placeholder={allowedRegions.length > 0 ? "Select permitted cloud regions" : "Type region and press Enter"}
+                  data={allowedRegions}
+                  error={regionError}
+                  required
+                  value={selectedRegions}
+                  onChange={(next) => {
+                    setSelectedRegions(next);
+                    setRegionError(undefined);
+                  }}
+                />
+                <Group wrap="wrap" gap={8} justify="flex-end">
+                  <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</AppButton>
+                  <AppButton type="submit" loading={busy}>Create environment</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Onboard Google Cloud project" />
+            <form onSubmit={(e) => void handleInitProject(e)}>
+              <Stack gap={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                  <AppTextInput clearable label="Google Cloud project ID" description="Cloud project identifier bound to this tenant" required value={gcpProjectId} onChange={(e) => setGcpProjectId(e.currentTarget.value)} />
+                  <AppSelect
+                    searchable
+                    label="Onboarding mode"
+                    description="Create a fresh cloud project or attach an existing one"
+                    value={onboardingMode}
+                    onChange={(v) => setOnboardingMode((v as OnboardingMode) || "CREATE_NEW")}
+                    data={[
+                      { value: "CREATE_NEW", label: "Create new project" },
+                      { value: "ATTACH_EXISTING", label: "Attach existing project" }
+                    ]}
+                  />
+                </SimpleGrid>
+                <Group justify="flex-end" gap={8}>
+                  <AppButton type="submit" intent="secondary" loading={busy}>Initialize project</AppButton>
+                </Group>
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+      {planResult && (
+        <Alert p={8} color="olive" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
+          <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
+        </Alert>
+      )}
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Environments"
+            count={envs.length}
+            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+          />
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Environment UID</Table.Th>
+                  <Table.Th>Application</Table.Th>
+                  <Table.Th>Type</Table.Th>
+                  <Table.Th>Regions</Table.Th>
+                  <Table.Th>State</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {envs.map((env) => (
+                  <Table.Tr key={env.env_uid}>
+                    <Table.Td><Code className="tabular-nums">{env.env_uid}</Code></Table.Td>
+                    <Table.Td>{env.app_ref}</Table.Td>
+                    <Table.Td>{env.type_ref}</Table.Td>
+                    <Table.Td>{env.regions.join(", ")}</Table.Td>
+                    <Table.Td>
+                      <Badge size="xs" variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
+                    </Table.Td>
+                    <Table.Td ta="right">
+                      <Group gap={8} justify="flex-end" wrap="nowrap">
+                        <AppButton compact intent="secondary" onClick={() => void handleEnvAction(env.env_uid, "verify")}>Verify</AppButton>
+                        <AppButton compact intent="secondary" onClick={() => void handleEnvAction(env.env_uid, "drift")}>Drift</AppButton>
+                        <AppButton
+                          compact
+                          intent="danger"
+                          confirmTitle="Retire environment"
+                          confirmMessage={`Retire environment ${env.env_uid}? Workloads and network access will be torn down while retaining snapshots.`}
+                          confirmLabel="Retire environment"
+                          onClick={() => void handleEnvAction(env.env_uid, "retire")}
+                        >
+                          Retire
+                        </AppButton>
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!envs.length && <Alert p={8} variant="light" color="gray">No environments registered yet.</Alert>}
+        </Stack>
+      </Paper>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Request cross-environment flow" />
+          <form onSubmit={(e) => void handleCreateFlow(e)}>
+            <Grid align="flex-end" gutter={8}>
+              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                <RefInput label="Source environment" description="Environment initiating cross-environment traffic" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                <RefInput label="Target environment" description="Destination environment receiving traffic" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <AppSelect
+                  searchable
+                  label="Kind"
+                  description="Relationship governing allowed access rules"
+                  value={flowKind}
+                  onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
+                  data={["promotion", "shared-service", "replication", "read-only-data"]}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the cross-environment grant expires" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
+                <AppButton type="submit" fullWidth loading={busy}>Request flow</AppButton>
+              </Grid.Col>
+            </Grid>
+          </form>
+        </Stack>
+      </Paper>
+      {flows.length > 0 && (
+        <Paper withBorder p={16} w="100%">
+          <Stack gap={8}>
+            <SectionHeader title="Cross-environment flows" count={flows.length} />
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Flow ID</Table.Th>
+                    <Table.Th>Source → Target</Table.Th>
+                    <Table.Th>Kind</Table.Th>
+                    <Table.Th>State</Table.Th>
+                    <Table.Th ta="right">Actions</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {flows.map((fl) => (
+                    <Table.Tr key={fl.id}>
+                      <Table.Td><Code className="tabular-nums">{fl.id}</Code></Table.Td>
+                      <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
+                      <Table.Td>{fl.kind}</Table.Td>
+                      <Table.Td><Badge size="xs" variant="light">{fl.state}</Badge></Table.Td>
+                      <Table.Td ta="right">
+                        <AppButton
+                          compact
+                          intent="danger"
+                          confirmTitle="Revoke cross-environment flow"
+                          confirmMessage={`Revoke cross-environment flow ${fl.id}? Active connections between ${fl.source_env} and ${fl.target_env} will stop.`}
+                          confirmLabel="Revoke flow"
+                          onClick={() => void api.revokeFlow(token, fl.id).then(() => load())}
+                        >
+                          Revoke
+                        </AppButton>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </Stack>
+        </Paper>
+      )}
+      {projects.length > 0 && (
+        <Text size="sm" c="dimmed">Onboarded GCP projects: {projects.map((p) => `${p.gcpProjectId} (${p.status})`).join(", ")}</Text>
+      )}
+    </Stack>
+  );
+}

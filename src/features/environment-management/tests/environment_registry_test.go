@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY TESTS (V.3 role 16)
 
  1. Role:
     - Verifies EnvironmentClass, EnvironmentType, Environment, EphemeralPreview,
-      CrossEnvFlow, Promotion, and AccessRequest lifecycles and invariants EM-01..EM-18.
+    CrossEnvFlow, Promotion, and AccessRequest lifecycles and invariants EM-01..EM-18.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -196,13 +197,14 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 		GuardrailBundleVersion: "v1",
 	})
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	middlewaretest.As(mux).ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvClasses, nil)
 	getRec := httptest.NewRecorder()
-	mux.ServeHTTP(getRec, getReq)
+	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	require.Equal(t, http.StatusOK, getRec.Code)
 
 	typeBody, _ := json.Marshal(contracts.EnvironmentType{
@@ -212,8 +214,9 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 		PromotionFrom: []string{},
 	})
 	typeReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewReader(typeBody))
+	typeReq.Header.Set("Content-Type", "application/json")
 	typeRec := httptest.NewRecorder()
-	mux.ServeHTTP(typeRec, typeReq)
+	middlewaretest.As(mux).ServeHTTP(typeRec, typeReq)
 	require.Equal(t, http.StatusOK, typeRec.Code)
 
 	planBody, _ := json.Marshal(contracts.CreateEnvironmentRequest{
@@ -224,13 +227,15 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 		Regions:   []string{"us-central1"},
 	})
 	planReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPlan, bytes.NewReader(planBody))
+	planReq.Header.Set("Content-Type", "application/json")
 	planRec := httptest.NewRecorder()
-	mux.ServeHTTP(planRec, planReq)
+	middlewaretest.As(mux).ServeHTTP(planRec, planReq)
 	require.Equal(t, http.StatusOK, planRec.Code)
 
 	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewReader(planBody))
+	envReq.Header.Set("Content-Type", "application/json")
 	envRec := httptest.NewRecorder()
-	mux.ServeHTTP(envRec, envReq)
+	middlewaretest.As(mux).ServeHTTP(envRec, envReq)
 	require.Equal(t, http.StatusAccepted, envRec.Code, envRec.Body.String())
 
 	var envWrap struct {
@@ -244,7 +249,7 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 
 	auditReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/audit", nil)
 	auditRec := httptest.NewRecorder()
-	mux.ServeHTTP(auditRec, auditReq)
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(auditRec, auditReq)
 	require.Equal(t, http.StatusOK, auditRec.Code)
 
 	accessBody, _ := json.Marshal(contracts.CreateAccessRequest{
@@ -254,15 +259,18 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 		DurationSeconds: 600,
 	})
 	accReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+"/access-requests", bytes.NewReader(accessBody))
+	accReq.Header.Set("Content-Type", "application/json")
 	accRec := httptest.NewRecorder()
-	mux.ServeHTTP(accRec, accReq)
+	accReq.Header.Set(middlewaretest.HeaderPrincipal, "dev@example.com")
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(accRec, accReq)
 	require.Equal(t, http.StatusCreated, accRec.Code)
 
 	retireBody, _ := json.Marshal(contracts.RetireEnvironmentRequest{RetentionDecision: "retain_30d"})
 	retireReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+createdEnv.EnvUID+":retire", bytes.NewReader(retireBody))
 	retireReq.Header.Set("Content-Type", "application/json")
+	retireReq.Header.Set("Content-Type", "application/json")
 	retireRec := httptest.NewRecorder()
-	mux.ServeHTTP(retireRec, retireReq)
+	middlewaretest.As(mux, createdEnv.TenantRef).ServeHTTP(retireRec, retireReq)
 	require.Equal(t, http.StatusAccepted, retireRec.Code)
 
 	tfCfg, err := rules.RenderTerraformConfig(createdEnv, contracts.EnvironmentClass{
@@ -419,21 +427,23 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 	getReq := httptest.NewRequest(http.MethodGet, constants.EndpointEnvironments+"?tenantRef=tenant-a", nil)
 	getReq.Header.Set("Authorization", "Bearer tok")
 	getRec := httptest.NewRecorder()
-	mux.ServeHTTP(getRec, getReq)
+	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	require.Equal(t, http.StatusOK, getRec.Code)
 	require.Equal(t, []authz.Action{authz.ActionRead}, stub.actions)
 	postReq1 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c1","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	postReq1.Header.Set("Content-Type", "application/json")
 	postReq1.Header.Set("Authorization", "Bearer tok")
 	postReq1.Header.Set("Idempotency-Key", "k-env-1")
 	postRec1 := httptest.NewRecorder()
-	mux.ServeHTTP(postRec1, postReq1)
+	middlewaretest.As(mux).ServeHTTP(postRec1, postReq1)
 	require.Equal(t, http.StatusOK, postRec1.Code)
 	require.Equal(t, authz.ActionWrite, stub.actions[1])
 	postReq2 := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c2","name":"n","folder_id":"folders/1","allowed_regions":["us-central1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	postReq2.Header.Set("Content-Type", "application/json")
 	postReq2.Header.Set("Authorization", "Bearer tok")
 	postReq2.Header.Set("Idempotency-Key", "k-env-1")
 	postRec2 := httptest.NewRecorder()
-	mux.ServeHTTP(postRec2, postReq2)
+	middlewaretest.As(mux).ServeHTTP(postRec2, postReq2)
 	require.Equal(t, http.StatusUnprocessableEntity, postRec2.Code)
 }
 
@@ -506,18 +516,20 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 	mod.RegisterRoutes(mux)
 
 	missingKeyReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{}`))
+	missingKeyReq.Header.Set("Content-Type", "application/json")
 	missingKeyReq.Header.Set("Authorization", "Bearer tok")
 	missingKeyRec := httptest.NewRecorder()
-	mux.ServeHTTP(missingKeyRec, missingKeyReq)
+	middlewaretest.As(mux).ServeHTTP(missingKeyRec, missingKeyReq)
 	require.Equal(t, http.StatusBadRequest, missingKeyRec.Code)
 	require.Contains(t, missingKeyRec.Header().Get("Content-Type"), "application/problem+json")
 	require.Contains(t, missingKeyRec.Body.String(), `"IDEMPOTENCY_KEY_MISSING"`)
 
 	unkReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c1","name":"n","folder_id":"f/1","allowed_regions":["us-central1"],"perimeter_id":"p","unknown_field":1}`))
+	unkReq.Header.Set("Content-Type", "application/json")
 	unkReq.Header.Set("Authorization", "Bearer tok")
 	unkReq.Header.Set("Idempotency-Key", "k-unk-1")
 	unkRec := httptest.NewRecorder()
-	mux.ServeHTTP(unkRec, unkReq)
+	middlewaretest.As(mux).ServeHTTP(unkRec, unkReq)
 	require.Equal(t, http.StatusBadRequest, unkRec.Code)
 	require.Contains(t, unkRec.Body.String(), `"VALIDATION_FAILED"`)
 	verifyTenantMismatchAndIfMatch(t, mux)
@@ -526,20 +538,24 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 func verifyTenantMismatchAndIfMatch(t *testing.T, mux *http.ServeMux) {
 	t.Helper()
 	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-v2","name":"nonprod","folder_id":"f/1","allowed_regions":["us-central1","us-east1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	clsReq.Header.Set("Content-Type", "application/json")
 	clsReq.Header.Set("Authorization", "Bearer tok")
 	clsReq.Header.Set("Idempotency-Key", "k-v2-cls")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, clsReq).Code)
 	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-v2","name":"dev","class_ref":"c-v2"}`))
+	typReq.Header.Set("Content-Type", "application/json")
 	typReq.Header.Set("Authorization", "Bearer tok")
 	typReq.Header.Set("Idempotency-Key", "k-v2-typ")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, typReq).Code)
 	badTenantReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-evil","app_ref":"app","type_ref":"t-v2","mode":"create","regions":["us-central1"]}`))
+	badTenantReq.Header.Set("Content-Type", "application/json")
 	badTenantReq.Header.Set("Authorization", "Bearer tok")
 	badTenantReq.Header.Set("Idempotency-Key", "k-v2-badt")
 	badTenantRec := doMuxReq(mux, badTenantReq)
 	require.Equal(t, http.StatusForbidden, badTenantRec.Code)
 	require.Contains(t, badTenantRec.Body.String(), `"TENANT_MISMATCH"`)
 	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"app","type_ref":"t-v2","mode":"create","regions":["us-central1"]}`))
+	envReq.Header.Set("Content-Type", "application/json")
 	envReq.Header.Set("Authorization", "Bearer tok")
 	envReq.Header.Set("Idempotency-Key", "k-v2-env")
 	envRec := doMuxReq(mux, envReq)
@@ -551,15 +567,18 @@ func verifyTenantMismatchAndIfMatch(t *testing.T, mux *http.ServeMux) {
 	}
 	require.NoError(t, json.Unmarshal(envRec.Body.Bytes(), &wrap))
 	patchNoMatch := httptest.NewRequest(http.MethodPatch, constants.EndpointEnvironmentsPrefix+wrap.Data.EnvUID, bytes.NewBufferString(`{"add_regions":["us-east1"]}`))
+	patchNoMatch.Header.Set("Content-Type", "application/json")
 	patchNoMatch.Header.Set("Authorization", "Bearer tok")
 	patchNoMatch.Header.Set("Idempotency-Key", "k-v2-p1")
 	require.Equal(t, http.StatusPreconditionRequired, doMuxReq(mux, patchNoMatch).Code)
 	patchStale := httptest.NewRequest(http.MethodPatch, constants.EndpointEnvironmentsPrefix+wrap.Data.EnvUID, bytes.NewBufferString(`{"add_regions":["us-east1"]}`))
+	patchStale.Header.Set("Content-Type", "application/json")
 	patchStale.Header.Set("Authorization", "Bearer tok")
 	patchStale.Header.Set("Idempotency-Key", "k-v2-p2")
 	patchStale.Header.Set("If-Match", `"99"`)
 	require.Equal(t, http.StatusPreconditionFailed, doMuxReq(mux, patchStale).Code)
 	patchOK := httptest.NewRequest(http.MethodPatch, constants.EndpointEnvironmentsPrefix+wrap.Data.EnvUID, bytes.NewBufferString(`{"add_regions":["us-east1"]}`))
+	patchOK.Header.Set("Content-Type", "application/json")
 	patchOK.Header.Set("Authorization", "Bearer tok")
 	patchOK.Header.Set("Idempotency-Key", "k-v2-p3")
 	patchOK.Header.Set("If-Match", `"1"`)
@@ -570,7 +589,7 @@ func verifyTenantMismatchAndIfMatch(t *testing.T, mux *http.ServeMux) {
 
 func doMuxReq(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	middlewaretest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -622,15 +641,18 @@ func TestDownloadConfigBundle_JSONAndZip_ReadAuthz_AndOrphanReaper(t *testing.T)
 	mod.RegisterRoutes(mux)
 
 	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-dl","name":"nonprod","folder_id":"folders/dl","allowed_regions":["us-central1"],"perimeter_id":"ap-dl","guardrail_bundle_version":"v1"}`))
+	clsReq.Header.Set("Content-Type", "application/json")
 	clsReq.Header.Set("Authorization", "Bearer tok")
 	clsReq.Header.Set("Idempotency-Key", "k-dl-cls")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, clsReq).Code)
 	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-dl","name":"dev","class_ref":"c-dl"}`))
+	typReq.Header.Set("Content-Type", "application/json")
 	typReq.Header.Set("Authorization", "Bearer tok")
 	typReq.Header.Set("Idempotency-Key", "k-dl-typ")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, typReq).Code)
 
 	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"orders","type_ref":"t-dl","mode":"create","regions":["us-central1"]}`))
+	envReq.Header.Set("Content-Type", "application/json")
 	envReq.Header.Set("Authorization", "Bearer tok")
 	envReq.Header.Set("Idempotency-Key", "k-dl-env")
 	envRec := doMuxReq(mux, envReq)

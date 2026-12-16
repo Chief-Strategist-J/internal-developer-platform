@@ -149,3 +149,69 @@ func TestValidateConfigShortSecret(t *testing.T) {
 		t.Errorf("expected error on short JWT secret")
 	}
 }
+
+func TestLoadConfigGitRevertEnvOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get current working directory: %v", err)
+	}
+	t.Setenv("GIT_REVERT_API_URL", "https://git.example.test")
+	t.Setenv("GIT_REVERT_TOKEN", "revert-token")
+	t.Setenv("GIT_REVERT_REPOSITORY", "org/repo")
+	t.Setenv("GIT_REVERT_BASE_BRANCH", "release")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("unexpected error loading config: %v", err)
+	}
+	got := cfg.GitRevert
+	if got.Endpoint != "https://git.example.test" || got.Token != "revert-token" || got.Repository != "org/repo" || got.BaseBranch != "release" {
+		t.Fatalf("git revert env overrides not applied: %+v", got)
+	}
+}
+
+func TestLoadConfigSLOManagementDefaultsAndOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get working dir: %v", err)
+	}
+	t.Setenv("SLO_PROMETHEUS_URL", "http://prom-slo.internal:9090")
+	t.Setenv("SLO_PAGERDUTY_ROUTING_KEY", "pd-test-key")
+	t.Setenv("SLO_JIRA_PROJECT_KEY", "PLAT")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("load default config failed: %v", err)
+	}
+	slo := cfg.SLOManagement
+	if slo.EvalIntervalSeconds != 60 || slo.Critical.BurnRateMilli != 14400 || slo.Severe.BurnRateMilli != 6000 || slo.Slow.BurnRateMilli != 1000 {
+		t.Fatalf("unexpected SLO burn defaults: %+v", slo)
+	}
+	if slo.MinTrafficFloor != 1000 || slo.MinAbsoluteErrorCount != 5 || slo.DefaultFreezeMode != "ENFORCE" || slo.AutoRecoveryHysteresisPpm != 50000 {
+		t.Fatalf("unexpected SLO freeze defaults: %+v", slo)
+	}
+	if cfg.Observability.PrometheusURL != "http://prom-slo.internal:9090" || slo.Notifier.PagerDutyRoutingKey != "pd-test-key" || slo.Notifier.JiraProjectKey != "PLAT" {
+		t.Fatalf("SLO env overrides not applied: prom=%q notifier=%+v", cfg.Observability.PrometheusURL, slo.Notifier)
+	}
+}
+
+func TestLoadConfigTemporalDefaultsAndOverrides(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get working dir: %v", err)
+	}
+	t.Setenv("TEMPORAL_HOST_PORT", "temporal.idp-system.svc:7233")
+	t.Setenv("TEMPORAL_NAMESPACE", "idp-prod")
+	t.Setenv("TEMPORAL_ENABLED", "true")
+
+	cfg, err := LoadConfig(filepath.Join(wd, "../../../config/default.yaml"))
+	if err != nil {
+		t.Fatalf("load default config failed: %v", err)
+	}
+	if !cfg.Temporal.Enabled || cfg.Temporal.HostPort != "temporal.idp-system.svc:7233" || cfg.Temporal.Namespace != "idp-prod" {
+		t.Fatalf("unexpected temporal config: %+v", cfg.Temporal)
+	}
+	if cfg.Temporal.DefaultTaskQueue != "idp-orchestration-normal" || cfg.Temporal.CriticalTaskQueue != "idp-orchestration-critical" || cfg.Temporal.LeaseTTLSeconds != 30 {
+		t.Fatalf("unexpected temporal defaults: %+v", cfg.Temporal)
+	}
+}

@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: POLICY LIFECYCLE FINITE STATE MACHINE
 
 1. Architecture Role:
-  - Step 03 Domain Machine: Enforces the Policy-as-Code lifecycle state transitions (§5 in business-logic.md).
+  - Step 03 Domain Machine: Enforces the Policy-as-Code lifecycle state transitions (§5 in overview.md).
   - Validates staged ring promotion: DRAFT ──> CI_ONLY ──> AUDIT ──> WARN ──> DENY.
   - Enforces the invariant guard: Transition from WARN to DENY requires active violation count == 0.
   - Any active or staged policy may transition to ROLLED_BACK.

@@ -1,0 +1,22 @@
+name: deployment-orchestrator.provision-workload
+majorVersion: 1
+status: active
+owner: "@platform-core"
+input:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRunRequest
+  tenant: required
+output:
+  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeploymentRunState
+failure_classes: [transient, conflict, unknown, rejected, invalid, credential, throttled]
+idempotency: "<tenant>:<process>:<instance-id>:<step-id>"
+side_effect: external
+completion: synchronous
+compensation: "deployment-orchestrator.compensate-workload@v1"
+lookup: "deployment-orchestrator.lookup-workload@v1"
+latency_class: short
+deadline: { default: step.deadline, max: step.deadline }
+concurrency_key: "{tenant}:{namespace}:{service_name}"
+capacity: { per_tenant: tenant.fair_share, total: queue.max_concurrency.critical }
+data_classes: { input: [internal], output: [internal] }
+integrations_used: ["deployment-orchestrator-workload-provisioning"]
+conformance_suite: "src/features/deployment-orchestrator/tests/deployment_orchestrator_step_conformance_test.go"

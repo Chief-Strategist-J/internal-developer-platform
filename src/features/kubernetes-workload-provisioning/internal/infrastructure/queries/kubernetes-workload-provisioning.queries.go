@@ -78,7 +78,7 @@ const (
 	FLOW_LIST_INCIDENT_TIMELINE_EVENTS = `
 		SELECT id, tenant_id, workload_id, event_type, description, actor, metadata, created_at
 		FROM kubernetes_workload_provisioning.incident_timeline_events
-		WHERE tenant_id = $1 AND workload_id = $2
+		WHERE tenant_id = $1 AND ($2 = '' OR workload_id = $2)
 		ORDER BY created_at DESC
 		LIMIT $3 OFFSET $4
 	`

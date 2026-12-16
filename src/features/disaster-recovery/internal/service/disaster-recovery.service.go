@@ -622,12 +622,15 @@ func (s *DisasterRecoveryService) GetFailbackOperation(ctx context.Context, tena
 	return op, err
 }
 
-func (s *DisasterRecoveryService) GetDrillRun(ctx context.Context, runID string) (*contracts.DrillRunRecord, error) {
+func (s *DisasterRecoveryService) GetDrillRun(ctx context.Context, tenantID, runID string) (*contracts.DrillRunRecord, error) {
 	var drill *contracts.DrillRunRecord
 	err := observability.WithSpan(ctx, "disaster_recovery.service.get_drill_run", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetDrillRunByID(spanCtx, runID)
 		if err != nil {
 			return err
+		}
+		if record.TenantID != tenantID {
+			return errors.NewNotFoundError("dr drill run not found")
 		}
 		drill = record
 		return nil
@@ -635,12 +638,15 @@ func (s *DisasterRecoveryService) GetDrillRun(ctx context.Context, runID string)
 	return drill, err
 }
 
-func (s *DisasterRecoveryService) GetEvidenceBundle(ctx context.Context, runID string) (*contracts.EvidenceBundleRecord, error) {
+func (s *DisasterRecoveryService) GetEvidenceBundle(ctx context.Context, tenantID, runID string) (*contracts.EvidenceBundleRecord, error) {
 	var evidence *contracts.EvidenceBundleRecord
 	err := observability.WithSpan(ctx, "disaster_recovery.service.get_evidence_bundle", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetEvidenceBundleByID(spanCtx, runID)
 		if err != nil {
 			return err
+		}
+		if record.TenantID != tenantID {
+			return errors.NewNotFoundError("dr evidence bundle not found")
 		}
 		evidence = record
 		return nil

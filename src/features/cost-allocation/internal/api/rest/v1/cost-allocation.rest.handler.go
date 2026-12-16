@@ -63,6 +63,16 @@ func (h *CostAllocationHandler) HandleCreateRun(w http.ResponseWriter, r *http.R
 	})
 }
 
+func (h *CostAllocationHandler) HandleListLines(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "cost_allocation.api.list_lines", func(ctx context.Context) error {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
+			return writeFailure(ctx, w, r, failureSpec{err: err})
+		}
+		lines, err := h.svc.ListPublishedLines(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		return finish(ctx, w, r, lines, err)
+	})
+}
+
 func (h *CostAllocationHandler) HandleRunSubresource(w http.ResponseWriter, r *http.Request) {
 	runID, action := mapPathToRunAction(r.URL.Path)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.run_"+actionName(action, r.Method), func(ctx context.Context) error {

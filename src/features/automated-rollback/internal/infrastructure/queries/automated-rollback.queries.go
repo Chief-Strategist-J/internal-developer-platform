@@ -13,7 +13,13 @@ package queries
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 )
 
 const (
@@ -28,20 +34,23 @@ ON CONFLICT (tenant_id) DO NOTHING;`
 INSERT INTO automated_rollback.rollback_events (
     tenant_id, id, public_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
     reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-    correlation_id, version, created_at, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);`
+    correlation_id, version, created_at, updated_at,
+    page_outcome, outcome, stable_at, git_synced_at, outcome_at, deploy_run_id, image_digest
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25);`
 
 	QueryGetRollbackByPublicID = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at,
+       deploy_run_id, image_digest
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1 AND public_id = $2;`
 
 	QueryListRollbacksByTenant = `
 SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
        reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
-       correlation_id, version, created_at, updated_at
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at,
+       deploy_run_id, image_digest
 FROM automated_rollback.rollback_events
 WHERE tenant_id = $1
 ORDER BY created_at DESC, id DESC;`
@@ -53,6 +62,11 @@ SET status = $1,
     argocd_synced_sha = $3,
     quarantined_pod = $4,
     forensic_bundle_ref = $5,
+    page_outcome = $9,
+    outcome = $10,
+    stable_at = $11,
+    git_synced_at = $12,
+    outcome_at = $13,
     version = version + 1,
     updated_at = NOW()
 WHERE tenant_id = $6 AND id = $7 AND version = $8;`
@@ -100,6 +114,49 @@ VALUES ($1, $2, $3, $4, $5, NOW());`
 	TestQueryUpdateEventTenantID = `UPDATE automated_rollback.rollback_events SET tenant_id = $1 WHERE id = $2;`
 	TestQueryInsertInvalidEvent  = `INSERT INTO automated_rollback.rollback_events (tenant_id, id, public_id, service_name, rollout_id, aborted_sha, target_sha, mode, status, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`
 )
+
+const (
+	TempoSearchPath           = "/api/search"
+	TempoServiceTagKey        = "service.name"
+	PprofProfilePath          = "/debug/pprof/profile"
+	PprofHeapPath             = "/debug/pprof/heap"
+	PeerServicePlaceholder    = "{service}"
+	PeerDependencyPlaceholder = "{dependency}"
+	PeerTenantPlaceholder     = "{tenant}"
+)
+
+func BuildTempoSearchQuery(serviceName string, now time.Time, lookback time.Duration) string {
+	q := url.Values{}
+	q.Set("tags", TempoServiceTagKey+"="+serviceName)
+	q.Set("start", strconv.FormatInt(now.Add(-lookback).Unix(), 10))
+	q.Set("end", strconv.FormatInt(now.Unix(), 10))
+	return q.Encode()
+}
+
+const (
+	QuarantinePolicyNamePrefix = "idp-quarantine-"
+	LabelValueMaxLength        = 63
+)
+
+func BuildQuarantinePolicyName(podName string) string {
+	return QuarantinePolicyNamePrefix + podName
+}
+
+func BuildPprofURL(podIP string, port int, artifact contracts.ForensicArtifact, seconds int) (string, error) {
+	host := net.JoinHostPort(podIP, strconv.Itoa(port))
+	if net.ParseIP(podIP) == nil {
+		return "", fmt.Errorf("pod ip %q is not an IP address", podIP)
+	}
+	if artifact == contracts.ForensicArtifactHeapDump {
+		return "http://" + host + PprofHeapPath, nil
+	}
+	return "http://" + host + PprofProfilePath + "?seconds=" + strconv.Itoa(seconds), nil
+}
+
+func BuildPeerErrorQuery(template, tenantID, dependency, excludeService string) string {
+	replacer := strings.NewReplacer(PeerTenantPlaceholder, tenantID, PeerDependencyPlaceholder, dependency, PeerServicePlaceholder, excludeService)
+	return url.QueryEscape(replacer.Replace(template))
+}
 
 func BuildCanaryRPSQuery(tenantID, serviceName, rolloutID string) string {
 	return url.QueryEscape(fmt.Sprintf(PromQLCanaryRPSTemplate, tenantID, serviceName, rolloutID))

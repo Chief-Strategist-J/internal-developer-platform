@@ -18,8 +18,10 @@ type RequestContext struct {
 }
 
 type PageMeta struct {
-	NextCursor string `json:"nextCursor,omitempty"`
-	HasMore    bool   `json:"hasMore"`
+	NextCursor string   `json:"nextCursor,omitempty"`
+	HasMore    bool     `json:"hasMore"`
+	Partial    bool     `json:"partial,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 
 type ResponseMeta struct {

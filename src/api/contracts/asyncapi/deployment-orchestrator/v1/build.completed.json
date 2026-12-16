@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deployment.build.completed.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenant_id", "run_id", "build_mode", "provider", "duration_ms", "outcome"],
+  "properties": {
+    "tenant_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "build_mode": { "type": "string", "enum": ["server", "ci"] },
+    "provider": { "type": "string", "enum": ["docker", "github-actions"] },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "outcome": { "type": "string", "enum": ["succeeded", "failed"] }
+  }
+}

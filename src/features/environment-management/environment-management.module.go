@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT MODULE (V.3 role 15, 
 
  1. Role:
     - Assembles EnvironmentManagementService and EnvironmentRegistryService with Postgres/memory
-      repositories, GCP/ControlPlane HTTP/memory adapters, preview-reaper Lifecycle, and REST router.
+    repositories, GCP/ControlPlane HTTP/memory adapters, preview-reaper Lifecycle, and REST router.
  2. Invariants:
     - Zero goroutines or tickers in constructors (G-11); zero inline comments below this header.
 */
@@ -12,6 +12,7 @@ package environmentmanagement
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
 	"time"
@@ -21,11 +22,13 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/clients/argocd"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -49,6 +52,7 @@ type ModuleDeps struct {
 	ArgoClient             *argocd.ArgoCDClient
 	RBACMiddleware         *middleware.RBACMiddleware
 	IdempotencyMiddleware  *middleware.IdempotencyMiddleware
+	Broker                 *messaging.Publisher
 }
 
 type EnvironmentManagementModule struct {
@@ -76,7 +80,8 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 		return nil, err
 	}
 	provisioner := buildProvisioner(deps)
-	cp := buildControlPlane(deps)
+	edgeStore := buildEdgeStore(deps)
+	cp := buildControlPlane(deps, edgeStore)
 	wireTokenProvider(provisioner, cp)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
@@ -87,6 +92,7 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	if deps.AttestationBridge != nil {
 		regSvc.SetAttestationPort(deps.AttestationBridge)
 	}
+	regSvc.SetEdgeSettingsStore(edgeStore)
 	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
 }
 
@@ -99,8 +105,9 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetDriftInterval(time.Duration(settings.DriftIntervalSeconds) * time.Second)
 	k8s, argo := resolveInfraClients(deps)
 	lc.SetInfraClients(k8s, argo)
+	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
-		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc},
+		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc),
 	}
 }
 
@@ -201,7 +208,14 @@ func hasEmptyString(vals ...string) bool {
 	return false
 }
 
-func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
+func buildEdgeStore(deps ModuleDeps) ports.EdgeSettingsStore {
+	if deps.DB == nil {
+		return nil
+	}
+	return adapters.NewPostgresEdgeSettingsStore(deps.DB)
+}
+
+func buildControlPlane(deps ModuleDeps, edge ports.EdgeSettingsStore) ports.ControlPlanePort {
 	if deps.ControlPlane != nil {
 		return deps.ControlPlane
 	}
@@ -210,6 +224,9 @@ func buildControlPlane(deps ModuleDeps) ports.ControlPlanePort {
 		cfg = mapControlPlaneConfig(deps.Config)
 	}
 	cfg.K8sClient, cfg.ArgoClient = resolveInfraClients(deps)
+	if edge != nil {
+		cfg.EdgeSettings = edge.LoadEdgeSettings
+	}
 	return adapters.NewControlPlaneHTTPAdapter(cfg)
 }
 
@@ -277,7 +294,7 @@ func buildSettings(cfg *config.AppConfig) contracts.RegistrySettings {
 	overrideInt64(&s.JITMaxSeconds, em.JITMaxSeconds)
 	overrideInt64(&s.PromoSoakSeconds, em.PromoSoakSeconds)
 	overrideInt64(&s.ReaperIntervalSeconds, em.ReaperIntervalSeconds)
-	overrideInt64(&s.DriftIntervalSeconds, em.DriftIntervalSeconds)
+	s.DriftIntervalSeconds = int64(em.DriftIntervalSeconds)
 	overrideInt64(&s.FlowWarnSeconds, em.FlowWarnSeconds)
 	overrideInt64(&s.PerimeterSoakSeconds, em.PerimeterSoakSeconds)
 	overrideInt64(&s.EmergencyReviewSeconds, em.EmergencyReviewSeconds)
@@ -318,4 +335,14 @@ type environmentBridgeProvider struct {
 func (p *environmentBridgeProvider) CountTenantProjects(ctx context.Context, tenantID string) (int, error) {
 	projects, err := p.svc.ListProjects(ctx, tenantID)
 	return len(projects), err
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "environment-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

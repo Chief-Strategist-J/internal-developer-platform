@@ -69,6 +69,19 @@ ensure_local_signing_configured() {
   }
 }
 
+# Go caches builds by folder path, so each hook reuses one folder; a new random folder rebuilds everything.
+use_hook_dir() {
+  local base="${XDG_CACHE_HOME:-${HOME}/.cache}/idp-git-hooks"
+  HOOK_DIR="${base}/$1"
+  mkdir -p "${base}"
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"${HOOK_DIR}.lock"
+    flock 9
+  fi
+  rm -rf "${HOOK_DIR}"
+  mkdir -p "${HOOK_DIR}"
+}
+
 run_go_contracts_gate() {
   local snapshot_dir="$1"
   (
@@ -77,12 +90,21 @@ run_go_contracts_gate() {
   )
 }
 
-run_go_full_suite() {
+# Tests only the packages holding the changed .go files; pull request CI runs the full suite with -race.
+run_go_targeted_tests() {
   local snapshot_dir="$1"
+  shift
   (
     cd "${snapshot_dir}"
-    go mod verify
-    go test -vet=all -race -timeout 300s ./...
+    local dir
+    local -a packages=()
+    for dir in "$@"; do
+      compgen -G "${dir}/*.go" >/dev/null || continue
+      packages+=("./${dir}")
+    done
+    (( ${#packages[@]} )) || return 0
+    echo "[HOOK] Testing ${#packages[@]} changed Go package(s)..."
+    go test -vet=all -timeout 300s "${packages[@]}"
   )
 }
 

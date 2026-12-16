@@ -1,0 +1,391 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { IconActivityHeartbeat, IconChartBar, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
+import {
+  BudgetGateDecisionDTO,
+  CRDFamily,
+  CRDExportResponseDTO,
+  DeploymentType,
+  FreezeMode,
+  MonthlyScorecardResponseDTO,
+  SLIKind,
+  SLODefinitionResponseDTO,
+  SLOEvaluationResponseDTO,
+  SLOStatus,
+  SloManagementHttpAdapter
+} from "../adapter/slo-management.adapter";
+
+const STATUS_COLOR: Record<SLOStatus, string> = {
+  DRAFT: "gray",
+  ACTIVE: "green",
+  FROZEN: "red",
+  RETIRED: "dark"
+};
+
+export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+  const api = useMemo(() => new SloManagementHttpAdapter(baseUrl), [baseUrl]);
+  const [slos, setSlos] = useState<readonly SLODefinitionResponseDTO[]>([]);
+  const [nextCursor, setNextCursor] = useState("");
+  const [scorecards, setScorecards] = useState<readonly MonthlyScorecardResponseDTO[]>([]);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [serviceName, setServiceName] = useState("");
+  const [namespace, setNamespace] = useState("");
+  const [ownerGroup, setOwnerGroup] = useState("");
+  const [name, setName] = useState("");
+  const [sliKind, setSliKind] = useState<SLIKind>("AVAILABILITY");
+  const [targetPpm, setTargetPpm] = useState<number>(999000);
+  const [windowDays, setWindowDays] = useState<number>(28);
+  const [goodQuery, setGoodQuery] = useState('sum(rate(http_requests_total{status!~"5.."}[5m]))');
+  const [totalQuery, setTotalQuery] = useState("sum(rate(http_requests_total[5m]))");
+  const [freezeMode, setFreezeMode] = useState<FreezeMode>("ENFORCE");
+  const [crdFamily, setCrdFamily] = useState<CRDFamily>("SLOTH");
+
+  const [lastEvaluation, setLastEvaluation] = useState<SLOEvaluationResponseDTO | null>(null);
+  const [exportedCrd, setExportedCrd] = useState<CRDExportResponseDTO | null>(null);
+
+  const [gateService, setGateService] = useState("");
+  const [gateType, setGateType] = useState<DeploymentType>("FEATURE");
+  const [gateDeploymentId, setGateDeploymentId] = useState("");
+  const [gateOverrideToken, setGateOverrideToken] = useState("");
+  const [gateDecision, setGateDecision] = useState<BudgetGateDecisionDTO | null>(null);
+
+  const [overrideSloId, setOverrideSloId] = useState("");
+  const [overrideJustification, setOverrideJustification] = useState("");
+  const [overrideTtl, setOverrideTtl] = useState<number>(1800);
+  const [issuedToken, setIssuedToken] = useState("");
+
+  const [periodMonth, setPeriodMonth] = useState("2026-12");
+
+  const load = useCallback(async (cursor = "") => {
+    if (!token) {
+      setSlos([]);
+      setScorecards([]);
+      setNextCursor("");
+      return;
+    }
+    const [sRes, cRes] = await Promise.all([
+      api.listSLOs(token, { cursor }),
+      cursor ? Promise.resolve(null) : api.listScorecards(token)
+    ]);
+    if (sRes.success) {
+      setSlos((current) => (cursor ? [...current, ...sRes.data.items] : sRes.data.items));
+      setNextCursor(sRes.data.nextCursor);
+    } else {
+      setNotice({ ok: false, text: sRes.error.message });
+    }
+    if (cRes && cRes.success) {
+      setScorecards(cRes.data.items);
+    }
+  }, [api, token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleCreateSLO = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.createSLO(token, {
+      serviceName,
+      namespace,
+      ownerGroup,
+      name,
+      sliKind,
+      targetPpm,
+      windowDays,
+      goodEventsQuery: goodQuery,
+      totalEventsQuery: totalQuery,
+      latencyThresholdMs: sliKind === "LATENCY" ? 250 : 0,
+      minTrafficFloor: 100,
+      minAbsoluteErrorCount: 5,
+      freezeMode,
+      crdFamily
+    });
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setName("");
+    setNotice({ ok: true, text: `SLO ${res.data.name} created.` });
+    await load();
+  };
+
+  const handleTransition = async (slo: SLODefinitionResponseDTO, targetStatus: string) => {
+    setBusy(true);
+    const res = await api.transitionSLOLifecycle(token, slo.id, targetStatus, slo.version);
+    setBusy(false);
+    setNotice(res.success ? { ok: true, text: `SLO ${slo.name} moved to ${res.data.status}.` } : { ok: false, text: res.error.message });
+    if (res.success) await load();
+  };
+
+  const handleEvaluate = async (slo: SLODefinitionResponseDTO) => {
+    setBusy(true);
+    const res = await api.evaluateSLO(token, slo.id);
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setLastEvaluation(res.data);
+    setNotice({ ok: true, text: `Evaluated ${slo.name}: ${res.data.burnClassification}.` });
+  };
+
+  const handleExportCRD = async (slo: SLODefinitionResponseDTO) => {
+    setBusy(true);
+    const res = await api.exportSLOCRD(token, slo.id);
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setExportedCrd(res.data);
+  };
+
+  const handleBudgetGate = async (enforce: boolean) => {
+    setBusy(true);
+    const res = enforce
+      ? await api.enforceBudgetGate(token, {
+        serviceName: gateService,
+        deploymentType: gateType,
+        deploymentId: gateDeploymentId,
+        ...(gateOverrideToken.trim() ? { overrideToken: gateOverrideToken.trim() } : {})
+      })
+      : await api.checkBudgetGate(token, gateService, gateType);
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setGateDecision(res.data);
+  };
+
+  const handleCreateOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.createOverride(token, {
+      sloId: overrideSloId,
+      justification: overrideJustification,
+      ttlSeconds: overrideTtl
+    });
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setIssuedToken(res.data.rawToken ?? "");
+    setOverrideJustification("");
+    setNotice({ ok: true, text: `Override ${res.data.publicId} issued.` });
+  };
+
+  const handleGenerateScorecard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api.generateScorecard(token, periodMonth);
+    setBusy(false);
+    setNotice(res.success ? { ok: true, text: `Generated scorecard for ${res.data.periodMonth}.` } : { ok: false, text: res.error.message });
+    if (res.success) await load();
+  };
+
+  if (!token) return <SignInRequired title="Sign in to manage SLOs" onSignIn={onSignIn} />;
+
+  return (
+    <Stack gap={16} w="100%">
+      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+
+      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+        <Stack gap={16}>
+          <SectionHeader title="Create Service Level Objective definition" icon={<IconActivityHeartbeat size={15} aria-hidden="true" />} />
+          <form onSubmit={(e) => void handleCreateSLO(e)}>
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
+                <AppTextInput clearable label="Service Level Objective name" description="Unique name identifying this reliability objective" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+                <RefInput label="Service" description="Catalog service monitored by this objective" required value={serviceName} onChange={(e) => setServiceName(e.currentTarget.value)} />
+                <RefInput label="Namespace" description="Kubernetes namespace running the service" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <AppTextInput clearable label="Owner group" description="Team accountable for maintaining the error budget" required value={ownerGroup} onChange={(e) => setOwnerGroup(e.currentTarget.value)} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing={8} verticalSpacing={8}>
+                <AppSelect searchable label="Service Level Indicator kind" description="Reliability signal measured by the queries" data={["AVAILABILITY", "LATENCY"]} value={sliKind} onChange={(v) => setSliKind((v as SLIKind) ?? "AVAILABILITY")} />
+                <AppNumberInput showStepper label="Target (parts per million)" description="Success threshold expressed in parts per million" min={1} max={1000000} value={targetPpm} onChange={(v) => setTargetPpm(typeof v === "number" ? v : 999000)} />
+                <AppNumberInput showStepper label="Window (days)" description="Rolling compliance evaluation window in days" min={1} max={90} value={windowDays} onChange={(v) => setWindowDays(typeof v === "number" ? v : 28)} />
+                <AppSelect searchable label="Freeze mode" description="Whether exhausted budgets block or only audit deployments" data={["ENFORCE", "AUDIT_ONLY"]} value={freezeMode} onChange={(v) => setFreezeMode((v as FreezeMode) ?? "ENFORCE")} />
+                <AppSelect searchable label="Custom Resource Definition family" description="Kubernetes operator format generated on export" data={["SLOTH", "PYRRA"]} value={crdFamily} onChange={(v) => setCrdFamily((v as CRDFamily) ?? "SLOTH")} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <AppTextInput clearable label="Good events query" description="Prometheus metric query counting successful requests" required value={goodQuery} onChange={(e) => setGoodQuery(e.currentTarget.value)} />
+                <AppTextInput clearable label="Total events query" description="Prometheus metric query counting all eligible requests" required value={totalQuery} onChange={(e) => setTotalQuery(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create objective</AppButton></Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Paper>
+
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader
+            title="Service Level Objective definitions"
+            count={slos.length}
+            icon={<IconActivityHeartbeat size={15} aria-hidden="true" />}
+            actions={<AppButton intent="secondary" compact leftSection={<IconRefresh size={12} aria-hidden="true" />} onClick={() => void load()}>Refresh</AppButton>}
+          />
+
+          <Table.ScrollContainer minWidth={720}>
+            <Table striped highlightOnHover fz="sm">
+              <Table.Thead>
+                <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Service</Table.Th><Table.Th>Kind</Table.Th><Table.Th ta="right">Target (parts per million)</Table.Th><Table.Th>Freeze</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {slos.map((s) => (
+                  <Table.Tr key={s.id}>
+                    <Table.Td><Code>{s.name}</Code></Table.Td>
+                    <Table.Td>{s.serviceName}</Table.Td>
+                    <Table.Td>{s.sliKind}</Table.Td>
+                    <Table.Td ta="right" className="tabular-nums">{s.targetPpm}</Table.Td>
+                    <Table.Td>{s.freezeMode}</Table.Td>
+                    <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLOR[s.status]}>{s.status}</Badge></Table.Td>
+                    <Table.Td ta="right">
+                      <Group gap={8} justify="flex-end" wrap="nowrap">
+                        {s.status === "DRAFT" && (
+                          <AppButton compact intent="secondary" loading={busy} onClick={() => void handleTransition(s, "ACTIVE")}>Activate</AppButton>
+                        )}
+                        {s.status === "ACTIVE" && (
+                          <AppButton compact intent="secondary" loading={busy} onClick={() => void handleEvaluate(s)}>Evaluate</AppButton>
+                        )}
+                        <AppButton compact intent="ghost" onClick={() => void handleExportCRD(s)}>CRD</AppButton>
+                        {s.status !== "RETIRED" && (
+                          <AppButton
+                            compact
+                            intent="danger"
+                            loading={busy}
+                            confirmTitle="Retire Service Level Objective"
+                            confirmMessage={`Retire ${s.name}? It will stop enforcing deployment gates for ${s.serviceName}.`}
+                            confirmLabel="Retire objective"
+                            onClick={() => void handleTransition(s, "RETIRED")}
+                          >
+                            Retire
+                          </AppButton>
+                        )}
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!slos.length && <Alert p={8} variant="light" color="gray">No SLO definitions registered yet.</Alert>}
+          {nextCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(nextCursor)}>Load more</AppButton>}
+        </Stack>
+      </Paper>
+
+      {lastEvaluation && (
+        <Alert p={8} color={lastEvaluation.burnClassification === "OK" ? "green" : "orange"} title={`Evaluation: ${lastEvaluation.serviceName} (${lastEvaluation.burnClassification})`}>
+          <Text size="sm" className="tabular-nums">SLI: {lastEvaluation.sliPpm} ppm · Remaining budget: {lastEvaluation.remainingBudgetPpm} ppm · State: {lastEvaluation.budgetState} · Errors: {lastEvaluation.consumedErrors}/{lastEvaluation.allowableErrors}</Text>
+        </Alert>
+      )}
+
+      {exportedCrd && (
+        <Paper withBorder w="100%" p={16}>
+          <Stack gap={8}>
+            <SectionHeader
+              title={`${exportedCrd.crdFamily} CRD Manifest`}
+              badge={<Code className="tabular-nums">{exportedCrd.sloId}</Code>}
+              icon={<IconActivityHeartbeat size={15} aria-hidden="true" />}
+            />
+            <ScrollArea.Autosize mah={320}>
+              <Code block>{exportedCrd.manifest}</Code>
+            </ScrollArea.Autosize>
+          </Stack>
+        </Paper>
+      )}
+
+      <SimpleGrid w="100%" cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
+        <Paper withBorder w="100%" p={16}>
+          <Stack gap={16}>
+            <SectionHeader title="Error budget gate" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <RefInput label="Service name" description="Target service evaluated against remaining error budget" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
+                <AppSelect searchable label="Deployment type" description="Change classification determining whether budget gates block" data={["FEATURE", "RELIABILITY", "HOTFIX", "BUGFIX", "ROLLBACK"]} value={gateType} onChange={(v) => setGateType((v as DeploymentType) ?? "FEATURE")} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <AppTextInput clearable label="Deployment ID" description="Optional deployment identifier recorded in gate audits" value={gateDeploymentId} onChange={(e) => setGateDeploymentId(e.currentTarget.value)} />
+                <AppTextInput clearable label="Override token (optional)" description="One-time emergency token bypassing an exhausted error budget" value={gateOverrideToken} onChange={(e) => setGateOverrideToken(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Group justify="flex-end" wrap="wrap" gap={8}>
+                <AppButton intent="secondary" loading={busy} onClick={() => void handleBudgetGate(false)}>Check gate</AppButton>
+                <AppButton loading={busy} onClick={() => void handleBudgetGate(true)}>Enforce gate</AppButton>
+              </Group>
+            </Stack>
+            {gateDecision && (
+              <Alert p={8} color={gateDecision.allowed ? "green" : "red"} title={gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked"}>
+                <Text size="sm" className="tabular-nums">{gateDecision.reason} ({gateDecision.reasonCode}) · Remaining: {gateDecision.remainingBudgetPpm} ppm</Text>
+              </Alert>
+            )}
+          </Stack>
+        </Paper>
+
+        <Paper withBorder w="100%" p={16}>
+          <Stack gap={16}>
+            <SectionHeader title="Issue budget override" icon={<IconKey size={15} aria-hidden="true" />} />
+            <form onSubmit={(e) => void handleCreateOverride(e)}>
+              <Stack gap={8}>
+                <AppTextInput clearable label="Service Level Objective ID" description="Identifier of the frozen objective requiring an override" required value={overrideSloId} onChange={(e) => setOverrideSloId(e.currentTarget.value)} />
+                <AppTextInput clearable label="Justification" description="Operational reason authorizing a temporary budget bypass" required value={overrideJustification} onChange={(e) => setOverrideJustification(e.currentTarget.value)} />
+                <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the one-time override token expires" min={60} max={86400} value={overrideTtl} onChange={(v) => setOverrideTtl(typeof v === "number" ? v : 1800)} />
+                <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
+                {issuedToken && <Alert p={8} color="yellow" title="One-time override token"><Code>{issuedToken}</Code></Alert>}
+              </Stack>
+            </form>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+
+      <Paper withBorder w="100%" p={16}>
+        <Stack gap={16}>
+          <SectionHeader
+            title="Monthly reliability scorecards"
+            count={scorecards.length}
+            icon={<IconChartBar size={15} aria-hidden="true" />}
+          />
+          <form onSubmit={(e) => void handleGenerateScorecard(e)}>
+            <Grid gutter={8} align="flex-end">
+              <Grid.Col span={{ base: 12, sm: 9 }}>
+                <AppTextInput clearable label="Period month" description="Calendar month in year-month format for the reliability scorecard" placeholder="2026-12" required value={periodMonth} onChange={(e) => setPeriodMonth(e.currentTarget.value)} />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, sm: 3 }}>
+                <AppButton type="submit" intent="secondary" fullWidth loading={busy}>Generate scorecard</AppButton>
+              </Grid.Col>
+            </Grid>
+          </form>
+          <Table.ScrollContainer minWidth={600}>
+            <Table striped highlightOnHover fz="sm">
+              <Table.Thead><Table.Tr><Table.Th>Month</Table.Th><Table.Th ta="right">Services</Table.Th><Table.Th ta="right">Met</Table.Th><Table.Th ta="right">Breached</Table.Th><Table.Th>Generated</Table.Th></Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {scorecards.map((sc) => (
+                  <Table.Tr key={sc.id}>
+                    <Table.Td className="tabular-nums">{sc.periodMonth}</Table.Td>
+                    <Table.Td ta="right" className="tabular-nums">{sc.serviceCount}</Table.Td>
+                    <Table.Td ta="right"><Badge size="xs" color="green" className="tabular-nums">{sc.metCount}</Badge></Table.Td>
+                    <Table.Td ta="right"><Badge size="xs" color={sc.breachedCount > 0 ? "red" : "gray"} className="tabular-nums">{sc.breachedCount}</Badge></Table.Td>
+                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(sc.generatedAt).toLocaleString()}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+          {!scorecards.length && <Alert p={8} variant="light" color="gray">No monthly scorecards generated yet.</Alert>}
+        </Stack>
+      </Paper>
+    </Stack>
+  );
+}

@@ -12,11 +12,11 @@ package middleware
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -29,6 +29,41 @@ const SubjectContextKey contextKey = "rbac_subject"
 
 type RBACMiddleware struct {
 	authorizer authz.Authorizer
+	policy     ingressPolicy
+}
+
+type ingressPolicy struct {
+	production       bool
+	changeFreeze     bool
+	requireStepUpMFA bool
+}
+
+const (
+	msgAuthzUnavailable     = "The authorization service is temporarily unavailable. Wait for the Retry-After interval, then resend the same request unchanged."
+	environmentProduction   = "production"
+	msgAuthenticationFailed = "The bearer credential is missing, invalid or expired. Obtain a valid access token and resend with the header Authorization: Bearer <token>."
+	msgAccessDenied         = "The authenticated principal is not permitted to perform this operation. Stop and request the required access from your tenant administrator."
+)
+
+func (m *RBACMiddleware) WithServerPolicy(cfg *config.AppConfig) *RBACMiddleware {
+	if cfg != nil {
+		m.policy = ingressPolicy{
+			production:       strings.EqualFold(strings.TrimSpace(cfg.Environment), environmentProduction),
+			changeFreeze:     cfg.RBAC.ChangeFreezeActive,
+			requireStepUpMFA: cfg.RBAC.RequireStepUpMFA,
+		}
+	}
+	return m
+}
+
+func (p ingressPolicy) tighten(req authz.RouteCheckRequest) authz.RouteCheckRequest {
+	if !p.production || req.Action == authz.ActionRead || !(p.changeFreeze || p.requireStepUpMFA) {
+		return req
+	}
+	req.TargetEnvironment = environmentProduction
+	req.ChangeFreezeActive = req.ChangeFreezeActive || p.changeFreeze
+	req.RequireStepUpMFA = req.RequireStepUpMFA || p.requireStepUpMFA
+	return req
 }
 
 func NewRBACMiddleware(authorizer authz.Authorizer) *RBACMiddleware {
@@ -73,27 +108,35 @@ func (m *RBACMiddleware) evaluateAuthorization(ctx context.Context, w http.Respo
 func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.ResponseWriter, r *http.Request, resource authz.Resource, action authz.Action) (*authz.SubjectContext, bool) {
 	if m.authorizer == nil {
 		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
-		WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", "authorization capability unavailable")
+		WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", msgAuthzUnavailable)
 		return nil, false
 	}
 	authHeader := r.Header.Get(constants.HeaderAuthorization)
 	if authHeader == "" || !strings.HasPrefix(authHeader, constants.BearerPrefix) {
 		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "missing_token"))
-		WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or invalid authorization header")
+		WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", msgAuthenticationFailed)
 		return nil, false
 	}
-	evalReq := buildRouteCheckRequestFromHTTP(r, r.Header.Get(constants.HeaderXTenantID), resource, action)
+	evalReq := m.policy.tighten(buildRouteCheckRequest(resource, action))
 	subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, strings.TrimPrefix(authHeader, constants.BearerPrefix), evalReq)
 	if err != nil {
-		status, code := http.StatusForbidden, "FORBIDDEN"
-		if sharedErrors.IsUnauthorizedError(err) {
-			status, code = http.StatusUnauthorized, "UNAUTHENTICATED"
-		}
-		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", status))
-		WriteProblem(w, r, status, code, err.Error())
+		writeAuthorizationFailure(ctx, w, r, err)
 		return nil, false
 	}
 	return subject, true
+}
+
+func writeAuthorizationFailure(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
+	logUnmappedCause(r, err)
+	appErr := MapErrorToApplicationError(err)
+	switch {
+	case sharedErrors.IsUnauthorizedError(err):
+		appErr = sharedErrors.NewUnauthorizedError(msgAuthenticationFailed)
+	case sharedErrors.IsForbiddenError(err) || appErr.StatusCode < http.StatusInternalServerError:
+		appErr = sharedErrors.NewForbiddenError(msgAccessDenied)
+	}
+	instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "denied"), attribute.Int("http.status_code", appErr.StatusCode))
+	WriteApplicationProblem(w, r, appErr)
 }
 
 func (m *RBACMiddleware) verifyOverrides(ctx context.Context, w http.ResponseWriter, r *http.Request, subject *authz.SubjectContext) bool {
@@ -102,18 +145,27 @@ func (m *RBACMiddleware) verifyOverrides(ctx context.Context, w http.ResponseWri
 		targetProtected := strings.EqualFold(impersonateUser, "PlatformAdmin") || strings.EqualFold(impersonateUser, "admin")
 		if err := m.authorizer.VerifyImpersonation(ctx, callerMTLS, subjectHasImpersonateGrant(*subject), targetProtected); err != nil {
 			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "impersonation_denied"))
-			WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
+			writeOverrideDenied(w, r, err)
 			return false
 		}
 	}
 	if delegationTenant := r.Header.Get(constants.HeaderXDelegationTenant); delegationTenant != "" {
 		if err := m.authorizer.VerifyDelegationScope(ctx, true, subject.TenantID, delegationTenant); err != nil {
 			instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "delegation_denied"))
-			WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", err.Error())
+			writeOverrideDenied(w, r, err)
 			return false
 		}
 	}
 	return true
+}
+
+func writeOverrideDenied(w http.ResponseWriter, r *http.Request, err error) {
+	logUnmappedCause(r, err)
+	if appErr := MapErrorToApplicationError(err); appErr.StatusCode >= http.StatusInternalServerError {
+		WriteApplicationProblem(w, r, appErr)
+		return
+	}
+	WriteApplicationProblem(w, r, sharedErrors.NewForbiddenError(msgAccessDenied))
 }
 
 func enforcePrincipalMatchAndRate(ctx context.Context, w http.ResponseWriter, r *http.Request, subject *authz.SubjectContext) bool {
@@ -126,10 +178,10 @@ func enforcePrincipalMatchAndRate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	if !AllowPrincipalRequest(subject.ID, subject.TenantID, subject.ClientType) {
 		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "rate_limited"))
-		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "principal rate limit exceeded")
+		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "The principal or tenant rate limit was exceeded. Slow down, wait for the Retry-After interval, then resend.")
 		return false
 	}
-	return true
+	return !rejectNegotiationAndMedia(w, r, requestIDPattern())
 }
 
 func GetSubjectFromContext(ctx context.Context) *authz.SubjectContext {
@@ -143,29 +195,8 @@ func GetSubjectFromContext(ctx context.Context) *authz.SubjectContext {
 	return nil
 }
 
-func buildRouteCheckRequestFromHTTP(r *http.Request, targetTenant string, resource authz.Resource, action authz.Action) authz.RouteCheckRequest {
-	req := authz.RouteCheckRequest{
-		TargetTenantID:         targetTenant,
-		Resource:               resource,
-		Action:                 action,
-		TargetEnvironment:      r.Header.Get(constants.HeaderXEnvironment),
-		ResourceClassification: r.Header.Get(constants.HeaderXResourceClass),
-		ChangeFreezeActive:     strings.EqualFold(r.Header.Get(constants.HeaderXChangeFreeze), "true"),
-		RequireStepUpMFA:       strings.EqualFold(r.Header.Get(constants.HeaderXRequireStepUpMFA), "true"),
-		GlobalAuthorityDown:    strings.EqualFold(r.Header.Get(constants.HeaderXGlobalAuthorityDown), "true"),
-	}
-	if ageSec, err := strconv.ParseInt(r.Header.Get(constants.HeaderXPolicySnapshotAgeSec), 10, 64); err == nil && ageSec > 0 {
-		req.PolicySnapshotAgeSec = ageSec
-	}
-	if ticketID := r.Header.Get(constants.HeaderXBreakGlassTicket); ticketID != "" {
-		ttlSeconds, _ := strconv.Atoi(r.Header.Get(constants.HeaderXBreakGlassTTL))
-		req.BreakGlassTicketID = ticketID
-		req.BreakGlassApproved = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassApproved), "true")
-		req.BreakGlassTier0Prod = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassTier0), "true")
-		req.BreakGlassDualAuth = strings.EqualFold(r.Header.Get(constants.HeaderXBreakGlassDualAuth), "true")
-		req.BreakGlassTTLSeconds = ttlSeconds
-	}
-	return req
+func buildRouteCheckRequest(resource authz.Resource, action authz.Action) authz.RouteCheckRequest {
+	return authz.RouteCheckRequest{Resource: resource, Action: action}
 }
 
 func subjectHasImpersonateGrant(sub authz.SubjectContext) bool {

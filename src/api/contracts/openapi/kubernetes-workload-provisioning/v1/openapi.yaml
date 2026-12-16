@@ -4,6 +4,37 @@ info:
   version: 1.0.0
 paths:
   /api/v1/workloads:
+    get:
+      summary: List the tenant's workload provisions
+      description: Newest provisioned workloads of the caller's tenant, at most 100.
+      operationId: listWorkloadProvisions
+      responses:
+        '200':
+          description: Workload provision records.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        '400':
+          description: Tenant missing.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Provision Kubernetes Workload
       operationId: provisionKubernetesWorkload
@@ -174,8 +205,297 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/cluster/overview:
+    get:
+      summary: Cluster identity and health summary
+      description: Reachability, nodes ready, pods by phase and warning events for the tenant. Cluster name, server version, platform and provider are returned to platform operators only and are empty for tenants. Reachable false with partial true when the cluster cannot be read.
+      operationId: getClusterOverview
+      responses:
+        '200': { description: Overview., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterOverview' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster information switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/nodes:
+    get:
+      summary: List cluster nodes (platform operators) or the node aggregate (tenants)
+      description: Platform operators (wildcard permission) get roles, readiness, conditions, kubelet version, OS, architecture, zone, region, capacity, allocatable and taints, cursor paginated with limit and cursor. Every other caller gets only the aggregate (ready and not ready counts and total allocatable) and never a node name.
+      operationId: listClusterNodes
+      responses:
+        '200': { description: Nodes for platform operators (ClusterList) or the node aggregate for tenants (ClusterNodeAggregate)., content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ClusterList' }, { $ref: '#/components/schemas/ClusterNodeAggregate' } ] } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/namespaces:
+    get:
+      summary: List the tenant's namespaces with quota and limit range usage
+      description: Only namespaces labelled for the caller's tenant are returned; unlabelled namespaces are never shown. Quotas show hard and used values.
+      operationId: listClusterNamespaces
+      responses:
+        '200': { description: Namespaces labelled for the caller's tenant., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+    post:
+      summary: Create a namespace for the caller's tenant
+      description: Server-side dry run first, then apply. With dryRun=true nothing is applied (200). The quota preset is optional and defaults to the declared default preset; a quota is always created. Reserved names, namespaces that already exist (for any tenant, labelled or not) and unknown presets all return 400 with the same generic message so existence of other tenants' namespaces is not revealed.
+      operationId: createClusterNamespace
+      parameters:
+      - { name: dryRun, in: query, required: false, description: 'Boolean parsed with strconv.ParseBool (true, 1, t, false, 0, f, case variants). Any other non-empty value is 400 and nothing is created.', schema: { type: string } }
+      - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateClusterNamespaceRequest' } } }
+      responses:
+        '200': { description: Dry run accepted., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
+        '201': { description: Namespace created., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
+        '400': { description: Validation failed (bad dryRun value, reserved or existing namespace name, unknown preset) or Idempotency-Key missing., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '422': { description: The tenant reached the declared maximum number of namespaces (PLAN_LIMIT_REACHED)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/network/services:
+    get:
+      summary: List services with ports, selectors and endpoint readiness
+      description: Type, cluster IP, external and load balancer addresses, ports, selector, ready and not ready endpoints and the in-cluster DNS name.
+      operationId: listClusterServices
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Services., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/network/ingresses:
+    get:
+      summary: List ingresses with hosts, paths, backends, TLS secret names and URLs
+      description: Only the TLS secret name is returned, never its content. Gateway API routes and certificate expiry are not read.
+      operationId: listClusterIngresses
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Ingresses., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/network/policies:
+    get:
+      summary: Network policies and default-deny detection per namespace
+      description: Selector, policy types and rule counts per policy, plus default-deny ingress and egress per namespace.
+      operationId: listClusterNetworkPolicies
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Policies and per-namespace isolation., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterNetworkPolicyReport' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/volumes/claims:
+    get:
+      summary: List persistent volume claims with the pods using them
+      description: Phase, requested and allocated capacity, access modes, storage class, bound volume, volume mode, age and the pods that mount the claim.
+      operationId: listClusterClaims
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Claims., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+    post:
+      summary: Create a persistent volume claim
+      description: Storage class must exist in the cluster, access mode and size must be inside the declared bounds. Server-side dry run first, then apply.
+      operationId: createClusterClaim
+      parameters:
+      - { name: dryRun, in: query, required: false, description: 'Boolean parsed with strconv.ParseBool. Any other non-empty value is 400 and nothing is created.', schema: { type: string } }
+      - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateClusterClaimRequest' } } }
+      responses:
+        '200': { description: Dry run accepted., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
+        '201': { description: Claim created., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterCreateResult' } } } }
+        '400': { description: Validation failed or Idempotency-Key missing., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '409': { description: Claim already exists., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/volumes/persistent-volumes:
+    get:
+      summary: List persistent volumes bound to the tenant's claims
+      description: Capacity, reclaim policy, phase, claim reference, storage class and source type. Volumes are resolved from the tenant's claims (claim volumeName, then the volume whose claimRef points back at that claim), so a tenant with many claims is never cut short by a cluster-wide list bound. truncated is true when the claim list hit the declared bound, partial is true when any claim or volume read failed. Cursor paginated with limit and cursor.
+      operationId: listClusterPersistentVolumes
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Persistent volumes., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/volumes/storage-classes:
+    get:
+      summary: List storage classes
+      description: Name, reclaim policy, volume binding mode, expansion support and the default flag; these are the classes a new claim may use. The provisioner is returned to platform operators only and is empty for tenants.
+      operationId: listClusterStorageClasses
+      responses:
+        '200': { description: Storage classes., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/workloads:
+    get:
+      summary: List deployments, statefulsets, daemonsets, jobs and cronjobs
+      description: Desired and ready replicas, images, mounted volume kinds and names (never values), labels, deploy run id and commit.
+      operationId: listClusterWorkloads
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      - { name: kind, in: query, required: false, schema: { type: string, enum: [Deployment, StatefulSet, DaemonSet, Job, CronJob] } }
+      responses:
+        '200': { description: Workloads., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '400': { description: Unknown kind., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/pods:
+    get:
+      summary: List pods with phase, restarts, last termination reason, node and resources
+      description: Phase, readiness, restarts, last termination reason, node, images, summed requests and limits, owner.
+      operationId: listClusterPods
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Pods., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/autoscalers:
+    get:
+      summary: List horizontal pod autoscalers
+      description: Target, minimum, maximum, current and desired replicas.
+      operationId: listClusterAutoscalers
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Autoscalers., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/events:
+    get:
+      summary: Recent events, warnings first, redacted and bounded
+      description: Type, reason, message (secret-like text replaced and length bounded), involved object, count and last seen. Warnings are listed first.
+      operationId: listClusterEvents
+      parameters:
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Events., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterList' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: Namespace not visible to the tenant., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+  /api/v1/cluster/apps/footprint:
+    get:
+      summary: Where an application landed
+      description: Resolved by runId (deploy run annotation) or by service name label. Returns workloads, pods, services, ingresses, claims, autoscalers and warning events.
+      operationId: getClusterAppFootprint
+      parameters:
+      - { name: runId, in: query, required: false, schema: { type: string } }
+      - { name: service, in: query, required: false, schema: { type: string } }
+      - { name: namespace, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Footprint., content: { application/json: { schema: { $ref: '#/components/schemas/ClusterAppFootprint' } } } }
+        '400': { description: Neither runId nor service given., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '401': { description: Not signed in., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '403': { description: Permission denied., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '404': { description: No such application in the tenant's namespaces., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
+        '503': { description: Cluster unreachable or switched off (DEPENDENCY_UNAVAILABLE)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetails' } } } }
 components:
   schemas:
+    ClusterList:
+      type: object
+      additionalProperties: false
+      required: [items, truncated, partial]
+      properties:
+        items: { type: array, items: { type: object } }
+        truncated: { type: boolean }
+        partial: { type: boolean }
+    ClusterOverview:
+      type: object
+      additionalProperties: false
+      required: [identity, health, partial]
+      properties:
+        identity: { type: object }
+        health: { type: object }
+        partial: { type: boolean }
+    ClusterNodeAggregate:
+      type: object
+      additionalProperties: false
+      required: [nodesReady, nodesNotReady, allocatable, truncated, partial]
+      properties:
+        nodesReady: { type: integer }
+        nodesNotReady: { type: integer }
+        allocatable: { type: object }
+        truncated: { type: boolean }
+        partial: { type: boolean }
+    ClusterNetworkPolicyReport:
+      type: object
+      additionalProperties: false
+      required: [policies, namespaces]
+      properties:
+        policies: { type: array, items: { type: object } }
+        namespaces: { type: array, items: { type: object } }
+    ClusterAppFootprint:
+      type: object
+      additionalProperties: false
+      required: [namespace, service, resolvedBy, deployRunId, commitSha, workloads, pods, services, ingresses, claims, autoscalers, warningEvents]
+      properties:
+        namespace: { type: string }
+        service: { type: string }
+        resolvedBy: { type: string }
+        deployRunId: { type: string }
+        commitSha: { type: string }
+        workloads: { type: array, items: { type: object } }
+        pods: { type: array, items: { type: object } }
+        services: { type: array, items: { type: object } }
+        ingresses: { type: array, items: { type: object } }
+        claims: { type: array, items: { type: object } }
+        autoscalers: { type: array, items: { type: object } }
+        warningEvents: { type: array, items: { type: object } }
+    CreateClusterNamespaceRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 63 }
+        quotaPreset: { type: string }
+    CreateClusterClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [namespace, name, size, storageClass, accessMode]
+      properties:
+        namespace: { type: string, maxLength: 63 }
+        name: { type: string, maxLength: 63 }
+        size: { type: string }
+        storageClass: { type: string }
+        accessMode: { type: string }
+    ClusterCreateResult:
+      type: object
+      additionalProperties: false
+      required: [kind, namespace, name, dryRun, created]
+      properties:
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        dryRun: { type: boolean }
+        created: { type: boolean }
     AuditLoggingConfig:
       type: object
       additionalProperties: false

@@ -4,10 +4,33 @@ info:
   version: 1.0.0
 paths:
   /api/v1/deployment-strategies/plans:
+    get:
+      summary: List deployment strategy plans
+      description: Lists the caller tenant's newest rollout plans.
+      operationId: listDeploymentStrategyPlans
+      responses:
+        '200':
+          description: Strategy plans
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Create deployment strategy plan
       description: Creates a canary or blue-green deployment strategy plan.
       operationId: createDeploymentStrategyPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlanRequest'
       parameters:
       - name: traceparent
         in: header
@@ -49,6 +72,12 @@ paths:
       description: Starts a progressive delivery rollout execution under a strategy
         plan.
       operationId: startProgressiveRollout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRolloutRequest'
       parameters:
       - name: traceparent
         in: header
@@ -80,6 +109,24 @@ paths:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
           description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployment-strategies/catalog:
+    get:
+      summary: List standard deployment strategies and their parameters
+      description: Returns the global strategy catalog (key, display name, plan kind, standard parameters) used to prefill plan forms.
+      operationId: listDeploymentStrategyCatalog
+      responses:
+        '200':
+          description: Strategy catalog entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
           content:
             application/problem+json:
               schema:
@@ -131,6 +178,48 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
 components:
   schemas:
+    CreatePlanRequest:
+      type: object
+      additionalProperties: false
+      required: [name, strategyType]
+      properties:
+        id: { type: string }
+        publicId: { type: string }
+        tenantId: { type: string }
+        name: { type: string, minLength: 1 }
+        strategyType: { type: string, enum: [CANARY, BLUE_GREEN, PROGRESSIVE_MESH] }
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              stepIndex: { type: integer, minimum: 0 }
+              weightPct: { type: integer, minimum: 0, maximum: 100 }
+              pauseDuration: { type: integer, minimum: 0, description: Pause in nanoseconds (Go duration) }
+              metrics:
+                type: array
+                items: { type: string }
+        failureThreshold: { type: number, minimum: 0 }
+        minSamples: { type: integer, minimum: 0 }
+        replicas: { type: integer, minimum: 0, maximum: 1000, description: Desired replicas; 0 or omitted takes the catalog default for the strategy type. }
+        correlationId: { type: string }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    StartRolloutRequest:
+      type: object
+      additionalProperties: false
+      required: [planId]
+      description: workloadId and targetImage are derived from the deploy run when deployRunId is given; typed values must then match it.
+      properties:
+        tenantId: { type: string }
+        planId: { type: string }
+        deployRunId: { type: string, pattern: '^drun_[0-9a-f]{26}$' }
+        workloadId: { type: string }
+        targetImage: { type: string }
+        migrationMetadata: { type: string }
+        correlationId: { type: string }
     GenericEnvelope:
       type: object
       required:

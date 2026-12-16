@@ -12,6 +12,7 @@ package gitopsreconciliation
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"time"
 
@@ -35,6 +36,7 @@ type ModuleDeps struct {
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	TaskLeasePort         TaskLeaseBridge
+	Publisher             EventPublisher
 }
 
 type taskLeasePortAdapter struct {
@@ -76,8 +78,10 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, deps.Config.ArgoCD.WebhookSecret)
 	router := restv1.NewGitOpsReconciliationRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	var lcs []kernel.Lifecycle
-	if deps.DB != nil {
-		lcs = append(lcs, gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second))
+	if deps.DB != nil && deps.Publisher != nil {
+		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second, deps.Publisher.Publish)
+		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
+		lcs = append(lcs, relay)
 	}
 	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: lcs}
 }

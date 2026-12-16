@@ -1,0 +1,22 @@
+# Phase 0 of centralized-observability. Include from base/observability with:
+#   components: [centralized-observability]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - otel-agent.yaml
+  - prometheus-rbac.yaml
+configMapGenerator:
+  - name: otel-agent-config
+    files: [agent.yaml, redaction.yaml]
+  - name: otel-gateway-dlp
+    files: [gateway.yaml, redaction.yaml]
+  - name: grafana-dashboards
+    behavior: merge
+    files: [dashboards/cluster.json]
+patches:
+  - path: gateway-patch.yaml
+  - path: prometheus-patch.yaml
+  - path: prometheus-config-patch.yaml
+  - path: prometheus-rules-patch.yaml
+  - path: grafana-datasources-patch.yaml
+  - path: tempo-config-patch.yaml

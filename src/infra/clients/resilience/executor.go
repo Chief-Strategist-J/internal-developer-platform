@@ -7,7 +7,20 @@ import (
 	"math/big"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	spanAttempt           = "attempt"
+	attrAttemptNumber     = "attempt.number"
+	eventBreakerOpen      = "breaker.open"
+	eventBulkheadRejected = "bulkhead.rejected"
+	eventRetryBudgetOut   = "retry.budget_exhausted"
+	eventRetryScheduled   = "retry.scheduled"
+	attrRetryDelayMs      = "retry.delay_ms"
 )
 
 type ResilienceExecutor struct {
@@ -42,10 +55,12 @@ func (e *ResilienceExecutor) prepareExecution(ctx context.Context) (func(), erro
 		return nil, err
 	}
 	if !e.circuitBreaker.Allow() {
+		instrument.AddEvent(ctx, eventBreakerOpen)
 		return nil, errors.NewDownstreamUnavailableError("circuit breaker open for downstream call")
 	}
 	release, acquired := e.bulkhead.TryAcquire()
 	if !acquired {
+		instrument.AddEvent(ctx, eventBulkheadRejected)
 		return nil, errors.NewDownstreamRateLimitedError("bulkhead capacity saturated for downstream call")
 	}
 	return release, nil
@@ -60,13 +75,16 @@ func (e *ResilienceExecutor) maxAttemptCount(isIdempotent bool) int {
 
 func (e *ResilienceExecutor) executeRetryWait(ctx context.Context, attempt int) (bool, error) {
 	if !e.retryBudget.TryAcquireRetryToken() {
+		instrument.AddEvent(ctx, eventRetryBudgetOut)
 		return false, nil
 	}
 	if err := ValidateDeadlineBudget(ctx, e.config.MinDeadlineMargin, e.config.ConnectTimeout); err != nil {
 		return false, err
 	}
+	delay := e.calculateBackoff(attempt)
+	instrument.AddEvent(ctx, eventRetryScheduled, attribute.Int(attrAttemptNumber, attempt+1), attribute.Int64(attrRetryDelayMs, delay.Milliseconds()))
 	select {
-	case <-time.After(e.calculateBackoff(attempt)):
+	case <-time.After(delay):
 		return true, nil
 	case <-ctx.Done():
 		return false, errors.NewDeadlineExceededError("operation context expired during backoff")
@@ -88,7 +106,7 @@ func (e *ResilienceExecutor) runAttemptLoop(ctx context.Context, isIdempotent bo
 			}
 		}
 
-		err := operation(ctx)
+		err := e.runAttempt(ctx, attempt, operation)
 		if err == nil {
 			e.circuitBreaker.RecordSuccess()
 			return nil
@@ -102,6 +120,15 @@ func (e *ResilienceExecutor) runAttemptLoop(ctx context.Context, isIdempotent bo
 
 	e.circuitBreaker.RecordFailure()
 	return lastErr
+}
+
+func (e *ResilienceExecutor) runAttempt(ctx context.Context, attempt int, operation func(ctx context.Context) error) error {
+	var raw error
+	_ = instrument.ClientSpan(ctx, spanAttempt, func(attemptCtx context.Context) error {
+		raw = operation(attemptCtx)
+		return raw
+	}, attribute.Int(attrAttemptNumber, attempt+1))
+	return raw
 }
 
 func (e *ResilienceExecutor) isRetryable(err error) bool {

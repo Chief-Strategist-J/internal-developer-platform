@@ -3,12 +3,18 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY CONTRACTS (V.3 role 04)
 
  1. Role:
     - Strongly-typed DTOs and domain models for EnvironmentClass, EnvironmentType, Environment,
-      EphemeralPreview, CrossEnvFlow, Promotion, AccessRequest, OperationLedger, OutboxEvent,
-      AdoptionAudit, PostureReport, ConfigRender, and RuntimeSettings.
+    EphemeralPreview, CrossEnvFlow, Promotion, AccessRequest, OperationLedger, OutboxEvent,
+    AdoptionAudit, PostureReport, ConfigRender, and RuntimeSettings.
  2. Invariants:
     - Zero untyped containers (interface{}/any); zero inline comments below this header.
 */
 package contracts
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
 
 import "time"
 
@@ -213,6 +219,7 @@ type Promotion struct {
 type AccessRequest struct {
 	ID              string           `json:"id"`
 	EnvUID          string           `json:"env_uid"`
+	TenantRef       string           `json:"tenant_ref,omitempty"`
 	Requester       string           `json:"requester"`
 	Approver        string           `json:"approver,omitempty"`
 	ApprovedAt      *time.Time       `json:"approved_at,omitempty"`
@@ -512,4 +519,41 @@ func DefaultRegistrySettings() RegistrySettings {
 		TokenLifetimeSeconds:   3600,
 		TenantDefaultQuota:     20,
 	}
+}
+
+var (
+	edgeProjectID    = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	edgeResourceName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+type EdgeSettings struct {
+	DNSProjectID      string `json:"dnsProjectId"`
+	DNSZone           string `json:"dnsZone"`
+	IAPBackendService string `json:"iapBackendService"`
+}
+
+func (s EdgeSettings) Normalized() (EdgeSettings, error) {
+	s.DNSProjectID, s.DNSZone, s.IAPBackendService = strings.TrimSpace(s.DNSProjectID), strings.TrimSpace(s.DNSZone), strings.TrimSpace(s.IAPBackendService)
+	for _, f := range []struct {
+		name, value string
+		rule        *regexp.Regexp
+	}{{"dnsProjectId", s.DNSProjectID, edgeProjectID}, {"dnsZone", s.DNSZone, edgeResourceName}, {"iapBackendService", s.IAPBackendService, edgeResourceName}} {
+		if f.value != "" && !f.rule.MatchString(f.value) {
+			return s, fmt.Errorf("%s is not a valid Google Cloud name", f.name)
+		}
+	}
+	return s, nil
+}
+
+func (s EdgeSettings) Over(fallback EdgeSettings) EdgeSettings {
+	if s.DNSProjectID != "" {
+		fallback.DNSProjectID = s.DNSProjectID
+	}
+	if s.DNSZone != "" {
+		fallback.DNSZone = s.DNSZone
+	}
+	if s.IAPBackendService != "" {
+		fallback.IAPBackendService = s.IAPBackendService
+	}
+	return fallback
 }

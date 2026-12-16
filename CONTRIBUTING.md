@@ -21,7 +21,7 @@ This repository is the control plane for provisioning and operating Kubernetes w
 | `contracts/` | Repo-level contracts. |
 | `database/` | Roles, topology, row-level security, `schema.lock`. |
 | `typescript-modules/` | Next.js developer portal. |
-| `rust-modules/`, `cpp-modules/` | Polyglot workers and engines. Built when the toolchain is present. |
+| `rust-modules/` | Rust worker. Built when the toolchain is present. |
 | `deploy/` | `k8s` (kustomize), `helm`, `argocd`, `docker`, `terraform`, `topology`, `release`. |
 | `scripts/` | Build, check, migrate, test, DR and deploy scripts. |
 | `docs/` | Decision register, per-feature docs, runbooks, setup guides. |
@@ -63,7 +63,7 @@ Run the script locally. Its output is the authoritative list; the rules above ar
 | Python 3 | `scripts/check/check-all-contracts.sh` |
 | PostgreSQL client (`psql`) and a database | migrations, Postgres-backed tests |
 | Docker, `kubectl`, `kind` | local cluster (`make k8s-*`) |
-| `cargo`, `cmake` | optional; `make build` skips them with a message if absent |
+| `cargo` | optional; `make build` skips it with a message if absent |
 
 ```bash
 cp .env.example .env     # .env is git-ignored; never commit it

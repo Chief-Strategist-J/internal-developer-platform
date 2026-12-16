@@ -1,0 +1,62 @@
+# Signal and Query Contracts: deployment-orchestrator.deploy-workload@v1 (O-22)
+process: deployment-orchestrator.deploy-workload
+majorVersion: 1
+owner: "@platform-core"
+
+signals:
+  - name: cancel
+    majorVersion: 1
+    allowed_in_stages: [predeploy-gates, provision-and-rollout, postdeploy-governance]
+    authorization:
+      scopes: ["deployment:cancel", "infrastructure:write"]
+    idempotency: "signal_id"
+    payload_schema:
+      type: object
+      properties:
+        signal_id: { type: string, required: true }
+        reason: { type: string, required: true }
+    effect: "Cancels in-flight pre-pivot steps, triggers compensate-workload if applicable, and emits cancelled outcome."
+
+  - name: pause
+    majorVersion: 1
+    allowed_in_stages: [predeploy-gates, provision-and-rollout, postdeploy-governance]
+    authorization:
+      scopes: ["deployment:operate", "infrastructure:write"]
+    idempotency: "signal_id"
+    payload_schema:
+      type: object
+      properties:
+        signal_id: { type: string, required: true }
+        reason: { type: string, required: true }
+    effect: "Pauses dispatch of subsequent stages until resume signal arrives."
+
+  - name: resume
+    majorVersion: 1
+    allowed_in_stages: [predeploy-gates, provision-and-rollout, postdeploy-governance]
+    authorization:
+      scopes: ["deployment:operate", "infrastructure:write"]
+    idempotency: "signal_id"
+    payload_schema:
+      type: object
+      properties:
+        signal_id: { type: string, required: true }
+    effect: "Resumes workflow dispatch from paused state."
+
+queries:
+  - name: status
+    majorVersion: 1
+    authorization:
+      scopes: ["deployment:read", "infrastructure:read"]
+    response_schema:
+      type: object
+      properties:
+        instance_id: { type: string }
+        run_id: { type: string }
+        process_id: { type: string }
+        version: { type: string }
+        tenant_id: { type: string }
+        state: { type: string }
+        current_stage: { type: string }
+        pivot_reached: { type: boolean }
+        stages_completed: { type: array }
+        outcome_reason: { type: string }

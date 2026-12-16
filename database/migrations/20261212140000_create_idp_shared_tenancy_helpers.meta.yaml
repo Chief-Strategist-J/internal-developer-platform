@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261212140000"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: none
+locks:
+  - object: idp_shared
+    mode: none
+    note: creates a new schema and four functions; no existing relation is touched
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+reviewers:
+  - platform-security
+  - platform-data

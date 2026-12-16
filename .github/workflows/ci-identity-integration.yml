@@ -13,6 +13,7 @@ on:
       - 'scripts/migrate/**'
       - '.github/workflows/ci-identity-integration.yml'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/features/identity-integration/**'
@@ -30,6 +31,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft != true
     name: Identity Integration Unit, Architecture & Live Postgres Tests
     runs-on: ubuntu-latest
     services:

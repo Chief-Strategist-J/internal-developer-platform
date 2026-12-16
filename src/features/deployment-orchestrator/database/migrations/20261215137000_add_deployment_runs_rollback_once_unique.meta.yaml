@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261215137000"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 120s
+lock_impact: medium
+locks:
+  - object: deployment_orchestrator.deployment_runs
+    mode: SHARE
+    note: unique partial index built non-concurrently (the runner only accepts schema-qualified CONCURRENTLY index names, which PostgreSQL rejects), so writes to deployment_runs block while it builds
+replica_impact:
+  wal: negligible (one small partial index)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

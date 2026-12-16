@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR SERVICE (V.3 role 07
 
  1. Role:
     - Coordinates single-command deployment runs: normalizes input, invokes pre-deploy
-      gate runner, provisions & rolls out via live Kubernetes, and runs Day-2 hooks.
+    gate runner, provisions & rolls out via live Kubernetes, and runs Day-2 hooks.
  2. Invariants:
     - Zero raw goroutines in service layer (G-11); zero inline comments below header.
 */
@@ -13,6 +13,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -23,13 +25,28 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/kernel/orchestration"
 )
 
+type ProcessExecutor interface {
+	ExecuteAndAwait(ctx context.Context, req orchestration.StartProcessRequest, out any) (orchestration.InstanceRef, error)
+}
+
 type DeploymentOrchestratorService struct {
-	repo      ports.OrchestratorRepositoryPort
-	gates     ports.GateRunnerPort
-	ecosystem ports.EcosystemGovernancePort
-	rollout   ports.RolloutExecutorPort
+	repo            ports.OrchestratorRepositoryPort
+	gates           ports.GateRunnerPort
+	ecosystem       ports.EcosystemGovernancePort
+	rollout         ports.RolloutExecutorPort
+	inventory       ports.WorkloadInventoryPort
+	engine          ProcessExecutor
+	hasIdentityGate bool
+	hasPostDeploy   bool
+	finalizeTimeout time.Duration
+	recoveryWindow  time.Duration
+	recoveryBatch   int
+	build           buildDeps
+	plans           ports.StrategyPlanPort
 }
 
 func NewDeploymentOrchestratorService(
@@ -46,6 +63,50 @@ func NewDeploymentOrchestratorService(
 	}
 }
 
+func (s *DeploymentOrchestratorService) WithProcessEngine(engine ProcessExecutor, hasIdentityGate, hasPostDeploy bool) *DeploymentOrchestratorService {
+	s.engine = engine
+	s.hasIdentityGate = hasIdentityGate
+	s.hasPostDeploy = hasPostDeploy
+	return s
+}
+
+func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadInventoryPort) *DeploymentOrchestratorService {
+	s.inventory = inventory
+	return s
+}
+
+func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
+	if s.inventory == nil {
+		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory is disabled")
+	}
+	return s.inventory.ListWorkloads(ctx, tenantID)
+}
+
+func (s *DeploymentOrchestratorService) invalidateInventory(ctx context.Context, tenantID string) {
+	if saved, ok := s.inventory.(interface{ Invalidate(context.Context, string) }); ok {
+		saved.Invalidate(ctx, tenantID)
+	}
+}
+
+func (s *DeploymentOrchestratorService) WithFinalizeTimeout(d time.Duration) *DeploymentOrchestratorService {
+	s.finalizeTimeout = d
+	return s
+}
+
+func (s *DeploymentOrchestratorService) persistTerminalRun(ctx context.Context, run contracts.DeploymentRun) error {
+	fctx, cancel := s.finalizeCtx(ctx)
+	defer cancel()
+	return s.repo.UpdateRun(fctx, run)
+}
+
+func (s *DeploymentOrchestratorService) finalizeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached := context.WithoutCancel(ctx)
+	if s.finalizeTimeout <= 0 {
+		return detached, func() {}
+	}
+	return context.WithTimeout(detached, s.finalizeTimeout)
+}
+
 func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 	now := time.Now().UTC()
 	return contracts.DeploymentRun{
@@ -53,6 +114,12 @@ func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 		Namespace: req.Namespace, Environment: req.Environment,
 		ImageRepository: req.ImageRepository, ImageDigest: req.ImageDigest,
 		Port: req.Port, Replicas: req.Replicas, Strategy: req.Strategy,
+		DockerfilePath: req.DockerfilePath, BuildMode: req.BuildMode,
+		RepositoryID: req.RepositoryID, RepositoryOwner: req.RepositoryOwner, RepositoryName: req.RepositoryName,
+		Ref: req.Ref, CommitSHA: req.CommitSHA, ContextDir: req.ContextDir, RepositoryURL: req.RepositoryURL,
+		CommitMessage: req.CommitMessage, CommitAuthor: req.CommitAuthor, BuildDurationMs: req.BuildDurationMs,
+		StrategyID: req.StrategyID, RolledBackFromRunID: req.RolledBackFromRunID, RollbackReason: req.RollbackReason,
+		TriggeredBy: req.TriggeredBy, ComposeFile: req.ComposeFile, ComposeService: req.ComposeService, BuildTarget: req.BuildTarget,
 		Status: contracts.RunStatusPending, Stages: make([]contracts.StageResult, 0, 14),
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -62,27 +129,97 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 	_ = machines.Transition(run, status)
 	run.FailureReason = reason
 	run.UpdatedAt = time.Now().UTC()
-	_ = s.repo.UpdateRun(ctx, *run)
+	_ = s.persistTerminalRun(ctx, *run)
 	return *run, err
 }
 
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
-		req, err := rules.NormalizeAndValidate(rawReq)
+		rawReq, linkErr := s.resolveStrategy(ctx, rawReq)
+		if linkErr != nil {
+			return contracts.DeploymentRun{}, linkErr
+		}
+		mode := strings.ToLower(strings.TrimSpace(rawReq.BuildMode))
+		req, err := rules.NormalizeAndValidateWith(rawReq, s.buildPolicy(ctx, strings.TrimSpace(rawReq.TenantID), mode))
 		if err != nil {
 			return contracts.DeploymentRun{}, err
 		}
 		run := newInitialRun(req)
+		req.RunID = run.ID
+		if err := s.prepareBuildRun(&run, req); err != nil {
+			return contracts.DeploymentRun{}, sharedErrors.NewInternalError(err.Error())
+		}
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", run.TenantID),
 			attribute.String("service.name", run.ServiceName),
 			attribute.String("deployment.run_id", run.ID),
 		)
-		if err := s.repo.SaveRun(ctx, run); err != nil {
-			return contracts.DeploymentRun{}, err
-		}
-		return s.executeDeploymentPipeline(ctx, run, req)
+		return s.saveAndDispatch(ctx, run, req)
 	})
+}
+
+func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	if err := s.repo.SaveRun(ctx, run); err != nil {
+		return contracts.DeploymentRun{}, err
+	}
+	if rules.IsPlatformBuilt(run.BuildMode) {
+		return run, nil
+	}
+	if s.engine != nil {
+		return s.executeViaProcessEngine(ctx, run, req)
+	}
+	return s.executeDeploymentPipeline(ctx, run, req)
+}
+
+func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	wfIn := contracts.DeployWorkflowInput{
+		Run: run, Request: req, HasIdentityGate: s.hasIdentityGate,
+		HasPostDeploy: s.hasPostDeploy, ProcessID: rules.ProcessIDDeployWorkload,
+		Actor: "workload:idp-deployment-orchestrator", Subject: req.DelegatingSubject,
+	}
+	payload, err := json.Marshal(wfIn)
+	if err != nil {
+		return s.failRun(ctx, &run, contracts.RunStatusFailed, err.Error(), err)
+	}
+	startReq := orchestration.StartProcessRequest{
+		ProcessID: rules.ProcessIDDeployWorkload, BusinessKey: run.ServiceName + ":" + run.Environment + ":" + run.ID,
+		TenantID: run.TenantID, Principal: kernel.Principal{Subject: wfIn.Subject, TenantID: run.TenantID},
+		Priority: orchestration.PriorityCritical, Input: payload,
+	}
+	var rawOut []byte
+	if ref, execErr := s.engine.ExecuteAndAwait(ctx, startReq, &rawOut); execErr != nil {
+		if ref.InstanceID != "" && ctx.Err() != nil {
+			return run, execErr
+		}
+		return s.failRun(ctx, &run, contracts.RunStatusFailed, execErr.Error(), execErr)
+	}
+	var wfOut contracts.DeployWorkflowOutput
+	if len(rawOut) == 0 || json.Unmarshal(rawOut, &wfOut) != nil || wfOut.Run.ID == "" {
+		return s.failRun(ctx, &run, contracts.RunStatusFailed, "empty orchestration workflow output", sharedErrors.NewInternalError("empty workflow output"))
+	}
+	return wfOut.Run, mapWorkflowOutputError(wfOut)
+}
+
+func mapWorkflowOutputError(out contracts.DeployWorkflowOutput) error {
+	if out.Run.Status == contracts.RunStatusReady {
+		return nil
+	}
+	if out.Run.Status == contracts.RunStatusBlocked || out.ErrKind == "rejected" {
+		return sharedErrors.NewForbiddenError(out.Reason)
+	}
+	switch out.ErrKind {
+	case "transient", "unavailable":
+		return sharedErrors.NewDownstreamUnavailableError(out.Reason)
+	case "conflict":
+		return sharedErrors.NewConflictError(out.Reason)
+	case "notFound":
+		return sharedErrors.NewNotFoundError(out.Reason)
+	case "credential":
+		return sharedErrors.NewUnauthorizedError(out.Reason)
+	default:
+		return sharedErrors.NewInternalError(out.Reason)
+	}
 }
 
 func (s *DeploymentOrchestratorService) executeDeploymentPipeline(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
@@ -126,12 +263,12 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	_ = machines.Transition(&run, contracts.RunStatusReady)
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
-	return run, s.repo.UpdateRun(ctx, run)
+	return run, s.persistTerminalRun(ctx, run)
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {
-	if tenantID == "" {
-		tenantID = "default"
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, sharedErrors.NewValidationError("tenant_id is required")
 	}
 	run, err := s.repo.GetRunByID(ctx, tenantID, runID)
 	if err != nil {
@@ -144,8 +281,8 @@ func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID str
 }
 
 func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
-	if tenantID == "" {
-		tenantID = "default"
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, sharedErrors.NewValidationError("tenant_id is required")
 	}
 	return s.repo.ListRuns(ctx, tenantID)
 }

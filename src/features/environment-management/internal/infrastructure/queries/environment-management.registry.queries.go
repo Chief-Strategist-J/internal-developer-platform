@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY SQL QUERIES (V.3 role 1
 
  1. Role:
     - Centralizes parameterized PostgreSQL statements for EnvironmentRegistryRepositoryPort,
-      operation ledger, outbox events, and quota queries.
+    operation ledger, outbox events, and quota queries.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -80,14 +80,21 @@ const (
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments WHERE env_uid = $1`
+		FROM environment_management.environments WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments WHERE ($1 = '' OR tenant_ref = $1) ORDER BY created_at DESC`
+		FROM environment_management.environments WHERE tenant_ref = $1 ORDER BY created_at DESC`
+
+	QueryListAllEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments ORDER BY created_at DESC`
 
 	QueryCountActiveEnvsByTenantClass = `
 		SELECT COUNT(*) FROM environment_management.environments
@@ -109,7 +116,7 @@ const (
 
 	QueryGetPreview = `
 		SELECT id, tenant_ref, app_ref, pr_ref, env_uid, namespace, dns_record, ttl_seconds, reap_at, state, created_at, updated_at
-		FROM environment_management.ephemeral_previews WHERE id = $1`
+		FROM environment_management.ephemeral_previews WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryGetPreviewByKey = `
 		SELECT id, tenant_ref, app_ref, pr_ref, env_uid, namespace, dns_record, ttl_seconds, reap_at, state, created_at, updated_at
@@ -136,12 +143,12 @@ const (
 	QueryGetFlow = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
-		FROM environment_management.cross_env_flows WHERE id = $1`
+		FROM environment_management.cross_env_flows WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListFlowsByEnv = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
-		FROM environment_management.cross_env_flows WHERE source_env = $1 OR target_env = $1 ORDER BY created_at DESC`
+		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
 	QueryListExpiringFlows = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
@@ -157,6 +164,10 @@ const (
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE state IN ('ACTIVE', 'EXPIRING_WARNED')`
+
+	QuerySetPlatformScope = `SELECT set_config('app.statement_scope', 'platform', true)`
+
+	QueryClearPlatformScope = `SELECT set_config('app.statement_scope', '', true)`
 
 	QueryListAllocatedCIDRs = `
 		SELECT cidr FROM environment_management.cidr_allocations
@@ -179,7 +190,7 @@ const (
 	QueryGetPromotion = `
 		SELECT id, target_env, source_env, tenant_ref, app_ref, digest, plan_hash, requester, approver,
 			emergency, incident_link, break_glass_approvers, state, gates_status, rollout_status, pr_url, created_at, updated_at
-		FROM environment_management.promotions WHERE id = $1`
+		FROM environment_management.promotions WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QuerySaveAccessRequest = `
 		INSERT INTO environment_management.access_requests (
@@ -190,11 +201,11 @@ const (
 
 	QueryGetAccessRequest = `
 		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		FROM environment_management.access_requests WHERE id = $1`
+		FROM environment_management.access_requests WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListAccessRequestsByEnv = `
 		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		FROM environment_management.access_requests WHERE env_uid = $1 ORDER BY created_at DESC`
+		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
 	QuerySaveOperation = `
 		INSERT INTO environment_management.operation_ledger (
@@ -206,7 +217,7 @@ const (
 
 	QueryGetOperationByKey = `
 		SELECT id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, plan_hash, status, error_message, request_id, created_at, updated_at
-		FROM environment_management.operation_ledger WHERE idempotency_key = $1 LIMIT 1`
+		FROM environment_management.operation_ledger WHERE idempotency_key = $1 AND ($2 = '' OR tenant_ref = $2) LIMIT 1`
 
 	QueryAppendOutbox = `
 		INSERT INTO environment_management.outbox (
@@ -251,4 +262,24 @@ const (
 		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
 		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
 		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`
+)
+
+const (
+	RelayReadScope  = `SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at
+	FROM environment_management.outbox
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
+)
+
+const (
+	LoadEdgeSettingsSQL = `SELECT dns_project_id, dns_zone, iap_backend_service
+FROM environment_management.edge_settings WHERE tenant_ref = $1`
+
+	SaveEdgeSettingsSQL = `INSERT INTO environment_management.edge_settings (tenant_ref, dns_project_id, dns_zone, iap_backend_service, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_ref) DO UPDATE SET dns_project_id = EXCLUDED.dns_project_id, dns_zone = EXCLUDED.dns_zone,
+iap_backend_service = EXCLUDED.iap_backend_service, updated_by = EXCLUDED.updated_by, updated_at = now()`
 )

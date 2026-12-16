@@ -120,7 +120,7 @@ func (s *GitOpsReconciliationService) IngestWebhook(
 		if err := contracts.ValidateWebhookPayload(payload); err != nil {
 			return nil, err
 		}
-		if webhookSecret != "" && !rules.VerifyWebhookHMAC(payloadBytes, signature, webhookSecret) {
+		if !rules.VerifyWebhookHMAC(payloadBytes, signature, webhookSecret) {
 			return nil, errors.NewUnauthorizedError("invalid webhook HMAC signature")
 		}
 		refreshedApps, err := s.argoCD.RefreshAppsForRepo(ctx, payload.RepositoryURL, payload.Branch)

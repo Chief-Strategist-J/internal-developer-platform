@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT ARCHITECTURE TEST (V.
 
  1. Purpose:
     - Mandatory architecture tier: G-02 no cross-feature imports, G-07 no env access, G-11 no concurrency
-      or timers or time.Now in service/ and domain/, F-04 closed file set, C-01 zero inline comments,
-      function size limit (30 lines), and S-01 context.yml consistency.
+    or timers or time.Now in service/ and domain/, F-04 closed file set, C-01 zero inline comments,
+    function size limit (30 lines), and S-01 context.yml consistency.
  2. Invariants:
     - Walks the feature tree with go/parser; zero inline comments below this header.
 */
@@ -170,7 +170,7 @@ var allowedEnvMgmtFiles = map[string]bool{
 func TestEnvironmentManagementArchitecture_ClosedFileSet(t *testing.T) {
 	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
 		isTest := strings.HasSuffix(path, "_test.go")
-		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql"))
+		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql") || strings.HasSuffix(path, ".check.sql") || strings.HasSuffix(path, ".meta.yaml"))
 		if walkErr == nil && !info.IsDir() && !isTest && !isMigration && !allowedEnvMgmtFiles[info.Name()] {
 			t.Errorf("F-04: file outside the closed set: %s", path)
 		}

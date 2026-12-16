@@ -57,6 +57,6 @@ type ServiceSpec[S any] struct {
 	BuildServices          func(deps Dependencies) (S, error)
 	RegisterApiRoutes      func(mux *http.ServeMux, services S)
 	RegisterAdminRoutes    func(mux *http.ServeMux, services S)
-	StartBackgroundWorkers func(ctx context.Context, services S)
+	StartBackgroundWorkers func(ctx context.Context, services S) error
 	ExecuteCommand         func(ctx context.Context, command string, args []string, services S) (int, bool)
 }

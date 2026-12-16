@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT REGISTRY REST HANDLER (V.3 role 
 
  1. Role:
     - HTTP handlers for /v1/env-classes, /v1/env-types, /v1/environments, /v1/previews,
-      /v1/flows, /v1/promotions, and /v1/environments/{env_uid}/access*.
+    /v1/flows, /v1/promotions, and /v1/environments/{env_uid}/access*.
  2. Invariants:
     - Zero business logic; zero inline comments below this header; <= 30 lines per function.
 */
@@ -52,7 +52,7 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrPromotionAttestFail):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
-	writeProblem(w, r, status, code, err.Error())
+	writeProblem(w, r, status, code, safeDetail(status, code, err))
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *http.Request) {
@@ -159,8 +159,8 @@ func (h *EnvironmentRegistryHandler) HandleEnvironments(w http.ResponseWriter, r
 }
 
 func (h *EnvironmentRegistryHandler) handleListEnvironments(w http.ResponseWriter, r *http.Request) {
-	tenant := r.URL.Query().Get("tenant")
-	if err := verifyPrincipalMatch(r, tenant); err != nil {
+	tenant, _ := middleware.PrincipalTenant(r)
+	if err := verifyPrincipalMatch(r, r.URL.Query().Get("tenant")); err != nil {
 		writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
 		return
 	}
@@ -461,6 +461,9 @@ func (h *EnvironmentRegistryHandler) handleCreatePromo(w http.ResponseWriter, r 
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Requester) {
+		return
+	}
 	promo, err := h.svc.CreatePromotion(r.Context(), envUID, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
@@ -475,6 +478,9 @@ func (h *EnvironmentRegistryHandler) handleCreateAccess(w http.ResponseWriter, r
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Requester) {
+		return
+	}
 	grant, err := h.svc.CreateAccessRequest(r.Context(), envUID, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
@@ -487,6 +493,9 @@ func (h *EnvironmentRegistryHandler) handleApproveAccess(w http.ResponseWriter, 
 	var req contracts.ApproveAccessRequest
 	if st, code, err := decodeStrictJSON(r, &req); err != nil {
 		writeProblem(w, r, st, code, err.Error())
+		return
+	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
 		return
 	}
 	grant, err := h.svc.ApproveAccessRequest(r.Context(), grantID, req)
@@ -699,6 +708,9 @@ func (h *EnvironmentRegistryHandler) handleApproveFlow(w http.ResponseWriter, r 
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
+		return
+	}
 	flow, err := h.svc.ApproveFlow(r.Context(), id, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusNotFound)
@@ -735,6 +747,9 @@ func (h *EnvironmentRegistryHandler) handleApprovePromotion(w http.ResponseWrite
 		writeProblem(w, r, st, code, err.Error())
 		return
 	}
+	if !bindPrincipalActor(w, r, &req.Approver) {
+		return
+	}
 	promo, err := h.svc.ApprovePromotion(r.Context(), id, req)
 	if err != nil {
 		writeRegistryErr(w, r, err, http.StatusUnprocessableEntity)
@@ -757,4 +772,29 @@ func (h *EnvironmentRegistryHandler) handlePromotionRollout(w http.ResponseWrite
 		return
 	}
 	writeEnvelope(w, r, http.StatusOK, promo)
+}
+
+func (h *EnvironmentRegistryHandler) HandlePreviewEdgeSettings(w http.ResponseWriter, r *http.Request) {
+	subject := middleware.GetSubjectFromContext(r.Context())
+	var out contracts.EdgeSettings
+	var err error
+	switch r.Method {
+	case http.MethodGet:
+		out, err = h.svc.PreviewEdgeSettings(r.Context(), subject.TenantID)
+	case http.MethodPut:
+		var in contracts.EdgeSettings
+		if st, code, decodeErr := decodeStrictJSON(r, &in); decodeErr != nil {
+			writeProblem(w, r, st, code, decodeErr.Error())
+			return
+		}
+		out, err = h.svc.SavePreviewEdgeSettings(r.Context(), subject.TenantID, subject.ID, in)
+	default:
+		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPut)
+		return
+	}
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	writeEnvelope(w, r, http.StatusOK, out)
 }

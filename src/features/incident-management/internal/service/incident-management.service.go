@@ -1,0 +1,160 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT SERVICE (V.3 role 06, I-51, I-52, P0-02)
+
+ 1. Role:
+    - Webhook authentication and durable receipt, operator acknowledge/resolve/list.
+ 2. Invariants:
+    - The credential is checked in constant time before the body is parsed; the tenant comes from the credential.
+    - Ids and clock are injected; no env or goroutines. Zero inline comments below this header.
+*/
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+
+	"internal-developer-platform/src/features/incident-management/internal/contracts"
+	"internal-developer-platform/src/features/incident-management/internal/domain/machines"
+	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
+	"internal-developer-platform/src/features/incident-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+type Deps struct {
+	Repo    ports.Repository
+	Pager   ports.Pager
+	Runtime contracts.Runtime
+	Config  contracts.Config
+}
+
+type IncidentService struct {
+	repo    ports.Repository
+	pager   ports.Pager
+	rt      contracts.Runtime
+	cfg     contracts.Config
+	tokens  []contracts.WebhookToken
+	targets map[string]contracts.Target
+}
+
+func NewIncidentService(d Deps) *IncidentService {
+	cfg := d.Config.WithDefaults()
+	return &IncidentService{
+		repo: d.Repo, pager: d.Pager, rt: d.Runtime, cfg: cfg,
+		tokens:  contracts.ParseWebhookTokens(cfg.WebhookTokens, cfg.MinTokenLength),
+		targets: contracts.ParsePagerTargets(cfg.PagerTargets),
+	}
+}
+
+func (s *IncidentService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
+	return contracts.ToPortError(instrument.HelperSpan(ctx, contracts.SpanServicePrefix+op, func(ctx context.Context) error {
+		err := fn(ctx)
+		return instrument.Originate(contracts.ErrorType(err), err)
+	}))
+}
+
+func (s *IncidentService) Authenticate(credential string) (string, error) {
+	digest := sha256.Sum256([]byte(credential))
+	tenant := ""
+	for _, token := range s.tokens {
+		if subtle.ConstantTimeCompare(digest[:], token.Digest[:]) == 1 {
+			tenant = token.TenantID
+		}
+	}
+	if tenant == "" {
+		return "", contracts.ErrUnauthenticated
+	}
+	return tenant, nil
+}
+
+func (s *IncidentService) Receive(ctx context.Context, tenantID string, body []byte) error {
+	return s.observe(ctx, "receive", func(ctx context.Context) error {
+		if _, err := contracts.DecodeWebhook(body, s.cfg); err != nil {
+			return err
+		}
+		now := s.rt.Clock.Now()
+		delivery := contracts.Delivery{TenantID: tenantID, ID: contracts.Hash(string(body)), Body: body, ReceivedAt: now}
+		return s.repo.RunTenant(ctx, tenantID, func(ctx context.Context) error {
+			return s.repo.SaveDelivery(ctx, delivery, now.Add(-s.cfg.DedupWindow))
+		})
+	})
+}
+
+func (s *IncidentService) record(ctx context.Context, inc contracts.Incident, kind string, detail map[string]string) error {
+	id, err := s.rt.IDs.NewID()
+	if err != nil {
+		return err
+	}
+	return s.repo.AppendTimeline(ctx, contracts.TimelineEntry{
+		ID: id, TenantID: inc.TenantID, IncidentID: inc.ID, Kind: kind, Detail: detail, OccurredAt: s.rt.Clock.Now(),
+	})
+}
+
+func (s *IncidentService) command(ctx context.Context, cmd contracts.Command, name string, apply func(*contracts.Incident)) (contracts.Incident, error) {
+	var out contracts.Incident
+	err := s.observe(ctx, name, func(ctx context.Context) error {
+		cmd, err := contracts.NormalizeCommand(cmd)
+		if err != nil {
+			return err
+		}
+		return s.repo.RunTenant(ctx, cmd.TenantID, func(ctx context.Context) error {
+			out, err = s.transition(ctx, cmd, name, apply)
+			return err
+		})
+	})
+	return out, err
+}
+
+func (s *IncidentService) transition(ctx context.Context, cmd contracts.Command, name string, apply func(*contracts.Incident)) (contracts.Incident, error) {
+	inc, err := s.repo.LockIncident(ctx, cmd.TenantID, cmd.IncidentID)
+	if err != nil {
+		return inc, err
+	}
+	if inc.Version != cmd.ExpectedVersion {
+		return inc, contracts.ErrVersionConflict
+	}
+	if inc.State, err = machines.Transition(inc.State, name); err != nil {
+		return inc, err
+	}
+	inc.Version++
+	inc.NextEscalationAt = nil
+	apply(&inc)
+	if err = s.repo.UpdateIncident(ctx, inc); err != nil {
+		return inc, err
+	}
+	kind := map[string]string{contracts.CommandAcknowledge: contracts.EntryAcknowledged, contracts.CommandResolve: contracts.EntryResolved}[name]
+	return inc, s.record(ctx, inc, kind, map[string]string{"actor": cmd.Actor})
+}
+
+func (s *IncidentService) Acknowledge(ctx context.Context, cmd contracts.Command) (contracts.Incident, error) {
+	now := s.rt.Clock.Now()
+	return s.command(ctx, cmd, contracts.CommandAcknowledge, func(inc *contracts.Incident) {
+		inc.AcknowledgedAt, inc.AcknowledgedBy = &now, cmd.Actor
+	})
+}
+
+func (s *IncidentService) Resolve(ctx context.Context, cmd contracts.Command) (contracts.Incident, error) {
+	now := s.rt.Clock.Now()
+	return s.command(ctx, cmd, contracts.CommandResolve, func(inc *contracts.Incident) {
+		inc.ResolvedAt, inc.ResolvedBy = &now, cmd.Actor
+		if rules.RequiresPostMortem(inc.Severity) {
+			review, actions := now.Add(s.cfg.PostMortemReview), now.Add(s.cfg.PostMortemActions)
+			inc.PostMortemReviewDueAt, inc.PostMortemActionsDueAt = &review, &actions
+		}
+	})
+}
+
+func (s *IncidentService) List(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error) {
+	var out []contracts.Incident
+	err := s.observe(ctx, "list", func(ctx context.Context) error {
+		q, err := contracts.NormalizeList(q, s.cfg)
+		if err != nil {
+			return err
+		}
+		return s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) error {
+			out, err = s.repo.ListIncidents(ctx, q)
+			return err
+		})
+	})
+	return out, err
+}

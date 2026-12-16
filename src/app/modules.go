@@ -12,6 +12,7 @@
 package app
 
 import (
+	infraorch "internal-developer-platform/src/infra/orchestration"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -41,4 +42,12 @@ func (r *Registry) Lifecycles() []kernel.Lifecycle {
 		out = append(out, m.Lifecycles()...)
 	}
 	return out
+}
+
+func (r *Registry) StepBindings() *StepBindingRegistry {
+	return BuildStepBindingRegistry(r.modules...)
+}
+
+func (r *Registry) BindOrchestration(wm *infraorch.WorkerManager) {
+	r.StepBindings().BindToWorkerManager(wm)
 }

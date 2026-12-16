@@ -49,6 +49,28 @@ func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tena
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID), attribute.String("service_id", id))
 }
 
+func (a *PostgresServiceCatalogAdapter) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
+	return observability.RunTraced(ctx, "postgres.catalog.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+		rows, err := a.db.QueryContext(ctx, catalogQueries.FlowSelectServiceDescriptorsByTenant, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("database query error: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		out := []catalogContracts.ServiceDescriptor{}
+		for rows.Next() {
+			var svc catalogContracts.ServiceDescriptor
+			var createdAt, updatedAt time.Time
+			if err := rows.Scan(&svc.ID, &svc.TenantID, &svc.Name, &svc.Owner, &svc.Lifecycle, &svc.Status, &svc.Version, &createdAt, &updatedAt); err != nil {
+				return nil, fmt.Errorf("database scan error: %w", err)
+			}
+			svc.CreatedAt = createdAt.UTC().Format(time.RFC3339)
+			svc.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+			out = append(out, svc)
+		}
+		return out, rows.Err()
+	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID))
+}
+
 func (a *PostgresServiceCatalogAdapter) RegisterService(ctx context.Context, service *catalogContracts.ServiceDescriptor) error {
 	return observability.WithSpan(ctx, "postgres.catalog.register", func(ctx context.Context) error {
 		now := time.Now().UTC()

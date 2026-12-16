@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.budget.evaluated.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "sloId", "serviceName", "budgetState", "burnClassification", "remainingBudgetPpm"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "sloId": { "type": "string" },
+    "serviceName": { "type": "string" },
+    "budgetState": { "type": "string", "enum": ["BUDGET_CALCULATED", "DEFERRED_LOW_TRAFFIC", "ERROR_BUDGET_DEPLETED"] },
+    "burnClassification": { "type": "string", "enum": ["OK", "CRITICAL_BURN", "SEVERE_BURN", "SLOW_BURN", "SUPPRESSED_LOW_TRAFFIC"] },
+    "remainingBudgetPpm": { "type": "integer" }
+  }
+}

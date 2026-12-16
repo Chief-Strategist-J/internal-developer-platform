@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261215136100"
+feature: deployment-strategies
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 5min
+lock_impact: low
+locks:
+  - object: deployment_strategies.rollout_plans
+    mode: SHARE_UPDATE_EXCLUSIVE
+    note: VALIDATE CONSTRAINT scans existing rows without blocking writes
+replica_impact:
+  wal: none
+  replay_lag: none expected
+backfill: none
+notes: The NOT VALID then VALIDATE split keeps old writers unblocked; the down migration is a deliberate no-op because a validated CHECK cannot be un-validated.
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

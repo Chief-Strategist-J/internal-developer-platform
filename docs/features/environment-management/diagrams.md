@@ -309,3 +309,10 @@ flowchart TD
     APP -->|"Approver == Requester"| ERR422["422 ErrAccessSelfApproval"]
     APP -->|"Distinct Approver"| PAM["RequestPAMGrant -> AccessRequest ACTIVE"]
 ```
+
+---
+
+
+## Additional Diagrams
+
+- [Code-Verified Diagrams (Sections 12–20)](./diagrams-code-verified.md)

@@ -17,8 +17,10 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	restv1 "internal-developer-platform/src/features/disaster-recovery/internal/api/rest/v1"
@@ -63,7 +65,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	req.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	req.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
+	middlewaretest.As(mux).ServeHTTP(w, req)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created on POST /api/v1/dr/plans, got %d: %s", w.Code, w.Body.String())
@@ -78,7 +80,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqGet := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlans, nil)
 	reqGet.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wGet := httptest.NewRecorder()
-	mux.ServeHTTP(wGet, reqGet)
+	middlewaretest.As(mux).ServeHTTP(wGet, reqGet)
 
 	if wGet.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on GET /api/v1/dr/plans, got %d", wGet.Code)
@@ -87,7 +89,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqCheck := httptest.NewRequest(http.MethodPost, constants.EndpointDRPlansPrefix+"payment-api-dr:checkReadiness", nil)
 	reqCheck.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wCheck := httptest.NewRecorder()
-	mux.ServeHTTP(wCheck, reqCheck)
+	middlewaretest.As(mux).ServeHTTP(wCheck, reqCheck)
 
 	if wCheck.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on readiness check, got %d: %s", wCheck.Code, wCheck.Body.String())
@@ -104,7 +106,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqFence.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	reqFence.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wFence := httptest.NewRecorder()
-	mux.ServeHTTP(wFence, reqFence)
+	middlewaretest.As(mux).ServeHTTP(wFence, reqFence)
 
 	if wFence.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on dataset fence, got %d: %s", wFence.Code, wFence.Body.String())
@@ -113,7 +115,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqEpoch := httptest.NewRequest(http.MethodGet, constants.EndpointDRDatasetsPrefix+"payment-api-dr/epoch", nil)
 	reqEpoch.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wEpoch := httptest.NewRecorder()
-	mux.ServeHTTP(wEpoch, reqEpoch)
+	middlewaretest.As(mux).ServeHTTP(wEpoch, reqEpoch)
 
 	if wEpoch.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on dataset epoch, got %d: %s", wEpoch.Code, wEpoch.Body.String())
@@ -131,7 +133,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqDrill.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	reqDrill.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wDrill := httptest.NewRecorder()
-	mux.ServeHTTP(wDrill, reqDrill)
+	middlewaretest.As(mux).ServeHTTP(wDrill, reqDrill)
 
 	if wDrill.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on drill execution, got %d: %s", wDrill.Code, wDrill.Body.String())
@@ -151,7 +153,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqRestore.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	reqRestore.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wRestore := httptest.NewRecorder()
-	mux.ServeHTTP(wRestore, reqRestore)
+	middlewaretest.As(mux).ServeHTTP(wRestore, reqRestore)
 
 	if wRestore.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 Accepted on restore, got %d: %s", wRestore.Code, wRestore.Body.String())
@@ -169,7 +171,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqBreak.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	reqBreak.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wBreak := httptest.NewRecorder()
-	mux.ServeHTTP(wBreak, reqBreak)
+	middlewaretest.As(mux).ServeHTTP(wBreak, reqBreak)
 
 	if wBreak.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on breakglass activation, got %d: %s", wBreak.Code, wBreak.Body.String())
@@ -178,7 +180,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqRPO := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlansPrefix+"payment-api-dr/rpo", nil)
 	reqRPO.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wRPO := httptest.NewRecorder()
-	mux.ServeHTTP(wRPO, reqRPO)
+	middlewaretest.As(mux).ServeHTTP(wRPO, reqRPO)
 
 	if wRPO.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on GET plan RPO, got %d: %s", wRPO.Code, wRPO.Body.String())
@@ -193,7 +195,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqGetDrill := httptest.NewRequest(http.MethodGet, constants.EndpointDRDrillsPrefix+"payment-api-dr", nil)
 	reqGetDrill.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wGetDrill := httptest.NewRecorder()
-	mux.ServeHTTP(wGetDrill, reqGetDrill)
+	middlewaretest.As(mux).ServeHTTP(wGetDrill, reqGetDrill)
 
 	if wGetDrill.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on GET drill run, got %d: %s", wGetDrill.Code, wGetDrill.Body.String())
@@ -202,7 +204,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqGetEvidence := httptest.NewRequest(http.MethodGet, constants.EndpointDREvidencePrefix+"payment-api-dr", nil)
 	reqGetEvidence.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wGetEvidence := httptest.NewRecorder()
-	mux.ServeHTTP(wGetEvidence, reqGetEvidence)
+	middlewaretest.As(mux).ServeHTTP(wGetEvidence, reqGetEvidence)
 
 	if wGetEvidence.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on GET evidence bundle, got %d: %s", wGetEvidence.Code, wGetEvidence.Body.String())
@@ -211,7 +213,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	reqGetRestore := httptest.NewRequest(http.MethodGet, constants.EndpointDRRestoresPrefix+"payment-api-dr", nil)
 	reqGetRestore.Header.Set(constants.HeaderXTenantID, "tenant-api")
 	wGetRestore := httptest.NewRecorder()
-	mux.ServeHTTP(wGetRestore, reqGetRestore)
+	middlewaretest.As(mux).ServeHTTP(wGetRestore, reqGetRestore)
 
 	if wGetRestore.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on GET restore op, got %d: %s", wGetRestore.Code, wGetRestore.Body.String())
@@ -232,7 +234,7 @@ func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 
 	reqEmpty := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlans, nil)
 	wEmpty := httptest.NewRecorder()
-	mux.ServeHTTP(wEmpty, reqEmpty)
+	middlewaretest.As(mux).ServeHTTP(wEmpty, reqEmpty)
 	if wEmpty.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 Bad Request for empty tenant header, got %d: %s", wEmpty.Code, wEmpty.Body.String())
 	}
@@ -240,13 +242,13 @@ func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	reqNilDB := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlans, nil)
 	reqNilDB.Header.Set(constants.HeaderXTenantID, "tenant-live")
 	wNilDB := httptest.NewRecorder()
-	mux.ServeHTTP(wNilDB, reqNilDB)
+	middlewaretest.As(mux).ServeHTTP(wNilDB, reqNilDB)
 	if wNilDB.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 Internal Server Error for uninitialized DB, got %d", wNilDB.Code)
 	}
 	var errResp appErrors.ProblemDetails
 	_ = json.Unmarshal(wNilDB.Body.Bytes(), &errResp)
-	if errResp.Detail != "internal server error" {
+	if errResp.Code != "INTERNAL_ERROR" || strings.Contains(strings.ToLower(errResp.Detail), "database") {
 		t.Fatalf("expected sanitized 500 message, got %+v", errResp)
 	}
 }

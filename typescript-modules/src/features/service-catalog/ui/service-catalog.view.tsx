@@ -1,9 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
-import { ServiceCatalogState } from "../state/service-catalog.state";
+import { Alert, Badge, Code, Group, Loader, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { authHeaders } from "../../../shared/utils.live";
+import { word } from "../../../shared/utils.plain";
 import { ServiceCatalogController } from "../controller/service-catalog.controller";
 import { ServiceDescriptorModel } from "../models/service-catalog.model";
+import { ServiceCatalogState } from "../state/service-catalog.state";
 
 export interface ServiceCatalogViewProps {
   state: ServiceCatalogState;
@@ -11,11 +18,14 @@ export interface ServiceCatalogViewProps {
   token: string;
 }
 
+type Lifecycle = "production" | "staging" | "experimental" | "deprecated";
+const LIFECYCLES: Lifecycle[] = ["production", "staging", "experimental", "deprecated"];
+
 export function ServiceCatalogViewComponent({ state, controller, token }: ServiceCatalogViewProps) {
   const [newId, setNewId] = useState("");
   const [newName, setNewName] = useState("");
   const [newOwner, setNewOwner] = useState("");
-  const [newLifecycle, setNewLifecycle] = useState<"production" | "staging" | "experimental" | "deprecated">("production");
+  const [newLifecycle, setNewLifecycle] = useState<Lifecycle>("production");
 
   const filtered = state.services.filter(s => {
     const matchKeyword = !state.filterKeyword ||
@@ -30,7 +40,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
     if (!newId || !newName || !newOwner) return;
     await controller.registerNewService({
       id: newId,
-      tenantId: "tenant-fintech",
+      tenantId: authHeaders(token)["X-Tenant-ID"] ?? "",
       name: newName,
       owner: newOwner,
       lifecycle: newLifecycle
@@ -41,124 +51,74 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
   };
 
   return (
-    <section className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-        <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Enterprise Service Catalog</h2>
-        <div style={{ display: "flex", gap: "8px" }}>
-          <input
-            type="text"
-            placeholder="Filter services..."
-            value={state.filterKeyword}
-            onChange={(e) => controller.setFilter(e.target.value, state.filterLifecycle)}
-            style={{
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--border-subtle)",
-              color: "var(--text-primary)",
-              padding: "6px 12px",
-              borderRadius: "4px"
-            }}
+    <Stack gap={16} w="100%">
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader
+            title="Services"
+            count={filtered.length}
+            actions={
+              <Group wrap="wrap" gap={8}>
+                <AppTextInput isSearch clearable w={{ base: "100%", sm: 320 }} aria-label="Filter services" placeholder="Filter services…" value={state.filterKeyword} onChange={(e) => void controller.setFilter(e.currentTarget.value, state.filterLifecycle)} />
+                <AppButton compact intent="secondary" disabled={!token} onClick={() => void controller.fetchCatalog(token)}>Refresh</AppButton>
+              </Group>
+            }
           />
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => controller.fetchCatalog(token)}
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
 
-      {state.isLoading && (
-        <div style={{ padding: "24px", textAlign: "center", color: "var(--text-secondary)" }}>
-          Loading catalog records from platform API...
-        </div>
-      )}
+          {state.isLoading && <Loader size="sm" aria-label="Loading services" />}
+          {state.hasError && <Alert p={8} color="red">{state.errorMessage}</Alert>}
+          {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert p={8} variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
 
-      {state.hasError && (
-        <div style={{ padding: "16px", background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: "6px", color: "var(--color-danger)" }}>
-          Error: {state.errorMessage}
-        </div>
-      )}
+          {!state.isLoading && filtered.length > 0 && (
+            <Table.ScrollContainer minWidth={640}>
+              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Service ID</Table.Th>
+                    <Table.Th>Name</Table.Th>
+                    <Table.Th>Tenant</Table.Th>
+                    <Table.Th>Owner</Table.Th>
+                    <Table.Th>Lifecycle</Table.Th>
+                    <Table.Th>Status</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {filtered.map((s: ServiceDescriptorModel) => (
+                    <Table.Tr key={s.id}>
+                      <Table.Td><Code className="tabular-nums">{s.id}</Code></Table.Td>
+                      <Table.Td>{s.name}</Table.Td>
+                      <Table.Td>{s.tenantId}</Table.Td>
+                      <Table.Td>{s.owner}</Table.Td>
+                      <Table.Td><Badge size="xs" variant="light">{word(s.lifecycle)}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" variant="dot" color={s.status === "ACTIVE" ? "green" : "gray"}>{word(s.status)}</Badge></Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </Stack>
+      </Paper>
 
-      {!state.isLoading && !state.hasError && filtered.length === 0 && (
-        <div style={{ padding: "24px", textAlign: "center", color: "var(--text-muted)" }}>
-          No services registered in this tenant. Register your first service descriptor below.
-        </div>
-      )}
-
-      {!state.isLoading && filtered.length > 0 && (
-        <div className="table-responsive">
-          <table>
-            <thead>
-              <tr>
-                <th>Service ID</th>
-                <th>Name</th>
-                <th>Tenant</th>
-                <th>Owner</th>
-                <th>Lifecycle</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((s: ServiceDescriptorModel) => (
-                <tr key={s.id}>
-                  <td className="font-mono">{s.id}</td>
-                  <td className="font-medium">{s.name}</td>
-                  <td>{s.tenantId}</td>
-                  <td>{s.owner}</td>
-                  <td>
-                    <span className={`badge badge-${s.lifecycle}`}>{s.lifecycle}</span>
-                  </td>
-                  <td>{s.status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div style={{ marginTop: "32px", borderTop: "1px solid var(--border-subtle)", paddingTop: "20px" }}>
-        <h3 style={{ fontSize: "15px", marginBottom: "12px", fontWeight: 600 }}>Register Service Descriptor</h3>
-        <form onSubmit={handleRegister} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 140px auto", gap: "12px", alignItems: "center" }}>
-          <input
-            type="text"
-            placeholder="Service ID (slug)"
-            required
-            value={newId}
-            onChange={(e) => setNewId(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          />
-          <input
-            type="text"
-            placeholder="Display Name"
-            required
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          />
-          <input
-            type="email"
-            placeholder="Owner Email"
-            required
-            value={newOwner}
-            onChange={(e) => setNewOwner(e.target.value)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          />
-          <select
-            value={newLifecycle}
-            onChange={(e) => setNewLifecycle(e.target.value as any)}
-            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--text-primary)", padding: "8px 12px", borderRadius: "4px" }}
-          >
-            <option value="production">production</option>
-            <option value="staging">staging</option>
-            <option value="experimental">experimental</option>
-            <option value="deprecated">deprecated</option>
-          </select>
-          <button type="submit" className="btn-primary" style={{ padding: "8px 20px" }}>
-            Register
-          </button>
-        </form>
-      </div>
-    </section>
+      <Paper withBorder p={16} w="100%">
+        <Stack gap={8}>
+          <SectionHeader title="Register a service" />
+          <form onSubmit={handleRegister}>
+            <Stack gap={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+                <RefInput label="Service ID" description="Unique slug identifying this service across platform catalogs" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
+                <AppTextInput clearable label="Display name" description="Human-readable service name shown in dashboards" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
+                <AppTextInput clearable label="Owner email" description="Primary team or owner contact email for this service" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
+                <AppSelect searchable label="Stage" description="Current operational maturity lifecycle stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
+              </SimpleGrid>
+              <Group justify="flex-end" align="center" gap={8}>
+                {!token && <Text size="sm" c="dimmed">Sign in to register.</Text>}
+                <AppButton type="submit" lifecycle={state.isLoading ? "loading" : state.hasError ? "error" : "idle"} disabled={!token}>Register</AppButton>
+              </Group>
+            </Stack>
+          </form>
+        </Stack>
+      </Paper>
+    </Stack>
   );
 }

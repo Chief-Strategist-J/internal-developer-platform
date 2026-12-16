@@ -1439,6 +1439,37 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Get workload provision by ID
   /api/v1/services:
+    get:
+      summary: List registered services
+      operationId: listServices
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Register a service in the catalog
       operationId: registerService
@@ -2466,6 +2497,37 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Evaluate a scaling plan against the autoscaling invariants AS-INV-01..15
   /api/v1/cost-allocation/runs:
+    get:
+      summary: List your published cost statement lines
+      operationId: listPublishedCostLines
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Run a cost allocation from a stored-input snapshot (idempotent by run
         id)
@@ -4142,6 +4204,66 @@ paths:
         required: false
         schema:
           type: string
+  /api/v1/deployments/{id}/rollback:
+    post:
+      summary: Roll a deployment back to the previous good run
+      tags:
+      - deployment-orchestrator
+      operationId: rollbackApiV1DeploymentsId
+      description: Redeploys the previous READY run of the same service and environment; idempotent per source run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^drun_[0-9a-f]{26}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        '200':
+          description: A rollback of this run already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '201':
+          description: Rollback run started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRunResponseWrapper'
+        '400':
+          description: Invalid run id or reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Deployment run not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: No previous good run (DO-RB-01)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results
@@ -5120,6 +5242,24 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployment-strategies/catalog:
+    get:
+      summary: List standard deployment strategies and their parameters
+      description: Returns the global strategy catalog (key, display name, plan kind, standard parameters) used to prefill plan forms.
+      operationId: listDeploymentStrategyCatalog
+      responses:
+        '200':
+          description: Strategy catalog entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployment-strategies/plans:
     post:
       summary: Create deployment strategy plan
@@ -5161,6 +5301,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployment-strategies/rollouts:
+    get:
+      summary: List rollouts
+      operationId: listRollouts
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     post:
       summary: Start progressive rollout
       description: Starts a progressive delivery rollout execution under a strategy
@@ -5870,6 +6041,5490 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '400':
           description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/automated-rollback/preflight:evaluate:
+    post:
+      summary: Check whether a rollback is safe before deploying
+      operationId: evaluateRollbackPreflight
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                targetSha:
+                  type: string
+                firstDeploy:
+                  type: boolean
+                approvedByRole:
+                  type: string
+                approvalRequestedAt:
+                  type: string
+                  format: date-time
+                hasContractMigration:
+                  type: boolean
+                removesStableConfigKeys:
+                  type: boolean
+                allCanaryStepsHaveAnalysis:
+                  type: boolean
+                stableHealthy:
+                  type: boolean
+              required:
+              - serviceName
+              - targetSha
+  /api/v1/automated-rollback/signals:evaluate:
+    post:
+      summary: Evaluate health signals for a deployment
+      operationId: evaluateRollbackSignals
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                rolloutId:
+                  type: string
+                canarySha:
+                  type: string
+                stableSha:
+                  type: string
+                sampleSize:
+                  type: integer
+                canaryErrorRatio:
+                  type: number
+                  minimum: 0
+                stableErrorRatio:
+                  type: number
+                  minimum: 0
+                canaryP99Ms:
+                  type: number
+                  minimum: 0
+                stableP99Ms:
+                  type: number
+                  minimum: 0
+                podUnhealthy:
+                  type: boolean
+                signalErrored:
+                  type: boolean
+                consecutiveErrors:
+                  type: integer
+                syntheticProbesConfigured:
+                  type: boolean
+                dependency:
+                  type: string
+                canarySaturation:
+                  type: number
+                  minimum: 0
+                saturationObserved:
+                  type: boolean
+                saturationErrored:
+                  type: boolean
+                sloSegments:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                soakElapsedSeconds:
+                  type: integer
+              required:
+              - serviceName
+              - rolloutId
+  /api/v1/automated-rollback/rollbacks:
+    get:
+      summary: List rollbacks
+      operationId: listRollbacks
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Start a rollback
+      operationId: triggerRollback
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Accepted; the work continues asynchronously
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                rolloutId:
+                  type: string
+                abortedSha:
+                  type: string
+                targetSha:
+                  type: string
+                mode:
+                  type: string
+                reason:
+                  type: string
+                revisionsBehind:
+                  type: integer
+                newWritesReadableByOldVersion:
+                  type: boolean
+                quarantinePod:
+                  type: boolean
+                heapDumpApprovedBy:
+                  type: string
+                featureFlags:
+                  type: array
+                  items:
+                    type: string
+              required:
+              - serviceName
+              - rolloutId
+              - abortedSha
+              - targetSha
+              - mode
+              - reason
+  /api/v1/automated-rollback/rollbacks/targets:
+    get:
+      summary: Preview the previous good deploy run a rollback would go back to
+      operationId: previewRollbackTarget
+      description: Reads the previous READY deploy run of the same service and environment for deployRunId (RB-14 unknown or cross-tenant run, RB-16 none).
+      parameters:
+      - name: deployRunId
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^drun_[0-9a-f]{26}$
+      responses:
+        '200':
+          description: Rollback target preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Invalid deployRunId
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Deploy run not found for this tenant
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/automated-rollback/rollbacks/reasons:
+    get:
+      summary: List standard and tenant rollback reasons
+      operationId: listRollbackReasons
+      description: Returns {code,label,category} rows, standard reasons first.
+      responses:
+        '200':
+          description: Rollback reasons
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Create a tenant rollback reason (idempotent)
+      operationId: createRollbackReason
+      description: 201 when created, 200 when the identical reason exists, 409 when the code exists with different content.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, label, category]
+              properties:
+                code: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+                label: { type: string, minLength: 1, maxLength: 128 }
+                category: { type: string, enum: [CANARY_ABORT, POST_PROMOTION] }
+      responses:
+        '200':
+          description: The identical reason already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '201':
+          description: Reason created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Invalid reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Code exists with a different label or category
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/automated-rollback/rollbacks/{publicId}:
+    get:
+      summary: Get one rollback
+      operationId: getRollback
+      description: Response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/automated-rollback/rollbacks/{publicId}:reconcile-git:
+    post:
+      summary: Bring Git back in line after a rollback
+      operationId: reconcileRollbackGit
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: publicId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revertPrUrl:
+                  type: string
+                mergedSha:
+                  type: string
+                argocdSyncedSha:
+                  type: string
+                rolloutHealthy:
+                  type: boolean
+              required:
+              - revertPrUrl
+              - mergedSha
+              - argocdSyncedSha
+  /api/v1/automated-rollback/freezes/{serviceName}/breaker:reset:
+    post:
+      summary: Lift the rollback freeze on a service
+      operationId: resetRollbackBreaker
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: serviceName
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                approvedBy:
+                  type: string
+                rootCause:
+                  type: string
+              required:
+              - approvedBy
+              - rootCause
+  /api/v1/automated-rollback/settings:
+    get:
+      summary: Get rollback settings
+      operationId: getRollbackSettings
+      description: Response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      summary: Replace rollback settings
+      operationId: replaceRollbackSettings
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+              required:
+              - settings
+    patch:
+      summary: Change rollback settings
+      operationId: updateRollbackSettings
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+              required:
+              - settings
+  /api/v1/iac/modules:
+    get:
+      summary: List infrastructure modules
+      operationId: listIacModules
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/modules/{name}/versions/{version}/price:
+    get:
+      summary: Get the price of a module version
+      operationId: getIacModulePrice
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/requests:plan:
+    post:
+      summary: Preview what a request would change
+      operationId: previewIacPlan
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                cloud:
+                  type: string
+                env:
+                  type: string
+                module:
+                  type: string
+                version:
+                  type: string
+                inputs:
+                  type: object
+                  additionalProperties: true
+              required:
+              - cloud
+              - env
+              - module
+              - version
+  /api/v1/iac/requests:
+    post:
+      summary: Request infrastructure
+      operationId: createIacRun
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                cloud:
+                  type: string
+                env:
+                  type: string
+                module:
+                  type: string
+                version:
+                  type: string
+                inputs:
+                  type: object
+                  additionalProperties: true
+              required:
+              - cloud
+              - env
+              - module
+              - version
+  /api/v1/iac/runs:
+    get:
+      summary: List infrastructure runs
+      operationId: listIacRuns
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/runs/{runId}:
+    get:
+      summary: Get one run
+      operationId: getIacRun
+      description: Response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/runs/{runId}:approve:
+    post:
+      summary: Approve a run
+      operationId: approveIacRun
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                planHash:
+                  type: string
+              required:
+              - planHash
+  /api/v1/iac/runs/{runId}:cancel:
+    post:
+      summary: Cancel a run
+      operationId: cancelIacRun
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+  /api/v1/iac/runs/{runId}/events:
+    get:
+      summary: Follow a run as it happens
+      operationId: streamIacRunEvents
+      description: 'Server-sent events; each message is `event: run` with the run as JSON data.'
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/resources:
+    get:
+      summary: List created resources
+      operationId: listIacResources
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/resources/{resourceId}:
+    patch:
+      summary: Change a resource
+      operationId: updateIacResource
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: resourceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                inputs:
+                  type: object
+                  additionalProperties: true
+                  minProperties: 1
+              required:
+              - inputs
+    delete:
+      summary: Delete a resource
+      operationId: deleteIacResource
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: resourceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                retentionDecision:
+                  type: string
+  /api/v1/iac/cost:
+    get:
+      summary: Get infrastructure cost
+      operationId: getIacCost
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/savings:
+    get:
+      summary: List savings suggestions
+      operationId: listIacSavings
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/savings/{savingId}:accept:
+    post:
+      summary: Accept a savings suggestion
+      operationId: acceptIacSaving
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: savingId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Accepted; the work continues asynchronously
+          headers:
+            Location:
+              description: The run that carries out the change.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/drift:
+    get:
+      summary: List differences between code and cloud
+      operationId: listIacDrift
+      description: Request and response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/iac/drift/{driftId}:resolve:
+    post:
+      summary: Resolve a difference
+      operationId: resolveIacDrift
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: driftId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - codify
+                  - revert
+                  - import
+              required:
+              - action
+  /api/v1/iac/settings:
+    get:
+      summary: Get infrastructure settings
+      operationId: getIacSettings
+      description: Response fields are not described yet.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          headers:
+            ETag:
+              description: Current version; send it back in If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      summary: Replace infrastructure settings
+      operationId: replaceIacSettings
+      description: Request fields and headers follow the handler's validation.
+      parameters:
+      - name: x-tenant-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key for this request; a retry reuses it.
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Version from the ETag of the latest read.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflicts with the current state, or the same key is still running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match the current version
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency key reused with another body, or a business rule failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                budgetUsd:
+                  type: number
+                  minimum: 0
+                changeThresholdUsd:
+                  type: number
+                  minimum: 0
+              required:
+              - budgetUsd
+              - changeThresholdUsd
+  /api/v1/slo-management/slos:
+    get:
+      summary: List SLO definitions
+      description: Returns cursor-paginated SLO definitions scoped to the verified caller tenant.
+      operationId: listSLODefinitions
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SLO definitions returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Create an SLO definition
+      description: Creates a tenant-scoped SLO definition and validates PromQL queries, window bounds, and CRD target
+        format.
+      operationId: createSLODefinition
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - serviceName
+              - namespace
+              - ownerGroup
+              - name
+              - sliKind
+              - targetPpm
+              - windowDays
+              - goodEventsQuery
+              - totalEventsQuery
+              - minTrafficFloor
+              - minAbsoluteErrorCount
+              - freezeMode
+              - crdFamily
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                namespace:
+                  type: string
+                ownerGroup:
+                  type: string
+                name:
+                  type: string
+                sliKind:
+                  type: string
+                  enum:
+                  - AVAILABILITY
+                  - LATENCY
+                targetPpm:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 999999
+                windowDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                goodEventsQuery:
+                  type: string
+                totalEventsQuery:
+                  type: string
+                latencyThresholdMs:
+                  type: integer
+                minTrafficFloor:
+                  type: integer
+                  format: int64
+                minAbsoluteErrorCount:
+                  type: integer
+                  format: int64
+                freezeMode:
+                  type: string
+                  enum:
+                  - ENFORCE
+                  - AUDIT_ONLY
+                crdFamily:
+                  type: string
+                  enum:
+                  - SLOTH
+                  - PYRRA
+      responses:
+        '201':
+          description: SLO definition created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate SLO name
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:
+    get:
+      summary: Get an SLO definition by ID
+      description: Fetches a single SLO definition by internal or public ID for the verified caller tenant.
+      operationId: getSLODefinition
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SLO definition returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:lifecycle:
+    post:
+      summary: Transition SLO definition lifecycle state
+      description: Applies an optimistic-version-checked lifecycle transition (ACTIVE, FROZEN, RETIRED) to an SLO definition.
+      operationId: transitionSLOLifecycle
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - targetStatus
+              properties:
+                targetStatus:
+                  type: string
+                  enum:
+                  - ACTIVE
+                  - RETIRED
+                version:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: SLO lifecycle transitioned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal lifecycle state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:evaluate:
+    post:
+      summary: Evaluate SLI, error budget, multi-window burn rates, and freeze gate
+      description: Queries PromQL metrics, applies Case 01 low-volume suppression and P0-01 multi-window burn rules, updates
+        freeze state, and dispatches alerts.
+      operationId: evaluateSLO
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                windowBucket:
+                  type: string
+      responses:
+        '201':
+          description: SLO evaluation recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Prometheus or alert notifier unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:crd:
+    get:
+      summary: Export Sloth or Pyrra SLO CRD YAML manifest
+      description: Renders a declarative Sloth PrometheusServiceLevel or Pyrra ServiceLevelObjective manifest from the
+        SLO definition.
+      operationId: exportSLOCRD
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: sloId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Rendered Sloth/Pyrra CRD manifest
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:
+    get:
+      summary: Check deployment error-budget gate (read-only)
+      description: Evaluates current service freeze and deployment exemptions without consuming any single-use override
+        token.
+      operationId: checkBudgetGate
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: serviceName
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: deploymentType
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - FEATURE
+          - RELIABILITY
+          - HOTFIX
+          - BUGFIX
+          - ROLLBACK
+      responses:
+        '200':
+          description: Budget gate decision returned without side effects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or freeze record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:enforce:
+    post:
+      summary: Enforce deployment error-budget gate and consume single-use override token if supplied
+      description: Enforces P1-02 error-budget feature freeze, atomically consuming a valid single-use override token
+        or returning 403 when blocked.
+      operationId: enforceBudgetGate
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - serviceName
+              - deploymentType
+              - deploymentId
+              properties:
+                tenantId:
+                  type: string
+                serviceName:
+                  type: string
+                deploymentType:
+                  type: string
+                  enum:
+                  - FEATURE
+                  - RELIABILITY
+                  - HOTFIX
+                  - BUGFIX
+                  - ROLLBACK
+                deploymentId:
+                  type: string
+                overrideToken:
+                  type: string
+      responses:
+        '200':
+          description: Deployment permitted by error budget gate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Deployment blocked by error budget exhaustion
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Override consumption conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides:
+    post:
+      summary: Issue a single-use VP/Director emergency freeze override token
+      description: Verifies SubjectContext VP/Director authority, stores a SHA-256 token digest, and returns the plaintext
+        override token once.
+      operationId: createFreezeOverride
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - sloId
+              - justification
+              - ttlSeconds
+              properties:
+                tenantId:
+                  type: string
+                sloId:
+                  type: string
+                justification:
+                  type: string
+                ttlSeconds:
+                  type: integer
+      responses:
+        '201':
+          description: Override token created and returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Principal lacks VP/Director override authority
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Active freeze or SLO not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Override TTL or policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides/{overrideId}:revoke:
+    post:
+      summary: Revoke an active freeze override
+      description: Revokes an active override token under optimistic version concurrency control.
+      operationId: revokeFreezeOverride
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: overrideId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                version:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: Override revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal override state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/scorecards:
+    get:
+      summary: List monthly executive reliability scorecards
+      description: Lists cursor-paginated monthly GREEN/RED reliability scorecards for the verified caller tenant.
+      operationId: listMonthlyScorecards
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Monthly scorecards returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Generate a monthly executive reliability scorecard
+      description: Computes Tier 4 monthly SLO compliance (GREEN vs RED requiring reliability sprint) and persists immutable
+        scorecard records.
+      operationId: generateMonthlyScorecard
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-request-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: Authorization
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - periodMonth
+              properties:
+                tenantId:
+                  type: string
+                periodMonth:
+                  type: string
+                  pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        '201':
+          description: Monthly scorecard generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                  meta:
+                    type: object
+                    properties:
+                      traceId:
+                        type: string
+                      requestId:
+                        type: string
+                      correlationId:
+                        type: string
+                      causationId:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+                      executionTimeMs:
+                        type: integer
+                        format: int64
+                      apiVersion:
+                        type: string
+                      page:
+                        type: object
+                        properties:
+                          nextCursor:
+                            type: string
+                          hasMore:
+                            type: boolean
+                        required:
+                        - hasMore
+                    required:
+                    - traceId
+                    - requestId
+                    - correlationId
+                    - timestamp
+                    - executionTimeMs
+                    - apiVersion
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Scorecard period conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /webhooks/github/v1:
+    post:
+      operationId: receiveGitHubWebhook
+      summary: Receive GitHub webhook
+      description: Verifies X-Hub-Signature-256 in constant time over raw bytes before JSON parsing, enforces replay timestamp tolerance, resolves tenant via external_id_map, and persists to webhook_inbox.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubWebhookPayload'
+      responses:
+        '202':
+          description: Accepted webhook envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Webhook unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '413':
+          description: Payload too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/providers:
+    get:
+      operationId: listSourceControlProviders
+      summary: List configured providers
+      description: Returns configured source control providers and auth schemes.
+      responses:
+        '200':
+          description: Provider list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/detect:
+    post:
+      operationId: detectSourceControlRepository
+      summary: Detect repository provider from URL
+      description: Matches a repository URL against cloud hosts or tenant allow-listed self-hosted hosts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DetectRepositoryRequest'
+      responses:
+        '200':
+          description: Detected repository coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/github/oauth/exchange:
+    post:
+      operationId: exchangeGitHubOAuthCode
+      summary: Exchange GitHub OAuth code
+      description: Exchanges a GitHub OAuth code and stores the token in secrets-management.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubOAuthExchangeRequest'
+      responses:
+        '200':
+          description: OAuth exchange metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections:
+    get:
+      operationId: listSourceControlConnections
+      summary: List source control connections
+      description: Lists tenant-owned source control connections.
+      responses:
+        '200':
+          description: Connection list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: registerSourceControlConnection
+      summary: Register source control connection
+      description: Validates host policy, resolves credentialRefs from secrets-management, verifies provider access, and persists connection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterConnectionRequest'
+      responses:
+        '201':
+          description: Created connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Secret unresolved or rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Downstream provider unavailable or credential rejected
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}:
+    get:
+      operationId: getSourceControlConnection
+      summary: Get connection
+      description: Returns connection metadata by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    patch:
+      operationId: updateSourceControlConnection
+      summary: Update connection
+      description: Updates connection name or credentialRefs using If-Match.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConnectionRequest'
+      responses:
+        '200':
+          description: Updated connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/verify:
+    post:
+      operationId: verifySourceControlConnection
+      summary: Verify connection
+      description: Re-verifies connection credentials against GitHub.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Verified connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/suspend:
+    post:
+      operationId: suspendSourceControlConnection
+      summary: Suspend connection
+      description: Suspends an active or degraded connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Suspended connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/resume:
+    post:
+      operationId: resumeSourceControlConnection
+      summary: Resume connection
+      description: Verifies credentials and resumes a suspended connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumed connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/revoke:
+    post:
+      operationId: revokeSourceControlConnection
+      summary: Revoke connection
+      description: Permanently revokes a connection and cancels open CI runs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked connection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/orgs:
+    get:
+      operationId: listConnectionOrganizations
+      summary: List organizations for connection
+      description: Discovers accessible GitHub organizations or app installations.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Organizations envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/remote-repositories:
+    get:
+      operationId: listConnectionRemoteRepositories
+      summary: List remote repositories
+      description: Lists remote GitHub repositories visible to the connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remote repositories envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/connections/{id}/repositories:sync:
+    post:
+      operationId: syncConnectionRepositories
+      summary: Sync remote repositories
+      description: Synchronizes accessible GitHub repositories into the tenant registry.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRepositoriesRequest'
+      responses:
+        '200':
+          description: Synced repositories envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories:
+    get:
+      operationId: listSourceControlRepositories
+      summary: List registered repositories
+      description: Lists registered repositories for the caller tenant.
+      responses:
+        '200':
+          description: Repository list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: registerSourceControlRepository
+      summary: Register repository
+      description: Verifies repository access and scope and persists the repository.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRepositoryRequest'
+      responses:
+        '201':
+          description: Created repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Repository not accessible
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}:
+    get:
+      operationId: getSourceControlRepository
+      summary: Get repository
+      description: Returns registered repository metadata by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: deleteSourceControlRepository
+      summary: Delete repository
+      description: Soft-deletes a registered repository with If-Match.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/webhook-secret/rotate:
+    post:
+      operationId: rotateRepositoryWebhookSecret
+      summary: Rotate repository webhook secret
+      description: Rotates the repository webhook secret in secrets-management and GitHub.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated repository envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '412':
+          description: Precondition failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches:
+    get:
+      operationId: listRepositoryBranches
+      summary: List repository branches
+      description: Lists branches for a registered GitHub repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches/{branch}:
+    get:
+      operationId: getRepositoryBranch
+      summary: Get repository branch details
+      description: Returns branch commit and protection summary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch detail envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/branches/{branch}/protection:
+    get:
+      operationId: getRepositoryBranchProtection
+      summary: Get branch protection rules
+      description: Inspects GitHub branch protection rules for a branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Branch protection envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits:
+    get:
+      operationId: listRepositoryCommits
+      summary: List repository commits
+      description: Lists commits on a branch of a registered GitHub repository with optional author, path, and time filters.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: author
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commits list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}:
+    get:
+      operationId: getCommit
+      summary: Get commit details
+      description: Returns commit metadata, stats, parents, and changed files for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit detail envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/files:
+    get:
+      operationId: listCommitFiles
+      summary: List commit files
+      description: Lists changed files for a commit SHA with signed cursor pagination.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit files envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles:
+    get:
+      operationId: listRepositoryDockerfiles
+      summary: List repository Dockerfiles
+      description: Lists every Dockerfile, Dockerfile.* and *.Dockerfile path at a branch or commit ref (default branch when ref is omitted), each with its build context directory.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile entries envelope (data is a list of DockerfileEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DockerfileEntry'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/dockerfiles/inspect:
+    get:
+      operationId: inspectRepositoryDockerfile
+      summary: Inspect one repository Dockerfile
+      description: Reads one Dockerfile through the GitHub contents API and returns a bounded summary (stages, base images, exposed ports, entrypoint, cmd, user, workdir). ENV, ARG, LABEL values and the file body are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          description: Repository-root relative Dockerfile path
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dockerfile detail envelope (data is a DockerfileDetail)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DockerfileDetail'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository or file not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/services:
+    get:
+      operationId: listRepositoryServices
+      summary: List deployable services of a repository
+      description: Returns the unified, deduplicated list of deployable services at a branch or commit ref - compose services merged with their Dockerfile, standalone Dockerfiles, and image-only compose services. Environment values, commands and volume paths are never returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive contains filter on name, path and image (max 64 characters)
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: Services envelope (data is a list of ServiceEntry)
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ServiceEntry'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Caller lacks source-control read permission
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Repository not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limit exceeded; Retry-After is set
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/diff:
+    get:
+      operationId: getCommitDiff
+      summary: Get commit unified diff
+      description: Returns bounded unified diff text for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit diff envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/workflows:
+    get:
+      operationId: listCommitWorkflowRuns
+      summary: List workflow runs for commit
+      description: Lists GitHub Actions workflow runs for a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit workflow runs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/commits/{sha}/pull-requests:
+    get:
+      operationId: listCommitPullRequests
+      summary: List pull requests for commit
+      description: Lists pull requests associated with a commit SHA.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Commit pull requests envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/compare:
+    get:
+      operationId: compareRepositoryRefs
+      summary: Compare base and head refs
+      description: Compares two git refs on a registered GitHub repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Comparison envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/ci-bindings:
+    get:
+      operationId: listRepositoryCIBindings
+      summary: List CI bindings
+      description: Lists CI bindings attached to a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI binding list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createRepositoryCIBinding
+      summary: Create CI binding
+      description: Binds a CI pipeline/workflow to a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCIBindingRequest'
+      responses:
+        '201':
+          description: Created CI binding envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Pipeline not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/ci-bindings/{id}/runs:
+    get:
+      operationId: listCIBindingRuns
+      summary: List CI runs
+      description: Lists CI runs for a binding.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI runs list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: triggerCIRun
+      summary: Trigger CI run
+      description: Idempotently dispatches a CI pipeline run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriggerCIRunRequest'
+      responses:
+        '202':
+          description: Triggered CI run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/ci-runs/{id}:
+    get:
+      operationId: getCIRun
+      summary: Get CI run
+      description: Returns a CI run by publicId.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflows:
+    get:
+      operationId: listWorkflows
+      summary: List repository workflows
+      description: Lists GitHub Actions workflow definitions for a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflows list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflows/{workflowId}/dispatch:
+    post:
+      operationId: dispatchRepositoryWorkflow
+      summary: Dispatch repository workflow
+      description: Validates workflow state and typed workflow_dispatch YAML inputs and dispatches a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: workflowId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchWorkflowRequest'
+      responses:
+        '202':
+          description: Workflow dispatch accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs:
+    get:
+      operationId: listWorkflowRuns
+      summary: List repository workflow runs
+      description: Lists GitHub Actions workflow runs for a registered repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: workflowId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: branch
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sha
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow runs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}:
+    get:
+      operationId: getWorkflowRun
+      summary: Get workflow run
+      description: Returns details for a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/jobs:
+    get:
+      operationId: listWorkflowRunJobs
+      summary: List workflow run jobs
+      description: Lists jobs and typed steps for a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run jobs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/logs:
+    get:
+      operationId: getWorkflowRunLogs
+      summary: Get workflow run or job logs
+      description: Retrieves bounded, secret-scrubbed workflow run archive logs or single-job logs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: jobId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Scrubbed workflow logs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/artifacts:
+    get:
+      operationId: listWorkflowRunArtifacts
+      summary: List workflow run artifacts
+      description: Lists workflow run artifacts without exposing raw download or SAS URLs.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow run artifacts envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun:
+    post:
+      operationId: rerunRepositoryWorkflowRun
+      summary: Rerun workflow run
+      description: Idempotently requests a rerun of a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Workflow rerun accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun-failed:
+    post:
+      operationId: rerunFailedRepositoryWorkflowJobs
+      summary: Rerun failed workflow jobs
+      description: Idempotently requests a rerun of failed jobs in a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Rerun failed jobs accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/cancel:
+    post:
+      operationId: cancelRepositoryWorkflowRun
+      summary: Cancel workflow run
+      description: Idempotently requests cancellation of a GitHub Actions workflow run.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Workflow cancel accepted or pending confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/clone:
+    post:
+      operationId: enqueueLocalGitClone
+      summary: Enqueue local git clone
+      description: Enqueues an isolated go-git/v5 clone job for the repository workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/fetch:
+    post:
+      operationId: enqueueLocalGitFetch
+      summary: Enqueue local git fetch
+      description: Enqueues an isolated go-git/v5 fetch job for the repository workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/checkout:
+    post:
+      operationId: enqueueLocalGitCheckout
+      summary: Enqueue local git checkout
+      description: Enqueues a local branch checkout job in the isolated workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/pull:
+    post:
+      operationId: enqueueLocalGitPull
+      summary: Enqueue local git pull
+      description: Enqueues a local pull job for the current workspace branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/commit:
+    post:
+      operationId: enqueueLocalGitCommit
+      summary: Enqueue local git commit
+      description: Validates path containment and branch protection and enqueues a local commit job.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Protected branch or rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/push:
+    post:
+      operationId: enqueueLocalGitPush
+      summary: Enqueue local git push
+      description: Enqueues a non-force push job for an unprotected branch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '422':
+          description: Protected branch or rule violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/compare:
+    post:
+      operationId: enqueueLocalGitCompare
+      summary: Enqueue local git compare
+      description: Enqueues a local unified patch comparison between two branches in the workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGitActionRequest'
+      responses:
+        '202':
+          description: Local git job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/status:
+    get:
+      operationId: getLocalGitStatus
+      summary: Get local workspace status
+      description: Returns current branch, HEAD SHA, and dirty worktree paths for the user's isolated workspace.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workspace status envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/repositories/{id}/local/jobs:
+    get:
+      operationId: listLocalGitJobs
+      summary: List local git jobs
+      description: Lists cursor-paginated local Git execution jobs for the repository.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Execution jobs list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/local/jobs/{jobId}:
+    get:
+      operationId: getLocalGitJob
+      summary: Get local git job detail and logs
+      description: Returns local Git execution job metadata, result, and secret-scrubbed execution_logs.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job detail and logs envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/webhooks/dead-letter:
+    get:
+      operationId: listWebhookDeadLetters
+      summary: List dead-lettered webhooks
+      description: Lists cursor-paginated webhook_inbox entries that exhausted retry attempts.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Dead-letter queue list envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/source-control/webhooks/dead-letter/{id}/replay:
+    post:
+      operationId: replayWebhookDeadLetter
+      summary: Replay dead-lettered webhook
+      description: Resets a dead-lettered webhook_inbox entry for asynchronous re-processing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Dead-letter webhook re-queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '404':
+          description: Not found
           content:
             application/problem+json:
               schema:
@@ -7933,6 +13588,42 @@ components:
           type: string
         wait:
           type: boolean
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - ci
+          description: local builds on the caller machine; ci is premium and rejected as not available yet
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        repository_id:
+          type: string
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
+        ref:
+          type: string
+        commit_sha:
+          type: string
     DeploymentStageResult:
       type: object
       additionalProperties: false
@@ -7980,6 +13671,45 @@ components:
         endpoint_url:
           type: string
         failure_reason:
+          type: string
+        dockerfile_path:
+          type: string
+          description: Repository-root relative path of the Dockerfile that was built.
+        build_mode:
+          type: string
+          enum:
+          - local
+          - ci
+          description: local builds on the caller machine; ci is premium and rejected as not available yet
+        context_dir:
+          type: string
+          description: Repository-root relative build context folder.
+        repository_url:
+          type: string
+          description: Caller-asserted https URL of the repository; must match repository_owner and repository_name when both are present.
+        commit_message:
+          type: string
+          description: Caller-asserted commit subject line (max 256 characters, single line).
+        commit_author:
+          type: string
+          description: Caller-asserted commit author name (max 128 characters); personal data.
+        build_duration_ms:
+          type: integer
+          description: Caller-asserted docker build duration in milliseconds (zero or positive).
+        triggered_by:
+          type: string
+          description: Verified principal that triggered the run; set by the server, never accepted in the request.
+        repository_id:
+          type: string
+        repository_owner:
+          type: string
+          description: Caller-asserted repository owner; not verified by the platform.
+        repository_name:
+          type: string
+          description: Caller-asserted repository name; not verified by the platform.
+        ref:
+          type: string
+        commit_sha:
           type: string
         stages:
           type: array
@@ -8230,6 +13960,71 @@ components:
           type: string
         hasMore:
           type: boolean
+        partial:
+          type: boolean
+          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete.
+        warnings:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: Bounded notes naming the stop reason and skipped top-level paths (no file content).
+    ServiceEntry:
+      type: object
+      additionalProperties: false
+      required: [name, kind, composeFile, dockerfilePath, contextDir, buildTarget, image, ports, dependsOn, profiles, isOverride, buildable, warnings]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [compose, dockerfile, image]}
+        composeFile: {type: string, description: Repository-root relative compose file path, empty for standalone Dockerfiles}
+        dockerfilePath: {type: string, description: Repository-root relative Dockerfile path}
+        contextDir: {type: string, description: Repository-root relative build context}
+        buildTarget: {type: string}
+        image: {type: string}
+        ports: {type: array, items: {type: integer}}
+        dependsOn: {type: array, items: {type: string}}
+        profiles: {type: array, items: {type: string}}
+        isOverride: {type: boolean}
+        buildable: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+    DockerfileDetail:
+      type: object
+      additionalProperties: false
+      required: [path, fileName, contextDir, suggestedServiceName, stages, baseImages, exposedPorts, entrypoint, cmd, user, workdir, truncated]
+      properties:
+        path: {type: string}
+        fileName: {type: string}
+        contextDir: {type: string}
+        suggestedServiceName: {type: string}
+        stages: {type: integer}
+        baseImages: {type: array, items: {type: string}}
+        exposedPorts: {type: array, items: {type: integer}}
+        entrypoint: {type: string, description: Original ENTRYPOINT text of the final stage, length bounded}
+        cmd: {type: string, description: Original CMD text of the final stage, length bounded}
+        user: {type: string}
+        workdir: {type: string}
+        truncated: {type: boolean, description: True when the file exceeded the read bound}
+    DockerfileEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - path
+      - fileName
+      - contextDir
+      - suggestedServiceName
+      properties:
+        path:
+          type: string
+          description: Repository-root relative path of the Dockerfile.
+        fileName:
+          type: string
+          description: Base name of the Dockerfile.
+        suggestedServiceName:
+          type: string
+          description: Sanitized last segment of contextDir, or the repository name at the repository root.
+        contextDir:
+          type: string
+          description: Repository-root relative directory containing the Dockerfile; "." for the repository root.
     GenericEnvelope:
       type: object
       required:
@@ -8247,3 +14042,263 @@ components:
           additionalProperties: true
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    GitHubWebhookPayload:
+      type: object
+      additionalProperties: true
+    DetectRepositoryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+      properties:
+        url:
+          type: string
+    GitHubOAuthExchangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - secretName
+      properties:
+        code:
+          type: string
+        redirectUri:
+          type: string
+        baseUrl:
+          type: string
+        secretName:
+          type: string
+    RegisterConnectionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - name
+        - authScheme
+        - credentialRefs
+      properties:
+        provider:
+          type: string
+        name:
+          type: string
+        baseUrl:
+          type: string
+        authScheme:
+          type: string
+        credentialRefs:
+          type: object
+          additionalProperties:
+            type: string
+        caBundleRef:
+          type: string
+    UpdateConnectionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        credentialRefs:
+          type: object
+          additionalProperties:
+            type: string
+    SyncRepositoriesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        org:
+          type: string
+        branchPolicy:
+          type: string
+        purposes:
+          type: array
+          items:
+            type: string
+    RegisterRepositoryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - owner
+        - name
+      properties:
+        connectionId:
+          type: string
+        owner:
+          type: string
+        name:
+          type: string
+        serviceRef:
+          type: string
+        purposes:
+          type: array
+          items:
+            type: string
+        branchPolicy:
+          type: string
+        protectedBranches:
+          type: array
+          items:
+            type: string
+    CreateCIBindingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ciSystem
+        - pipelineRef
+      properties:
+        ciSystem:
+          type: string
+        pipelineRef:
+          type: string
+        endpoint:
+          type: string
+        credentialRef:
+          type: string
+        defaultRef:
+          type: string
+    TriggerCIRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ref
+        - commitSha
+      properties:
+        ref:
+          type: string
+        commitSha:
+          type: string
+    DispatchWorkflowRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ref
+      properties:
+        ref:
+          type: string
+        inputs:
+          type: object
+          additionalProperties:
+            type: string
+    WorkflowSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - workflowId
+        - name
+        - path
+        - state
+      properties:
+        workflowId:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        state:
+          type: string
+        htmlUrl:
+          type: string
+    WorkflowRunSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - runId
+        - workflowId
+        - status
+        - headSha
+        - runNumber
+        - runAttempt
+      properties:
+        runId:
+          type: string
+        workflowId:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        conclusion:
+          type: string
+        event:
+          type: string
+        headBranch:
+          type: string
+        headSha:
+          type: string
+        runNumber:
+          type: string
+        runAttempt:
+          type: integer
+        actor:
+          type: string
+        htmlUrl:
+          type: string
+    WorkflowArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - artifactId
+        - name
+        - sizeInBytes
+        - expired
+      properties:
+        artifactId:
+          type: string
+        name:
+          type: string
+        sizeInBytes:
+          type: string
+        expired:
+          type: boolean
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+    LocalGitFileWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - content
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+    LocalGitActionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        branch:
+          type: string
+        baseBranch:
+          type: string
+        headBranch:
+          type: string
+        createBranch:
+          type: boolean
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalGitFileWrite'
+        message:
+          type: string
+    ActionOutcome:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - operationId
+      properties:
+        status:
+          type: string
+        operationId:
+          type: string
+        workflowId:
+          type: string
+        runId:
+          type: string
+        ref:
+          type: string
+        replayed:
+          type: boolean

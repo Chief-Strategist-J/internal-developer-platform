@@ -79,8 +79,9 @@ else
 fi
 
 ID_MAP_ID=$(echo "${ID_MAP_RESP}" | grep -o '"id":"[^"]*' | head -n 1 | cut -d'"' -f4)
+ID_APPROVER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "system-admin" "sec-lead")"
 ID_MAP_APP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/identity/group-mappings:approve" \
-  -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
+  -H "Authorization: Bearer ${ID_APPROVER_TOKEN}" \
   -H "X-Tenant-Id: system-admin" \
   -H "Idempotency-Key: idem-curl-mapapp-$(date +%s%N)" \
   -H "Content-Type: application/json" \
@@ -161,7 +162,7 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-ad
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/ci-trust" "200|201|400|422" '{"tenantId":"system-admin","issuer":"https://token.actions.githubusercontent.com","repository":"Chief-Strategist-J/idp"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/ci-trust?tenantId=system-admin" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/tokens:exchange" "200|400|401|403|422" '{"subjectToken":"bad","audience":"idp"}'
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/users:approve" "200|400|404|422" '{"tenantId":"system-admin","userId":"missing","approver":"sec-lead"}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/users:approve" "200|400|404|422" '{"tenantId":"system-admin","userId":"missing"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/mfa:step-up" "200|400|401|422" '{"tenantId":"system-admin","userId":"alice","factor":"webauthn"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/oidc/callback" "200|400|401|404|422" '{"code":"bad","state":"bad"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/scim/v2/Users?tenantId=system-admin" "200|400"
