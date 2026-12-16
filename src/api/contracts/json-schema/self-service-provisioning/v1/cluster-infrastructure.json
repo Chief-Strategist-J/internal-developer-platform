@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClusterInfrastructureLink",
+  "description": "Links a registered Kubernetes cluster to the infrastructure resource that created it. Credentials are obtained through the platform identity of the cloud connection; kubeconfig is never accepted or returned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "clusterId",
+    "infrastructureProjectId",
+    "provider",
+    "clusterResourceId",
+    "clusterName",
+    "connectionMode",
+    "connectionStatus",
+    "registeredBy",
+    "registeredAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "clusterId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "infrastructureProjectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "provider": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+    },
+    "clusterResourceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "clusterName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,98}[a-z0-9])?$"
+    },
+    "connectionMode": {
+      "type": "string",
+      "enum": [
+        "DIRECT",
+        "PRIVATE_PROXY",
+        "AGENT"
+      ]
+    },
+    "connectionStatus": {
+      "$ref": "#/$defs/ClusterConnectionState"
+    },
+    "registeredBy": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "registeredAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "ClusterConnectionState": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "CONNECTED",
+        "DEGRADED",
+        "UNREACHABLE",
+        "CREDENTIALS_EXPIRED"
+      ]
+    },
+    "ClusterConnectionStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "clusterId",
+        "status",
+        "connectionMode",
+        "apiServerReachable"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "clusterId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "status": {
+          "$ref": "#/$defs/ClusterConnectionState"
+        },
+        "connectionMode": {
+          "type": "string",
+          "enum": [
+            "DIRECT",
+            "PRIVATE_PROXY",
+            "AGENT"
+          ]
+        },
+        "apiServerReachable": {
+          "type": "boolean"
+        },
+        "lastCheckedAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        },
+        "lastConnectedAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        },
+        "failureReason": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "nextRetryAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "RegisterClusterFromInfrastructureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "infrastructureProjectId",
+        "provider",
+        "clusterResourceId",
+        "clusterName",
+        "connectionMode"
+      ],
+      "properties": {
+        "infrastructureProjectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "provider": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+        },
+        "clusterResourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "clusterName": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,98}[a-z0-9])?$"
+        },
+        "connectionMode": {
+          "type": "string",
+          "enum": [
+            "DIRECT",
+            "PRIVATE_PROXY",
+            "AGENT"
+          ]
+        }
+      }
+    }
+  }
+}

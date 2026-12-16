@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InfrastructureEnvironment",
+  "description": "A deployment tier inside an infrastructure project bound to one cloud connection. Distinct from environment-management environments.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "environmentId",
+    "projectId",
+    "name",
+    "tier",
+    "connectionId",
+    "defaultRegion",
+    "approvalsRequired",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "environmentId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,31}$"
+    },
+    "tier": {
+      "$ref": "common.json#/$defs/EnvironmentTier"
+    },
+    "connectionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "defaultRegion": {
+      "$ref": "common.json#/$defs/Region"
+    },
+    "approvalsRequired": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5,
+      "description": "Approvals a plan needs. PROD always requires at least 1 and destroy plans in PROD at least 2."
+    },
+    "environmentManagementUid": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Optional link to an environment-management environment (env_uid)."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

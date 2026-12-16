@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Stack, Tabs, Text } from "@mantine/core";
-import { IconAlertTriangle, IconGitBranch, IconRefresh } from "@tabler/icons-react";
+import { Alert, Badge, Group, Stack, Tabs } from "@mantine/core";
+import { IconGitBranch, IconRefresh } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { SourceControlHttpAdapter } from "../adapter/source-control-integration.adapter";
 import {
@@ -183,56 +184,57 @@ export function SourceControlIntegrationViewComponent({
       <KpiStrip kpi={kpi} activeTab={state.activeTab} onNavigate={(tab) => controller.setTab(tab)} />
 
       {state.notice && (
-        <Alert
-          p={8}
-          role={state.notice.ok ? "status" : "alert"}
-          color={state.notice.ok ? "green" : isKillSwitch ? "orange" : "red"}
-          withCloseButton
-          icon={!state.notice.ok ? <IconAlertTriangle size={16} aria-hidden="true" /> : undefined}
+        <NoticeAlert
+          notice={{
+            ok: state.notice.ok,
+            text: state.notice.text,
+            code: state.notice.code,
+            status: state.notice.status,
+            traceId: state.notice.traceId,
+            severity: state.notice.ok ? "success" : isKillSwitch ? "warning" : "error"
+          }}
           onClose={() => controller.clearNotice()}
-        >
-          <Group justify="space-between" wrap="wrap" gap={8}>
-            <Stack gap={8}>
-              <Text size="sm" fw={600}>{state.notice.text}</Text>
+          extraBadges={
+            retryCountdown !== null && retryCountdown > 0 ? (
+              <Badge size="xs" color="orange" variant="light" className="tabular-nums">Retry in {retryCountdown}s</Badge>
+            ) : undefined
+          }
+          actions={
+            state.notice.status === 401 ||
+            (state.notice.reloadTarget === "connection" && conn) ||
+            (state.notice.reloadTarget === "repository" && repo) ? (
               <Group gap={8}>
-                {state.notice.code && <Badge size="xs" variant="outline">{state.notice.code}</Badge>}
-                {state.notice.traceId && <Text size="xs" c="dimmed">Trace: <Code className="tabular-nums">{state.notice.traceId}</Code></Text>}
-                {retryCountdown !== null && retryCountdown > 0 && (
-                  <Badge size="xs" color="orange" variant="light" className="tabular-nums">Retry in {retryCountdown}s</Badge>
+                {state.notice.status === 401 && (
+                  <AppButton compact intent="secondary" onClick={onSignIn}>Sign in again</AppButton>
+                )}
+                {state.notice.reloadTarget === "connection" && conn && (
+                  <AppButton
+                    compact
+                    intent="secondary"
+                    leftSection={<IconRefresh size={12} aria-hidden="true" />}
+                    onClick={() => void controller.reloadConnection(token, conn.publicId)}
+                  >
+                    Reload latest connection
+                  </AppButton>
+                )}
+                {state.notice.reloadTarget === "repository" && repo && (
+                  <AppButton
+                    compact
+                    intent="secondary"
+                    leftSection={<IconRefresh size={12} aria-hidden="true" />}
+                    onClick={() => void controller.reloadRepository(token, repo.publicId)}
+                  >
+                    Reload latest repository
+                  </AppButton>
                 )}
               </Group>
-            </Stack>
-            <Group gap={8}>
-              {state.notice.status === 401 && (
-                <AppButton compact intent="secondary" onClick={onSignIn}>Sign in again</AppButton>
-              )}
-              {state.notice.reloadTarget === "connection" && conn && (
-                <AppButton
-                  compact
-                  intent="secondary"
-                  leftSection={<IconRefresh size={12} aria-hidden="true" />}
-                  onClick={() => void controller.reloadConnection(token, conn.publicId)}
-                >
-                  Reload latest connection
-                </AppButton>
-              )}
-              {state.notice.reloadTarget === "repository" && repo && (
-                <AppButton
-                  compact
-                  intent="secondary"
-                  leftSection={<IconRefresh size={12} aria-hidden="true" />}
-                  onClick={() => void controller.reloadRepository(token, repo.publicId)}
-                >
-                  Reload latest repository
-                </AppButton>
-              )}
-            </Group>
-          </Group>
-        </Alert>
+            ) : undefined
+          }
+        />
       )}
 
       <Tabs w="100%" value={state.activeTab} onChange={(v) => v && controller.setTab(v as ScmTab)} keepMounted={false}>
-        <Tabs.List style={{ overflowX: "auto", flexWrap: "nowrap" }}>
+        <Tabs.List className="portal-tabs-list">
           <Tabs.Tab value="overview" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{state.connections.length}</Badge>}>
             Overview & Connections
           </Tabs.Tab>

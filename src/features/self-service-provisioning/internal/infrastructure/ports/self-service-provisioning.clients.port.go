@@ -54,3 +54,9 @@ type ProvisioningGovernancePort interface {
 	ReleaseSagaLock(ctx context.Context, serviceKey string, finalState string) error
 	RunSweeper(ctx context.Context) (*contracts.SweeperReport, error)
 }
+
+type ClusterRegistryPort interface {
+	SaveCluster(ctx context.Context, rec contracts.ClusterRecord) error
+	GetCluster(ctx context.Context, clusterID string) (*contracts.ClusterRecord, error)
+	UnregisterCluster(ctx context.Context, clusterID string) error
+}

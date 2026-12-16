@@ -18,20 +18,31 @@ export function FeatureStatus({ name, planned, sources, token, unset, hasConsole
   onSignIn: () => void;
 }) {
   const [checks, setChecks] = useState<readonly Check[] | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    if (!token) { setChecks(null); return; }
-    setChecks(await Promise.all(sources.map(async (s): Promise<Check> => {
-      try {
-        const headers = authHeaders(token);
-        const res = await fetch(readUrl(s.path, headers), { headers });
-        const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
-        return res.ok ? { label: s.label, count: rowsOf(body?.data ?? body).length } : { label: s.label, count: 0, error: `HTTP ${res.status}${body?.detail ? ` ${body.detail}` : ""}` };
-      } catch (e) {
-        return { label: s.label, count: 0, error: e instanceof Error ? e.message : String(e) };
-      }
-    })));
-  }, [sources, token]);
+    if (!token || planned || sources.length === 0) {
+      setChecks(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const results = await Promise.all(sources.map(async (s): Promise<Check> => {
+        try {
+          const headers = authHeaders(token);
+          const res = await fetch(readUrl(s.path, headers), { headers });
+          const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
+          return res.ok ? { label: s.label, count: rowsOf(body?.data ?? body).length } : { label: s.label, count: 0, error: `HTTP ${res.status}${body?.detail ? ` ${body.detail}` : ""}` };
+        } catch (e) {
+          return { label: s.label, count: 0, error: e instanceof Error ? e.message : String(e) };
+        }
+      }));
+      setChecks(results);
+    } finally {
+      setLoading(false);
+    }
+  }, [planned, sources, token]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -67,5 +78,5 @@ export function FeatureStatus({ name, planned, sources, token, unset, hasConsole
     : { title: `Decide ${unset} setting${unset === 1 ? "" : "s"}`, state: "todo", detail: "These have no value yet.", actions: [{ label: "Open settings", onClick: () => goTo("settings") }] });
 
   const headline = planned ? `${name}: not built yet` : failed.length ? `${name} needs attention` : items.every((i) => i.state === "done") ? `${name} is ready` : `${name}: setup in progress`;
-  return <StatusTimeline headline={headline} items={items} />;
+  return <StatusTimeline headline={headline} items={items} loading={loading} />;
 }

@@ -25,6 +25,8 @@ Commands:
   view [local]                       Open the Developer Portal (auto-starts local UI if needed)
   run [script] [args]                List or run any repository script (check, test, deploy, ...)
   ai                                 Reserved for future terminal chat integration
+  <resource> <action> [args]         Cluster management API; resources: cluster node namespace workload pod service ingress network-policy endpoints storage-class pv pvc config-map secret local-cluster provision cloud-resource
+                                     (see 'idp help <resource>')
   help [command|completion <shell>]  Show command help or generate shell autocomplete scripts
 `
 
@@ -103,7 +105,7 @@ const bashCompletionScript = `_idp_complete() {
   cmd="${COMP_WORDS[1]}"
   sub="${COMP_WORDS[2]}"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "install start stop deploy view run ai help" -- "${cur}") )
+    COMPREPLY=( $(compgen -W "install start stop deploy view run ai help cluster node namespace workload pod service ingress network-policy endpoints storage-class pv pvc config-map secret local-cluster provision cloud-resource" -- "${cur}") )
     return 0
   fi
   case "${cmd}" in
@@ -125,7 +127,7 @@ const bashCompletionScript = `_idp_complete() {
       ;;
     help)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "install start stop deploy view run ai completion" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "install start stop deploy view run ai completion cluster node namespace workload pod service ingress network-policy endpoints storage-class pv pvc config-map secret local-cluster provision cloud-resource" -- "${cur}") )
       elif [[ "${sub}" == "completion" && ${COMP_CWORD} -eq 3 ]]; then
         COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
       fi
@@ -170,7 +172,7 @@ compdef _idp idp
 `
 
 const fishCompletionScript = `complete -c idp -f
-complete -c idp -n '__fish_use_subcommand' -a 'install start stop deploy view run ai help'
+complete -c idp -n '__fish_use_subcommand' -a 'install start stop deploy view run ai help cluster node namespace workload pod service ingress network-policy endpoints storage-class pv pvc config-map secret local-cluster provision cloud-resource'
 complete -c idp -n '__fish_seen_subcommand_from install' -l force -l bootstrap-gcp -l help
 complete -c idp -n '__fish_seen_subcommand_from start stop; and not __fish_seen_subcommand_from stack local' -a 'stack local'
 complete -c idp -n '__fish_seen_subcommand_from start stop; and __fish_seen_subcommand_from local' -a 'all api frontend'
@@ -217,6 +219,10 @@ func printCommandHelp(cmd string) error {
 	case "help":
 		fmt.Print(helpRootText)
 	default:
+		if text, ok := resourceHelp(strings.ToLower(strings.TrimSpace(cmd))); ok {
+			fmt.Print(text)
+			return nil
+		}
 		fmt.Print(usageOverview)
 		return fmt.Errorf("unknown help topic: %s", cmd)
 	}

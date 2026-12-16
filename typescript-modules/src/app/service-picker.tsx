@@ -160,7 +160,7 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
                     <Text fw={600} size="sm">{s.name}</Text>
                     <Badge size="xs" variant="light">{SERVICE_KIND_LABELS[s.kind]}</Badge>
                     {selected && <Badge size="xs" variant="filled">Selected</Badge>}
-                    {!s.buildable && <Badge size="xs" variant="outline">Not buildable</Badge>}
+                    {!s.buildable && <Badge size="xs" variant="light" color="gray">Not buildable</Badge>}
                   </Group>
                   {serviceSummaryLines(s).map(([label, text]) => (
                     <Text key={label} size="xs"><Text span c="dimmed">{label}: </Text>{label === "Warnings" ? `Warning - ${text}` : text}</Text>

@@ -102,3 +102,967 @@ channels:
         contentType: application/json
         payload:
           $ref: './secrets-management/v1/tenant_key_registered.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.cluster.registered.v1:
+    subscribe:
+      operationId: onClusterRegistered
+      message:
+        name: kubernetes-workload-provisioning.cluster.registered.v1
+        summary: A cluster was registered for the tenant.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/cluster.registered.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.cluster.updated.v1:
+    subscribe:
+      operationId: onClusterUpdated
+      message:
+        name: kubernetes-workload-provisioning.cluster.updated.v1
+        summary: Cluster display metadata, labels or annotations changed (If-Match guarded).
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/cluster.updated.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.cluster.unregistered.v1:
+    subscribe:
+      operationId: onClusterUnregistered
+      message:
+        name: kubernetes-workload-provisioning.cluster.unregistered.v1
+        summary: A cluster was unregistered.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/cluster.unregistered.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.node.cordoned.v1:
+    subscribe:
+      operationId: onNodeCordoned
+      message:
+        name: kubernetes-workload-provisioning.node.cordoned.v1
+        summary: A node was marked unschedulable.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/node.cordoned.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.node.uncordoned.v1:
+    subscribe:
+      operationId: onNodeUncordoned
+      message:
+        name: kubernetes-workload-provisioning.node.uncordoned.v1
+        summary: A node was marked schedulable again.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/node.uncordoned.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.node.drained.v1:
+    subscribe:
+      operationId: onNodeDrained
+      message:
+        name: kubernetes-workload-provisioning.node.drained.v1
+        summary: A node drain completed (non-dry-run).
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/node.drained.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.workload.scaled.v1:
+    subscribe:
+      operationId: onWorkloadScaled
+      message:
+        name: kubernetes-workload-provisioning.workload.scaled.v1
+        summary: A workload replica count was changed.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/workload.scaled.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.workload.restarted.v1:
+    subscribe:
+      operationId: onWorkloadRestarted
+      message:
+        name: kubernetes-workload-provisioning.workload.restarted.v1
+        summary: A rolling restart of a workload was triggered.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/workload.restarted.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.workload.rolled-back.v1:
+    subscribe:
+      operationId: onWorkloadRolledBack
+      message:
+        name: kubernetes-workload-provisioning.workload.rolled-back.v1
+        summary: A workload was rolled back to an earlier revision.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/workload.rolled-back.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.workload.deleted.v1:
+    subscribe:
+      operationId: onWorkloadDeleted
+      message:
+        name: kubernetes-workload-provisioning.workload.deleted.v1
+        summary: A workload was deleted.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/workload.deleted.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.pod.deleted.v1:
+    subscribe:
+      operationId: onPodDeleted
+      message:
+        name: kubernetes-workload-provisioning.pod.deleted.v1
+        summary: A pod was deleted.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/pod.deleted.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.namespace.created.v1:
+    subscribe:
+      operationId: onNamespaceCreated
+      message:
+        name: kubernetes-workload-provisioning.namespace.created.v1
+        summary: A namespace was created.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/namespace.created.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.namespace.deleted.v1:
+    subscribe:
+      operationId: onNamespaceDeleted
+      message:
+        name: kubernetes-workload-provisioning.namespace.deleted.v1
+        summary: A namespace was deleted.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/namespace.deleted.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.secret.upserted.v1:
+    subscribe:
+      operationId: onSecretUpserted
+      message:
+        name: kubernetes-workload-provisioning.secret.upserted.v1
+        summary: A secret was created or updated. Metadata only; secret values never appear in events.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/secret.upserted.json'
+  internal-developer-platform.events.deployment-orchestrator.application.registered.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.application.registered.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/application.registered.json'
+  internal-developer-platform.events.deployment-orchestrator.application.deleted.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.application.deleted.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/application.deleted.json'
+  internal-developer-platform.events.deployment-orchestrator.app-build.started.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-build.started.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-build.started.json'
+  internal-developer-platform.events.deployment-orchestrator.app-build.succeeded.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-build.succeeded.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-build.succeeded.json'
+  internal-developer-platform.events.deployment-orchestrator.app-build.failed.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-build.failed.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-build.failed.json'
+  internal-developer-platform.events.deployment-orchestrator.app-build.cancelled.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-build.cancelled.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-build.cancelled.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.requested.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.requested.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.requested.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.succeeded.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.succeeded.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.succeeded.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.failed.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.failed.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.failed.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.cancelled.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.cancelled.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.cancelled.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.rolled_back.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.rolled_back.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.rolled_back.json'
+  internal-developer-platform.events.deployment-orchestrator.compose.project_up.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.compose.project_up.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/compose.project_up.json'
+  internal-developer-platform.events.deployment-orchestrator.compose.project_down.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.compose.project_down.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/compose.project_down.json'
+  internal-developer-platform.events.image-security.image.pushed.v1:
+    subscribe:
+      message:
+        name: image-security.image.pushed.v1
+        contentType: application/json
+        payload:
+          $ref: './image-security/v1/image.pushed.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.host_registered.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.host_registered.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.host_registered.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.host_connected.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.host_connected.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.host_connected.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.host_unreachable.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.host_unreachable.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.host_unreachable.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.host_removed.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.host_removed.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.host_removed.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.container_state_changed.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.container_state_changed.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.container_state_changed.json'
+  internal-developer-platform.events.kubernetes-workload-provisioning.docker.image_pulled.v1:
+    subscribe:
+      message:
+        name: kubernetes-workload-provisioning.docker.image_pulled.v1
+        contentType: application/json
+        payload:
+          $ref: './kubernetes-workload-provisioning/v1/docker.image_pulled.json'
+  internal-developer-platform.events.environment-management.config.variables_changed.v1:
+    subscribe:
+      message:
+        name: environment-management.config.variables_changed.v1
+        contentType: application/json
+        payload:
+          $ref: './environment-management/v1/config.variables_changed.json'
+  internal-developer-platform.events.environment-management.config.secret_rotated.v1:
+    subscribe:
+      message:
+        name: environment-management.config.secret_rotated.v1
+        contentType: application/json
+        payload:
+          $ref: './environment-management/v1/config.secret_rotated.json'
+  internal-developer-platform.events.service-catalog.domain.verified.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.verified.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.verified.json'
+  internal-developer-platform.events.service-catalog.certificate.issued.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.issued.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.issued.json'
+  internal-developer-platform.events.service-catalog.certificate.renewed.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.renewed.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.renewed.json'
+  internal-developer-platform.events.service-catalog.certificate.failed.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.failed.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.failed.json'
+  internal-developer-platform.events.infrastructure-as-code.cloud-connection.validated.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeCloudConnectionValidated
+      message:
+        name: infrastructure-as-code.cloud-connection.validated.v1
+        summary: A cloud connection was validated (valid true or false).
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/cloud-connection.validated.json'
+  internal-developer-platform.events.infrastructure-as-code.cloud-connection.disconnected.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeCloudConnectionDisconnected
+      message:
+        name: infrastructure-as-code.cloud-connection.disconnected.v1
+        summary: A cloud connection was disconnected.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/cloud-connection.disconnected.json'
+  internal-developer-platform.events.infrastructure-as-code.workspace.created.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeWorkspaceCreated
+      message:
+        name: infrastructure-as-code.workspace.created.v1
+        summary: A Terraform workspace was created.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/workspace.created.json'
+  internal-developer-platform.events.infrastructure-as-code.run.queued.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeRunQueued
+      message:
+        name: infrastructure-as-code.run.queued.v1
+        summary: A Terraform run was queued.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/run.queued.json'
+  internal-developer-platform.events.infrastructure-as-code.run.started.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeRunStarted
+      message:
+        name: infrastructure-as-code.run.started.v1
+        summary: A Terraform run started executing.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/run.started.json'
+  internal-developer-platform.events.infrastructure-as-code.run.succeeded.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeRunSucceeded
+      message:
+        name: infrastructure-as-code.run.succeeded.v1
+        summary: A Terraform run succeeded.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/run.succeeded.json'
+  internal-developer-platform.events.infrastructure-as-code.run.failed.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeRunFailed
+      message:
+        name: infrastructure-as-code.run.failed.v1
+        summary: A Terraform run failed; run.failure holds the redacted reason.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/run.failed.json'
+  internal-developer-platform.events.infrastructure-as-code.run.cancelled.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeRunCancelled
+      message:
+        name: infrastructure-as-code.run.cancelled.v1
+        summary: A Terraform run was cancelled.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/run.cancelled.json'
+  internal-developer-platform.events.infrastructure-as-code.plan.completed.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodePlanCompleted
+      message:
+        name: infrastructure-as-code.plan.completed.v1
+        summary: Planning finished; plan status is PLAN_COMPLETED.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/plan.completed.json'
+  internal-developer-platform.events.infrastructure-as-code.plan.approved.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodePlanApproved
+      message:
+        name: infrastructure-as-code.plan.approved.v1
+        summary: A plan reached APPROVED.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/plan.approved.json'
+  internal-developer-platform.events.infrastructure-as-code.plan.rejected.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodePlanRejected
+      message:
+        name: infrastructure-as-code.plan.rejected.v1
+        summary: A plan was rejected.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/plan.rejected.json'
+  internal-developer-platform.events.infrastructure-as-code.plan.expired.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodePlanExpired
+      message:
+        name: infrastructure-as-code.plan.expired.v1
+        summary: A plan expired and can no longer be applied.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/plan.expired.json'
+  internal-developer-platform.events.infrastructure-as-code.plan.superseded.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodePlanSuperseded
+      message:
+        name: infrastructure-as-code.plan.superseded.v1
+        summary: A plan was superseded by a newer configuration or plan and can no longer be applied.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/plan.superseded.json'
+  internal-developer-platform.events.infrastructure-as-code.apply.completed.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeApplyCompleted
+      message:
+        name: infrastructure-as-code.apply.completed.v1
+        summary: An apply or destroy-apply finished successfully.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/apply.completed.json'
+  internal-developer-platform.events.infrastructure-as-code.apply.partially-failed.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeApplyPartiallyFailed
+      message:
+        name: infrastructure-as-code.apply.partially-failed.v1
+        summary: An apply ended PARTIALLY_FAILED. No rollback was attempted; the workspace has reconcileRequired=true until a RECONCILE plan is applied.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/apply.partially-failed.json'
+  internal-developer-platform.events.infrastructure-as-code.drift.detected.v1:
+    subscribe:
+      operationId: onInfrastructureAsCodeDriftDetected
+      message:
+        name: infrastructure-as-code.drift.detected.v1
+        summary: Drift detection found differences between state and the cloud.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './infrastructure-as-code/v1/drift.detected.json'
+  internal-developer-platform.events.self-service-provisioning.resource.discovered.v1:
+    subscribe:
+      operationId: onSelfServiceProvisioningResourceDiscovered
+      message:
+        name: self-service-provisioning.resource.discovered.v1
+        summary: A cloud resource was discovered or created.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './self-service-provisioning/v1/resource.discovered.json'
+  internal-developer-platform.events.self-service-provisioning.resource.changed.v1:
+    subscribe:
+      operationId: onSelfServiceProvisioningResourceChanged
+      message:
+        name: self-service-provisioning.resource.changed.v1
+        summary: A cloud resource changed (attributes, tags, status or deletion).
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './self-service-provisioning/v1/resource.changed.json'
+  internal-developer-platform.events.self-service-provisioning.cluster.registered-from-infrastructure.v1:
+    subscribe:
+      operationId: onSelfServiceProvisioningClusterRegisteredFromInfrastructure
+      message:
+        name: self-service-provisioning.cluster.registered-from-infrastructure.v1
+        summary: A Kubernetes cluster was registered from infrastructure. Distinct from kubernetes-workload-provisioning.cluster.registered.v1, which also fires for the same clusterId.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './self-service-provisioning/v1/cluster.registered-from-infrastructure.json'
+  internal-developer-platform.events.cost-allocation.budget.exceeded.v1:
+    subscribe:
+      operationId: onCostAllocationBudgetExceeded
+      message:
+        name: cost-allocation.budget.exceeded.v1
+        summary: A cloud budget crossed a threshold.
+        contentType: application/json
+        correlationId:
+          description: Originating request correlation id, also carried in the payload.
+          location: $message.payload#/correlationId
+        traits:
+          - headers:
+              type: object
+              properties:
+                traceparent:
+                  type: string
+                  description: W3C trace context of the emitting request.
+                x-request-id:
+                  type: string
+                x-correlation-id:
+                  type: string
+        payload:
+          $ref: './cost-allocation/v1/budget.exceeded.json'

@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Grid, Group, Paper, Stack, Table } from "@mantine/c
 import { IconFileText, IconRefresh } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { AuditEventView, PlatformAuditTrailHttpAdapter } from "../adapter/platform-audit-trail.adapter";
@@ -57,7 +58,7 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <SectionHeader

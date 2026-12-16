@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: infrastructure-as-code API'
   version: 1.0.0
-  description: Defines the region list. The feature's older endpoints are not described here yet.
+  description: Region list plus the cloud infrastructure provisioning API (cloud connections, templates, modules, projects, Terraform workspaces, plans, runs, drift reports, application infrastructure targets). Older endpoints are not described here yet.
 paths:
   /api/v1/iac/regions:
     get:
@@ -29,13 +29,3211 @@ paths:
               schema:
                 $ref: '#/components/schemas/RegionListResponse'
         '400':
-          $ref: '#/components/responses/Problem'
+          description: Problem Details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '401':
-          $ref: '#/components/responses/Problem'
+          description: Problem Details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '403':
-          $ref: '#/components/responses/Problem'
+          description: Problem Details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
-          $ref: '#/components/responses/Problem'
+          description: Problem Details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/cloud-connections:
+    post:
+      summary: Create a cloud connection
+      description: 'Registers an AWS (ASSUME_ROLE with roleArn and a vault:// externalIdReference) or GCP (WORKLOAD_IDENTITY_FEDERATION with serviceAccount and a vault:// credentialReference) connection. Permanent access keys are not supported. Secret references are write-only and never returned. The connection starts in PENDING_VALIDATION; call validate next. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.write
+      x-tenant-scoped: true
+      parameters:
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateCloudConnectionRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudConnectionResponse'
+          headers: &iaa19
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Location:
+              $ref: '#/components/headers/Location'
+        '400': &iaa10
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &iaa1
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401': &iaa3
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403': &iaa4
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '404': &iaa5
+          description: Resource not found, or owned by another tenant (existence is never disclosed).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - NOT_FOUND
+        '409': &iaa20
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - DUPLICATE_RESOURCE
+          - IDEMPOTENCY_IN_PROGRESS
+        '422': &iaa11
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+        '429': &iaa6
+          description: Rate limit exceeded; honour Retry-After.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &iaa2
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500': &iaa7
+          description: Unexpected failure; report traceId to support.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503': &iaa8
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa2
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+    get:
+      summary: List cloud connections
+      description: 'Cloud connections of the caller tenant. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listCloudConnections
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - &iaa18
+        name: provider
+        in: query
+        required: false
+        description: Filter by cloud provider.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/CloudProvider
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/ConnectionStatus
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudConnectionListResponse'
+          headers: &iaa12
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+        '400': &iaa17
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - CURSOR_INVALID
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}:
+    get:
+      summary: Get a cloud connection
+      description: 'Returns one connection; reference values are never included. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudConnectionResponse'
+          headers: &iaa9
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': &iaa16
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - VALIDATION_FAILED
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    patch:
+      summary: Update a cloud connection
+      description: 'Changes name, regions or identity fields. Requires If-Match. Changing identity fields resets status to PENDING_VALIDATION. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: updateCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.write
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/UpdateCloudConnectionRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudConnectionResponse'
+          headers: *iaa9
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': &iaa15
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+        '412': &iaa13
+          description: Precondition failed (stale If-Match ETag).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '422': *iaa11
+        '428': &iaa14
+          description: If-Match precondition header required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    delete:
+      summary: Disconnect a cloud connection
+      description: 'Marks the connection DISCONNECTED and stops discovery. Refused while active workspaces use it. Emits cloud-connection.disconnected. Returns the updated connection. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: disconnectCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.write
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudConnectionResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_CONNECTION_IN_USE
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}/validate:
+    post:
+      summary: Validate a cloud connection
+      description: 'Synchronously exchanges credentials, resolves the identity and checks required permissions and region access. A failed check is a 200 with valid=false; the connection status is updated. Emits cloud-connection.validated. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: validateCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.validate
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionValidationResultResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa15
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}/identity:
+    get:
+      summary: Get the resolved cloud identity
+      description: 'Account or project and principal the connection resolves to. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getCloudConnectionIdentity
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionIdentityResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}/regions:
+    get:
+      summary: List regions available to a connection
+      description: 'Regions enabled for the connected account or project. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listCloudConnectionRegions
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudRegionListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}/quotas:
+    get:
+      summary: List service quotas of a connection
+      description: 'Provider quota limits and usage. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listCloudConnectionQuotas
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: region
+        in: query
+        required: false
+        description: Filter by region.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/Region
+      - name: service
+        in: query
+        required: false
+        description: Filter by service name.
+        schema:
+          type: string
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudQuotaListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/cloud-connections/{connectionId}/services:
+    get:
+      summary: List services enabled for a connection
+      description: 'Provider services enabled and the template kinds they support. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listCloudConnectionServices
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: connectionId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudServiceAvailabilityListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-templates:
+    get:
+      summary: List infrastructure templates
+      description: 'Catalog of versioned Terraform module definitions (AWS and GCP). PLATFORM-scope entries are visible to every tenant and are read-only; TENANT-scope entries are isolated per tenant. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureTemplates
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.read
+      x-tenant-scoped: true
+      parameters:
+      - *iaa18
+      - name: kind
+        in: query
+        required: false
+        description: Filter by catalog kind.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/TemplateKind
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/TemplateStatus
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTemplateListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    post:
+      summary: Create an infrastructure template
+      description: 'Creates a TENANT-scope template over an existing registered module version. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createInfrastructureTemplate
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.write
+      x-tenant-scoped: true
+      parameters:
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateInfrastructureTemplateRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTemplateResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa20
+        '422': &iaa21
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+          - IAC_TEMPLATE_VERSION_DEPRECATED
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-templates/{templateId}:
+    get:
+      summary: Get an infrastructure template
+      description: 'One template with its default and latest versions. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getInfrastructureTemplate
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.read
+      x-tenant-scoped: true
+      parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: templateId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTemplateResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    patch:
+      summary: Update an infrastructure template
+      description: 'Changes metadata, status or the default version of a TENANT-scope template. Requires If-Match. PLATFORM-scope templates answer 403. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: updateInfrastructureTemplate
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.write
+      x-tenant-scoped: true
+      parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: templateId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/UpdateInfrastructureTemplateRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTemplateResponse'
+          headers: *iaa9
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa15
+        '412': *iaa13
+        '422': *iaa21
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-templates/{templateId}/versions:
+    get:
+      summary: List template versions
+      description: 'Immutable versions with inputs, outputs and provider requirements. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTemplateVersions
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.read
+      x-tenant-scoped: true
+      parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: templateId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateVersionListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-templates/{templateId}/schema:
+    get:
+      summary: Get the JSON Schema of template inputs
+      description: 'Returns a JSON Schema (2020-12) describing the inputs of one template version. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getTemplateInputSchema
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.read
+      x-tenant-scoped: true
+      parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: templateId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: version
+        in: query
+        required: false
+        description: Template version; defaults to the default version.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/SemVer
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateInputSchemaResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-templates/{templateId}/validate:
+    post:
+      summary: Validate inputs against a template
+      description: 'Pure validation of variables against the template input schema. No Terraform is run and nothing is stored. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: validateTemplateInputs
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.template.read
+      x-tenant-scoped: true
+      parameters:
+      - name: templateId
+        in: path
+        required: true
+        description: templateId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/ValidateTemplateRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateValidationResultResponse'
+          headers: *iaa12
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform-modules:
+    get:
+      summary: List Terraform modules
+      description: 'Registered modules (read-only, platform catalog). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformModules
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.module.read
+      x-tenant-scoped: true
+      parameters:
+      - *iaa18
+      - name: kind
+        in: query
+        required: false
+        description: Filter by catalog kind.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/TemplateKind
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerraformModuleListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform-modules/{moduleId}:
+    get:
+      summary: Get a Terraform module
+      description: 'One registered module. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getTerraformModule
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.module.read
+      x-tenant-scoped: true
+      parameters:
+      - name: moduleId
+        in: path
+        required: true
+        description: moduleId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerraformModuleResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform-modules/{moduleId}/versions:
+    get:
+      summary: List Terraform module versions
+      description: 'Module versions with inputs, outputs and provider requirements. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformModuleVersions
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.module.read
+      x-tenant-scoped: true
+      parameters:
+      - name: moduleId
+        in: path
+        required: true
+        description: moduleId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleVersionListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects:
+    post:
+      summary: Create an infrastructure project
+      description: 'Creates a project that owns environments and workspaces. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createInfrastructureProject
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.write
+      x-tenant-scoped: true
+      parameters:
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateInfrastructureProjectRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureProjectResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa20
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    get:
+      summary: List infrastructure projects
+      description: 'Projects of the tenant. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureProjects
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/ProjectStatus
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureProjectListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects/{projectId}:
+    get:
+      summary: Get an infrastructure project
+      description: 'One project. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getInfrastructureProject
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureProjectResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    patch:
+      summary: Update an infrastructure project
+      description: 'Changes metadata. Requires If-Match. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: updateInfrastructureProject
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.write
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/UpdateInfrastructureProjectRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureProjectResponse'
+          headers: *iaa9
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_PROJECT_ARCHIVED
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    delete:
+      summary: Archive an infrastructure project
+      description: 'Archives the project (soft delete). Refused while any workspace is not ARCHIVED. Returns the archived project. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: archiveInfrastructureProject
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.write
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureProjectResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_PROJECT_NOT_EMPTY
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects/{projectId}/environments:
+    get:
+      summary: List project environments
+      description: 'Environments of the project. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureEnvironments
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureEnvironmentListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    post:
+      summary: Create a project environment
+      description: 'Creates an environment bound to one cloud connection. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createInfrastructureEnvironment
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.write
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateInfrastructureEnvironmentRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureEnvironmentResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': &iaa22
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - DUPLICATE_RESOURCE
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_PROJECT_ARCHIVED
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+          - IAC_CONNECTION_INVALID
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects/{projectId}/resources:
+    get:
+      summary: List cloud resources of a project
+      description: 'Cloud resources created or tracked by the project workspaces. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureProjectResources
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - *iaa18
+      - name: resourceType
+        in: query
+        required: false
+        description: Filter by resource type.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/CloudResourceType
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/ResourceStatus
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudResourceListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects/{projectId}/outputs:
+    get:
+      summary: List Terraform outputs of a project
+      description: 'Outputs of all workspaces. Sensitive outputs are listed without value. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureProjectOutputs
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectOutputListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/infrastructure-projects/{projectId}/history:
+    get:
+      summary: List project history
+      description: 'Chronological project activity. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listInfrastructureProjectHistory
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.project.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: projectId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectHistoryEntryListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces:
+    post:
+      summary: Create a Terraform workspace
+      description: 'Creates a workspace from a template version in a project environment. Emits workspace.created. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.write
+      x-tenant-scoped: true
+      parameters:
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateWorkspaceRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa22
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+          - IAC_CONNECTION_INVALID
+          - IAC_TEMPLATE_VERSION_DEPRECATED
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    get:
+      summary: List Terraform workspaces
+      description: 'Workspaces of the tenant. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformWorkspaces
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.read
+      x-tenant-scoped: true
+      parameters:
+      - name: projectId
+        in: query
+        required: false
+        description: Filter by project.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: environmentId
+        in: query
+        required: false
+        description: Filter by environment.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/WorkspaceStatus
+      - *iaa18
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}:
+    get:
+      summary: Get a Terraform workspace
+      description: 'One workspace, including activeRunId and reconcileRequired. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.read
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    patch:
+      summary: Update a Terraform workspace
+      description: 'Changes template version, drift settings or labels. A new configuration version supersedes open plans. Refused while a run is active. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: updateTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.write
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/UpdateWorkspaceRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceResponse'
+          headers: *iaa9
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': &iaa23
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_RUN_IN_PROGRESS
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    delete:
+      summary: Archive a Terraform workspace
+      description: 'Archives the workspace (soft delete). Refused while it still manages resources (destroy first) or a run is active. Returns the archived workspace. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: archiveTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.write
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_WORKSPACE_HAS_RESOURCES
+          - IAC_RUN_IN_PROGRESS
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/variables:
+    get:
+      summary: List workspace variables
+      description: 'Variable metadata only. Sensitive values and references are never returned. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listWorkspaceVariables
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.read
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceVariableListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    put:
+      summary: Upsert workspace variables
+      description: 'Creates or replaces the listed variables. Sensitive variables take a vault reference only. Creates a new configuration version and supersedes open plans. Returns the resulting variable metadata. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: setWorkspaceVariables
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.write
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/SetWorkspaceVariablesRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceVariableListResponse'
+          headers: *iaa12
+        '400':
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+          - CURSOR_INVALID
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/variables/{key}:
+    delete:
+      summary: Delete a workspace variable
+      description: 'Removes one variable and creates a new configuration version. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: deleteWorkspaceVariable
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.write
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: key
+        in: path
+        required: true
+        description: key of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z_][A-Za-z0-9_]{0,127}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Deleted; no body.
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/state:
+    get:
+      summary: Get workspace state metadata
+      description: 'Metadata only (versions, counts, checksum, lock). Raw state is never exposed by any endpoint; state storage is tenant-isolated and encrypted. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getWorkspaceStateMetadata
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.state.read
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateMetadataResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/state/versions:
+    get:
+      summary: List workspace state versions
+      description: 'State version metadata, newest first. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listWorkspaceStateVersions
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.state.read
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StateVersionEntryListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/refresh:
+    post:
+      summary: Refresh workspace state
+      description: 'Queues a REFRESH run that syncs state with the cloud without changing infrastructure. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: refreshWorkspaceState
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.run
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/init:
+    post:
+      summary: Initialise a workspace
+      description: 'Queues an INIT run (provider and module download). One active run per workspace: a second request is 409 IAC_RUN_IN_PROGRESS. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: initTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.run
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/validate:
+    post:
+      summary: Validate workspace configuration
+      description: 'Queues a VALIDATE run. One active run per workspace: a second request is 409 IAC_RUN_IN_PROGRESS. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: validateTerraformWorkspace
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.run
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/drift-detection:
+    post:
+      summary: Run drift detection
+      description: 'Queues a DRIFT_DETECTION run; a DriftReport is produced and drift.detected is emitted when drift is found. One active run per workspace: a second request is 409 IAC_RUN_IN_PROGRESS. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: startDriftDetection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.run
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/plan:
+    post:
+      summary: Create a plan
+      description: 'Queues a PLAN run bound to the current configuration version and state version. Returns 202; planning continues asynchronously (see PlanStatus). The plan expires and can be superseded; neither can be applied. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createTerraformPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.plan
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/PlanRequest
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAcceptedResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/workspaces/{workspaceId}/destroy-plan:
+    post:
+      summary: Create a destroy plan
+      description: 'Queues a DESTROY_PLAN run. Destroy plans are always destructive and always require approval; in PROD at least two approvals including the prod-destroy permission are required. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createTerraformDestroyPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.workspace.plan
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        description: workspaceId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/DestroyPlanRequest
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAcceptedResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': &iaa26
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+          - IAC_DESTROY_AUTHORIZATION_REQUIRED
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}:
+    get:
+      summary: Get a plan
+      description: 'Plan with status, summary, approval, policy check and bindings. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getTerraformPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.read
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}/changes:
+    get:
+      summary: List plan changes
+      description: 'Resource changes of the plan. Sensitive attribute values are omitted. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformPlanChanges
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.read
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: action
+        in: query
+        required: false
+        description: Filter by action.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/ChangeAction
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanChangeListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}/approve:
+    post:
+      summary: Approve a plan
+      description: 'Records an approval. The plan becomes APPROVED once the required approvals are met. The requester cannot approve their own plan. Refused when the policy check has blocking violations. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: approveTerraformPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.approve
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/ApprovePlanRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+          - IAC_SELF_APPROVAL_FORBIDDEN
+          - IAC_DESTROY_AUTHORIZATION_REQUIRED
+        '404': *iaa5
+        '409': &iaa24
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_PLAN_SUPERSEDED
+          - IAC_PLAN_STATE_MISMATCH
+        '410': &iaa25
+          description: Resource is gone.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - IAC_PLAN_EXPIRED
+        '412': *iaa13
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+          - IAC_POLICY_VIOLATION
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}/reject:
+    post:
+      summary: Reject a plan
+      description: 'Rejects the plan; it moves to REJECTED (terminal). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: rejectTerraformPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.approve
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/RejectPlanRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResponse'
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+          - IAC_SELF_APPROVAL_FORBIDDEN
+        '404': *iaa5
+        '409': *iaa24
+        '410': *iaa25
+        '412': *iaa13
+        '422': *iaa11
+        '428': *iaa14
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}/apply:
+    post:
+      summary: Apply a plan
+      description: 'Queues an APPLY run of exactly this plan. The plan must be APPROVED, unexpired, not superseded and bound to the workspace current configuration and state versions. A partial failure ends PARTIALLY_FAILED with no automatic rollback; reconcile with a new RECONCILE plan. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: applyTerraformPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.apply
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/ApplyPlanRequest
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': &iaa27
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_RUN_IN_PROGRESS
+          - IAC_PLAN_SUPERSEDED
+          - IAC_PLAN_STATE_MISMATCH
+        '410': *iaa25
+        '422': &iaa28
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+          - IAC_APPROVAL_REQUIRED
+          - IAC_POLICY_VIOLATION
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/plans/{planId}/destroy-apply:
+    post:
+      summary: Apply a destroy plan
+      description: 'Queues a DESTROY_APPLY run of an approved destroy plan. The body must echo the workspace name. Same plan-validity rules and partial-failure semantics as apply. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: applyTerraformDestroyPlan
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.plan.destroy
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/DestroyApplyRequest
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa26
+        '404': *iaa5
+        '409': *iaa27
+        '410': *iaa25
+        '422': *iaa28
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/runs/{runId}:
+    get:
+      summary: Get a run
+      description: 'Run with status and failure details. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getTerraformRun
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.run.read
+      x-tenant-scoped: true
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        description: runId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/runs/{runId}/logs:
+    get:
+      summary: List run log lines
+      description: 'Redacted log lines in order; page with the cursor to follow a running run. Log storage is tenant-isolated. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformRunLogs
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.run.read
+      x-tenant-scoped: true
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        description: runId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogLineListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/runs/{runId}/events:
+    get:
+      summary: List run events
+      description: 'Ordered, persisted run timeline. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listTerraformRunEvents
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.run.read
+      x-tenant-scoped: true
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        description: runId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunEventListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/runs/{runId}/cancel:
+    post:
+      summary: Cancel a run
+      description: 'Requests cancellation. A queued run becomes CANCELLED at once; a running run becomes CANCEL_REQUESTED and stops after the current Terraform operation, so an apply may end PARTIALLY_FAILED. Returns 202 with the run. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: cancelTerraformRun
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.run.cancel
+      x-tenant-scoped: true
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        description: runId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa15
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/runs/{runId}/retry:
+    post:
+      summary: Retry a run
+      description: 'Creates a new run (retryOfRunId) for a FAILED, TIMED_OUT or CANCELLED non-apply run. Apply runs are never retried; create a new plan instead. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: retryTerraformRun
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.run.retry
+      x-tenant-scoped: true
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        description: runId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/drift-reports:
+    get:
+      summary: List drift reports
+      description: 'Drift reports of the tenant. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listDriftReports
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.drift.read
+      x-tenant-scoped: true
+      parameters:
+      - name: workspaceId
+        in: query
+        required: false
+        description: Filter by workspace.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/common.json#/$defs/DriftStatus
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriftReportListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/drift-reports/{reportId}:
+    get:
+      summary: Get a drift report
+      description: 'One drift report. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getDriftReport
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.drift.read
+      x-tenant-scoped: true
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        description: reportId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriftReportResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/terraform/drift-reports/{reportId}/reconcile:
+    post:
+      summary: Reconcile drift
+      description: 'Creates a new plan (never an apply) that either reapplies the configuration or refreshes state to the cloud. Approve and apply it through the normal plan flow. Returns 202. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: reconcileDriftReport
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.drift.reconcile
+      x-tenant-scoped: true
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        description: reportId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/ReconcileDriftRequest
+      responses:
+        '202':
+          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanAcceptedResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa23
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/apps/{appId}/infrastructure-targets:
+    get:
+      summary: List infrastructure targets of an app
+      description: 'Infrastructure resources an app can be deployed to. Deployments themselves are under /apps/{appId}/deployments (deployment-orchestrator). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: listAppInfrastructureTargets
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.target.read
+      x-tenant-scoped: true
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        description: appId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: environmentId
+        in: query
+        required: false
+        description: Filter by environment.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTargetListResponse'
+          headers: *iaa12
+        '400': *iaa17
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    post:
+      summary: Bind an app to an infrastructure target
+      description: 'Creates a binding between the app and a provisioned resource. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: createAppInfrastructureTarget
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.target.write
+      x-tenant-scoped: true
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        description: appId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/infrastructure-as-code/v1/requests.json#/$defs/CreateInfrastructureTargetRequest
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTargetResponse'
+          headers: *iaa19
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409': *iaa20
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+  /api/v1/apps/{appId}/infrastructure-targets/{targetId}:
+    get:
+      summary: Get an app infrastructure target
+      description: 'One binding. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: getAppInfrastructureTarget
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.target.read
+      x-tenant-scoped: true
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        description: appId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: targetId
+        in: path
+        required: true
+        description: targetId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureTargetResponse'
+          headers: *iaa9
+        '304':
+          description: Not modified.
+          headers: *iaa9
+        '400': *iaa16
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
+    delete:
+      summary: Remove an app infrastructure target
+      description: 'Removes the binding. The infrastructure is not touched. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: deleteAppInfrastructureTarget
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.target.write
+      x-tenant-scoped: true
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        description: appId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - name: targetId
+        in: path
+        required: true
+        description: targetId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Deleted; no body.
+          headers: *iaa12
+        '400': *iaa10
+        '401': *iaa3
+        '403': *iaa4
+        '404': *iaa5
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *iaa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_TARGET_IN_USE
+        '422': *iaa11
+        '429': *iaa6
+        '500': *iaa7
+        '503': *iaa8
 components:
   responses:
     Problem:
@@ -72,15 +3270,1385 @@ components:
           type: object
     ProblemDetails:
       type: object
-      required: [type, title, status]
+      additionalProperties: false
+      description: Canonical RFC 9457 problem. Identical to json-schema/kubernetes-workload-provisioning/v1/problem.json and to the Go ApplicationError. Codes are cataloged in problems/problem-types.yaml.
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      - retryable
+      - traceId
+      - requestId
+      - correlationId
       properties:
         type:
           type: string
         title:
           type: string
+          x-untrusted-content: true
         status:
           type: integer
+          minimum: 400
+          maximum: 599
         detail:
+          type: string
+        instance:
           type: string
         code:
           type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+          description: W3C trace id of the failing request; equals the X-Trace-Id response header.
+        requestId:
+          type: string
+          description: Equals the X-Request-Id response header.
+        correlationId:
+          type: string
+          description: Equals the X-Correlation-Id response header.
+        retryAfter:
+          type: integer
+          minimum: 0
+        timestamp:
+          type: string
+        existing:
+          type: object
+          additionalProperties: true
+          description: Reference to the conflicting resource, always an object such as {"id":"..."}; never a string.
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          description: Per-field failures. Canonical members are pointer, detail and rule.
+          items:
+            type: object
+            properties:
+              pointer:
+                type: string
+                description: JSON pointer into the body, or the parameter name for query and header failures.
+              detail:
+                type: string
+              rule:
+                type: string
+              field:
+                type: string
+                deprecated: true
+                description: Legacy alias of pointer; never emitted by the server.
+              issue:
+                type: string
+                deprecated: true
+                description: Legacy alias of detail; never emitted by the server.
+    CloudConnectionResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/cloud-connection.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudConnection.
+    CloudConnectionPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/cloud-connection.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of CloudConnection; position is in meta.page.
+    CloudConnectionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/CloudConnectionPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudConnection.
+    ConnectionValidationResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/ConnectionValidationResult
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying ConnectionValidationResult.
+    ConnectionIdentityResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/ConnectionIdentity
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying ConnectionIdentity.
+    CloudRegionPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/CloudRegion
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of CloudRegion; position is in meta.page.
+    CloudRegionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/CloudRegionPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudRegion.
+    CloudQuotaPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/CloudQuota
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of CloudQuota; position is in meta.page.
+    CloudQuotaListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/CloudQuotaPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudQuota.
+    CloudServiceAvailabilityPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/CloudServiceAvailability
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of CloudServiceAvailability; position is in meta.page.
+    CloudServiceAvailabilityListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/CloudServiceAvailabilityPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudServiceAvailability.
+    InfrastructureTemplatePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-template.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of InfrastructureTemplate; position is in meta.page.
+    InfrastructureTemplateListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/InfrastructureTemplatePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureTemplate.
+    InfrastructureTemplateResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-template.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureTemplate.
+    TemplateVersionPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/template-version.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of TemplateVersion; position is in meta.page.
+    TemplateVersionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/TemplateVersionPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying TemplateVersion.
+    TemplateInputSchemaResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/TemplateInputSchema
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying TemplateInputSchema.
+    TemplateValidationResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/TemplateValidationResult
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying TemplateValidationResult.
+    TerraformModulePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/terraform-module.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of TerraformModule; position is in meta.page.
+    TerraformModuleListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/TerraformModulePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying TerraformModule.
+    TerraformModuleResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/terraform-module.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying TerraformModule.
+    ModuleVersionPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/terraform-module.json#/$defs/ModuleVersion
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of ModuleVersion; position is in meta.page.
+    ModuleVersionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/ModuleVersionPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying ModuleVersion.
+    InfrastructureProjectResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-project.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureProject.
+    InfrastructureProjectPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-project.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of InfrastructureProject; position is in meta.page.
+    InfrastructureProjectListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/InfrastructureProjectPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureProject.
+    InfrastructureEnvironmentPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/environment.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of InfrastructureEnvironment; position is in meta.page.
+    InfrastructureEnvironmentListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/InfrastructureEnvironmentPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureEnvironment.
+    InfrastructureEnvironmentResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/environment.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureEnvironment.
+    CloudResourcePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/self-service-provisioning/v1/cloud-resource.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of CloudResource; position is in meta.page.
+    CloudResourceListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/CloudResourcePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying CloudResource.
+    ProjectOutputPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/ProjectOutput
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of ProjectOutput; position is in meta.page.
+    ProjectOutputListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/ProjectOutputPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying ProjectOutput.
+    ProjectHistoryEntryPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/ProjectHistoryEntry
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of ProjectHistoryEntry; position is in meta.page.
+    ProjectHistoryEntryListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/ProjectHistoryEntryPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying ProjectHistoryEntry.
+    WorkspaceResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/workspace.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying Workspace.
+    WorkspacePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/workspace.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of Workspace; position is in meta.page.
+    WorkspaceListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/WorkspacePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying Workspace.
+    WorkspaceVariablePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/variable.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of WorkspaceVariable; position is in meta.page.
+    WorkspaceVariableListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/WorkspaceVariablePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying WorkspaceVariable.
+    StateMetadataResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/state-metadata.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying StateMetadata.
+    StateVersionEntryPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/state-metadata.json#/$defs/StateVersionEntry
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of StateVersionEntry; position is in meta.page.
+    StateVersionEntryListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/StateVersionEntryPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying StateVersionEntry.
+    RunResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/run.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying Run.
+    PlanAcceptedResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/plan.json#/$defs/PlanAccepted
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying PlanAccepted.
+    PlanResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/plan.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying Plan.
+    PlanChangePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/plan-change.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of PlanChange; position is in meta.page.
+    PlanChangeListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/PlanChangePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying PlanChange.
+    LogLinePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/results.json#/$defs/LogLine
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of LogLine; position is in meta.page.
+    LogLineListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/LogLinePage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying LogLine.
+    RunEventPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/run-event.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of RunEvent; position is in meta.page.
+    RunEventListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/RunEventPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying RunEvent.
+    DriftReportPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/drift-report.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of DriftReport; position is in meta.page.
+    DriftReportListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/DriftReportPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying DriftReport.
+    DriftReportResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/drift-report.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying DriftReport.
+    InfrastructureTargetPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - truncated
+      - partial
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-target.json
+          maxItems: 200
+        truncated:
+          type: boolean
+        partial:
+          type: boolean
+      description: List page of InfrastructureTarget; position is in meta.page.
+    InfrastructureTargetListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/InfrastructureTargetPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureTarget.
+    InfrastructureTargetResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/infrastructure-as-code/v1/infrastructure-target.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying InfrastructureTarget.
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - traceId
+      - requestId
+      - correlationId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+      description: Success metadata. For the cloud infrastructure operations traceId, requestId and correlationId are always present.
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+        partial:
+          type: boolean
+          description: Some data sources failed; the page is incomplete.
+        warnings:
+          type: array
+          items:
+            type: string
+  headers:
+    XTraceId:
+      description: W3C trace id of the request; equals meta.traceId on success and traceId in problem bodies.
+      schema:
+        type: string
+    XRequestId:
+      description: Request id echoed or generated by the platform; equals meta.requestId / problem requestId.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    XCorrelationId:
+      description: Correlation id echoed or generated by the platform; equals meta.correlationId.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    Traceparent:
+      description: W3C traceparent of the server span.
+      schema:
+        type: string
+    CacheControl:
+      description: Always no-store.
+      schema:
+        type: string
+        enum:
+        - no-store
+    ETag:
+      description: Strong validator. Versioned resources (cluster) use the record version quoted, e.g. "3"; other reads use a quoted content hash (16 hex chars). Send back in If-Match (cluster mutations) or If-None-Match (reads).
+      schema:
+        type: string
+    Location:
+      description: Path of the created resource; set on 201.
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before retrying; set on 429 and 503.
+      schema:
+        type: integer
+        minimum: 0
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size, 1 to 200; defaults to the platform page default.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from meta.page.nextCursor of the previous page. Must be sent with unchanged filters.
+      schema:
+        type: string
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Strong ETag of the resource version being changed (from the ETag header of the last read). Stale value is 412; missing value is 428.
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: ETag of the cached representation; an unchanged resource answers 304 with no body.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (max 128 chars) that makes the mutation safe to retry; reuse with a different body is rejected.
+      schema:
+        type: string
+        maxLength: 128
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: W3C trace context propagated into the request span.
+      schema:
+        type: string
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 'Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated when absent.'
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Caller correlation id, same format as X-Request-Id; generated when absent.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Verified platform credential. The tenant is derived from the credential; every tenant-owned row is isolated by Postgres row-level security keyed on app.current_tenant_id.

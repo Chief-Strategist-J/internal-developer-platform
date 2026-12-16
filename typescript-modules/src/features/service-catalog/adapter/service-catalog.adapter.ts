@@ -1,4 +1,6 @@
 import { ok, err, Result } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { authHeaders } from "../../../shared/utils.live";
 import { RegisterServiceInputModel, ServiceDescriptorModel } from "../models/service-catalog.model";
 
 export interface ServiceCatalogApiPort {
@@ -19,7 +21,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
       const response = await fetch(`${this.baseUrl}/api/v1/services`, {
         method: "GET",
         headers: {
-          "Authorization": `Bearer ${token}`,
+          ...authHeaders(token),
           "X-Trace-Id": traceId ?? "00-fe-catalog-list"
         }
       });
@@ -38,7 +40,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
       const response = await fetch(`${this.baseUrl}/api/v1/services/${encodeURIComponent(id)}`, {
         method: "GET",
         headers: {
-          "Authorization": `Bearer ${token}`,
+          ...authHeaders(token),
           "X-Trace-Id": traceId ?? "00-fe-catalog-get"
         }
       });
@@ -58,7 +60,8 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`,
+          ...authHeaders(token),
+          "Idempotency-Key": newIdempotencyKey(),
           "X-Trace-Id": traceId ?? "00-fe-catalog-create"
         },
         body: JSON.stringify(input)

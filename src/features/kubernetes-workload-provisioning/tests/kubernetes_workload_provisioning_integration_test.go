@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func getTestDatabaseConnection(t *testing.T) *sql.DB {
+func openTestDatabase() (*sql.DB, error) {
 	host := os.Getenv("DB_HOST")
 	if host == "" {
 		host = "127.0.0.1"
@@ -71,13 +71,21 @@ func getTestDatabaseConnection(t *testing.T) *sql.DB {
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable connect_timeout=3", host, port, user, pass, dbname)
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
-		t.Skipf("skipping live postgres tests: %v", err)
-		return nil
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
-		t.Skipf("skipping live postgres tests: database not reachable: %v", err)
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func getTestDatabaseConnection(t *testing.T) *sql.DB {
+	db, err := openTestDatabase()
+	if err != nil {
+		t.Skipf("skipping live postgres tests: %v", err)
 		return nil
 	}
 	return db

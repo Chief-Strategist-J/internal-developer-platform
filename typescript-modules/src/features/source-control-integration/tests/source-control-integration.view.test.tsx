@@ -265,4 +265,37 @@ test("local git panel and DLQ panel render repository names, scrubbed logs, and 
   assert.ok(dlqOut.includes("deliv-99"));
   assert.ok(dlqOut.includes("notifier timeout"));
   assert.ok(dlqOut.includes("Replay"));
+
+  const localErrorOut = renderToStaticMarkup(
+    <MantineProvider>
+      <LocalGitPanel
+        repo={sampleRepo}
+        status={null}
+        jobs={[]}
+        selectedJob={{
+          job: {
+            jobId: "scj_err",
+            workspaceId: "scw_1",
+            repositoryId: "scr_1",
+            operation: "push",
+            status: "FAILED",
+            version: "1",
+            errorCode: "VALIDATION_FAILED",
+            errorMessage: "Branch name is invalid",
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:01Z"
+          },
+          logs: []
+        }}
+        protectedBranches={["main"]}
+        busy={false}
+        onEnqueue={() => undefined}
+        onInspectJob={() => undefined}
+        onRefresh={() => undefined}
+      />
+    </MantineProvider>
+  );
+  assert.ok(localErrorOut.includes("Validation failed"));
+  assert.ok(localErrorOut.includes("Branch name is invalid"));
+  assert.ok(!localErrorOut.includes('data-variant="outline"'));
 });

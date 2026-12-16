@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Alert, Group, Paper, SimpleGrid, Stack } from "@mantine/core";
+import { Group, Paper, SimpleGrid, Stack } from "@mantine/core";
 import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
 import { AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { EnvironmentManagementHttpAdapter, PreviewEdgeSettings } from "../adapter/environment-management.adapter";
 
@@ -44,7 +45,7 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
         <SectionHeader title="Preview environment teardown (Google Cloud, platform admin only)" />
         <form onSubmit={(e) => void save(e)}>
           <Stack gap={8}>
-            {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+            {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
             <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
               {FIELDS.map((f) => (
                 <AppTextInput

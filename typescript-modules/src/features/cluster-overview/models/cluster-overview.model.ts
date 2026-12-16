@@ -28,66 +28,66 @@ export const CLUSTER_PAGE_LIMIT = 200;
 export const LIMIT_PARAM = "limit";
 export const CURSOR_PARAM = "cursor";
 /** `meta.page` of the response envelope. */
-export interface PageMetaWire { nextCursor?: string; hasMore?: boolean }
+export interface PageMetaWire { nextCursor?: string; hasMore?: boolean; partial?: boolean; warnings?: string[] }
 export interface ListWire<T> { items: T[]; truncated?: boolean; partial?: boolean; nextCursor?: string; hasMore?: boolean }
 export interface ProblemDetail { title?: string; detail?: string; status?: number }
 
-export interface ResourceAmounts { cpuMillis: number; memoryBytes: number; pods?: number; ephemeralStorageBytes?: number }
+export interface ResourceAmounts { cpuMillis: number; memoryBytes: number; pods: number; ephemeralStorageBytes: number }
 export interface OverviewWire {
   identity: { name: string; serverVersion: string; platform: string; provider: string; reachable: boolean };
   health: { nodesReady: number; nodesNotReady: number; podsByPhase: Record<string, number>; warningEvents: number; namespacesShown: number };
   partial?: boolean;
 }
 export interface NodeWire {
-  name: string; roles: string[]; ready: boolean; schedulable: boolean; conditions: { type: string; status: string; reason?: string }[];
-  kubeletVersion: string; os: string; architecture: string; zone?: string; region?: string;
-  capacity: ResourceAmounts; allocatable: ResourceAmounts; taints: { key: string; value?: string; effect: string }[];
+  name: string; roles: string[]; ready: boolean; schedulable: boolean; conditions: { type: string; status: string; reason: string }[];
+  kubeletVersion: string; os: string; architecture: string; zone: string; region: string;
+  capacity: ResourceAmounts; allocatable: ResourceAmounts; taints: { key: string; value: string; effect: string }[];
 }
 export interface QuotaWire { name: string; resource: string; hard: string; used: string }
-export interface LimitRangeWire { name: string; limits: { type: string; max?: Record<string, string>; min?: Record<string, string>; default?: Record<string, string>; defaultRequest?: Record<string, string> }[] }
-export interface NamespaceWire { name: string; status: string; labels?: Record<string, string>; quotas?: QuotaWire[]; limitRanges?: LimitRangeWire[]; createdAt?: string }
+export interface LimitRangeWire { name: string; limits: { type: string; max: Record<string, string>; min: Record<string, string>; default: Record<string, string>; defaultRequest: Record<string, string> }[] }
+export interface NamespaceWire { name: string; status: string; labels: Record<string, string>; quotas: QuotaWire[]; limitRanges: LimitRangeWire[]; createdAt: string }
 
 export interface ServiceWire {
   namespace: string; name: string; type: string; clusterIp: string; externalIps: string[]; loadBalancerIngress: string[];
-  ports: { name?: string; port: number; targetPort: string | number; protocol: string; nodePort?: number }[];
+  ports: { name: string; port: number; targetPort: string; protocol: string; nodePort: number }[];
   selector: Record<string, string>; endpointsReady: number; endpointsNotReady: number; dnsName: string;
 }
 export interface IngressWire {
-  namespace: string; name: string; class?: string; address: string[];
-  rules: { host: string; path: string; pathType?: string; service: string; port: string | number }[];
+  namespace: string; name: string; class: string; address: string[];
+  rules: { host: string; path: string; pathType: string; service: string; port: string }[];
   tls: { hosts: string[]; secretName: string }[]; urls: string[];
 }
 export interface NetworkPolicyWire {
   namespace: string; name: string; podSelector: Record<string, string>; policyTypes: string[]; selectsAllPods: boolean;
-  ingressRules: number | unknown[]; egressRules: number | unknown[];
+  ingressRules: number; egressRules: number;
 }
 export interface PolicyNamespaceWire { namespace: string; defaultDenyIngress: boolean; defaultDenyEgress: boolean }
 /** The policies endpoint is not a list page. */
 export interface NetworkPoliciesWire { policies: NetworkPolicyWire[]; namespaces: PolicyNamespaceWire[]; partial?: boolean }
 
 export interface ClaimWire {
-  namespace: string; name: string; phase: string; requested: string; capacity?: string; accessModes: string[];
-  storageClass?: string; volumeName?: string; volumeMode?: string; usedByPods: string[]; createdAt?: string;
+  namespace: string; name: string; phase: string; requested: string; capacity: string; accessModes: string[];
+  storageClass: string; volumeName: string; volumeMode: string; usedByPods: string[]; createdAt: string;
 }
 export interface VolumeWire {
   name: string; capacity: string; accessModes: string[]; reclaimPolicy: string; phase: string;
-  claimNamespace?: string; claimName?: string; storageClass?: string; sourceType: string; volumeMode?: string;
+  claimNamespace: string; claimName: string; storageClass: string; sourceType: string; volumeMode: string;
 }
 export interface StorageClassWire { name: string; provisioner: string; reclaimPolicy: string; volumeBindingMode: string; allowVolumeExpansion: boolean; isDefault: boolean }
 
 export interface WorkloadWire {
   kind: string; namespace: string; name: string; desired: number; ready: number; images: string[];
-  volumes: { kind: string; name: string }[]; labels?: Record<string, string>; deployRunId?: string; commitSha?: string; createdAt?: string;
+  volumes: { kind: string; name: string }[]; labels: Record<string, string>; deployRunId: string; commitSha: string; createdAt: string;
 }
 export interface PodWire {
-  namespace: string; name: string; phase: string; node?: string; ready: boolean; restarts: number; images: string[];
-  lastTerminationReason?: string; requests?: Record<string, string>; limits?: Record<string, string>; owner?: string;
+  namespace: string; name: string; phase: string; node: string; ready: boolean; restarts: number; images: string[];
+  lastTerminationReason: string; requests: Record<string, string>; limits: Record<string, string>; owner: string;
 }
 export interface AutoscalerWire { namespace: string; name: string; targetKind: string; targetName: string; minReplicas: number; maxReplicas: number; currentReplicas: number; desiredReplicas: number }
 export interface EventWire { namespace: string; type: string; reason: string; message: string; objectKind: string; objectName: string; count: number; lastSeen: string }
 
 export interface FootprintWire {
-  namespace: string; service?: string; resolvedBy?: string; deployRunId?: string; commitSha?: string;
+  namespace: string; service: string; resolvedBy: "deploy-run-annotation" | "service-label"; deployRunId: string; commitSha: string;
   workloads: WorkloadWire[]; pods: PodWire[]; services: ServiceWire[]; ingresses: IngressWire[]; claims: ClaimWire[];
   autoscalers: AutoscalerWire[]; warningEvents: EventWire[];
 }

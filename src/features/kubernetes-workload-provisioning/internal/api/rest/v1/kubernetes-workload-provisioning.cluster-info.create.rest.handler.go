@@ -22,7 +22,11 @@ import (
 
 func clusterActor(r *http.Request, tenant string) (service.CreateActor, error) {
 	dry, err := rules.ClusterParseDryRun(r.URL.Query().Get(contracts.QueryDryRun))
-	actor := service.CreateActor{TenantID: tenant, DryRun: dry}
+	meta := middleware.ExtractIngressMetadata(r)
+	actor := service.CreateActor{
+		TenantID: tenant, DryRun: dry, TraceID: meta.TraceID, RequestID: meta.RequestID,
+		CorrelationID: meta.CorrelationID, CausationID: meta.CausationID,
+	}
 	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
 		actor.ActorID = sub.ID
 	}

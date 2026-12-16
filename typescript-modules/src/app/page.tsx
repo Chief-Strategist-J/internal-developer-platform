@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Anchor, AppShell, Badge, Box, Burger, Flex, Group, Kbd, NavLink, ScrollArea, Text, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
@@ -51,10 +51,11 @@ function jwtExpiryMs(issued: string, fallback: number): number {
   }
 }
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
+const DELIVERY_ITEMS = LISTED.filter((f) => f.category === "Delivery");
 const NAV = [
-  { id: CLUSTER, name: "Cluster overview", category: "Delivery", planned: false },
-  ...LISTED.filter((f) => f.category === "Delivery"),
+  ...DELIVERY_ITEMS.slice(0, 2),
   { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
+  ...DELIVERY_ITEMS.slice(2),
   ...LISTED.filter((f) => f.category !== "Delivery"),
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
@@ -81,10 +82,17 @@ function observe<T extends object>(controller: T, methods: Array<keyof T>, done:
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
   const hasScmParams = typeof window !== "undefined" && /(?:^|[?&])scm(Tab|Conn|Repo|Branch|Sha|Run|Job)=/.test(window.location.search);
+  const hasConsole = Boolean(consoleView);
   const [tab, setTab] = useState(
-    consoleView ? "console" : (hasScmParams ? "console" : "flow")
+    hasConsole ? "console" : (hasScmParams ? "console" : "flow")
   );
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setTab(hasConsole ? "console" : (hasScmParams ? "console" : "flow"));
+    setNotice(null);
+  }, [def.id, hasConsole, hasScmParams]);
+
   const specs = useMemo(() => settingSpecs(def), [def]);
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
   const stored = { version: 0, settings: Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, { value, source: "tenant" as const }])) };
@@ -94,7 +102,7 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
       token={token}
       console={consoleView}
       history={<LiveData sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} onSignIn={onSignIn} />}
-      status={<FeatureStatus name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={Boolean(consoleView)} goTo={setTab} onSignIn={onSignIn} />}
+      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={hasConsole} goTo={setTab} onSignIn={onSignIn} />}
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
@@ -116,6 +124,8 @@ export default function DeveloperPortalPage() {
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
   const [expires, setExpires] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { setHydrated(true); }, []);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
@@ -271,7 +281,7 @@ export default function DeveloperPortalPage() {
     "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
-    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} />,
+    [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
     ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)
   };
@@ -279,18 +289,18 @@ export default function DeveloperPortalPage() {
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <AppShell header={{ height: 56 }} navbar={{ width: 264, breakpoint: "sm", collapsed: { mobile: !menuOpen } }} padding={16}>
+    <AppShell data-portal-ready={hydrated ? "true" : "false"} header={{ height: 56 }} navbar={{ width: 264, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16}>
       <AppShell.Header bg="var(--bg-surface)" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
         <Group h="100%" px={16} justify="space-between" wrap="nowrap" gap={8}>
-          <Group gap={8} wrap="nowrap">
-            <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
-            <ThemeIcon size={32} radius="md" variant="light" color="olive">
+          <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
+            <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="md" size="sm" aria-label="Toggle navigation" />
+            <ThemeIcon size={32} radius="md" variant="light" color="olive" style={{ flexShrink: 0 }}>
               <IconSitemap size={18} />
             </ThemeIcon>
-            <Text size="lg" fw={500} style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
-            <Badge size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums">Version 1</Badge>
+            <Text size="lg" fw={500} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
+            <Badge visibleFrom="sm" size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
           </Group>
-          <Group gap={8} wrap="nowrap">
+          <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
               <ConnectGitHub token={token} baseUrl={backendUrl} />
               <DevTools />
@@ -335,9 +345,9 @@ export default function DeveloperPortalPage() {
                       color={f.id === selected ? "olive" : undefined}
                       variant="light"
                       py={8}
-                      px={16}
-                      leftSection={<ThemeIcon size={28} radius="xl" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
-                      style={{ borderRadius: 16 }}
+                      px={12}
+                      leftSection={<ThemeIcon size={28} radius="md" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
+                      style={{ borderRadius: "var(--mantine-radius-md)" }}
                       onClick={() => go(f.id)}
                       rightSection={f.planned ? <Badge size="sm" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
                     />
@@ -346,13 +356,24 @@ export default function DeveloperPortalPage() {
               );
             })}
           </ScrollArea>
+          <Box hiddenFrom="md">
+            <Divider mb={8} />
+            <Stack gap={8}>
+              <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed">Platform Tools</Text>
+              <Group gap={8} wrap="wrap">
+                <ConnectGitHub token={token} baseUrl={backendUrl} />
+                <DevTools />
+                {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
+              </Group>
+            </Stack>
+          </Box>
         </Flex>
       </AppShell.Navbar>
       <AppShell.Main>
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <Box w="100%">
             {selected === MASTER ? <MasterDataPage /> : def
-              ? <StaticFeature key={def.id} def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
+              ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
               : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
           </Box>
         </RefDataProvider>

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TemplateVersion",
+  "description": "One immutable version of an infrastructure template with its typed inputs, outputs and provider requirements.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "templateId",
+    "version",
+    "status",
+    "moduleId",
+    "moduleVersion",
+    "terraformRequiredVersion",
+    "providerRequirements",
+    "inputs",
+    "outputs",
+    "createdAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; immutable. Absent only for PLATFORM-scope catalog entries.",
+      "readOnly": true
+    },
+    "templateId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "version": {
+      "$ref": "common.json#/$defs/SemVer"
+    },
+    "status": {
+      "$ref": "common.json#/$defs/VersionStatus"
+    },
+    "moduleId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "moduleVersion": {
+      "$ref": "common.json#/$defs/SemVer"
+    },
+    "terraformRequiredVersion": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "providerRequirements": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/ProviderRequirement"
+      },
+      "maxItems": 32
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/TemplateInput"
+      },
+      "maxItems": 256
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/TemplateOutput"
+      },
+      "maxItems": 256
+    },
+    "changelog": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "publishedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed.",
+    "platformScope": "Catalog rows with no tenant (PLATFORM scope) are readable by every tenant and writable only with app.statement_scope = 'platform'."
+  }
+}

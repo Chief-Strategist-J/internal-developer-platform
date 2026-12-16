@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StateMetadata",
+  "description": "Metadata about workspace state. No API ever returns raw state content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "workspaceId",
+    "stateVersion",
+    "serial",
+    "lineage",
+    "terraformVersion",
+    "resourceCount",
+    "outputCount",
+    "sizeBytes",
+    "checksumSha256",
+    "encrypted",
+    "storedAt",
+    "locked"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "stateVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "serial": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lineage": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "terraformVersion": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "resourceCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "outputCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "checksumSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "encrypted": {
+      "type": "boolean",
+      "const": true
+    },
+    "storedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "lastRunId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "locked": {
+      "type": "boolean"
+    },
+    "lockedByRunId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "StateVersionEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "stateVersion",
+        "serial",
+        "resourceCount",
+        "sizeBytes",
+        "checksumSha256",
+        "createdAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "stateVersion": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "serial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "resourceCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checksumSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

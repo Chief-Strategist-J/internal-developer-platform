@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -14,7 +15,8 @@ import {
   LedgerReconciliationReportModel,
   ReleaseChannel,
   ResourceManifestResultModel,
-  SelfServiceProvisioningHttpAdapter
+  SelfServiceProvisioningHttpAdapter,
+  buildGkeClusterSpec
 } from "../adapter/self-service-provisioning.adapter";
 
 const STATUS_COLORS: Record<ClusterStatus, string> = {
@@ -70,25 +72,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   const handleProvisionCluster = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const trimmedProject = projectId.trim();
-    const res = await api.provisionCluster(token, {
-      clusterId: clusterId.trim(),
-      projectId: trimmedProject,
-      location: location.trim(),
-      releaseChannel,
-      workloadPool: `${trimmedProject}.svc.id.goog`,
-      privateCluster: {
-        enablePrivateNodes: privateCluster,
-        enablePrivateEndpoint: privateCluster,
-        masterIpv4CidrBlock: "172.16.0.0/28"
-      },
-      shieldedNodes: { enabled: true, secureBoot: true, integrityMonitoring: true },
-      databaseEncryption: { state: "ENCRYPTED", keyName: kmsKeyName.trim() },
-      binaryAuthorization: { evaluationMode: "PROJECT_SINGLETON_POLICY_ENFORCE" },
-      backupAgentEnabled,
-      cloudServiceMeshMode: "MANAGED",
-      dataAccessLogsActive: true
-    });
+    const res = await api.provisionCluster(token, buildGkeClusterSpec({ clusterId, projectId, location, releaseChannel, kmsKeyName, privateCluster, backupAgentEnabled }));
     setBusy(false);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
@@ -155,11 +139,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%">
           <Stack gap={8}>

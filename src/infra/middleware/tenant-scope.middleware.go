@@ -18,6 +18,7 @@ import (
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 func PrincipalTenant(r *http.Request) (string, bool) {
@@ -65,4 +66,29 @@ func RequireIfMatch(w http.ResponseWriter, r *http.Request, currentVersion int64
 		return false
 	}
 	return true
+}
+
+func BindPrincipalDBScope(isPlatform func(*http.Request) bool, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tenant, ok := PrincipalTenant(r)
+		if !ok {
+			WriteApplicationProblem(w, r, sharedErrors.NewUnauthorizedError("authenticated tenant principal is required"))
+			return
+		}
+		sc := db.Scope{TenantID: tenant, Platform: isPlatform != nil && isPlatform(r)}
+		next(w, r.WithContext(db.WithScope(r.Context(), sc)))
+	}
+}
+
+func IsPlatformPrincipal(r *http.Request) bool {
+	sub := GetSubjectFromContext(r.Context())
+	if sub == nil {
+		return false
+	}
+	for _, p := range sub.Permissions {
+		if p.Resource == authz.ResourceAll && p.Action == authz.ActionAll {
+			return true
+		}
+	}
+	return false
 }

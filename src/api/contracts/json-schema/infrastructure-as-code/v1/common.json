@@ -1,0 +1,610 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Common",
+  "description": "Shared enums and value types for the cloud infrastructure provisioning contracts. Defined once; every other contract kind references them. Tenant isolation: every tenant-owned entity in these contracts carries tenantId (required, immutable) and is stored in a table whose primary key is (tenant_id, id) with FORCE ROW LEVEL SECURITY and the policy tenant_id = current_setting('app.current_tenant_id', true); see x-tenant-isolation on each entity.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Opaque platform or provider identifier."
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "CalendarDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "SemVer": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "CloudProvider": {
+      "type": "string",
+      "enum": [
+        "AWS",
+        "GCP"
+      ],
+      "description": "Cloud provider. Upper case in every new contract; the legacy /iac/regions endpoint uses lower case gcp|aws."
+    },
+    "Region": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{3,32}$",
+      "description": "Provider region code, for example us-east-1 or europe-west1."
+    },
+    "VaultReference": {
+      "type": "string",
+      "pattern": "^vault://[A-Za-z0-9._/-]{1,512}$",
+      "description": "Reference to a secret held in secrets-management. Accepted on writes only; never echoed back."
+    },
+    "Tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:/=+@-]{1,128}$"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "TagList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Tag"
+      },
+      "maxItems": 50
+    },
+    "VariableValue": {
+      "description": "A typed Terraform input value.",
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 4096
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "maxItems": 256
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 256
+        },
+        {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9_.:/-]{1,128}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      ]
+    },
+    "VariableMap": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/VariableValue"
+      },
+      "description": "Terraform input variables by name. Sensitive values are never accepted here; use the variables endpoint with vault references."
+    },
+    "EnvironmentTier": {
+      "type": "string",
+      "enum": [
+        "DEV",
+        "STAGING",
+        "PROD",
+        "SANDBOX"
+      ]
+    },
+    "TerraformValueType": {
+      "type": "string",
+      "enum": [
+        "STRING",
+        "NUMBER",
+        "BOOLEAN",
+        "LIST_STRING",
+        "LIST_NUMBER",
+        "MAP_STRING"
+      ]
+    },
+    "TemplateKind": {
+      "type": "string",
+      "enum": [
+        "AWS_EC2",
+        "AWS_ECS_CLUSTER",
+        "AWS_ECS_SERVICE",
+        "AWS_EKS",
+        "AWS_NETWORK",
+        "AWS_ALB",
+        "AWS_RDS_POSTGRESQL",
+        "AWS_RDS_MYSQL",
+        "AWS_S3",
+        "AWS_ECR",
+        "AWS_ROUTE53_ACM",
+        "GCP_COMPUTE_ENGINE",
+        "GCP_GKE",
+        "GCP_CLOUD_RUN",
+        "GCP_NETWORK",
+        "GCP_CLOUD_LB",
+        "GCP_CLOUD_SQL",
+        "GCP_CLOUD_STORAGE",
+        "GCP_ARTIFACT_REGISTRY",
+        "GCP_CLOUD_DNS_SSL"
+      ],
+      "description": "Catalog entry. AWS: EC2, ECS cluster, ECS service, EKS, VPC/subnets/security groups, ALB, RDS PostgreSQL, RDS MySQL, S3, ECR, Route53+ACM. GCP: Compute Engine, GKE, Cloud Run, VPC/subnet, Cloud LB, Cloud SQL, Cloud Storage, Artifact Registry, Cloud DNS+managed SSL."
+    },
+    "CloudResourceType": {
+      "type": "string",
+      "enum": [
+        "EC2_INSTANCE",
+        "ECS_CLUSTER",
+        "ECS_SERVICE",
+        "EKS_CLUSTER",
+        "VPC",
+        "SUBNET",
+        "SECURITY_GROUP",
+        "LOAD_BALANCER",
+        "RDS_INSTANCE",
+        "S3_BUCKET",
+        "ECR_REPOSITORY",
+        "ROUTE53_ZONE",
+        "ACM_CERTIFICATE",
+        "COMPUTE_INSTANCE",
+        "GKE_CLUSTER",
+        "CLOUD_RUN_SERVICE",
+        "NETWORK",
+        "SUBNETWORK",
+        "CLOUD_SQL_INSTANCE",
+        "STORAGE_BUCKET",
+        "ARTIFACT_REGISTRY_REPOSITORY",
+        "DNS_ZONE",
+        "MANAGED_CERTIFICATE"
+      ]
+    },
+    "TemplateStatus": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "ACTIVE",
+        "DEPRECATED"
+      ]
+    },
+    "VersionStatus": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "PUBLISHED",
+        "DEPRECATED"
+      ]
+    },
+    "ConnectionStatus": {
+      "type": "string",
+      "enum": [
+        "PENDING_VALIDATION",
+        "ACTIVE",
+        "VALIDATION_FAILED",
+        "DISCONNECTED"
+      ]
+    },
+    "ProjectStatus": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "ARCHIVED"
+      ]
+    },
+    "WorkspaceStatus": {
+      "type": "string",
+      "enum": [
+        "CREATING",
+        "READY",
+        "BUSY",
+        "ERROR",
+        "ARCHIVED"
+      ],
+      "description": "BUSY means activeRunId is set. Only one run may be active per workspace."
+    },
+    "RunType": {
+      "type": "string",
+      "enum": [
+        "INIT",
+        "VALIDATE",
+        "PLAN",
+        "DESTROY_PLAN",
+        "APPLY",
+        "DESTROY_APPLY",
+        "DRIFT_DETECTION",
+        "REFRESH"
+      ]
+    },
+    "RunStatus": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED",
+        "PARTIALLY_FAILED",
+        "CANCEL_REQUESTED",
+        "CANCELLED",
+        "TIMED_OUT"
+      ],
+      "description": "Run state machine; allowed transitions are in x-transitions. Terminal: SUCCEEDED, FAILED, PARTIALLY_FAILED, CANCELLED, TIMED_OUT. PARTIALLY_FAILED is only reachable for APPLY and DESTROY_APPLY runs.",
+      "x-transitions": {
+        "QUEUED": [
+          "RUNNING",
+          "CANCELLED"
+        ],
+        "RUNNING": [
+          "SUCCEEDED",
+          "FAILED",
+          "PARTIALLY_FAILED",
+          "CANCEL_REQUESTED",
+          "TIMED_OUT"
+        ],
+        "CANCEL_REQUESTED": [
+          "CANCELLED",
+          "SUCCEEDED",
+          "FAILED",
+          "PARTIALLY_FAILED"
+        ],
+        "SUCCEEDED": [],
+        "FAILED": [],
+        "PARTIALLY_FAILED": [],
+        "CANCELLED": [],
+        "TIMED_OUT": []
+      }
+    },
+    "PlanStatus": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "PLANNING",
+        "PLAN_COMPLETED",
+        "PLAN_FAILED",
+        "APPROVED",
+        "REJECTED",
+        "APPLYING",
+        "APPLIED",
+        "PARTIALLY_APPLIED",
+        "APPLY_FAILED",
+        "EXPIRED",
+        "SUPERSEDED",
+        "CANCELLED"
+      ],
+      "description": "Plan state machine; allowed transitions are in x-transitions. A plan with approvalRequired=false and a non-failing policy check moves PLAN_COMPLETED to APPROVED automatically. Only APPROVED plans may be applied.",
+      "x-transitions": {
+        "QUEUED": [
+          "PLANNING",
+          "CANCELLED"
+        ],
+        "PLANNING": [
+          "PLAN_COMPLETED",
+          "PLAN_FAILED",
+          "CANCELLED"
+        ],
+        "PLAN_COMPLETED": [
+          "APPROVED",
+          "REJECTED",
+          "EXPIRED",
+          "SUPERSEDED"
+        ],
+        "APPROVED": [
+          "APPLYING",
+          "EXPIRED",
+          "SUPERSEDED"
+        ],
+        "APPLYING": [
+          "APPLIED",
+          "PARTIALLY_APPLIED",
+          "APPLY_FAILED"
+        ],
+        "APPLIED": [],
+        "PARTIALLY_APPLIED": [],
+        "APPLY_FAILED": [],
+        "PLAN_FAILED": [],
+        "REJECTED": [],
+        "EXPIRED": [],
+        "SUPERSEDED": [],
+        "CANCELLED": []
+      }
+    },
+    "ApprovalStatus": {
+      "type": "string",
+      "enum": [
+        "NOT_REQUIRED",
+        "PENDING",
+        "APPROVED",
+        "REJECTED"
+      ]
+    },
+    "PolicyCheckStatus": {
+      "type": "string",
+      "enum": [
+        "NOT_EVALUATED",
+        "PASSED",
+        "WARNED",
+        "FAILED"
+      ]
+    },
+    "PlanOperation": {
+      "type": "string",
+      "enum": [
+        "NORMAL",
+        "REFRESH_ONLY",
+        "RECONCILE"
+      ],
+      "description": "NORMAL plans config against state. REFRESH_ONLY syncs state to the cloud without changing infrastructure. RECONCILE plans the repair after a partial apply or drift."
+    },
+    "ChangeAction": {
+      "type": "string",
+      "enum": [
+        "CREATE",
+        "UPDATE",
+        "DELETE",
+        "REPLACE",
+        "READ",
+        "NO_OP"
+      ]
+    },
+    "ResourceStatus": {
+      "type": "string",
+      "enum": [
+        "PROVISIONING",
+        "ACTIVE",
+        "STARTING",
+        "STOPPING",
+        "STOPPED",
+        "DEGRADED",
+        "DELETING",
+        "DELETED",
+        "UNKNOWN"
+      ]
+    },
+    "ManagedBy": {
+      "type": "string",
+      "enum": [
+        "TERRAFORM",
+        "EXTERNAL"
+      ]
+    },
+    "OperationStatus": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED"
+      ]
+    },
+    "DriftStatus": {
+      "type": "string",
+      "enum": [
+        "NO_DRIFT",
+        "DRIFT_DETECTED",
+        "RECONCILING",
+        "RECONCILED"
+      ]
+    },
+    "Money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^-?\\d{1,15}(\\.\\d{1,6})?$",
+          "description": "Decimal string; never a float."
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "ValidationIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pointer",
+        "rule",
+        "message"
+      ],
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "rule": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "PlanSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "create",
+        "update",
+        "delete",
+        "replace"
+      ],
+      "properties": {
+        "create": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "update": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replace": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "VALIDATION",
+            "PROVIDER_API",
+            "AUTHENTICATION",
+            "QUOTA",
+            "POLICY",
+            "STATE_LOCK",
+            "TIMEOUT",
+            "INTERNAL"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Redacted; never contains secret values."
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ProviderRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "source",
+        "versionConstraint"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,64}$"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "versionConstraint": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "TemplateInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "description",
+        "required",
+        "sensitive"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+        },
+        "type": {
+          "$ref": "#/$defs/TerraformValueType"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/VariableValue"
+        },
+        "allowedValues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VariableValue"
+          },
+          "maxItems": 256
+        }
+      }
+    },
+    "TemplateOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "description",
+        "sensitive"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+        },
+        "type": {
+          "$ref": "#/$defs/TerraformValueType"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "sensitive": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

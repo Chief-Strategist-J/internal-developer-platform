@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Alert, Badge, Code, Group, Loader, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { authHeaders } from "../../../shared/utils.live";
 import { word } from "../../../shared/utils.plain";
 import { ServiceCatalogController } from "../controller/service-catalog.controller";
@@ -65,7 +66,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
             }
           />
 
-          {state.isLoading && <Loader size="sm" aria-label="Loading services" />}
+          {state.isLoading && <TableSkeleton rows={4} columns={6} />}
           {state.hasError && <Alert p={8} color="red">{state.errorMessage}</Alert>}
           {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert p={8} variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
 

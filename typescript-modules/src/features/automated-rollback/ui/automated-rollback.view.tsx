@@ -327,12 +327,14 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
       crumb="Delivery / Automated rollback"
       title="Automated rollback"
       subtitle="Undo a bad release and see where each rollback stands."
-      badges={<Badge size="xs" variant="dot" color={token ? "green" : "gray"}>{token ? "Live data" : "Not signed in"}</Badge>}
+      badges={<Badge variant="dot" color={token ? "green" : "gray"}>{token ? "Live data" : "Not signed in"}</Badge>}
       specs={ROLLBACK_SETTINGS}
       settings={<SettingsPanel specs={ROLLBACK_SETTINGS} live={effective} onSave={save} {...(effective ? {} : { note: "Showing platform defaults. Sign in under Access to load and save your tenant's settings." })} />}
       tab={tab}
       onTab={setTab}
       notice={notice}
+      token={token}
+      onSignIn={onSignIn}
     />
   );
 }

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PolicyCheckResult",
+  "description": "Outcome of evaluating the TFP policies against a Terraform plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "planId",
+    "status",
+    "evaluatedAt",
+    "results"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "planId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "status": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/PolicyCheckStatus"
+    },
+    "evaluatedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policyId",
+          "policyName",
+          "policyVersion",
+          "lifecycleState",
+          "severity",
+          "outcome",
+          "blocking",
+          "message"
+        ],
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "maxLength": 128
+          },
+          "policyName": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "policyVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lifecycleState": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "CI_ONLY",
+              "AUDIT",
+              "WARN",
+              "DENY",
+              "ROLLED_BACK",
+              "RETIRED"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MEDIUM",
+              "ADVISORY"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL",
+              "WARN"
+            ]
+          },
+          "blocking": {
+            "type": "boolean",
+            "description": "True when outcome is FAIL and lifecycleState is DENY."
+          },
+          "resourceAddress": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "maxItems": 500
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

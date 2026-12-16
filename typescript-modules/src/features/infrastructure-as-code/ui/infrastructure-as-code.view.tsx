@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -151,11 +152,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {cost && (
         <Alert p={8} color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
           <Group wrap="wrap" gap={16}>

@@ -214,10 +214,13 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		AsyncDriftPort: bridges.NewWorkloadRBACBridge(out.RBACModule.BridgeProvider()), RegimeGuard: bridges.NewWorkloadRegimeBridge(out.RegimeModule.BridgeProvider()),
 		PolicyGuard: bridges.NewWorkloadPolicyBridge(out.PolicyModule.BridgeProvider()), ImageSecGuard: bridges.NewWorkloadImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
-		IdentityGuard: bridges.NewWorkloadIdentityBridge(out.IdentityModule.BridgeProvider()),
+		IdentityGuard:  bridges.NewWorkloadIdentityBridge(out.IdentityModule.BridgeProvider()),
+		ClusterCatalog: bridges.NewWorkloadClusterCatalogBridge(clusterCatalogProvider(out)),
+		Broker:         mw.broker,
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
 		DB: db, RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Broker: mw.broker,
 	})
 	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
@@ -292,6 +295,15 @@ func sourceBuildProvider(out *PlatformServices) bridges.SourceBuildProvider {
 		}
 		sb, _ := out.SourceControlModule.SourceControl().(sourcecontrolintegration.SourceBuild)
 		return sb
+	}
+}
+
+func clusterCatalogProvider(out *PlatformServices) func() selfserviceprovisioning.ClusterCatalogBridgeProvider {
+	return func() selfserviceprovisioning.ClusterCatalogBridgeProvider {
+		if out.SelfServiceModule == nil {
+			return nil
+		}
+		return out.SelfServiceModule.ClusterCatalogProvider()
 	}
 }
 

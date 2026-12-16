@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261216120000"
+feature: self-service-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: self_service_provisioning.registered_clusters
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: self_service_provisioning.outbox
+    mode: SHARE
+    note: partial index on unpublished rows
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Durable registry replacing the in-process cluster map; FORCE RLS on registered_clusters and outbox (tenant and platform-scope policies), outbox gains tenant_id, relay via cdc_self_service_provisioning; cluster.registered is written to the outbox in the same transaction."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

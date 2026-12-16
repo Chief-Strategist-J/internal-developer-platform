@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunEvent",
+  "description": "Ordered, persisted event of a run (audit-grade timeline, distinct from log lines).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "eventId",
+    "runId",
+    "sequence",
+    "occurredAt",
+    "type",
+    "message"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "eventId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "RUN_QUEUED",
+        "RUN_STARTED",
+        "STATUS_CHANGED",
+        "STEP_STARTED",
+        "STEP_COMPLETED",
+        "RESOURCE_ACTION_STARTED",
+        "RESOURCE_ACTION_COMPLETED",
+        "RESOURCE_ACTION_FAILED",
+        "CANCEL_REQUESTED",
+        "RUN_FINISHED"
+      ]
+    },
+    "fromStatus": {
+      "$ref": "common.json#/$defs/RunStatus"
+    },
+    "toStatus": {
+      "$ref": "common.json#/$defs/RunStatus"
+    },
+    "resourceAddress": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 1024
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

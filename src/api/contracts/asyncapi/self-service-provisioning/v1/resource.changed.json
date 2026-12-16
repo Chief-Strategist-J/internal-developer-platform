@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "self-service-provisioning.resource.changed.v1",
+  "description": "A cloud resource changed (attributes, tags, status or deletion).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "actorId",
+    "traceId",
+    "requestId",
+    "correlationId",
+    "resource",
+    "changeKind",
+    "changes"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of this event; consumers dedupe on it."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; consumers must scope every read and write to it (row-level security)."
+    },
+    "actorId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Verified principal, or the system principal for scheduled work."
+    },
+    "traceId": {
+      "type": "string",
+      "description": "W3C trace id of the originating request; equals X-Trace-Id."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Originating X-Request-Id."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Originating X-Correlation-Id; propagated to every downstream consumer."
+    },
+    "causationId": {
+      "type": "string",
+      "description": "Id of the command or event that caused this one."
+    },
+    "resource": {
+      "$ref": "../../../json-schema/self-service-provisioning/v1/cloud-resource.json"
+    },
+    "changeKind": {
+      "type": "string",
+      "enum": [
+        "ATTRIBUTES",
+        "TAGS",
+        "STATUS",
+        "DELETED",
+        "REFRESHED_NO_CHANGE"
+      ]
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "attribute"
+        ],
+        "properties": {
+          "attribute": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "before": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "maxItems": 100
+    }
+  }
+}

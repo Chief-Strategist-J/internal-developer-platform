@@ -64,7 +64,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
   };
 
   return (
-    <Popover width={360} position="bottom-end" shadow="none" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
+    <Popover width="min(360px, calc(100vw - 24px))" position="bottom-end" shadow="none" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
       <Popover.Target><AppButton compact intent="secondary" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</AppButton></Popover.Target>
       <Popover.Dropdown p={16}>
         {!token ? <Text size="sm" c="dimmed">Sign in first.</Text> : (

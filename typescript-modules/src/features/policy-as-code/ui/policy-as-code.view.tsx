@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Group, Paper, ScrollArea, SimpleGrid, Stack, Table,
 import { IconAlertTriangle, IconPlus, IconShieldCheck } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -193,7 +194,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <Stack gap={16}>

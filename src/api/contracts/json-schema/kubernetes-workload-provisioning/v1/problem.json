@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.problem.v1",
+  "description": "RFC 9457 problem body served as application/problem+json. Codes are cataloged in contracts/problems/problem-types.yaml. Identical to components.schemas.ProblemDetails in the kubernetes-workload-provisioning and self-service-provisioning OpenAPI specs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "title",
+    "status",
+    "detail",
+    "code",
+    "retryable",
+    "traceId",
+    "requestId",
+    "correlationId"
+  ],
+  "properties": {
+    "type": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "traceId": {
+      "type": "string",
+      "description": "W3C trace id of the failing request; matches the X-Trace-Id response header."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Matches the X-Request-Id response header; always present."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Matches the X-Correlation-Id response header; always present."
+    },
+    "existing": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Reference to the conflicting resource, always an object such as {\"id\":\"...\"}; never a string."
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "retryAfter": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "string"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProblemFieldError"
+      },
+      "description": "Per-field failures. Canonical members are pointer, detail and rule."
+    }
+  },
+  "$defs": {
+    "ProblemFieldError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "detail"
+      ],
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "description": "JSON pointer into the body, or the parameter name for query and header failures."
+        },
+        "detail": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "deprecated": true,
+          "description": "Legacy alias of pointer; never emitted by the server."
+        },
+        "issue": {
+          "type": "string",
+          "deprecated": true,
+          "description": "Legacy alias of detail; never emitted by the server."
+        }
+      }
+    }
+  }
+}

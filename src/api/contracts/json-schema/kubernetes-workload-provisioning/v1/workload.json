@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.workload.v1",
+  "description": "Workload summary (WorkloadInfo) for Deployment, StatefulSet, DaemonSet, Job and CronJob. Detail, status and revision views are in $defs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "namespace",
+    "name",
+    "desired",
+    "ready",
+    "images",
+    "volumes",
+    "labels",
+    "deployRunId",
+    "commitSha",
+    "createdAt"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "Deployment",
+        "StatefulSet",
+        "DaemonSet",
+        "Job",
+        "CronJob"
+      ]
+    },
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "desired": {
+      "type": "integer",
+      "minimum": 0,
+      "format": "int32"
+    },
+    "ready": {
+      "type": "integer",
+      "minimum": 0,
+      "format": "int32"
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "volumes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MountedVolume"
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "deployRunId": {
+      "type": "string"
+    },
+    "commitSha": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "MountedVolume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "WorkloadCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "status",
+        "reason",
+        "message"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "WorkloadDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "namespace",
+        "name",
+        "desired",
+        "ready",
+        "images",
+        "volumes",
+        "labels",
+        "deployRunId",
+        "commitSha",
+        "createdAt",
+        "available",
+        "updated",
+        "strategy",
+        "selector",
+        "annotations",
+        "conditions",
+        "revision",
+        "resourceVersion",
+        "paused"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Deployment",
+            "StatefulSet",
+            "DaemonSet",
+            "Job",
+            "CronJob"
+          ]
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "desired": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "ready": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MountedVolume"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "deployRunId": {
+          "type": "string"
+        },
+        "commitSha": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "available": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "strategy": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkloadCondition"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "resourceVersion": {
+          "type": "string"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "WorkloadStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "namespace",
+        "name",
+        "desired",
+        "ready",
+        "updated",
+        "available",
+        "observedGeneration",
+        "healthy",
+        "conditions"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "desired": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "ready": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "available": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "observedGeneration": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkloadCondition"
+          }
+        }
+      }
+    },
+    "WorkloadRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "name",
+        "images",
+        "replicas",
+        "current",
+        "createdAt"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "current": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.storage-class.v1",
+  "description": "Kubernetes StorageClass (StorageClassInfo).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "provisioner",
+    "reclaimPolicy",
+    "volumeBindingMode",
+    "allowVolumeExpansion",
+    "isDefault"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "provisioner": {
+      "type": "string"
+    },
+    "reclaimPolicy": {
+      "type": "string",
+      "examples": [
+        "Delete",
+        "Retain"
+      ]
+    },
+    "volumeBindingMode": {
+      "type": "string",
+      "examples": [
+        "Immediate",
+        "WaitForFirstConsumer"
+      ]
+    },
+    "allowVolumeExpansion": {
+      "type": "boolean"
+    },
+    "isDefault": {
+      "type": "boolean"
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

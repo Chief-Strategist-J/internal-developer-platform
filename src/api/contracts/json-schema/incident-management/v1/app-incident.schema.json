@@ -1,0 +1,85 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://idp.internal/contracts/json-schema/incident-management/v1/app-incident.schema.json",
+    "title": "Data contract: application-scoped incident view",
+    "$defs": {
+        "AppIncident": {
+            "type": "object",
+            "description": "Application-scoped projection of an incident. The incident itself is owned by the existing /api/v1/incidents endpoints.",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "id",
+                "appId",
+                "title",
+                "severity",
+                "status",
+                "openedAt"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "id": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "appId": {
+                    "type": "string",
+                    "pattern": "^app_[0-9a-f]{26}$"
+                },
+                "environment": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                },
+                "title": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "x-untrusted-content": true
+                },
+                "severity": {
+                    "type": "string",
+                    "enum": [
+                        "SEV1",
+                        "SEV2",
+                        "SEV3",
+                        "SEV4"
+                    ]
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "OPEN",
+                        "ACKNOWLEDGED",
+                        "RESOLVED"
+                    ]
+                },
+                "openedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "acknowledgedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "resolvedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "alertIds": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "string",
+                        "maxLength": 128
+                    }
+                },
+                "href": {
+                    "type": "string",
+                    "maxLength": 512
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        }
+    }
+}

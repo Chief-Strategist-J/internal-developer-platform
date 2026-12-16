@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "image-security.image.pushed.v1",
+  "description": "An image was pushed to a registry; the digest is immutable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "actorId",
+    "traceId",
+    "requestId",
+    "correlationId",
+    "image",
+    "buildId"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of this event; consumers dedupe on it."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "actorId": {
+      "type": "string",
+      "description": "Verified principal that caused the event."
+    },
+    "traceId": {
+      "type": "string",
+      "description": "W3C trace id of the originating request; equals X-Trace-Id."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Originating X-Request-Id."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Originating X-Correlation-Id; propagated to every consumer."
+    },
+    "causationId": {
+      "type": "string",
+      "description": "Id of the command or event that caused this one."
+    },
+    "image": {
+      "$ref": "../../../json-schema/image-security/v1/registry-image.schema.json#/$defs/RegistryImage"
+    },
+    "buildId": {
+      "type": "string",
+      "pattern": "^bld_[0-9a-f]{26}$"
+    }
+  }
+}

@@ -17,8 +17,10 @@ import (
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 
+	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/sync/errgroup"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
@@ -46,7 +48,9 @@ func (a *ClusterInfoAdapter) call(ctx context.Context, idempotent bool, fn func(
 	}
 	tctx, cancel := context.WithTimeout(ctx, a.params.Timeout)
 	defer cancel()
-	return mapClusterError(a.client.Resilience().Execute(tctx, idempotent, fn))
+	return mapClusterError(instrument.ClientSpan(tctx, contracts.SpanClusterK8sCall, func(c context.Context) error {
+		return a.client.Resilience().Execute(c, idempotent, fn)
+	}, attribute.Bool(contracts.AttrIdempotent, idempotent)))
 }
 
 func mapClusterError(err error) error {

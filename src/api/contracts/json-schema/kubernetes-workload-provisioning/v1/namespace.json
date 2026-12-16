@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.namespace.v1",
+  "description": "Kubernetes namespace with quota usage and limit ranges (NamespaceInfo).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "status",
+    "labels",
+    "quotas",
+    "limitRanges",
+    "createdAt"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "examples": [
+        "Active",
+        "Terminating"
+      ]
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "quotas": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/QuotaUsage"
+      }
+    },
+    "limitRanges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LimitRange"
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "QuotaUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "resource",
+        "hard",
+        "used"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "hard": {
+          "type": "string"
+        },
+        "used": {
+          "type": "string"
+        }
+      }
+    },
+    "LimitRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "limits"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LimitRangeItem"
+          }
+        }
+      }
+    },
+    "LimitRangeItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "max",
+        "min",
+        "default",
+        "defaultRequest"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "max": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "min": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "default": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "defaultRequest": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Tabs } from
 import { IconKey, IconRefresh, IconShieldCheck, IconUsers } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
@@ -125,7 +126,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <SectionHeader
@@ -148,8 +149,8 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         />
       </Paper>
 
-      <Tabs w="100%" defaultValue="issuers" variant="outline">
-        <Tabs.List mb={16} style={{ overflowX: "auto", flexWrap: "nowrap" }}>
+      <Tabs w="100%" defaultValue="issuers">
+        <Tabs.List mb={16} className="portal-tabs-list">
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
           <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
@@ -324,7 +325,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                 <SectionHeader title="Delegated token exchange (Workload Identity Federation)" icon={<IconKey size={15} aria-hidden="true" />} />
                 <form onSubmit={(e) => void handleTokenExchange(e)}>
                   <Stack gap={8}>
-                    <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing={8} verticalSpacing={8}>
+                    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
                       <AppTextInput clearable label="Session ID" description="Active authenticated session authorizing delegation" required value={exSessionId} onChange={(e) => setExSessionId(e.currentTarget.value)} />
                       <AppTextInput clearable label="Agent ID" description="Workload or automation agent receiving the delegated token" required value={exAgentId} onChange={(e) => setExAgentId(e.currentTarget.value)} />
                       <AppTextInput clearable label="Delegating subject" description="Human or service identity delegating authority" required value={exDelegate} onChange={(e) => setExDelegate(e.currentTarget.value)} />

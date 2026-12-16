@@ -110,12 +110,48 @@ function buildAuthHeaders(token: string): Record<string, string> {
   }
 }
 
+export interface ClusterRecordPage { items: readonly GKEClusterRecordModel[]; hasMore: boolean; nextCursor?: string }
+const CLUSTER_PAGE_LIMIT = "200";
+
+/** Everything the registration form asks for; the rest are the platform's secure defaults. */
+export interface GkeClusterSpecInput { clusterId: string; projectId: string; location: string; releaseChannel: ReleaseChannel; kmsKeyName: string; privateCluster: boolean; backupAgentEnabled: boolean }
+export function buildGkeClusterSpec(i: GkeClusterSpecInput): GKEClusterSpec {
+  const projectId = i.projectId.trim();
+  return {
+    clusterId: i.clusterId.trim(),
+    projectId,
+    location: i.location.trim(),
+    releaseChannel: i.releaseChannel,
+    workloadPool: `${projectId}.svc.id.goog`,
+    privateCluster: { enablePrivateNodes: i.privateCluster, enablePrivateEndpoint: i.privateCluster, masterIpv4CidrBlock: "172.16.0.0/28" },
+    shieldedNodes: { enabled: true, secureBoot: true, integrityMonitoring: true },
+    databaseEncryption: { state: "ENCRYPTED", keyName: i.kmsKeyName.trim() },
+    binaryAuthorization: { evaluationMode: "PROJECT_SINGLETON_POLICY_ENFORCE" },
+    backupAgentEnabled: i.backupAgentEnabled,
+    cloudServiceMeshMode: "MANAGED",
+    dataAccessLogsActive: true
+  };
+}
+
 export class SelfServiceProvisioningHttpAdapter {
   constructor(private readonly baseUrl: string) {}
 
   public async listClusters(token: string): Promise<Result<readonly GKEClusterRecordModel[], Error>> {
     const res = await this.call<GKEClusterRecordModel[]>(token, "GET", CLUSTERS_PATH);
     return res.success ? ok(res.data ?? []) : res;
+  }
+
+  /** GET /api/v1/clusters with the contract's limit and cursor; `meta.page` says whether another page follows. */
+  public async listClustersPage(token: string, cursor?: string): Promise<Result<ClusterRecordPage, Error>> {
+    try {
+      const query = new URLSearchParams({ limit: CLUSTER_PAGE_LIMIT, ...(cursor ? { cursor } : {}) });
+      const response = await fetch(`${this.baseUrl}${CLUSTERS_PATH}?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const payload = (await response.json().catch(() => null)) as (Envelope<GKEClusterRecordModel[]> & { meta?: { page?: { hasMore?: boolean; nextCursor?: string } } }) | null;
+      if (response.ok && payload?.data !== undefined) return ok({ items: payload.data, hasMore: payload.meta?.page?.hasMore === true, nextCursor: payload.meta?.page?.nextCursor });
+      return err(new Error(failureMessage(response, payload)));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
   }
 
   public getCluster(token: string, clusterId: string): Promise<Result<GKEClusterRecordModel, Error>> {
@@ -154,10 +190,21 @@ export class SelfServiceProvisioningHttpAdapter {
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }
-      const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(new Error(failureMessage(response, payload)));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
   }
+}
+
+/** Problem detail plus every id the contract declares (code, trace, request, correlation), headers filling in for the body. */
+function failureMessage(response: Response, payload: { detail?: string; code?: string; traceId?: string; requestId?: string; correlationId?: string } | null): string {
+  const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
+  const ids = [
+    ["code", payload?.code],
+    ["trace", payload?.traceId ?? response.headers.get("X-Trace-Id")],
+    ["request", payload?.requestId ?? response.headers.get("X-Request-Id")],
+    ["correlation", payload?.correlationId ?? response.headers.get("X-Correlation-Id")]
+  ].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`);
+  return ids.length ? `${message} (${ids.join(", ")})` : message;
 }

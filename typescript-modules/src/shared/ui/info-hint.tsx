@@ -6,7 +6,7 @@ import { IconInfoCircle } from "@tabler/icons-react";
 
 export function InfoHint({ subject, text }: { subject: string; text: string }) {
   return (
-    <Popover width={280} position="bottom-start" withArrow shadow="md" trapFocus returnFocus closeOnEscape>
+    <Popover width="min(280px, calc(100vw - 24px))" position="bottom-start" withArrow shadow="none" trapFocus returnFocus closeOnEscape>
       <Popover.Target>
         <ActionIcon variant="subtle" size="xs" type="button" aria-label={`About ${subject}`}>
           <IconInfoCircle size={14} aria-hidden="true" />

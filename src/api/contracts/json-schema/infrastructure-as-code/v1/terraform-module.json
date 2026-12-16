@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TerraformModule",
+  "description": "A registered Terraform module. Read-only through the API; versions are synchronised from the module registry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "moduleId",
+    "name",
+    "provider",
+    "kind",
+    "source",
+    "description",
+    "status",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; immutable. Absent only for PLATFORM-scope catalog entries.",
+      "readOnly": true
+    },
+    "moduleId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+    },
+    "provider": {
+      "$ref": "common.json#/$defs/CloudProvider"
+    },
+    "kind": {
+      "$ref": "common.json#/$defs/TemplateKind"
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 256,
+      "description": "Registry address of the module."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "status": {
+      "$ref": "common.json#/$defs/TemplateStatus"
+    },
+    "latestVersion": {
+      "$ref": "common.json#/$defs/SemVer"
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed.",
+    "platformScope": "Catalog rows with no tenant (PLATFORM scope) are readable by every tenant and writable only with app.statement_scope = 'platform'."
+  },
+  "$defs": {
+    "ModuleVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "moduleId",
+        "version",
+        "status",
+        "terraformRequiredVersion",
+        "providerRequirements",
+        "inputs",
+        "outputs",
+        "publishedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; immutable. Absent only for PLATFORM-scope catalog entries.",
+          "readOnly": true
+        },
+        "moduleId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "version": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/VersionStatus"
+        },
+        "terraformRequiredVersion": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "providerRequirements": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/ProviderRequirement"
+          },
+          "maxItems": 32
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/TemplateInput"
+          },
+          "maxItems": 256
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/TemplateOutput"
+          },
+          "maxItems": 256
+        },
+        "publishedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed.",
+        "platformScope": "Catalog rows with no tenant (PLATFORM scope) are readable by every tenant and writable only with app.statement_scope = 'platform'."
+      }
+    }
+  }
+}

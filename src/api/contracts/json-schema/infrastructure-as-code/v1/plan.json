@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plan",
+  "description": "A Terraform plan bound to workspace, configuration version, state version and approval.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "planId",
+    "runId",
+    "workspaceId",
+    "projectId",
+    "kind",
+    "operation",
+    "status",
+    "summary",
+    "approvalRequired",
+    "approval",
+    "policyCheck",
+    "bindings",
+    "destructive",
+    "expiresAt",
+    "requestedBy",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "planId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "APPLY_PLAN",
+        "DESTROY_PLAN"
+      ]
+    },
+    "operation": {
+      "$ref": "common.json#/$defs/PlanOperation"
+    },
+    "status": {
+      "$ref": "common.json#/$defs/PlanStatus"
+    },
+    "summary": {
+      "$ref": "common.json#/$defs/PlanSummary"
+    },
+    "approvalRequired": {
+      "type": "boolean"
+    },
+    "approval": {
+      "$ref": "#/$defs/ApprovalState"
+    },
+    "policyCheck": {
+      "$ref": "#/$defs/PolicyCheckSummary"
+    },
+    "bindings": {
+      "$ref": "#/$defs/PlanBindings"
+    },
+    "destructive": {
+      "type": "boolean"
+    },
+    "costEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "monthlyDelta"
+      ],
+      "properties": {
+        "monthlyDelta": {
+          "$ref": "common.json#/$defs/Money"
+        }
+      }
+    },
+    "expiresAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "supersededByPlanId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "appliedRunId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "requestedBy": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "ApprovalState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "requiredApprovals",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "common.json#/$defs/ApprovalStatus"
+        },
+        "requiredApprovals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "approverId",
+              "decision",
+              "decidedAt"
+            ],
+            "properties": {
+              "approverId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                "maxLength": 128
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "APPROVED",
+                  "REJECTED"
+                ]
+              },
+              "comment": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "decidedAt": {
+                "$ref": "common.json#/$defs/Timestamp"
+              }
+            }
+          },
+          "maxItems": 10
+        }
+      }
+    },
+    "PolicyCheckSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "blockingViolations",
+        "advisoryViolations"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "common.json#/$defs/PolicyCheckStatus"
+        },
+        "checkedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "blockingViolations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "advisoryViolations": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "PlanBindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configurationVersionId",
+        "stateVersion",
+        "stateSerial",
+        "templateVersion"
+      ],
+      "properties": {
+        "configurationVersionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "stateVersion": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stateSerial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "templateVersion": {
+          "$ref": "common.json#/$defs/SemVer"
+        }
+      },
+      "description": "A plan is valid only against exactly these inputs; any mismatch makes it unusable."
+    },
+    "PlanAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "runId",
+        "planId",
+        "status",
+        "summary",
+        "approvalRequired"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "planId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "status": {
+          "$ref": "common.json#/$defs/PlanStatus"
+        },
+        "summary": {
+          "$ref": "common.json#/$defs/PlanSummary"
+        },
+        "approvalRequired": {
+          "type": "boolean"
+        }
+      },
+      "description": "Body of a 202 plan response. Summary is all zeros until planning completes; poll GET /terraform/plans/{planId}.",
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

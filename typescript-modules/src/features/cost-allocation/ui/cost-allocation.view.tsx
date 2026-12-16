@@ -6,6 +6,7 @@ import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text 
 import { IconCoins, IconRefresh, IconRocket } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
@@ -146,7 +147,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>
@@ -212,12 +213,12 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
           {lastAllocation && (
             <Alert p={8} color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
               <Text size="sm" className="tabular-nums">Allocated: {lastAllocation.allocatedMinor} {lastAllocation.currency} · Invoice: {lastAllocation.invoiceMinor} · Diff: {lastAllocation.differenceMinor} · Violations: {lastAllocation.violations.length}</Text>
-              <Text size="sm" c="dimmed">Result hash: <Code className="tabular-nums">{lastAllocation.resultHash}</Code></Text>
+              <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Result hash: {lastAllocation.resultHash}</Text>
             </Alert>
           )}
           {replayReport && (
             <Alert p={8} color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
-              <Text size="sm">Stored: <Code className="tabular-nums">{replayReport.storedHash}</Code> · Replay: <Code className="tabular-nums">{replayReport.replayHash}</Code></Text>
+              <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Stored: {replayReport.storedHash} · Replay: {replayReport.replayHash}</Text>
             </Alert>
           )}
           {inspectedRun && (

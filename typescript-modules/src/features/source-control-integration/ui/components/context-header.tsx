@@ -46,8 +46,8 @@ export function ContextHeader(p: ContextHeaderProps) {
       w="100%"
       p={8}
       bg="var(--bg-surface-elevated)"
-      pos="sticky"
-      top={48}
+      pos={{ base: "static", md: "sticky" }}
+      top={56}
       style={{ zIndex: 10 }}
     >
       <Grid gutter={8} align="flex-end">

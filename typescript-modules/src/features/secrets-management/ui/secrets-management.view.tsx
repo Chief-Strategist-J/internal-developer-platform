@@ -6,6 +6,7 @@ import { IconKey, IconLock, IconRefresh } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppTextInput } from "../../../shared/ui/inputs";
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { SecretModel, SecretsManagementHttpAdapter } from "../adapter/secrets-management.adapter";
@@ -47,7 +48,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <Stack gap={16}>
           <SectionHeader title="New secret" icon={<IconLock size={15} aria-hidden="true" />} />

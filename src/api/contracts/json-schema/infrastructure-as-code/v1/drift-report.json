@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DriftReport",
+  "description": "Difference between Terraform state and the real cloud found by a drift-detection run. Succeeds the undescribed legacy /iac/drift payload for workspace-bound drift.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "reportId",
+    "workspaceId",
+    "projectId",
+    "runId",
+    "status",
+    "detectedAt",
+    "driftedResourceCount",
+    "items",
+    "version"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "reportId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "status": {
+      "$ref": "common.json#/$defs/DriftStatus"
+    },
+    "detectedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "driftedResourceCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "resourceType",
+          "kind",
+          "changedAttributes"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "resourceType": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "cloudResourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "maxLength": 128
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CHANGED",
+              "DELETED_OUTSIDE_TERRAFORM"
+            ]
+          },
+          "changedAttributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sensitive",
+                "forcesReplacement"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "before": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "after": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "sensitive": {
+                  "type": "boolean",
+                  "description": "When true before/after are omitted."
+                },
+                "forcesReplacement": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "maxItems": 200
+          }
+        }
+      },
+      "maxItems": 500
+    },
+    "reconcilePlanId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "reconciledAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

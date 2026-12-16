@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkspaceVariable",
+  "description": "Variable metadata. Sensitive values and vault references are never returned; value is present only when sensitive is false.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "key",
+    "valueType",
+    "sensitive",
+    "valueReferenceConfigured",
+    "updatedAt",
+    "updatedBy"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "valueType": {
+      "$ref": "common.json#/$defs/TerraformValueType"
+    },
+    "sensitive": {
+      "type": "boolean"
+    },
+    "value": {
+      "$ref": "common.json#/$defs/VariableValue"
+    },
+    "valueReferenceConfigured": {
+      "type": "boolean"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedBy": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

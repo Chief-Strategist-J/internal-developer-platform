@@ -1,0 +1,455 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloudResource",
+  "description": "A cloud resource discovered from a connected account or created by Terraform. Read-only: there is no generic mutate endpoint; durable change goes through Terraform workspaces.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "resourceId",
+    "tenantId",
+    "provider",
+    "connectionId",
+    "region",
+    "resourceType",
+    "providerResourceId",
+    "name",
+    "status",
+    "managedBy",
+    "tags",
+    "discoveredAt",
+    "lastSyncedAt",
+    "version"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "resourceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "provider": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+    },
+    "connectionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "region": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Region"
+    },
+    "resourceType": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+    },
+    "providerResourceId": {
+      "type": "string",
+      "maxLength": 1024,
+      "description": "ARN, self link or provider id."
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "environment": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Infrastructure environment id."
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "status": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/ResourceStatus"
+    },
+    "managedBy": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/ManagedBy"
+    },
+    "tags": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/TagList"
+    },
+    "providerCreatedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "discoveredAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "lastSyncedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "ResourceRelationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "relationId",
+        "type",
+        "direction",
+        "relatedResourceId",
+        "relatedResourceType",
+        "relatedResourceName"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "relationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "CONTAINS",
+            "ATTACHED_TO",
+            "USES",
+            "ROUTES_TO",
+            "DEPENDS_ON"
+          ]
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "INBOUND",
+            "OUTBOUND"
+          ]
+        },
+        "relatedResourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "relatedResourceType": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+        },
+        "relatedResourceName": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ResourceHistoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "entryId",
+        "resourceId",
+        "occurredAt",
+        "kind",
+        "summary",
+        "changes"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "entryId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "occurredAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "DISCOVERED",
+            "CHANGED",
+            "STATUS_CHANGED",
+            "TAGS_CHANGED",
+            "DELETED",
+            "TERRAFORM_APPLIED",
+            "STARTED",
+            "STOPPED"
+          ]
+        },
+        "actorId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attribute"
+            ],
+            "properties": {
+              "attribute": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "before": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "after": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            }
+          },
+          "maxItems": 100
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ResourceTags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "resourceId",
+        "tags"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "tags": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/TagList"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ResourceMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "resourceId",
+        "window",
+        "series",
+        "collectedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "window": {
+          "type": "string",
+          "enum": [
+            "PT1H",
+            "PT6H",
+            "P1D",
+            "P7D"
+          ]
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "metric",
+              "unit",
+              "points"
+            ],
+            "properties": {
+              "metric": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "timestamp",
+                    "value"
+                  ],
+                  "properties": {
+                    "timestamp": {
+                      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "maxItems": 1000
+              }
+            }
+          },
+          "maxItems": 50
+        },
+        "collectedAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ResourceTerraformLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "resourceId",
+        "managed"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "workspaceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "moduleAddress": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "lastAppliedRunId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "lastAppliedAt": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

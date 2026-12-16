@@ -17,7 +17,7 @@ import { DataTable, Hint, ResourceSection, StatusBadge, UsageBar, useResource } 
 
 export interface TabProps { api: ClusterOverviewHttpAdapter; namespace: string | null; namespaces: NamespaceWire[]; version: number }
 const key = (...parts: (string | number | null)[]) => parts.join("|");
-const join = (values: readonly string[]) => (values.length ? values.join(", ") : TEXT.none);
+const join = (values?: readonly string[]) => (values && values.length ? values.join(", ") : TEXT.none);
 const amounts = (r: ResourceAmounts) => `${formatMillicores(r.cpuMillis)}, ${formatBytes(r.memoryBytes)}${r.pods === undefined ? "" : `, ${r.pods} pods`}`;
 const quantities = (q?: Record<string, string>) => labelsText(q);
 
@@ -49,11 +49,11 @@ export function ClusterTab({ api, version }: TabProps) {
           </Stack>
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.nodes} hint="nodes" resource={nodes} rowsOf={(d) => d.items.length} auto={{ value: autoNodes, onChange: setAutoNodes }}>
+      <ResourceSection title={SECTIONS.nodes} hint="nodes" resource={nodes} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: autoNodes, onChange: setAutoNodes }}>
         {(d) => (
           <Stack gap={8}>
             <Text size="xs" c="dimmed">{TEXT.noUsage}</Text>
-            <DataTable caption={SECTIONS.nodes} rows={d.items} rowKey={(n) => n.name} columns={[
+            <DataTable caption={SECTIONS.nodes} rows={d.items ?? []} rowKey={(n) => n.name} columns={[
               { header: "Node", hint: "roles", cell: (n) => <><Text size="sm" fw={600}>{n.name}</Text><Text size="xs" c="dimmed">{join(n.roles)}</Text></> },
               { header: "Ready", hint: "conditions", cell: (n) => <Stack gap={2}><StatusBadge status={n.ready ? "healthy" : "unreachable"} label={n.ready ? TEXT.ready : TEXT.notReady} />{n.conditions.filter((c) => c.type !== "Ready" && c.status === "True").map((c) => <Text size="xs" key={c.type}>{c.type}{c.reason ? `: ${c.reason}` : ""}</Text>)}</Stack> },
               { header: "Kubelet", cell: (n) => n.kubeletVersion },
@@ -67,9 +67,9 @@ export function ClusterTab({ api, version }: TabProps) {
           </Stack>
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.namespaces} hint="namespaces" resource={spaces} rowsOf={(d) => d.items.length} emptyText={TEXT.noNamespaces}>
+      <ResourceSection title={SECTIONS.namespaces} hint="namespaces" resource={spaces} rowsOf={(d) => d.items?.length ?? 0} emptyText={TEXT.noNamespaces}>
         {(d) => (
-          <DataTable caption={SECTIONS.namespaces} rows={d.items} rowKey={(n) => n.name} columns={[
+          <DataTable caption={SECTIONS.namespaces} rows={d.items ?? []} rowKey={(n) => n.name} columns={[
             { header: "Namespace", cell: (n) => n.name },
             { header: "Status", cell: (n) => <StatusBadge status={n.status} /> },
             {
@@ -117,9 +117,9 @@ export function NetworkTab({ api, namespace, version }: TabProps) {
   const policies = useResource(() => api.networkPolicies(namespace), false, key(version, namespace));
   return (
     <Stack gap={16}>
-      <ResourceSection title={SECTIONS.services} hint="services" resource={services} rowsOf={(d) => d.items.length} auto={{ value: autoServices, onChange: setAutoServices }}>
+      <ResourceSection title={SECTIONS.services} hint="services" resource={services} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: autoServices, onChange: setAutoServices }}>
         {(d) => (
-          <DataTable caption={SECTIONS.services} rows={d.items} rowKey={(s) => `${s.namespace}/${s.name}`} columns={[
+          <DataTable caption={SECTIONS.services} rows={d.items ?? []} rowKey={(s) => `${s.namespace}/${s.name}`} columns={[
             { header: "Service", cell: (s) => <><Text size="sm" fw={600}>{s.name}</Text><Text size="xs" c="dimmed">{s.namespace}</Text></> },
             { header: "Type", hint: "serviceType", cell: (s) => s.type },
             { header: "Cluster address", cell: (s) => s.clusterIp },
@@ -131,19 +131,19 @@ export function NetworkTab({ api, namespace, version }: TabProps) {
           ]} />
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.ingresses} hint="ingresses" resource={ingresses} rowsOf={(d) => d.items.length}>
+      <ResourceSection title={SECTIONS.ingresses} hint="ingresses" resource={ingresses} rowsOf={(d) => d.items?.length ?? 0}>
         {(d) => (
           <Stack gap={4}>
             <Text size="xs" c="dimmed">{TEXT.ingressNote}</Text>
-            <DataTable caption={SECTIONS.ingresses} rows={d.items} rowKey={(i) => `${i.namespace}/${i.name}`} columns={ingressColumns()} />
+            <DataTable caption={SECTIONS.ingresses} rows={d.items ?? []} rowKey={(i) => `${i.namespace}/${i.name}`} columns={ingressColumns()} />
           </Stack>
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.policies} hint="policies" resource={policies} rowsOf={(d) => d.policies.length}>
+      <ResourceSection title={SECTIONS.policies} hint="policies" resource={policies} rowsOf={(d) => d.policies?.length ?? 0}>
         {(d) => (
           <Stack gap={8}>
-            {namespacesWithoutDefaultDeny(d.namespaces).map((n) => <Alert key={n} p={8} color="yellow">{n}: {TEXT.noDefaultDeny}. <Text span size="sm">{DESCRIPTIONS.defaultDeny}</Text></Alert>)}
-            <DataTable caption={SECTIONS.policies} rows={d.policies} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
+            {namespacesWithoutDefaultDeny(d.namespaces ?? []).map((n) => <Alert key={n} p={8} color="yellow">{n}: {TEXT.noDefaultDeny}. <Text span size="sm">{DESCRIPTIONS.defaultDeny}</Text></Alert>)}
+            <DataTable caption={SECTIONS.policies} rows={d.policies ?? []} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
               { header: "Policy", cell: (p) => <><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.namespace}</Text></> },
               { header: "Selects pods", cell: (p) => (p.selectsAllPods ? TEXT.allPods : labelsText(p.podSelector)) },
               { header: "Types", cell: (p) => join(p.policyTypes) },
@@ -175,7 +175,7 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
   const claims = useResource((c) => api.claims(namespace, c), auto, key(version, namespace));
   const volumes = useResource((c) => api.volumes(c), false, key(version));
   const classes = useResource((c) => api.storageClasses(c), false, key(version));
-  const totals = claims.data && volumes.data ? summarizeStorage(claims.data.items, volumes.data.items) : null;
+  const totals = claims.data && volumes.data ? summarizeStorage(claims.data.items ?? [], volumes.data.items ?? []) : null;
   return (
     <Stack gap={16}>
       {totals && (
@@ -185,14 +185,14 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
         </Stack>
       )}
       <ResourceSection
-        title={SECTIONS.claims} hint="claims" resource={claims} rowsOf={(d) => d.items.length} auto={{ value: auto, onChange: setAuto }}
+        title={SECTIONS.claims} hint="claims" resource={claims} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: auto, onChange: setAuto }}
         actions={<AppButton compact onClick={() => setCreating(true)}>{TEXT.createClaimButton}</AppButton>}
       >
-        {(d) => <DataTable caption={SECTIONS.claims} rows={d.items} rowKey={(c) => `${c.namespace}/${c.name}`} columns={claimColumns()} />}
+        {(d) => <DataTable caption={SECTIONS.claims} rows={d.items ?? []} rowKey={(c) => `${c.namespace}/${c.name}`} columns={claimColumns()} />}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.volumes} hint="volumes" resource={volumes} rowsOf={(d) => d.items.length}>
+      <ResourceSection title={SECTIONS.volumes} hint="volumes" resource={volumes} rowsOf={(d) => d.items?.length ?? 0}>
         {(d) => (
-          <DataTable caption={SECTIONS.volumes} rows={d.items} rowKey={(v) => v.name} columns={[
+          <DataTable caption={SECTIONS.volumes} rows={d.items ?? []} rowKey={(v) => v.name} columns={[
             { header: "Volume", cell: (v) => v.name },
             { header: "Capacity", cell: (v) => v.capacity },
             { header: "Access modes", hint: "accessModes", cell: (v) => join(v.accessModes) },
@@ -203,9 +203,9 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
           ]} />
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.classes} hint="classes" resource={classes} rowsOf={(d) => d.items.length}>
+      <ResourceSection title={SECTIONS.classes} hint="classes" resource={classes} rowsOf={(d) => d.items?.length ?? 0}>
         {(d) => (
-          <DataTable caption={SECTIONS.classes} rows={d.items} rowKey={(c) => c.name} columns={[
+          <DataTable caption={SECTIONS.classes} rows={d.items ?? []} rowKey={(c) => c.name} columns={[
             { header: "Class", hint: "defaultClass", cell: (c) => <Group gap={4}>{c.name}{c.isDefault && <StatusBadge status="healthy" label={TEXT.defaultLabel} />}</Group> },
             { header: "Provisioner", hint: "provisioner", cell: (c) => c.provisioner },
             { header: "Reclaim policy", hint: "reclaim", cell: (c) => c.reclaimPolicy },
@@ -233,22 +233,22 @@ export function WorkloadsTab({ api, namespace, version }: TabProps) {
   return (
     <Stack gap={16}>
       <ResourceSection
-        title={SECTIONS.workloads} hint="workloads" resource={workloads} rowsOf={(d) => d.items.length} auto={{ value: auto, onChange: setAuto }}
-        actions={<AppSelect w={180} allowDeselect={false} label={<LabelWithHint label={TEXT.workloadKind} hint={DESCRIPTIONS.workloadKind} />} data={[...WORKLOAD_KINDS]} value={kind} onChange={(v) => v && setKind(v as WorkloadKind)} />}
+        title={SECTIONS.workloads} hint="workloads" resource={workloads} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: auto, onChange: setAuto }}
+        actions={<AppSelect w={{ base: "100%", sm: 200 }} allowDeselect={false} label={<LabelWithHint label={TEXT.workloadKind} hint={DESCRIPTIONS.workloadKind} />} data={[...WORKLOAD_KINDS]} value={kind} onChange={(v) => v && setKind(v as WorkloadKind)} />}
       >
         {(d) => (
-          <DataTable caption={SECTIONS.workloads} rows={d.items} rowKey={(w) => `${w.namespace}/${w.kind}/${w.name}`} columns={[
+          <DataTable caption={SECTIONS.workloads} rows={d.items ?? []} rowKey={(w) => `${w.namespace}/${w.kind}/${w.name}`} columns={[
             { header: "Workload", cell: (w) => <><Text size="sm" fw={600}>{w.name}</Text><Text size="xs" c="dimmed">{w.namespace} ({w.kind})</Text></> },
             { header: "Ready of desired", hint: "desiredReady", cell: (w) => <StatusBadge status={w.kind === "CronJob" || (w.ready >= w.desired && w.desired > 0) ? "healthy" : "degraded"} label={readyText(w)} /> },
             { header: "Images", cell: (w) => join(w.images) },
-            { header: "Volumes", cell: (w) => join(w.volumes.map((v) => `${v.kind} ${v.name}`)) },
+            { header: "Volumes", cell: (w) => join((w.volumes ?? []).map((v) => `${v.kind} ${v.name}`)) },
             { header: "Deploy run and commit", hint: "deployRun", cell: (w) => [w.deployRunId, w.commitSha?.slice(0, 8)].filter(Boolean).join(" @ ") || TEXT.none }
           ]} />
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.pods} hint="pods" resource={pods} rowsOf={(d) => d.items.length}>
+      <ResourceSection title={SECTIONS.pods} hint="pods" resource={pods} rowsOf={(d) => d.items?.length ?? 0}>
         {(d) => (
-          <DataTable caption={SECTIONS.pods} rows={d.items} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
+          <DataTable caption={SECTIONS.pods} rows={d.items ?? []} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
             { header: "Pod", cell: (p) => <><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.namespace}{p.owner ? ` (${p.owner})` : ""}</Text></> },
             { header: "Phase", cell: (p) => <StatusBadge status={p.phase} label={`${p.phase}${p.ready ? "" : `, ${TEXT.notReady.toLowerCase()}`}`} /> },
             { header: "Restarts", hint: "restarts", cell: (p) => p.restarts },
@@ -259,12 +259,12 @@ export function WorkloadsTab({ api, namespace, version }: TabProps) {
           ]} />
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.autoscalers} hint="autoscalers" resource={scalers} rowsOf={(d) => d.items.length}>
-        {(d) => <DataTable caption={SECTIONS.autoscalers} rows={d.items} rowKey={(a) => `${a.namespace}/${a.name}`} columns={autoscalerColumns()} />}
+      <ResourceSection title={SECTIONS.autoscalers} hint="autoscalers" resource={scalers} rowsOf={(d) => d.items?.length ?? 0}>
+        {(d) => <DataTable caption={SECTIONS.autoscalers} rows={d.items ?? []} rowKey={(a) => `${a.namespace}/${a.name}`} columns={autoscalerColumns()} />}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.events} hint="events" resource={events} rowsOf={(d) => d.items.length}>
+      <ResourceSection title={SECTIONS.events} hint="events" resource={events} rowsOf={(d) => d.items?.length ?? 0}>
         {(d) => (
-          <DataTable caption={SECTIONS.events} rows={sortEvents(d.items)} rowKey={(e) => `${e.namespace}/${e.objectName}/${e.reason}/${e.lastSeen}`} columns={eventColumns()} />
+          <DataTable caption={SECTIONS.events} rows={sortEvents(d.items ?? [])} rowKey={(e) => `${e.namespace}/${e.objectName}/${e.reason}/${e.lastSeen}`} columns={eventColumns()} />
         )}
       </ResourceSection>
     </Stack>

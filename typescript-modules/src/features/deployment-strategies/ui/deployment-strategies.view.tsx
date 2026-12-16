@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text
 import { AppButton } from "../../../shared/ui/action-button";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { STRATEGY_CREATE_LABELS, STRATEGY_HINTS } from "../models/deployment-strategies.descriptions";
@@ -133,11 +134,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%">
           <Stack gap={8}>
@@ -187,7 +184,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
         <form onSubmit={(e) => void handleCreatePlan(e)} noValidate>
           <Stack gap={8}>
             <PlanFormFields values={planForm} onChange={(patch) => setPlanForm((f) => ({ ...f, ...patch }))} />
-            {notice && !notice.ok && <Alert p={8} color="red" role="alert">{notice.text}</Alert>}
+            {notice && !notice.ok && <NoticeAlert notice={notice} />}
             <Group justify="flex-end" gap={8}>
               <AppButton compact intent="secondary" onClick={() => setCreatingPlan(false)}>Cancel</AppButton>
               <AppButton compact type="submit" loading={busy}>Create plan</AppButton>

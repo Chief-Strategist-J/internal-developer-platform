@@ -32,20 +32,59 @@ type clusterCacheEntry struct {
 	used    uint64
 }
 
+type clusterMetaState struct {
+	DisplayName string
+	Description string
+	Environment string
+	Labels      map[string]string
+	Annotations map[string]string
+	Version     int64
+	Deleted     bool
+	UpdatedAt   time.Time
+}
+
 type ClusterInfoService struct {
-	reader ports.ClusterReadPort
-	writer ports.ClusterWritePort
-	audit  ports.ClusterAuditPort
-	params contracts.ClusterInfoParams
-	now    func() time.Time
-	mu     sync.Mutex
-	cache  map[string]clusterCacheEntry
+	reader  ports.ClusterReadPort
+	writer  ports.ClusterWritePort
+	audit   ports.ClusterAuditPort
+	ops     ports.ClusterOpsPort
+	catalog ports.ClusterCatalogPort
+	params  contracts.ClusterInfoParams
+	now     func() time.Time
+	mu      sync.Mutex
+	cache   map[string]clusterCacheEntry
+	meta    ports.ClusterMetadataPort
+	events  interface {
+		Emit(ctx context.Context, evt contracts.ClusterEvent) error
+	}
 	tick   uint64
 	flight singleflight.Group
 }
 
 func NewClusterInfoService(reader ports.ClusterReadPort, writer ports.ClusterWritePort, audit ports.ClusterAuditPort, params contracts.ClusterInfoParams) *ClusterInfoService {
-	return &ClusterInfoService{reader: reader, writer: writer, audit: audit, params: params, now: time.Now, cache: map[string]clusterCacheEntry{}}
+	svc := &ClusterInfoService{
+		reader: reader, writer: writer, audit: audit, params: params, now: time.Now,
+		cache: map[string]clusterCacheEntry{},
+	}
+	if ops, ok := reader.(ports.ClusterOpsPort); ok {
+		svc.ops = ops
+	}
+	return svc
+}
+
+func (s *ClusterInfoService) WithOpsPort(ops ports.ClusterOpsPort) *ClusterInfoService {
+	s.ops = ops
+	return s
+}
+
+func (s *ClusterInfoService) WithMetadataPort(meta ports.ClusterMetadataPort) *ClusterInfoService {
+	s.meta = meta
+	return s
+}
+
+func (s *ClusterInfoService) WithCatalogPort(catalog ports.ClusterCatalogPort) *ClusterInfoService {
+	s.catalog = catalog
+	return s
 }
 
 func (s *ClusterInfoService) WithClock(now func() time.Time) *ClusterInfoService {

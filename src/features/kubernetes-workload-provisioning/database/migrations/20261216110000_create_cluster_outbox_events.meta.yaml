@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261216110000"
+feature: kubernetes-workload-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: kubernetes_workload_provisioning.cluster_outbox_events
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Transactional outbox for the 14 cluster events; relayed by the shared outbox relay under svc_outbox_relay."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

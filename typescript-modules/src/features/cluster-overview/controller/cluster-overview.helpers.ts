@@ -1,3 +1,5 @@
+import type { CallIds, ClusterResult } from "../adapter/cluster-overview.adapter";
+import { CORRELATION_HEADER, REQUEST_HEADER, TRACE_HEADER } from "../models/cluster-management.model";
 import { BYTE_STEP, BYTE_UNITS, EVENT_WARNING, MESSAGE_MAX_CHARS, MILLICORES_PER_CORE, PERCENT_CRITICAL, PERCENT_MAX, PERCENT_WARN, STATUS_TONES, TEXT, type Tone } from "../constants/cluster-overview.constants";
 import { CLUSTER_PAGE_LIMIT, CURSOR_PARAM, LIMIT_PARAM, type ClaimWire, type EventWire, type FootprintQuery, type ListWire, type OverviewWire, type PageMetaWire, type PolicyNamespaceWire, type ProblemDetail, type QuotaWire, type VolumeWire, type WorkloadWire } from "../models/cluster-overview.model";
 
@@ -129,4 +131,21 @@ export function shouldPoll(state: { enabled: boolean; mounted: boolean; hidden: 
 
 export function problemText(body: ProblemDetail | null | undefined, fallback: string): string {
   return body?.detail || body?.title || fallback;
+}
+
+type Meta = { traceId?: string; requestId?: string; correlationId?: string };
+/** Trace, request and correlation ids of a call: the envelope `meta` (or problem body) first, then the response headers. */
+export function callIds(body: unknown, headers?: Headers | null): CallIds {
+  const m = ((body as { meta?: Meta } | null)?.meta ?? body ?? {}) as Meta;
+  return {
+    traceId: m.traceId ?? headers?.get(TRACE_HEADER) ?? undefined,
+    requestId: m.requestId ?? headers?.get(REQUEST_HEADER) ?? undefined,
+    correlationId: m.correlationId ?? headers?.get(CORRELATION_HEADER) ?? undefined
+  };
+}
+
+/** The failure result of a call: the problem's detail or title, its code, the HTTP status and the ids. */
+export function failureOf(res: Response | null, body: unknown, fallback: string): Extract<ClusterResult<never>, { ok: false }> {
+  const p = body as (ProblemDetail & { code?: string }) | null;
+  return { ok: false, problem: problemText(p, fallback), status: res?.status, code: p?.code, ...callIds(body, res?.headers) };
 }

@@ -379,3 +379,93 @@ problems:
     retryable: true
     log_level: ERROR
     client_action: "Narrow pagination or query filters and retry"
+  IAC_RUN_IN_PROGRESS:
+    status: 409
+    title: "Another Terraform run is active in this workspace"
+    retryable: false
+    log_level: WARN
+    client_action: "Wait for the active run to finish or cancel it, then retry"
+  IAC_PLAN_EXPIRED:
+    status: 410
+    title: "The plan has expired and cannot be applied"
+    retryable: false
+    log_level: WARN
+    client_action: "Create a new plan"
+  IAC_PLAN_SUPERSEDED:
+    status: 409
+    title: "The plan was superseded by a newer configuration or plan"
+    retryable: false
+    log_level: WARN
+    client_action: "Create a new plan"
+  IAC_PLAN_STATE_MISMATCH:
+    status: 409
+    title: "Workspace state or configuration changed since the plan was made"
+    retryable: false
+    log_level: WARN
+    client_action: "Create a new plan"
+  IAC_APPROVAL_REQUIRED:
+    status: 422
+    title: "The plan has not been approved"
+    retryable: false
+    log_level: WARN
+    client_action: "Obtain the required approvals first"
+  IAC_SELF_APPROVAL_FORBIDDEN:
+    status: 403
+    title: "The plan requester cannot approve or reject their own plan"
+    retryable: false
+    log_level: WARN
+    client_action: "Ask another approver"
+  IAC_DESTROY_AUTHORIZATION_REQUIRED:
+    status: 403
+    title: "Destroy in this environment needs extra authorisation"
+    retryable: false
+    log_level: WARN
+    client_action: "Obtain an approver holding the destroy permission"
+  IAC_POLICY_VIOLATION:
+    status: 422
+    title: "The plan violates a blocking policy"
+    retryable: false
+    log_level: WARN
+    client_action: "Fix the plan or request a policy exception"
+  IAC_CONNECTION_INVALID:
+    status: 422
+    title: "The cloud connection is not valid or not ACTIVE"
+    retryable: false
+    log_level: WARN
+    client_action: "Validate or repair the cloud connection"
+  IAC_CONNECTION_IN_USE:
+    status: 409
+    title: "The cloud connection is used by active workspaces"
+    retryable: false
+    log_level: WARN
+    client_action: "Archive or move the workspaces first"
+  IAC_TEMPLATE_VERSION_DEPRECATED:
+    status: 422
+    title: "The template or module version is deprecated"
+    retryable: false
+    log_level: WARN
+    client_action: "Choose a published version"
+  IAC_PROJECT_ARCHIVED:
+    status: 409
+    title: "The infrastructure project is archived"
+    retryable: false
+    log_level: WARN
+    client_action: "Use an active project"
+  IAC_PROJECT_NOT_EMPTY:
+    status: 409
+    title: "The project still has workspaces that are not archived"
+    retryable: false
+    log_level: WARN
+    client_action: "Archive its workspaces first"
+  IAC_WORKSPACE_HAS_RESOURCES:
+    status: 409
+    title: "The workspace still manages cloud resources"
+    retryable: false
+    log_level: WARN
+    client_action: "Destroy the resources before archiving"
+  IAC_TARGET_IN_USE:
+    status: 409
+    title: "The infrastructure target is referenced by a deployment"
+    retryable: false
+    log_level: WARN
+    client_action: "Stop the deployments that use it"

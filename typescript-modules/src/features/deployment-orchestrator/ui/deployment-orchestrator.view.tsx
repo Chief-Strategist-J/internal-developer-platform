@@ -9,6 +9,7 @@ import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppNumberInput, AppSelect } from "../../../shared/ui/inputs";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_POLLING, DEPLOYMENT_REQUEST_PROBLEMS, DEPLOYMENT_ROLLBACK, DEPLOYMENT_RUN_ACTIONS } from "../models/deployment-orchestrator.descriptions";
+import { ProblemAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { keyForAttempt } from "../../../shared/utils.keys";
@@ -252,7 +253,15 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
         }}
       />
 
-      {state.hasError && state.errorMessage && <Alert p={8} color="red" role="alert">{state.errorMessage}</Alert>}
+      {state.hasError && state.errorMessage && (
+        <ProblemAlert
+          p={8}
+          problem={{
+            detail: state.errorMessage,
+            ...(state.errorCode ? { code: state.errorCode } : {})
+          }}
+        />
+      )}
       {formProblem && <Alert p={8} color="red" role="alert">{formProblem}</Alert>}
       {((state.hasError && state.errorCode === BUILD_WORKFLOW_MISSING_CODE) || (activeRun && isCiDispatchFailure(activeRun))) && (activeRun?.repository_id ?? source.repositoryId) && buildWorkflowAction?.({ ...source, repositoryId: activeRun?.repository_id ?? source.repositoryId, ref: activeRun?.ref ?? source.ref })}
       {live && !liveTerminal && pollErrors >= POLL_MAX_CONSECUTIVE_ERRORS && (

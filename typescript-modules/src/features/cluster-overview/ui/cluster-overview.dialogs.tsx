@@ -6,6 +6,8 @@ import { Alert, Group, Modal, Stack, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
+import { NoticeAlert, type NoticeLike } from "../../../shared/ui/problem-alert";
+import { noticeOf } from "../controller/cluster-management.helpers";
 import type { ClusterOverviewHttpAdapter, ClusterResult } from "../adapter/cluster-overview.adapter";
 import { ACCESS_MODES, DESCRIPTIONS, TEXT } from "../constants/cluster-overview.constants";
 import type { CreateResultWire, StorageClassWire } from "../models/cluster-overview.model";
@@ -20,20 +22,20 @@ interface FrameProps<V> {
  * Shared check (dry run) then create flow. Any edit to the values clears the check and starts a new create attempt,
  * so Create always matches what was checked. The create key is reused only when the same submit is retried after a failure.
  */
-function DryRunDialog<V>({ opened, title, hint, values, complete, check, create, onClose, onCreated, children }: FrameProps<V>) {
+export function DryRunDialog<V>({ opened, title, hint, values, complete, check, create, onClose, onCreated, children }: FrameProps<V>) {
   const [result, setResult] = useState<CreateResultWire | null>(null);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [busy, setBusy] = useState(false);
   const createKey = useRef<string | null>(null);
   const signature = JSON.stringify(values);
-  useEffect(() => { setResult(null); setProblem(""); createKey.current = null; }, [signature]);
+  useEffect(() => { setResult(null); setProblem(null); createKey.current = null; }, [signature]);
   const run = async (apply: boolean) => {
     setBusy(true);
     if (apply) createKey.current ??= newIdempotencyKey();
     const res = await (apply ? create(values, createKey.current as string) : check(values, newIdempotencyKey()));
     setBusy(false);
-    if (!res.ok) { setProblem(res.problem); return; }
-    setProblem("");
+    if (!res.ok) { setProblem(noticeOf(res)); return; }
+    setProblem(null);
     if (apply) { createKey.current = null; onCreated(); onClose(); } else setResult(res.data);
   };
   return (
@@ -41,7 +43,7 @@ function DryRunDialog<V>({ opened, title, hint, values, complete, check, create,
       <form noValidate onSubmit={(e) => { e.preventDefault(); void run(false); }}>
         <Stack gap={8}>
           {children}
-          {problem && <Alert p={8} color="red" role="alert">{problem}</Alert>}
+          {problem && <NoticeAlert notice={problem} />}
           {result && (
             <Alert p={8} color="green" role="status">
               <Text size="sm" fw={600}>{TEXT.checkOk}</Text>

@@ -52,14 +52,18 @@
   --bg-diff-del: rgba(239, 68, 68, 0.16);
 }
 
-html,
+html {
+  font-size: 14px;
+}
+
 body {
   font-family: var(--mantine-font-family);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-x: hidden;
 }
 
 h1.mantine-Title-root,
@@ -86,31 +90,37 @@ h4.mantine-Title-root {
   width: 100%;
 }
 
-.mantine-SimpleGrid-root > .mantine-Box-root {
+.mantine-SimpleGrid-root > *,
+.mantine-Grid-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.mantine-SimpleGrid-root > .mantine-Box-root > .mantine-InputWrapper-root {
+.mantine-SimpleGrid-root > .mantine-InputWrapper-root,
+.mantine-SimpleGrid-root > * > .mantine-InputWrapper-root,
+.mantine-Grid-col > .mantine-InputWrapper-root,
+.mantine-Grid-col > * > .mantine-InputWrapper-root {
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: 100%;
 }
 
-.mantine-SimpleGrid-root > .mantine-Box-root > .mantine-InputWrapper-root > .mantine-Input-wrapper {
+.mantine-SimpleGrid-root .mantine-InputWrapper-root > .mantine-Input-wrapper,
+.mantine-Grid-root .mantine-InputWrapper-root > .mantine-Input-wrapper {
   margin-top: auto;
 }
 
 .mantine-Input-wrapper,
 .mantine-Input-wrapper[data-size="sm"],
 .mantine-Input-wrapper[data-size="xs"] {
-  --input-height: 40px;
-  --input-fz: 14px;
+  --input-height: 36px;
+  --input-fz: 13px;
 }
 
 .mantine-Input-input {
-  font-size: 14px;
+  font-size: 13px;
   background-color: var(--bg-input);
   background-image: none;
   border-color: var(--border-input);
@@ -121,13 +131,13 @@ h4.mantine-Title-root {
 }
 
 .mantine-Input-input:not(textarea) {
-  height: 40px;
-  min-height: 40px;
+  height: 36px;
+  min-height: 36px;
 }
 
 .mantine-PillsInput-input {
   height: auto;
-  min-height: 40px;
+  min-height: 36px;
 }
 
 textarea.mantine-Input-input,
@@ -191,7 +201,7 @@ textarea.mantine-Input-input,
 }
 
 .mantine-Button-root {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -200,7 +210,23 @@ textarea.mantine-Input-input,
 }
 
 .mantine-Button-root[data-size="xs"] {
-  min-height: 30px;
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .mantine-Button-root[data-size="xs"],
+  .mantine-ActionIcon-root[data-size="xs"],
+  .mantine-ActionIcon-root[data-size="sm"] {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mantine-Skeleton-root::before,
+  .mantine-Skeleton-root::after {
+    animation: none;
+  }
 }
 
 .mantine-Button-root:active:not(:disabled):not([data-disabled="true"]),
@@ -224,9 +250,9 @@ textarea.mantine-Input-input,
 }
 
 .mantine-Tabs-tab {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  min-height: 44px;
+  min-height: 40px;
   color: var(--mantine-color-dimmed);
   background-color: transparent;
   border-bottom: 3px solid transparent;
@@ -260,23 +286,27 @@ textarea.mantine-Input-input,
   background-color: var(--bg-surface-elevated);
   font-weight: 500;
   text-transform: uppercase;
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--mantine-color-dimmed);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .mantine-InputWrapper-label {
-  margin-bottom: var(--space-sm);
+  margin-bottom: 4px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .mantine-InputWrapper-description {
-  margin-bottom: var(--space-sm);
+  margin-bottom: 6px;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .mantine-InputWrapper-error {
-  margin-top: var(--space-sm);
+  margin-top: 4px;
+  font-size: 12px;
 }
 
 .react-flow__edge-textbg {
@@ -305,4 +335,59 @@ code:not(pre code) {
 .mono-id {
   font-family: var(--mantine-font-family-monospace);
   font-size: 0.9em;
+}
+
+.portal-header-card {
+  min-height: 124px;
+}
+
+.portal-status-card {
+  min-height: 112px;
+}
+
+.portal-tabs-list {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  height: 40px;
+  min-height: 40px;
+  border-bottom: none;
+}
+
+.portal-tabs-list .mantine-Tabs-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  height: 40px;
+  min-height: 40px;
+}
+
+.portal-status-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  height: 40px;
+  min-height: 40px;
+}
+
+.portal-status-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--mantine-radius-md);
+  background: var(--bg-surface-elevated);
+  flex: 1 0 auto;
+  white-space: nowrap;
 }

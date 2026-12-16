@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.pod.v1",
+  "description": "Pod summary (PodInfo). PodDetail adds containers, conditions and volumes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "namespace",
+    "name",
+    "phase",
+    "node",
+    "ready",
+    "restarts",
+    "images",
+    "lastTerminationReason",
+    "requests",
+    "limits",
+    "owner"
+  ],
+  "properties": {
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "phase": {
+      "type": "string",
+      "examples": [
+        "Pending",
+        "Running",
+        "Succeeded",
+        "Failed",
+        "Unknown"
+      ]
+    },
+    "node": {
+      "type": "string"
+    },
+    "ready": {
+      "type": "boolean"
+    },
+    "restarts": {
+      "type": "integer",
+      "minimum": 0,
+      "format": "int32"
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lastTerminationReason": {
+      "type": "string"
+    },
+    "requests": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "owner": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "PodCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "status",
+        "reason",
+        "message"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "ContainerPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "containerPort",
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "containerPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "format": "int32"
+        },
+        "protocol": {
+          "type": "string",
+          "examples": [
+            "TCP",
+            "UDP",
+            "SCTP"
+          ]
+        }
+      }
+    },
+    "Container": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "image",
+        "init",
+        "ready",
+        "restartCount",
+        "state",
+        "stateReason",
+        "lastTerminationReason",
+        "ports",
+        "requests",
+        "limits",
+        "volumeMounts"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "init": {
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "restartCount": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "state": {
+          "type": "string"
+        },
+        "stateReason": {
+          "type": "string"
+        },
+        "lastTerminationReason": {
+          "type": "string"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContainerPort"
+          }
+        },
+        "requests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "volumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PodDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "name",
+        "phase",
+        "node",
+        "ready",
+        "restarts",
+        "images",
+        "lastTerminationReason",
+        "requests",
+        "limits",
+        "owner",
+        "podIp",
+        "hostIp",
+        "qosClass",
+        "serviceAccount",
+        "labels",
+        "annotations",
+        "conditions",
+        "containers",
+        "volumes",
+        "resourceVersion",
+        "createdAt"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string",
+          "examples": [
+            "Pending",
+            "Running",
+            "Succeeded",
+            "Failed",
+            "Unknown"
+          ]
+        },
+        "node": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "restarts": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int32"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastTerminationReason": {
+          "type": "string"
+        },
+        "requests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "owner": {
+          "type": "string"
+        },
+        "podIp": {
+          "type": "string"
+        },
+        "hostIp": {
+          "type": "string"
+        },
+        "qosClass": {
+          "type": "string"
+        },
+        "serviceAccount": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodCondition"
+          }
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Container"
+          }
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MountedVolume"
+          }
+        },
+        "resourceVersion": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

@@ -344,19 +344,21 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     </Text>
                   )}
                   {p.protection ? (
-                    <Table withTableBorder withColumnBorders fz="sm">
-                      <Table.Tbody>
-                        <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Require code owner review</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.requireCodeOwnerReview ? "green" : "gray"}>{p.protection.requireCodeOwnerReview ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Allow force pushes</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowForcePushes ? "orange" : "green"}>{p.protection.allowForcePushes ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Allow deletions</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowDeletions ? "orange" : "green"}>{p.protection.allowDeletions ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr>
-                          <Table.Td>Required status checks</Table.Td>
-                          <Table.Td>{p.protection.requiredStatusChecks?.length ? p.protection.requiredStatusChecks.join(", ") : "None"}</Table.Td>
-                        </Table.Tr>
-                      </Table.Tbody>
-                    </Table>
+                    <Table.ScrollContainer minWidth={480}>
+                      <Table withTableBorder withColumnBorders fz="sm">
+                        <Table.Tbody>
+                          <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Require code owner review</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.requireCodeOwnerReview ? "green" : "gray"}>{p.protection.requireCodeOwnerReview ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Allow force pushes</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowForcePushes ? "orange" : "green"}>{p.protection.allowForcePushes ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Allow deletions</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowDeletions ? "orange" : "green"}>{p.protection.allowDeletions ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr>
+                            <Table.Td>Required status checks</Table.Td>
+                            <Table.Td>{p.protection.requiredStatusChecks?.length ? p.protection.requiredStatusChecks.join(", ") : "None"}</Table.Td>
+                          </Table.Tr>
+                        </Table.Tbody>
+                      </Table>
+                    </Table.ScrollContainer>
                   ) : (
                     <Alert p={8} role="status" variant="light" color="gray">
                       No protection rule configured for this branch.

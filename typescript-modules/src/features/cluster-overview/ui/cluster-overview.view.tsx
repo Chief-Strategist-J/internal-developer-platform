@@ -6,14 +6,16 @@ import { toSnapshot, type ClusterSnapshot, type InventoryWire } from "../../../s
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect } from "../../../shared/ui/inputs";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { SECTIONS } from "../constants/cluster-overview.constants";
 import type { ClusterFocus } from "../models/cluster-overview.model";
 import { Hint } from "./cluster-overview.resource";
 import { ClusterOverviewShell } from "./cluster-overview.shell";
 
-interface Props { token: string; baseUrl: string; repositoryNames: (token: string) => Promise<Record<string, string>>; focus?: ClusterFocus | null }
+interface Props { token: string; baseUrl: string; repositoryNames: (token: string) => Promise<Record<string, string>>; focus?: ClusterFocus | null; onSignIn?: () => void }
 
-function ApplicationsPanel({ token, baseUrl, repositoryNames }: Props) {
+function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props) {
   const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
   const [repos, setRepos] = useState<Record<string, string>>({});
   const [namespace, setNamespace] = useState<string | null>(null);
@@ -32,7 +34,7 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
-  if (!token) return <Text size="sm" c="dimmed">Sign in to see the cluster.</Text>;
+  if (!token) return <SignInRequired title="Sign in to see the cluster" onSignIn={onSignIn ?? (() => undefined)} />;
   const apps = (snapshot?.apps ?? []).filter((a) => !namespace || a.namespace === namespace);
   return (
     <Paper withBorder p={16} w="100%">
@@ -52,30 +54,34 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames }: Props) {
         />
         {error && <Alert p={8} color="red">{error}</Alert>}
         {snapshot?.truncated && <Alert p={8} color="yellow">The cluster has more applications than one page shows.</Alert>}
-        <Table.ScrollContainer minWidth={900}>
-          <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Application</Table.Th>
-                <Table.Th>Image</Table.Th>
-                <Table.Th ta="right">Ready</Table.Th>
-                <Table.Th>Deployed by</Table.Th>
-                <Table.Th>Code</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {apps.map((a) => (
-                <Table.Tr key={`${a.namespace}/${a.name}`}>
-                  <Table.Td><Text size="sm" fw={600}>{a.name}</Text><Text size="xs" c="dimmed">{a.namespace}</Text></Table.Td>
-                  <Table.Td><Code className="tabular-nums">{a.image}</Code></Table.Td>
-                  <Table.Td ta="right"><Badge size="xs" color={a.ready >= a.desired && a.desired > 0 ? "green" : "red"} variant="light" className="tabular-nums">{a.ready}/{a.desired}</Badge></Table.Td>
-                  <Table.Td><Text size="sm">{a.managed ? "This platform" : "Outside the platform"}</Text></Table.Td>
-                  <Table.Td><Text size="sm" className="tabular-nums">{a.repositoryId || a.ref || a.commitSha ? [repos[a.repositoryId] ?? a.repositoryId, a.ref, a.commitSha.slice(0, 8)].filter(Boolean).join(" @ ") : "Not recorded"}</Text></Table.Td>
+        {busy && !snapshot ? (
+          <TableSkeleton rows={4} columns={5} />
+        ) : (
+          <Table.ScrollContainer minWidth={900}>
+            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Application</Table.Th>
+                  <Table.Th>Image</Table.Th>
+                  <Table.Th ta="right">Ready</Table.Th>
+                  <Table.Th>Deployed by</Table.Th>
+                  <Table.Th>Code</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+              </Table.Thead>
+              <Table.Tbody>
+                {apps.map((a) => (
+                  <Table.Tr key={`${a.namespace}/${a.name}`}>
+                    <Table.Td><Text size="sm" fw={600}>{a.name}</Text><Text size="xs" c="dimmed">{a.namespace}</Text></Table.Td>
+                    <Table.Td><Code className="tabular-nums">{a.image}</Code></Table.Td>
+                    <Table.Td ta="right"><Badge size="xs" color={a.ready >= a.desired && a.desired > 0 ? "green" : "red"} variant="light" className="tabular-nums">{a.ready}/{a.desired}</Badge></Table.Td>
+                    <Table.Td><Text size="sm">{a.managed ? "This platform" : "Outside the platform"}</Text></Table.Td>
+                    <Table.Td><Text size="sm" className="tabular-nums">{a.repositoryId || a.ref || a.commitSha ? [repos[a.repositoryId] ?? a.repositoryId, a.ref, a.commitSha.slice(0, 8)].filter(Boolean).join(" @ ") : "Not recorded"}</Text></Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
         {snapshot && apps.length === 0 && <Alert p={8} variant="light" color="gray">No applications match the selected namespace.</Alert>}
       </Stack>
     </Paper>
@@ -83,5 +89,5 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames }: Props) {
 }
 
 export function ClusterOverviewView(props: Props) {
-  return <ClusterOverviewShell token={props.token} baseUrl={props.baseUrl} focus={props.focus} applications={<ApplicationsPanel {...props} />} />;
+  return <ClusterOverviewShell token={props.token} baseUrl={props.baseUrl} focus={props.focus} onSignIn={props.onSignIn} applications={<ApplicationsPanel {...props} />} />;
 }

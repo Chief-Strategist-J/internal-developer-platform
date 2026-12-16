@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloudOperation",
+  "description": "Asynchronous operational action (refresh, instance start/stop, cluster reconnect). Returned with 202; poll GET /cloud-operations/{operationId}.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "operationId",
+    "kind",
+    "resourceId",
+    "status",
+    "requestedBy",
+    "requestedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "RESOURCE_REFRESH",
+        "INSTANCE_START",
+        "INSTANCE_STOP",
+        "CLUSTER_RECONNECT"
+      ]
+    },
+    "resourceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "provider": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+    },
+    "status": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/OperationStatus"
+    },
+    "requestedBy": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "requestedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "completedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "failure": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Failure"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "AwsInstanceActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "region"
+      ],
+      "properties": {
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "region": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Region"
+        }
+      }
+    },
+    "GcpInstanceActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "zone"
+      ],
+      "properties": {
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "zone": {
+          "type": "string",
+          "pattern": "^[a-z]+-[a-z0-9]+-[a-z]$"
+        }
+      }
+    }
+  }
+}

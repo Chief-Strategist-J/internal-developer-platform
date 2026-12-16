@@ -6,17 +6,21 @@ import { AppButton } from "../../../shared/ui/action-button";
 import { AppSwitch } from "../../../shared/ui/inputs";
 import { InfoHint } from "../../../shared/ui/info-hint";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
+import { NoticeAlert, type NoticeLike } from "../../../shared/ui/problem-alert";
 import type { ClusterResult } from "../adapter/cluster-overview.adapter";
+import { noticeOf } from "../controller/cluster-management.helpers";
 import { AUTO_REFRESH_INTERVAL_MS, DESCRIPTIONS, PAGE_SIZE, TEXT, type DescriptionKey } from "../constants/cluster-overview.constants";
 import { hasMoreRows, mergePages, pageCount, paginate, shouldPoll, toneFor, usageTone } from "../controller/cluster-overview.helpers";
 import type { ListWire } from "../models/cluster-overview.model";
 
-export interface ResourceState<T> { data: T | null; problem: string; loading: boolean; updated: string; reload: () => void; loadMore: () => void }
+export interface ResourceState<T> { data: T | null; problem: string; notice: NoticeLike | null; loading: boolean; updated: string; reload: () => void; loadMore: () => void }
 
 /** `key` identifies the query (token, namespace, ...): a new key reloads. Loads on mount, reloads on demand, and optionally polls; polling stops on unmount and while the page is hidden. `load(cursor)` fetches the page after `cursor`. */
 export function useResource<T>(load: (cursor?: string) => Promise<ClusterResult<T>>, autoRefresh: boolean, key: string): ResourceState<T> {
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState<NoticeLike | null>(null);
   const [loading, setLoading] = useState(false);
   const [updated, setUpdated] = useState("");
   const mounted = useRef(true);
@@ -39,8 +43,8 @@ export function useResource<T>(load: (cursor?: string) => Promise<ClusterResult<
       const next = cursor && latest.current !== null ? mergePages(latest.current, res.data) : res.data;
       latest.current = next;
       pagedFurther.current = Boolean(cursor);
-      setData(next); setProblem(""); setUpdated(TEXT.refreshed);
-    } else { setProblem(res.problem); setUpdated(""); }
+      setData(next); setProblem(""); setNotice(null); setUpdated(TEXT.refreshed);
+    } else { setProblem(res.problem); setNotice(noticeOf(res)); setUpdated(""); }
     setLoading(false);
   }, []);
 
@@ -55,7 +59,7 @@ export function useResource<T>(load: (cursor?: string) => Promise<ClusterResult<
     return () => clearInterval(timer);
   }, [autoRefresh, fetchPage]);
   const loadMore = () => { const cursor = (latest.current as Partial<ListWire<unknown>> | null)?.nextCursor; if (cursor) void fetchPage(cursor); };
-  return { data, problem, loading, updated, reload: () => { pagedFurther.current = false; void fetchPage(); }, loadMore };
+  return { data, problem, notice, loading, updated, reload: () => { pagedFurther.current = false; void fetchPage(); }, loadMore };
 }
 
 export function Hint({ id, subject }: { id: DescriptionKey; subject: string }) { return <InfoHint subject={subject} text={DESCRIPTIONS[id]} />; }
@@ -119,7 +123,7 @@ export function ResourceSection<T>({ title, hint, resource, actions, children, r
   title: string; hint: DescriptionKey; resource: ResourceState<T>; actions?: React.ReactNode; emptyText?: string;
   children: (data: T) => React.ReactNode; rowsOf?: (data: T) => number; auto?: { value: boolean; onChange: (v: boolean) => void };
 }) {
-  const { data, problem, loading, updated, reload, loadMore } = resource;
+  const { data, problem, notice, loading, updated, reload, loadMore } = resource;
   const list = data as unknown as Partial<ListWire<unknown>> | null;
   const partial = Boolean(list?.partial) || Boolean((data as { partial?: boolean } | null)?.partial);
   const empty = data !== null && rowsOf !== undefined && rowsOf(data) === 0;
@@ -138,12 +142,12 @@ export function ResourceSection<T>({ title, hint, resource, actions, children, r
         }
       />
       <Text size="xs" c="dimmed" role="status" aria-live="polite">{updated}</Text>
-      {problem && <Alert p={8} color="red" role="alert">{problem}</Alert>}
+      {problem && (notice ? <NoticeAlert notice={notice} /> : <Alert p={8} color="red" role="alert">{problem}</Alert>)}
       {partial && <Alert p={8} color="yellow">{TEXT.partial}</Alert>}
       {list?.truncated && <Alert p={8} color="yellow">{TEXT.truncated}</Alert>}
       {hasMoreRows(list) && !list?.truncated && <Alert p={8} color="yellow">{TEXT.moreRows}</Alert>}
       {list?.hasMore && list.nextCursor && <Group justify="flex-end"><AppButton compact intent="secondary" loading={loading} onClick={loadMore}>{TEXT.loadMore}</AppButton></Group>}
-      {loading && !data && <Text size="sm" c="dimmed">{TEXT.loading}</Text>}
+      {loading && !data && <TableSkeleton rows={4} columns={4} />}
       {empty ? <Alert p={8} variant="light" color="gray">{emptyText ?? TEXT.noRows}</Alert> : data && children(data)}
     </Stack>
   );

@@ -162,7 +162,13 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
               {p.inFlightActions && p.inFlightActions.length > 0 && (
                 <Group gap={8} wrap="wrap">
                   {p.inFlightActions.slice(0, 4).map((a) => (
-                    <Badge key={a.operationId} size="xs" variant="outline" className="tabular-nums">
+                    <Badge
+                      key={a.operationId}
+                      size="xs"
+                      variant="light"
+                      color={a.status === "failed" ? "red" : a.status === "succeeded" ? "green" : "olive"}
+                      className="tabular-nums"
+                    >
                       {a.kind}: {a.status} ({a.operationId.slice(0, 8)})
                     </Badge>
                   ))}

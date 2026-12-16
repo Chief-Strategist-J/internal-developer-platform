@@ -15,18 +15,19 @@ type ProblemFieldError struct {
 }
 
 type ProblemDetails struct {
-	Type      string              `json:"type"`
-	Title     string              `json:"title"`
-	Status    int                 `json:"status"`
-	Detail    string              `json:"detail"`
-	Instance  string              `json:"instance,omitempty"`
-	Code      string              `json:"code"`
-	Retryable bool                `json:"retryable"`
-	TraceID   string              `json:"traceId"`
-	RequestID string              `json:"requestId,omitempty"`
-	Existing  string              `json:"existing,omitempty"`
-	Truncated bool                `json:"truncated,omitempty"`
-	Errors    []ProblemFieldError `json:"errors,omitempty"`
+	Type          string              `json:"type"`
+	Title         string              `json:"title"`
+	Status        int                 `json:"status"`
+	Detail        string              `json:"detail"`
+	Instance      string              `json:"instance,omitempty"`
+	Code          string              `json:"code"`
+	Retryable     bool                `json:"retryable"`
+	TraceID       string              `json:"traceId"`
+	RequestID     string              `json:"requestId,omitempty"`
+	Existing      map[string]any      `json:"existing,omitempty"`
+	CorrelationID string              `json:"correlationId,omitempty"`
+	Truncated     bool                `json:"truncated,omitempty"`
+	Errors        []ProblemFieldError `json:"errors,omitempty"`
 }
 
 type ProblemSpec struct {
@@ -167,7 +168,7 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 		Type:  strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),
 		Title: spec.Title, Status: status, Detail: detail, Instance: instance, Code: code,
 		Retryable: spec.Retryable || e.Retryable, TraceID: traceID, RequestID: requestID,
-		Existing: e.ExistingID, Truncated: truncated, Errors: fieldErrs,
+		Existing: existingObject(e.ExistingID), Truncated: truncated, Errors: fieldErrs,
 	}
 }
 
@@ -341,4 +342,11 @@ func IsForbiddenError(err error) bool {
 		return appErr.StatusCode == 403
 	}
 	return false
+}
+
+func existingObject(id string) map[string]any {
+	if id == "" {
+		return nil
+	}
+	return map[string]any{"id": id}
 }

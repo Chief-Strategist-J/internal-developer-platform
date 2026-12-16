@@ -20,6 +20,8 @@ import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
 import { label, problem, word } from "../utils.plain";
 import { ActionLifecycle, AppButton } from "./action-button";
 import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
+import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
+import { ProblemAlert } from "./problem-alert";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
 const ACTIONS: Record<string, Action> = Object.fromEntries(
@@ -110,13 +112,6 @@ interface AddRecordProps {
   onAdded?: (values?: Record<string, unknown>) => void;
 }
 
-interface SubmissionError {
-  readonly title: string;
-  readonly detail: string;
-  readonly meta?: string;
-  readonly unauthenticated?: boolean;
-}
-
 const KNOWN_DATA_CLASSES = ["eu-pii", "gdpr", "sovereign-eu", "fedramp", "itar", "us-sovereign"] as const;
 
 function inferFieldFromError(
@@ -146,7 +141,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
   const [opened, setOpened] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<SubmissionError | null>(null);
+  const [error, setError] = useState<ProblemDetails | null>(null);
   const [result, setResult] = useState<Array<Record<string, unknown>> | null>(null);
   const [saving, setSaving] = useState(false);
   const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
@@ -309,18 +304,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
           path === "/v1/environments" && /region/i.test(detailText) && allowedEnvRegions.length > 0
             ? ` Allowed regions for ${String(selectedEnvClass?.["name"] ?? selectedEnvType?.["id"] ?? "selected class")}: ${allowedEnvRegions.join(", ")}.`
             : "";
-        const meta = [
-          `HTTP ${res.status}`,
-          reply?.code ? `Code: ${reply.code}` : "",
-          reply?.traceId ? `Trace identifier: ${reply.traceId}` : "",
-          reply?.requestId ? `Request identifier: ${reply.requestId}` : ""
-        ].filter(Boolean).join(" · ");
-        setError({
-          title: reply?.title ?? "Request failed",
-          detail: `${detailText}${regionGuidance}`,
-          meta,
-          unauthenticated: res.status === 401
-        });
+        setError(parseProblemPayload(res.status, reply, `${detailText}${regionGuidance}`));
         setLifecycle("error");
         return;
       }
@@ -615,19 +599,17 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
                 </Paper>
               )}
               {error && (
-                <Alert p={16} color="red" title={error.title} role="alert">
-                  <Stack gap={8}>
-                    <Group justify="space-between" align="flex-start" wrap="wrap" gap={8}>
-                      <Text size="sm" fw={500} style={{ flex: 1 }}>{error.detail}</Text>
-                      {error.unauthenticated && onSignIn && (
-                        <AppButton compact onClick={() => { setError(null); onSignIn(); }}>
-                          Sign in again
-                        </AppButton>
-                      )}
-                    </Group>
-                    {error.meta && <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums">{error.meta}</Text>}
-                  </Stack>
-                </Alert>
+                <ProblemAlert
+                  p={16}
+                  problem={{ ...error, title: error.title ?? "Request failed" }}
+                  actions={
+                    error.unauthenticated && onSignIn ? (
+                      <AppButton compact onClick={() => { setError(null); onSignIn(); }}>
+                        Sign in again
+                      </AppButton>
+                    ) : undefined
+                  }
+                />
               )}
               {result && (
                 <Alert p={8} color="green" title="Done. This is what happened:">

@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Budget",
+  "description": "A cloud spend budget with threshold actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "budgetId",
+    "name",
+    "scope",
+    "amount",
+    "period",
+    "thresholds",
+    "notificationChannels",
+    "status",
+    "currentSpend",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "budgetId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "TENANT",
+            "PROVIDER",
+            "ACCOUNT",
+            "PROJECT",
+            "ENVIRONMENT"
+          ]
+        },
+        "scopeId": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "amount": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+    },
+    "period": {
+      "type": "string",
+      "enum": [
+        "MONTHLY",
+        "QUARTERLY",
+        "YEARLY"
+      ]
+    },
+    "thresholds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "percent",
+          "action"
+        ],
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "NOTIFY",
+              "REQUIRE_APPROVAL",
+              "BLOCK_PROVISIONING"
+            ]
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "notificationChannels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "EMAIL",
+              "SLACK",
+              "WEBHOOK"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 256
+          }
+        }
+      },
+      "maxItems": 10
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "OK",
+        "WARNING",
+        "EXCEEDED"
+      ]
+    },
+    "currentSpend": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+    },
+    "lastEvaluatedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "CreateBudgetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "scope",
+        "amount",
+        "period",
+        "thresholds"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "TENANT",
+                "PROVIDER",
+                "ACCOUNT",
+                "PROJECT",
+                "ENVIRONMENT"
+              ]
+            },
+            "scopeId": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        },
+        "amount": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        },
+        "period": {
+          "type": "string",
+          "enum": [
+            "MONTHLY",
+            "QUARTERLY",
+            "YEARLY"
+          ]
+        },
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "percent",
+              "action"
+            ],
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "NOTIFY",
+                  "REQUIRE_APPROVAL",
+                  "BLOCK_PROVISIONING"
+                ]
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "notificationChannels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "target"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "EMAIL",
+                  "SLACK",
+                  "WEBHOOK"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          },
+          "maxItems": 10
+        }
+      }
+    },
+    "UpdateBudgetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "amount": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        },
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "percent",
+              "action"
+            ],
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "NOTIFY",
+                  "REQUIRE_APPROVAL",
+                  "BLOCK_PROVISIONING"
+                ]
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "notificationChannels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "target"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "EMAIL",
+                  "SLACK",
+                  "WEBHOOK"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          },
+          "maxItems": 10
+        }
+      },
+      "minProperties": 1
+    }
+  }
+}

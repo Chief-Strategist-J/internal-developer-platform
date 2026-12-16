@@ -1,0 +1,248 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://idp.internal/contracts/json-schema/environment-management/v1/app-configuration.schema.json",
+    "title": "Data contract: application environment variables and runtime configuration",
+    "$defs": {
+        "VariableKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+        },
+        "EnvVariable": {
+            "type": "object",
+            "description": "Read model. For secret variables the value is NEVER present; only the secretRef and a masked marker are returned.",
+            "additionalProperties": false,
+            "required": [
+                "key",
+                "secret",
+                "updatedAt"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/VariableKey"
+                },
+                "secret": {
+                    "type": "boolean"
+                },
+                "value": {
+                    "type": "string",
+                    "maxLength": 8192,
+                    "readOnly": true,
+                    "description": "Present only when secret is false."
+                },
+                "secretRef": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/SecretRef"
+                },
+                "masked": {
+                    "type": "boolean",
+                    "description": "True when a secret value exists but is withheld."
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "USER",
+                        "PLATFORM_INJECTED"
+                    ]
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "updatedBy": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/ActorRef"
+                }
+            }
+        },
+        "EnvVariableList": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "environment",
+                "revision",
+                "variables",
+                "pendingRedeploy"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "environment": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Optimistic-lock revision, also served as ETag."
+                },
+                "variables": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "$ref": "#/$defs/EnvVariable"
+                    }
+                },
+                "pendingRedeploy": {
+                    "type": "boolean",
+                    "description": "True when running workloads were not yet redeployed with the latest variables."
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        },
+        "EnvVariableInput": {
+            "type": "object",
+            "description": "Write model. Secret values are write-only: the platform stores them in secrets-management and keeps only a reference. Send either value or secretRef, never both.",
+            "additionalProperties": false,
+            "required": [
+                "key"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/VariableKey"
+                },
+                "secret": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "value": {
+                    "type": "string",
+                    "maxLength": 8192,
+                    "writeOnly": true
+                },
+                "secretRef": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/SecretRef"
+                }
+            }
+        },
+        "PutEnvVariablesRequest": {
+            "type": "object",
+            "description": "Replaces the whole variable set of the environment. Keys not listed are deleted; secret variables not re-sent keep their stored secret only when listed with secret true and neither value nor secretRef.",
+            "additionalProperties": false,
+            "required": [
+                "variables"
+            ],
+            "properties": {
+                "variables": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "$ref": "#/$defs/EnvVariableInput"
+                    }
+                }
+            }
+        },
+        "RotateSecretsRequest": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "keys"
+            ],
+            "properties": {
+                "keys": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                        "$ref": "#/$defs/VariableKey"
+                    }
+                },
+                "generate": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "length": {
+                            "type": "integer",
+                            "minimum": 16,
+                            "maximum": 256
+                        },
+                        "alphabet": {
+                            "type": "string",
+                            "enum": [
+                                "ALPHANUMERIC",
+                                "HEX",
+                                "BASE64URL"
+                            ]
+                        }
+                    }
+                },
+                "redeploy": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Redeploy the environment so workloads pick up the new secret versions."
+                }
+            }
+        },
+        "EnvironmentConfig": {
+            "type": "object",
+            "description": "Typed, non-secret environment configuration.",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "environment",
+                "revision",
+                "updatedAt"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "environment": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "runtime": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/RuntimeSpec"
+                },
+                "requiresApproval": {
+                    "type": "boolean"
+                },
+                "autoRollbackOnFailure": {
+                    "type": "boolean"
+                },
+                "featureFlags": {
+                    "type": "object",
+                    "maxProperties": 100,
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "updatedBy": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/ActorRef"
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        },
+        "PatchEnvironmentConfigRequest": {
+            "type": "object",
+            "description": "JSON merge patch of EnvironmentConfig; send If-Match with the revision.",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+                "runtime": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/RuntimeSpec"
+                },
+                "requiresApproval": {
+                    "type": "boolean"
+                },
+                "autoRollbackOnFailure": {
+                    "type": "boolean"
+                },
+                "featureFlags": {
+                    "type": "object",
+                    "maxProperties": 100,
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                }
+            }
+        }
+    }
+}

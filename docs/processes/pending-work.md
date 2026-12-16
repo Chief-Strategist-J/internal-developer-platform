@@ -141,3 +141,46 @@ I. Known unfixed measurement items needing owner values: R5 (incident page retry
 - One build/test at a time on this machine (owner rule). A separate Gemini tool (`agy`) also builds in `typescript-modules`; do not kill it.
 - A stopped agent could have left a scratch database or temporary roles on the dev Postgres (the database-platform agent was told to use a scratch DB and drop it; unconfirmed). Check `\l` and `\du`.
 - Recommended order on resume: B (DB conventions) -> A (middleware) -> C/D/E (features, using B's conventions) -> F -> G, re-running the gates in section 0 after each.
+
+
+## 8. Update 2026-12-16: cluster, Docker and Terraform API program (contract-first)
+
+Branch `feat/portal-ui-consistency-and-e2e`. All work below was written **statically by agents: no build, vet, test, tsc, npm, go mod or contract run**, on the owner's instruction ("do not build until all agents finish"). Treat everything as **unverified**. Nothing is committed. Owner rules in force: contracts (API, data, integration) are binding and must be harmonized; extend existing features, create no new feature; real code only (no in-memory or fake adapters); no hardcoded literals; tenant isolation by Postgres row-level security.
+
+### 8.1 Cluster management (68 endpoints + legacy `/cluster/*` and `/workloads*`)
+- Contracts (done, harmonization pending): typed envelopes in `openapi/kubernetes-workload-provisioning/v1/openapi.yaml` and `self-service-provisioning`, 17 JSON Schemas under `json-schema/kubernetes-workload-provisioning/v1/`, 14 AsyncAPI events. Original uncommitted OpenAPI kept at `/tmp/claude-1000/s/867072875633/scratchpad/kwp-openapi.orig.yaml`.
+- Backend (written, unverified): routes/handlers for all endpoints, tracing (router, service, adapter), cluster metadata in Postgres (`cluster_metadata`, keyed by owner and cluster, version CAS), 13 events via outbox plus `cluster.registered` in self-service, fail-closed without DB, ProblemDetails fixes, scale `replicas` required. Migrations `20261216100000`, `20261216110000` (kubernetes-workload-provisioning) and `20261216120000` (self-service-provisioning); `database/schema.lock` checksums were computed by hand and **must be re-checked with the repo tooling**.
+- CLI (written): 94 commands in `src/cmd/idp/cluster_commands*.go`.
+- Frontend (written): "Manage clusters" tab plus registered-clusters panel, all 68 endpoints wired, typed against the schemas.
+
+### 8.2 Docker deployment API (100 operations)
+- Contracts done in existing specs (kubernetes-workload-provisioning, deployment-orchestrator, environment-management, service-catalog, image-security, centralized-observability, incident-management), `v1.yaml` and changelog 1.4.0, 26 AsyncAPI events, JSON Schemas, tenant isolation (`tenantId`, RLS notes) added.
+- Backend, CLI, frontend: **not started** (held until contracts are harmonized). Plan: stdlib HTTP to the Docker Engine and registry APIs (no new dependencies), one runtime-agnostic `ApplicationDeployment` with Docker and Kubernetes adapters.
+
+### 8.3 Terraform / cloud provisioning (~130 endpoints)
+- Contracts: **in progress** (extending infrastructure-as-code, cost-allocation, policy-as-code, self-service-provisioning).
+- Backend (isolated worker, queue/outbox, remote state, saved plans bound to workspace, config and state version), CLI, frontend: **not started**.
+
+### 8.3b Not in scope yet
+- First inventory sections: organizations/members, operations engine, approvals, monitoring, cluster provisioning. Owner has not said if they are in scope.
+
+### 8.4 In progress right now
+- Contract harmonizer: resolving 12 conflicts (ProblemDetails shape, ResponseMeta, envelope `data` type, idempotency on legacy POST /workloads, tenant header declaration, missing request bodies for posture/record-timeline/cloud-resource provision and reconcile, dryRun type, log param types, If-Match vs `version`, ExternalName, `cluster.registered` payload, per-operation If-Match declarations) plus tenant fields and RLS wording.
+- Backend: adding **RLS** to every new table (ENABLE/FORCE, tenant policies, session-variable context, relay role, real `tenant_id` column on the self-service outbox), then closing its own gap list: full Go-vs-schema field diff, If-None-Match/304 and limit/cursor checks, legacy envelope, stub Kubernetes client must fail closed, audit adapter must write through platform-audit-trail, unregister must hide the cluster from the self-service list, event-emit failure handling, missing tests.
+- Terraform contract author (see 8.3).
+
+### 8.5 Known gaps and decisions
+- No contract file has been validated: run `scripts/check/check-all-contracts.sh` and `go test ./src/app -run TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity` (`contract_parity_test.go`) first.
+- `v1.yaml` grew about 25k lines: confirm the loader in `src/main.go` accepts OpenAPI 3.1 keywords (`const`, `examples`, `writeOnly`, `discriminator`).
+- New problem codes need the Go catalog (`sharedErrors.CatalogProblemSpec`) first; the Docker contracts reuse existing codes.
+- DB-level data contract: `context.yml` entities (DC-10 to DC-18) and migrations for the new Docker and Terraform entities are not written.
+- Frontend: no consumer for AsyncAPI events (needs an activity view; would be new), `If-None-Match` not sent, `listClusters` reads an array only, legacy test fixtures may miss newly required fields.
+- Backend leftovers: `LogClusterAuditAdapter` is log-only, `wireK8sClientAdapter` may fall back to a stub, exec is fail-closed 403 by design, `gofmt -l` lists `rules.go`, `app/bridges`, `middleware/idempotency_effect.go`, `ingress_meta.go`, `supervisor_test.go` (pre-existing).
+- Open owner questions: other inventory sections in scope? keep the no-build rule or allow a build per area? users choose approved Terraform templates only or may also upload their own repositories (recommended: both, production limited to approved modules and reviewed plans).
+
+### 8.6 Next steps
+1. Harmonizer, Terraform contract author and backend RLS finish.
+2. Send consumer-change lists to backend, CLI, frontend.
+3. Build Docker and Terraform backend, CLI and frontend against the contracts, RLS from the start.
+4. Contract reviewer pass on every endpoint, field, header, status code and event; fix gaps.
+5. First build (compile fixes expected in many files), contract gates, tests; then deploy one sample app to one Docker host as the end-to-end proof.
