@@ -3,18 +3,32 @@ export interface DeployRunRequestModel {
   service_name: string;
   namespace?: string;
   environment: string;
-  image_repository: string;
-  image_digest: string;
+  image_repository?: string;
+  image_digest?: string;
   port?: number;
   replicas?: number;
   strategy?: string;
+  strategy_id?: string;
   wait?: boolean;
+  repository_id?: string;
+  repository_owner?: string;
+  repository_name?: string;
+  ref?: string;
+  commit_sha?: string;
+  dockerfile_path?: string;
+  context_dir?: string;
+  build_target?: string;
+  compose_file?: string;
+  compose_service?: string;
+  build_mode?: BuildMode;
 }
 
 export interface DeploymentStageResultModel {
   stage: string;
   status: string;
   message?: string;
+  started_at?: string;
+  finished_at?: string;
   duration_ms: number;
 }
 
@@ -29,10 +43,320 @@ export interface DeploymentRunModel {
   port: number;
   replicas: number;
   strategy: string;
+  strategy_id?: string;
   status: string;
   endpoint_url?: string;
+  repository_id?: string;
+  repository_owner?: string;
+  repository_name?: string;
+  repository_url?: string;
+  ref?: string;
+  commit_sha?: string;
+  commit_message?: string;
+  commit_author?: string;
+  dockerfile_path?: string;
+  context_dir?: string;
+  build_mode?: BuildMode;
+  build_target?: string;
+  compose_file?: string;
+  compose_service?: string;
+  build_provider?: string;
+  ci_run_id?: string;
+  ci_run_url?: string;
+  build_started_at?: string;
+  build_finished_at?: string;
+  build_duration_ms?: number;
+  triggered_by?: string;
   failure_reason?: string;
+  rolled_back_from_run_id?: string;
+  rollback_reason?: string;
   stages: DeploymentStageResultModel[];
   created_at: string;
   updated_at: string;
+}
+
+export interface Source { repositoryId: string; owner: string; name: string; ref: string; commitSha: string; dockerfilePath: string; dockerfileName: string; suggestedServiceName: string; detectedPorts: readonly number[]; contextDir: string; buildTarget: string; composeFile: string; composeService: string }
+export type SelectedService = Pick<Source, "dockerfilePath" | "dockerfileName" | "suggestedServiceName" | "detectedPorts" | "contextDir" | "buildTarget" | "composeFile" | "composeService">;
+export const NO_DOCKERFILE: SelectedService = { dockerfilePath: "", dockerfileName: "", suggestedServiceName: "", detectedPorts: [], contextDir: "", buildTarget: "", composeFile: "", composeService: "" };
+export const NO_SOURCE: Source = { repositoryId: "", owner: "", name: "", ref: "", commitSha: "", ...NO_DOCKERFILE };
+
+export const REPOSITORY_ROOT_LABEL = "repository root";
+const ROOT_DIRS: readonly string[] = ["", "."];
+
+export interface DockerfileOptionInput { path: string; contextDir: string; fileName: string; suggestedServiceName: string }
+
+export function dockerfileFolderLabel(contextDir: string): string {
+  return ROOT_DIRS.includes(contextDir) ? REPOSITORY_ROOT_LABEL : contextDir;
+}
+
+export function prefillFromDockerfile(
+  current: { serviceName: string; port: number | "" },
+  detected: Pick<Source, "suggestedServiceName" | "detectedPorts">
+): { serviceName?: string; port?: number } {
+  const firstPort = detected.detectedPorts[0];
+  return {
+    ...(!current.serviceName && detected.suggestedServiceName ? { serviceName: detected.suggestedServiceName } : {}),
+    ...(current.port === "" && firstPort !== undefined ? { port: firstPort } : {})
+  };
+}
+
+export interface DockerfileDetailInput extends DockerfileOptionInput {
+  stages: number;
+  baseImages: readonly string[];
+  exposedPorts: readonly number[];
+  entrypoint: string;
+  cmd: string;
+  user: string;
+  workdir: string;
+}
+
+export function dockerfileDetailEntries(d: DockerfileDetailInput): readonly (readonly [label: string, value: string])[] {
+  const entries: readonly (readonly [string, string | undefined])[] = [
+    ["File name", d.fileName || undefined],
+    ["Folder", dockerfileFolderLabel(d.contextDir)],
+    ["Service name", d.suggestedServiceName],
+    ["Stages", d.stages > 0 ? String(d.stages) : undefined],
+    ["Base images", d.baseImages.join(", ")],
+    ["Exposed ports", d.exposedPorts.join(", ")],
+    ["Entrypoint", d.entrypoint],
+    ["Command", d.cmd],
+    ["User", d.user],
+    ["Working directory", d.workdir]
+  ];
+  return entries.filter((e): e is readonly [string, string] => Boolean(e[1]));
+}
+
+export const COMMIT_SHA_DISPLAY_LENGTH = 8;
+
+export function runDetailEntries(run: DeploymentRunModel): readonly (readonly [label: string, value: string])[] {
+  const repository = run.repository_owner && run.repository_name ? `${run.repository_owner}/${run.repository_name}` : run.repository_id;
+  const entries: readonly (readonly [string, string | undefined])[] = [
+    ["Repository", repository],
+    ["Branch", run.ref],
+    ["Commit", run.commit_sha?.slice(0, COMMIT_SHA_DISPLAY_LENGTH)],
+    ["Dockerfile", run.dockerfile_path],
+    ["Build mode", run.build_mode],
+    ["Image repository", run.image_repository],
+    ["Image digest", run.image_digest],
+    ["Environment", run.environment],
+    ["Namespace", run.namespace],
+    ["Endpoint", run.endpoint_url]
+  ];
+  return entries.filter((e): e is readonly [string, string] => Boolean(e[1]));
+}
+
+const LINK_PROTOCOLS: readonly string[] = ["https:", "http:"];
+
+export function repositoryLinkUrl(run: Pick<DeploymentRunModel, "repository_url" | "repository_owner" | "repository_name">): string | undefined {
+  if (!run.repository_url || !run.repository_owner || !run.repository_name) return undefined;
+  try {
+    const url = new URL(run.repository_url);
+    const path = url.pathname.replace(/\/+$/, "");
+    return LINK_PROTOCOLS.includes(url.protocol) && path === `/${run.repository_owner}/${run.repository_name}` ? `${url.origin}${path}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+
+export function formatDurationMs(ms: number): string {
+  if (ms < MS_PER_SECOND) return `${ms} ms`;
+  const totalSeconds = Math.round(ms / MS_PER_SECOND);
+  const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
+  return minutes ? `${minutes} min ${totalSeconds % SECONDS_PER_MINUTE} s` : `${totalSeconds} s`;
+}
+
+export function runElapsedMs(run: Pick<DeploymentRunModel, "created_at" | "updated_at">): number | undefined {
+  const ms = Date.parse(run.updated_at) - Date.parse(run.created_at);
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+}
+
+export interface StrategySelection { id: string; replicas?: number }
+export const NO_STRATEGY: StrategySelection = { id: "" };
+
+export function strategyPayload(s: StrategySelection): Pick<DeployRunRequestModel, "strategy_id" | "replicas"> {
+  return s.id ? { strategy_id: s.id, ...(s.replicas !== undefined ? { replicas: s.replicas } : {}) } : {};
+}
+
+export type BuildMode = "local" | "server" | "ci";
+export const DEFAULT_BUILD_MODE: BuildMode = "server";
+export const BUILD_MODE_OPTIONS: readonly { value: BuildMode; label: string; disabled: boolean }[] = [
+  { value: "server", label: "Server build", disabled: false },
+  { value: "ci", label: "CI build (premium)", disabled: false },
+  { value: "local", label: "Local (idp CLI)", disabled: true }
+];
+export const BUILD_MODE_NOTES: Readonly<Record<BuildMode, string>> = {
+  server: "The platform builds the image from the selected commit.",
+  ci: "CI builds are a paid option billed later.",
+  local: "Run idp deploy from your machine."
+};
+export const PREMIUM_BADGE_LABEL = "Premium";
+export const BUILD_WORKFLOW_MISSING_CODE = "BUILD_WORKFLOW_MISSING";
+
+export const isPlatformBuild = (mode: BuildMode): boolean => mode !== "local";
+
+export function buildSourcePayload(source: Source, buildMode: BuildMode): Pick<DeployRunRequestModel, "repository_id" | "repository_owner" | "repository_name" | "ref" | "commit_sha" | "dockerfile_path" | "context_dir" | "build_target" | "compose_file" | "compose_service" | "build_mode"> {
+  // Server and CI builds derive owner/name server-side and reject them (DO-BUILD-PROVENANCE); only local mode sends them.
+  const identity = isPlatformBuild(buildMode) ? {} : { repository_owner: source.owner, repository_name: source.name };
+  const repo = source.repositoryId ? { repository_id: source.repositoryId, ...identity, ref: source.ref, commit_sha: source.commitSha } : {};
+  const dockerfile = source.dockerfilePath ? { dockerfile_path: source.dockerfilePath } : {};
+  if (!isPlatformBuild(buildMode)) return { ...repo, ...dockerfile };
+  return {
+    ...repo,
+    ...dockerfile,
+    ...(source.dockerfilePath ? { context_dir: source.contextDir } : {}),
+    ...(source.buildTarget ? { build_target: source.buildTarget } : {}),
+    ...(source.composeFile ? { compose_file: source.composeFile } : {}),
+    ...(source.composeService ? { compose_service: source.composeService } : {}),
+    build_mode: buildMode
+  };
+}
+
+/** Structural shape of a Kubernetes focus request; the app shell maps it to the cluster view. */
+export interface KubernetesFocusRequest {
+  runId?: string;
+  service?: string;
+  namespace?: string;
+}
+
+export const MAX_ROLLBACK_REASON_LENGTH = 512;
+
+/** One side of a rollback preview. Structural copy of the rollback API shape; passed in by the app shell. */
+export interface RollbackTargetRun {
+  runId: string;
+  imageRepository: string;
+  imageDigest: string;
+  commitSha: string;
+  ref: string;
+}
+
+export interface RollbackTargetView {
+  canRollBack: boolean;
+  reason: string;
+  current: RollbackTargetRun | null;
+  target: RollbackTargetRun | null;
+}
+
+export type RollbackTargetLoader = (runId: string) => Promise<RollbackTargetView | null>;
+
+export function rollbackReasonError(reason: string): "required" | "tooLong" | "multiline" | "" {
+  const text = reason.trim();
+  if (!text) return "required";
+  if (text.length > MAX_ROLLBACK_REASON_LENGTH) return "tooLong";
+  return /[\r\n]/.test(text) ? "multiline" : "";
+}
+
+export const canViewInKubernetes = (run: Pick<DeploymentRunModel, "status">): boolean => run.status === "READY";
+
+const FULL_SHA =/^[0-9a-f]{40}$/i;
+
+export type RequestProblemKey = "commit" | "dockerfile" | "branch";
+
+export function buildRequestProblem(source: Pick<Source, "commitSha" | "dockerfilePath" | "ref">, mode: BuildMode): RequestProblemKey | "" {
+  if (!isPlatformBuild(mode)) return "";
+  if (!FULL_SHA.test(source.commitSha)) return "commit";
+  if (!source.dockerfilePath) return "dockerfile";
+  if (mode === "ci" && !source.ref) return "branch";
+  return "";
+}
+
+export const isCiDispatchFailure = (run: Pick<DeploymentRunModel, "build_mode" | "stages">): boolean =>
+  run.build_mode === "ci" && run.stages.some((s) => s.stage === "ci_dispatch" && s.status.toUpperCase() === "FAILED");
+
+export const isScanSkipped = (s: Pick<DeploymentStageResultModel, "stage" | "message">): boolean =>
+  s.stage === "image_gate" && /skipped/i.test(s.message ?? "");
+
+export const isStageRunning = (s: Pick<DeploymentStageResultModel, "status">): boolean => s.status.toUpperCase() === "RUNNING";
+
+export type RunProgressCheck = { status: string };
+export const TERMINAL_RUN_STATUSES: readonly string[] = ["READY", "BLOCKED", "FAILED"];
+export const POLL_INTERVAL_MS = 2000;
+export const POLL_MAX_BACKOFF_MS = 30000;
+export const POLL_MAX_CONSECUTIVE_ERRORS = 6;
+
+export const isTerminalRunStatus = (status: string): boolean => TERMINAL_RUN_STATUSES.includes(status.toUpperCase());
+
+export function nextPollDelayMs(consecutiveErrors: number): number {
+  return Math.min(POLL_INTERVAL_MS * 2 ** consecutiveErrors, POLL_MAX_BACKOFF_MS);
+}
+
+export function shouldContinuePolling(run: RunProgressCheck, consecutiveErrors: number): boolean {
+  return !isTerminalRunStatus(run.status) && consecutiveErrors < POLL_MAX_CONSECUTIVE_ERRORS;
+}
+
+/** A run stuck in a non-terminal status is watched for at most this long, then the user decides to resume. */
+export const POLL_MAX_RUN_MS = 15 * 60 * 1000;
+
+export type PollDecision = "poll" | "pause-hidden" | "done" | "errors" | "ceiling";
+
+export function pollDecision(o: { status: string; consecutiveErrors: number; watchedMs: number; hidden: boolean }): PollDecision {
+  if (isTerminalRunStatus(o.status)) return "done";
+  if (o.consecutiveErrors >= POLL_MAX_CONSECUTIVE_ERRORS) return "errors";
+  if (o.watchedMs >= POLL_MAX_RUN_MS) return "ceiling";
+  return o.hidden ? "pause-hidden" : "poll";
+}
+
+export const SERVICE_KIND_LABELS = { compose: "Compose service", dockerfile: "Dockerfile", image: "Image only" } as const;
+export const SEARCH_DEBOUNCE_MS = 300;
+
+export interface ServiceInput {
+  name: string;
+  kind: keyof typeof SERVICE_KIND_LABELS;
+  composeFile: string;
+  dockerfilePath: string;
+  contextDir: string;
+  buildTarget: string;
+  image: string;
+  ports: readonly number[];
+  dependsOn: readonly string[];
+  profiles: readonly string[];
+  buildable: boolean;
+  warnings: readonly string[];
+}
+
+export const COMPOSE_PROBLEM_WARNINGS: readonly string[] = ["invalid compose YAML", "compose file could not be read"];
+
+export const isComposeProblem = (s: Pick<ServiceInput, "kind" | "buildable" | "warnings">): boolean =>
+  s.kind === "compose" && !s.buildable && s.warnings.some((w) => COMPOSE_PROBLEM_WARNINGS.includes(w));
+
+export const serviceKey =(s: Pick<ServiceInput, "name" | "composeFile" | "dockerfilePath">): string => [s.composeFile, s.dockerfilePath, s.name].join("|");
+
+export function filterServices<T extends ServiceInput>(services: readonly T[], query: string): readonly T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return services;
+  return services.filter((s) => [s.name, s.dockerfilePath, s.composeFile, s.contextDir, s.image].some((v) => v.toLowerCase().includes(q)));
+}
+
+export const serviceCountNote = (count: number): string => (count > 1 ? `${count} services found. Each one can be deployed separately.` : "");
+
+const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+export function sourceFieldsFromService(s: ServiceInput): SelectedService {
+  return {
+    dockerfilePath: s.dockerfilePath,
+    dockerfileName: baseName(s.dockerfilePath),
+    suggestedServiceName: s.name,
+    detectedPorts: s.ports,
+    contextDir: s.contextDir,
+    buildTarget: s.buildTarget,
+    composeFile: s.composeFile,
+    composeService: s.kind === "compose" ? s.name : ""
+  };
+}
+
+export function serviceSummaryLines(s: ServiceInput): readonly (readonly [label: string, value: string])[] {
+  const entries: readonly (readonly [string, string | undefined])[] = [
+    ["Compose file", s.composeFile],
+    ["Dockerfile", s.dockerfilePath && `${s.dockerfilePath} (${baseName(s.dockerfilePath)})`],
+    ["Folder", s.dockerfilePath ? dockerfileFolderLabel(s.contextDir) : undefined],
+    ["Build target", s.buildTarget],
+    ["Image", s.image],
+    ["Ports", s.ports.join(", ")],
+    ["Depends on", s.dependsOn.join(", ")],
+    ["Profiles", s.profiles.join(", ")],
+    ["Warnings", s.warnings.join("; ")]
+  ];
+  return entries.filter((e): e is readonly [string, string] => Boolean(e[1]));
 }

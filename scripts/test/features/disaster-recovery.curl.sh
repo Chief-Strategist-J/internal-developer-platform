@@ -284,3 +284,10 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${DR_ADMIN_TOKEN}" "${DR_TENA
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${DR_ADMIN_TOKEN}" "${DR_TENANT_ID}" POST "/api/v1/dr/failovers/failover-curl-1:abort" "200|202|400|404|409|422" '{}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${DR_ADMIN_TOKEN}" "${DR_TENANT_ID}" POST "/api/v1/dr/failbacks" "200|201|202|400|404|409|422" "{\"planId\":\"${PLAN_ID}\"}"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${DR_ADMIN_TOKEN}" "${DR_TENANT_ID}" GET "/api/v1/dr/failbacks/failback-curl-1" "200|400|404"
+
+OTHER_TENANT_ID="11111111-2222-4333-8444-555555555555"
+OTHER_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "${OTHER_TENANT_ID}" "other-admin")"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "${OTHER_TENANT_ID}" GET "/api/v1/dr/plans/${PLAN_ID}" "403|404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "${OTHER_TENANT_ID}" GET "/api/v1/dr/plans/${PLAN_ID}/rpo" "403|404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "${OTHER_TENANT_ID}" GET "/api/v1/dr/drills/${DRILL_RUN_ID}" "403|404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${OTHER_TOKEN}" "${OTHER_TENANT_ID}" GET "/api/v1/dr/restores/${RESTORE_OP_ID}" "403|404"

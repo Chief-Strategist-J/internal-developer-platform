@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
+	infradb "internal-developer-platform/src/infra/db"
 )
 
 func openRequiredTestDB(t *testing.T) *sql.DB {
@@ -48,9 +49,9 @@ func openRequiredTestDB(t *testing.T) *sql.DB {
 
 func TestEnvironmentManagementPostgres_CIDRForeignKeyUniqueAndCAS(t *testing.T) {
 	db := openRequiredTestDB(t)
-	ctx := context.Background()
 	suffix := fmt.Sprintf("pg-%d", time.Now().UnixNano())
 	tenantID := "tenant-" + suffix
+	ctx := infradb.WithTenantScope(context.Background(), tenantID)
 	classID := "cls-" + suffix
 	typeID := "typ-" + suffix
 

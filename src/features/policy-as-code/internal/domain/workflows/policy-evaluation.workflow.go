@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: POLICY ADMISSION EVALUATION WORKFLOW
 
 1. Architecture Role:
-  - Step 05 Domain Workflow: Executes multi-stage admission evaluation against active policies (§3 in business-logic.md).
+  - Step 05 Domain Workflow: Executes multi-stage admission evaluation against active policies (§3 in overview.md).
   - Execution Sequence:
   - Stage 1 (Namespace & Identity Exemption): Rejects unauthorized tenant attempts to deploy into platform namespaces.
   - Stage 2 (Exception Lookup): Matches against active, unexpired exception grants. Non-exceptable rules bypass exception check.

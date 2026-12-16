@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"context"
+	"internal-developer-platform/src/shared/snapshot"
 	"net/http"
 	"strings"
 
@@ -57,6 +58,20 @@ func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.WriteDomainError(w, r, err, status)
 }
 
+func ownTenant(r *http.Request, claimed string) string {
+	if tenant, ok := middleware.PrincipalTenant(r); ok {
+		return tenant
+	}
+	return claimed
+}
+
+func principalSubjectID(r *http.Request) string {
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
+		return strings.TrimSpace(sub.ID)
+	}
+	return ""
+}
+
 func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.create.handler", func(ctx context.Context) error {
 		var req contracts.DeployRequest
@@ -69,6 +84,8 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		req.TenantID = ownTenant(r, req.TenantID)
+		req.TriggeredBy = principalSubjectID(r)
 		instrument.SetAttrs(ctx,
 			attribute.String("tenant.id", req.TenantID),
 			attribute.String("service.name", req.ServiceName),
@@ -78,8 +95,47 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		writeCreatedRun(w, r.WithContext(ctx), ctx, run)
+		return nil
+	})
+}
+
+func writeCreatedRun(w http.ResponseWriter, r *http.Request, ctx context.Context, run contracts.DeploymentRun) {
+	setSpanHeader(w, ctx)
+	status := http.StatusCreated
+	if run.BuildMode == contracts.BuildModeServer || run.BuildMode == contracts.BuildModeCI {
+		status = http.StatusAccepted
+		w.Header().Set("Location", constants.EndpointDeploymentsPrefix+run.ID)
+	}
+	middleware.WriteSuccessEnvelope(w, r, status, run)
+}
+
+func (h *DeploymentOrchestratorHandler) HandleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.rollback.handler", func(ctx context.Context) error {
+		rest := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)
+		runID := strings.TrimSuffix(rest, constants.EndpointDeploymentRollbackSuffix)
+		if !contracts.ValidRunID(runID) {
+			writeDomainError(w, r.WithContext(ctx), errors.NewValidationError("invalid deployment run id"))
+			return nil
+		}
+		var in contracts.RollbackDeploymentRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
+			setSpanHeader(w, ctx)
+			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			return nil
+		}
+		run, created, err := h.svc.RollbackDeployment(ctx, ownTenant(r, ""), runID, principalSubjectID(r), in)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
 		setSpanHeader(w, ctx)
-		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusCreated, run)
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		w.Header().Set("Location", constants.EndpointDeploymentsPrefix+run.ID)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), status, run)
 		return nil
 	})
 }
@@ -91,6 +147,7 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
+		tenantID = ownTenant(r, tenantID)
 		runs, err := h.svc.ListRuns(ctx, tenantID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
@@ -107,6 +164,20 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 	})
 }
 
+func (h *DeploymentOrchestratorHandler) HandleListWorkloads(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.workloads.handler", func(ctx context.Context) error {
+		ctx = snapshot.FromRefresh(ctx, r.URL.Query().Get("refresh"))
+		inventory, err := h.svc.ListWorkloads(ctx, ownTenant(r, ""))
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, inventory)
+		return nil
+	})
+}
+
 func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.get.handler", func(ctx context.Context) error {
 		runID := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)
@@ -119,7 +190,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseW
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		run, err := h.svc.GetRun(ctx, tenantID, runID)
+		run, err := h.svc.GetRun(ctx, ownTenant(r, tenantID), runID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil

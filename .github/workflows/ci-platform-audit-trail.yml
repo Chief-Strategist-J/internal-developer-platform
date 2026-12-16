@@ -1,0 +1,75 @@
+name: CI — Platform Audit Trail
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/features/platform-audit-trail/**'
+      - 'src/api/contracts/asyncapi/platform-audit-trail/**'
+      - 'src/api/contracts/problems/problem-types.yaml'
+      - 'src/infra/observability/audit_trail_metrics.go'
+      - 'database/roles.sql'
+      - '.github/workflows/ci-platform-audit-trail.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - 'src/features/platform-audit-trail/**'
+      - 'src/api/contracts/asyncapi/platform-audit-trail/**'
+      - 'src/api/contracts/problems/problem-types.yaml'
+      - 'src/infra/observability/audit_trail_metrics.go'
+      - 'database/roles.sql'
+      - '.github/workflows/ci-platform-audit-trail.yml'
+
+permissions: {}
+
+concurrency:
+  group: platform-audit-trail-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.pull_request.draft != true
+    name: Platform Audit Trail Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: idp_db
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/idp_db?sslmode=disable
+      PLATFORM_AUDIT_TRAIL_REQUIRE_DB: "1"
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Apply Roles and Migrations
+        run: |
+          for f in database/roles.sql src/features/platform-audit-trail/database/migrations/*.up.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Go Vet
+        run: go vet ./src/features/platform-audit-trail/...
+
+      - name: Run Feature Tests
+        run: go test -v -race -timeout 120s ./src/features/platform-audit-trail/...

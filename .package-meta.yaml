@@ -1,13 +1,19 @@
 name: internal-developer-platform
 language: go
 structure_contract: 3.0.0
+contract_set:
+  harmonization: "1.0.0"
+  structure: "4.0.0"
+  integration: "1.1.0"
+  orchestration: "1.1.0"
 subsystems:
-  contracts: [openapi]
+  contracts: [openapi, steps, processes, fragments, data]
   database: [postgres]
   messaging: []
+  orchestration: true
   deploy: [docker, helm, k8s, argocd]
   frontend: false
-process_roles: [api, worker, migrate]
+process_roles: [api, worker, orchestration-worker, migrate]
 features_registry: src/app/modules
 owners: "@platform-core"
 migration_phase: 5

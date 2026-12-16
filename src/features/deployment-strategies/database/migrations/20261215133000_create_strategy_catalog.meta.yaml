@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261215133000"
+feature: deployment-strategies
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: deployment_strategies.strategy_catalog
+    mode: ACCESS_EXCLUSIVE
+    note: new table, no existing readers
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: Global reference data without tenant_id; rows are loaded by the seed migration 20261215135000_seed_strategy_catalog, never by this migration.
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

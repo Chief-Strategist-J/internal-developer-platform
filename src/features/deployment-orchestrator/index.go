@@ -87,6 +87,35 @@ type EcosystemBridge interface {
 	EvaluatePostDeployGovernance(ctx context.Context, req EcosystemRequest) ([]EcosystemStageReport, error)
 }
 
+type StrategyPlan struct {
+	ID           string
+	Name         string
+	StrategyType string
+	Strategy     string
+	Replicas     int
+}
+
+type StrategyPlanBridge interface {
+	GetPlan(ctx context.Context, tenantID, planID string) (StrategyPlan, bool, error)
+}
+
+type DeployRunSummary struct {
+	RunID           string
+	ServiceName     string
+	Environment     string
+	Namespace       string
+	ImageRepository string
+	ImageDigest     string
+	CommitSHA       string
+	Ref             string
+	Status          string
+}
+
+type DeployRunProvider interface {
+	GetRunSummary(ctx context.Context, tenantID, runID string) (DeployRunSummary, bool, error)
+	PreviousReadyRun(ctx context.Context, tenantID, runID string) (DeployRunSummary, bool, error)
+}
+
 func NewModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	return BuildModule(deps)
 }

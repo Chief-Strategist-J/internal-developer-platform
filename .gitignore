@@ -18,8 +18,6 @@ deploy/docker/compose/secrets/
 
 # Build artifacts
 bin/
-cpp-modules/build/
-cpp-modules/platform_cpp
 target/
 deploy/helm/dist/
 dist-test/

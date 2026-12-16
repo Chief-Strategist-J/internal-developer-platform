@@ -9,3 +9,4 @@ resources:
   - observability
   - scaling-resilience
   - security-secrets
+  - messaging

@@ -1,0 +1,835 @@
+openapi: 3.1.0
+info:
+  title: 'internal-developer-platform :: slo-management API'
+  version: 1.0.0
+paths:
+  /api/v1/slo-management/slos:
+    get:
+      summary: List SLO definitions
+      description: Returns cursor-paginated SLO definitions scoped to the verified caller tenant.
+      operationId: listSLODefinitions
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/LimitQuery'
+      - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: SLO definitions returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Create an SLO definition
+      description: Creates a tenant-scoped SLO definition and validates PromQL queries, window bounds, and CRD target format.
+      operationId: createSLODefinition
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSLORequest'
+      responses:
+        '201':
+          description: SLO definition created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate SLO name
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:
+    get:
+      summary: Get an SLO definition by ID
+      description: Fetches a single SLO definition by internal or public ID for the verified caller tenant.
+      operationId: getSLODefinition
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/SLOIdPath'
+      responses:
+        '200':
+          description: SLO definition returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:lifecycle:
+    post:
+      summary: Transition SLO definition lifecycle state
+      description: Applies an optimistic-version-checked lifecycle transition (ACTIVE, FROZEN, RETIRED) to an SLO definition.
+      operationId: transitionSLOLifecycle
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      - $ref: '#/components/parameters/IfMatchHeader'
+      - $ref: '#/components/parameters/SLOIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleTransitionRequest'
+      responses:
+        '200':
+          description: SLO lifecycle transitioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal lifecycle state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:evaluate:
+    post:
+      summary: Evaluate SLI, error budget, multi-window burn rates, and freeze gate
+      description: Queries PromQL metrics, applies Case 01 low-volume suppression and P0-01 multi-window burn rules, updates freeze state, and dispatches alerts.
+      operationId: evaluateSLO
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      - $ref: '#/components/parameters/SLOIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluateSLORequest'
+      responses:
+        '201':
+          description: SLO evaluation recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Prometheus or alert notifier unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}:crd:
+    get:
+      summary: Export Sloth or Pyrra SLO CRD YAML manifest
+      description: Renders a declarative Sloth PrometheusServiceLevel or Pyrra ServiceLevelObjective manifest from the SLO definition.
+      operationId: exportSLOCRD
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/SLOIdPath'
+      responses:
+        '200':
+          description: Rendered Sloth/Pyrra CRD manifest
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: SLO definition not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:
+    get:
+      summary: Check deployment error-budget gate (read-only)
+      description: Evaluates current service freeze and deployment exemptions without consuming any single-use override token.
+      operationId: checkBudgetGate
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - name: serviceName
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: deploymentType
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/DeploymentType'
+      responses:
+        '200':
+          description: Budget gate decision returned without side effects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or freeze record not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/budget-gate:enforce:
+    post:
+      summary: Enforce deployment error-budget gate and consume single-use override token if supplied
+      description: Enforces P1-02 error-budget feature freeze, atomically consuming a valid single-use override token or returning 403 when blocked.
+      operationId: enforceBudgetGate
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnforceBudgetGateRequest'
+      responses:
+        '200':
+          description: Deployment permitted by error budget gate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Deployment blocked by error budget exhaustion
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Service or override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Override consumption conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides:
+    post:
+      summary: Issue a single-use VP/Director emergency freeze override token
+      description: Verifies SubjectContext VP/Director authority, stores a SHA-256 token digest, and returns the plaintext override token once.
+      operationId: createFreezeOverride
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOverrideRequest'
+      responses:
+        '201':
+          description: Override token created and returned once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Principal lacks VP/Director override authority
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Active freeze or SLO not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Override TTL or policy rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/overrides/{overrideId}:revoke:
+    post:
+      summary: Revoke an active freeze override
+      description: Revokes an active override token under optimistic version concurrency control.
+      operationId: revokeFreezeOverride
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      - $ref: '#/components/parameters/IfMatchHeader'
+      - name: overrideId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeOverrideRequest'
+      responses:
+        '200':
+          description: Override revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Override not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Illegal override state transition
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Expected version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/scorecards:
+    get:
+      summary: List monthly executive reliability scorecards
+      description: Lists cursor-paginated monthly GREEN/RED reliability scorecards for the verified caller tenant.
+      operationId: listMonthlyScorecards
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/LimitQuery'
+      - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: Monthly scorecards returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation or cursor error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      summary: Generate a monthly executive reliability scorecard
+      description: Computes Tier 4 monthly SLO compliance (GREEN vs RED requiring reliability sprint) and persists immutable scorecard records.
+      operationId: generateMonthlyScorecard
+      parameters:
+      - $ref: '#/components/parameters/TraceparentHeader'
+      - $ref: '#/components/parameters/RequestIDHeader'
+      - $ref: '#/components/parameters/AuthorizationHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateScorecardRequest'
+      responses:
+        '201':
+          description: Monthly scorecard generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericEnvelope'
+        '400':
+          description: Validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Scorecard period conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  parameters:
+    TraceparentHeader:
+      name: traceparent
+      in: header
+      required: false
+      schema:
+        type: string
+    RequestIDHeader:
+      name: x-request-id
+      in: header
+      required: false
+      schema:
+        type: string
+    AuthorizationHeader:
+      name: Authorization
+      in: header
+      required: true
+      schema:
+        type: string
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+    SLOIdPath:
+      name: sloId
+      in: path
+      required: true
+      schema:
+        type: string
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    CursorQuery:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+  responses:
+    Problem400:
+      description: Validation failed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem403:
+      description: Forbidden or deployment blocked by error budget freeze
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem404:
+      description: Resource not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem409:
+      description: Conflict or duplicate resource
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem412:
+      description: Optimistic version precondition failed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem422:
+      description: Business or policy rule violated
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Problem503:
+      description: Downstream dependency unavailable
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    DeploymentType:
+      type: string
+      enum: [FEATURE, RELIABILITY, HOTFIX, BUGFIX, ROLLBACK]
+    CreateSLORequest:
+      type: object
+      additionalProperties: false
+      required: [serviceName, namespace, ownerGroup, name, sliKind, targetPpm, windowDays, goodEventsQuery, totalEventsQuery, minTrafficFloor, minAbsoluteErrorCount, freezeMode, crdFamily]
+      properties:
+        tenantId:
+          type: string
+        serviceName:
+          type: string
+        namespace:
+          type: string
+        ownerGroup:
+          type: string
+        name:
+          type: string
+        sliKind:
+          type: string
+          enum: [AVAILABILITY, LATENCY]
+        targetPpm:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 999999
+        windowDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+        goodEventsQuery:
+          type: string
+        totalEventsQuery:
+          type: string
+        latencyThresholdMs:
+          type: integer
+        minTrafficFloor:
+          type: integer
+          format: int64
+        minAbsoluteErrorCount:
+          type: integer
+          format: int64
+        freezeMode:
+          type: string
+          enum: [ENFORCE, AUDIT_ONLY]
+        crdFamily:
+          type: string
+          enum: [SLOTH, PYRRA]
+    LifecycleTransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [targetStatus]
+      properties:
+        targetStatus:
+          type: string
+          enum: [ACTIVE, RETIRED]
+        version:
+          type: integer
+          format: int64
+    EvaluateSLORequest:
+      type: object
+      additionalProperties: false
+      properties:
+        windowBucket:
+          type: string
+    EnforceBudgetGateRequest:
+      type: object
+      additionalProperties: false
+      required: [serviceName, deploymentType, deploymentId]
+      properties:
+        tenantId:
+          type: string
+        serviceName:
+          type: string
+        deploymentType:
+          $ref: '#/components/schemas/DeploymentType'
+        deploymentId:
+          type: string
+        overrideToken:
+          type: string
+    CreateOverrideRequest:
+      type: object
+      additionalProperties: false
+      required: [sloId, justification, ttlSeconds]
+      properties:
+        tenantId:
+          type: string
+        sloId:
+          type: string
+        justification:
+          type: string
+        ttlSeconds:
+          type: integer
+    RevokeOverrideRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+        version:
+          type: integer
+          format: int64
+    GenerateScorecardRequest:
+      type: object
+      additionalProperties: false
+      required: [periodMonth]
+      properties:
+        tenantId:
+          type: string
+        periodMonth:
+          type: string
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+    PageMeta:
+      type: object
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
+      required: [hasMore]
+    ResponseMeta:
+      type: object
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+          format: int64
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+      required: [traceId, requestId, correlationId, timestamp, executionTimeMs, apiVersion]
+    ProblemFieldError:
+      type: object
+      properties:
+        pointer:
+          type: string
+        detail:
+          type: string
+        rule:
+          type: string
+      required: [detail]
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        requestId:
+          type: string
+        existing:
+          type: string
+        truncated:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProblemFieldError'
+      required: [type, title, status, detail, code, retryable, traceId]
+    GenericEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      required: [success, statusCode, data, meta]

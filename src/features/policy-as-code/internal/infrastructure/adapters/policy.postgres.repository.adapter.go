@@ -3,9 +3,11 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	stdErrors "errors"
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
@@ -44,6 +46,8 @@ const (
 	AttrEnforcementPoint = "db.enforcement_point"
 	AttrSource           = "db.source"
 
+	pqInvalidTextRepresentation  = "22P02"
+	ErrPolicyInvalidIDMsg        = "invalid UUID format for tenantId or policy identifier"
 	ErrPolicyNotFoundMsg         = "policy not found"
 	ErrExceptionNotFoundMsg      = "policy exception not found"
 	ErrPolicyConflictMsg         = "policy update conflict: stale version or entity deleted"
@@ -140,9 +144,17 @@ func (a *PostgresPolicyRepositoryAdapter) querySinglePolicy(ctx context.Context,
 		if err == sql.ErrNoRows {
 			return nil, errors.NewNotFoundError(ErrPolicyNotFoundMsg)
 		}
-		return nil, err
+		return nil, mapPolicyDBError(err)
 	}
 	return record, nil
+}
+
+func mapPolicyDBError(err error) error {
+	var pqErr *pq.Error
+	if stdErrors.As(err, &pqErr) && pqErr.Code == pqInvalidTextRepresentation {
+		return errors.NewValidationError(ErrPolicyInvalidIDMsg)
+	}
+	return err
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ListPoliciesKeyset(ctx context.Context, filter contracts.KeysetFilterCriteria) ([]contracts.PolicyRecord, error) {
@@ -536,7 +548,7 @@ func (a *PostgresPolicyRepositoryAdapter) ListActiveViolationsByPolicy(ctx conte
 	rows, err := a.db.QueryContext(ctx, queries.FLOW_SELECT_ACTIVE_VIOLATIONS_BY_POLICY, tenantID, policyID)
 	if err != nil {
 		observability.RecordError(span, err)
-		return nil, err
+		return nil, mapPolicyDBError(err)
 	}
 	defer rows.Close()
 
@@ -583,7 +595,7 @@ func (a *PostgresPolicyRepositoryAdapter) ResolveViolation(ctx context.Context, 
 	res, err := a.db.ExecContext(ctx, queries.FLOW_RESOLVE_VIOLATION, time.Now().UTC(), tenantID, violationID, expectedVersion)
 	if err != nil {
 		observability.RecordError(span, err)
-		return err
+		return mapPolicyDBError(err)
 	}
 	if err := checkRowsAffected(res, "violation conflict or not found"); err != nil {
 		observability.RecordError(span, err)

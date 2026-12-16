@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY SERVICE (V.3 role 07, OB v4.0
 
  1. Role:
     - Coordinates vulnerability/SBOM scanning, active waiver lookup, policy evaluation,
-      durable scan ledger persistence, and runtime digest inventory tracking.
+    durable scan ledger persistence, and runtime digest inventory tracking.
  2. Invariants:
     - Every public method is wrapped in instrument.SpanResult/Span (OB-10, D1 service layer).
     - Schema validation is a dedicated child span with validation.result event (OB-40).
@@ -115,14 +115,19 @@ func newID(prefix string) string {
 	return prefix + "_" + hex.EncodeToString(b)
 }
 
+const (
+	cloudBackendBlockReason    = "GCP Artifact Analysis backend not configured (fail-closed)"
+	cloudBackendMissingMessage = "GCP Artifact Analysis scan cannot run: set image_security.gcp_project_id and image_security.gcp_container_analysis_url (and image_security.gcp_bearer_token for authentication); the scan stays blocked so no image is admitted without a vulnerability result"
+)
+
 func (s *ImageSecurityService) AssessImageAdmissionWithMode(ctx context.Context, cmd contracts.ImageScanCommand, mode string) (contracts.ImageAdmissionVerdict, error) {
 	if mode == "gcp-artifact-analysis" {
 		if s.cloudScanner == nil {
 			return contracts.ImageAdmissionVerdict{
 				Admitted:    false,
 				ScanStatus:  contracts.ScanStatusBlocked,
-				BlockReason: "GCP Artifact Analysis backend not configured (fail-closed)",
-			}, errors.NewDownstreamUnavailableError("GCP Artifact Analysis backend not configured")
+				BlockReason: cloudBackendBlockReason,
+			}, errors.NewDownstreamUnavailableError(cloudBackendMissingMessage)
 		}
 		scoped := *s
 		scoped.scanner = s.cloudScanner
@@ -460,4 +465,3 @@ func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries
 	}
 	return rescanned
 }
-

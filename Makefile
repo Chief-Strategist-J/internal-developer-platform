@@ -1,8 +1,8 @@
-.PHONY: all build test clean docker-build help k8s-render k8s-cluster k8s-load k8s-up k8s-status k8s-down k8s-destroy
+.PHONY: run all build test clean docker-build help k8s-render k8s-cluster k8s-load k8s-up k8s-status k8s-down k8s-destroy
 
 all: build test
 
-build: build-go build-ts build-rust build-cpp
+build: build-go build-ts build-rust
 
 build-go:
 	@echo "==> Compiling Go platform core..."
@@ -16,9 +16,9 @@ build-rust:
 	@echo "==> Compiling Rust modules..."
 	if command -v cargo >/dev/null 2>&1; then cd rust-modules && cargo build --release; else echo "cargo not found on host, build via Docker"; fi
 
-build-cpp:
-	@echo "==> Compiling C++ modules..."
-	if command -v cmake >/dev/null 2>&1; then cd cpp-modules && cmake -B build && cmake --build build; else echo "cmake not found on host, build via Docker"; fi
+run:
+	idp start
+	./scripts/run/dev.sh
 
 test:
 	@echo "==> Executing Go unit tests..."
@@ -33,7 +33,7 @@ docker-build-all: docker-build
 K8S_OVERLAY ?= deploy/k8s/overlays/local-polyglot
 K8S_NAMESPACE ?= idp
 KIND_CLUSTER ?= idp
-IDP_IMAGES ?= ghcr.io/scaibu/platform-api:latest ghcr.io/scaibu/rust-worker:latest ghcr.io/scaibu/cpp-engine:latest ghcr.io/scaibu/developer-portal:latest
+IDP_IMAGES ?= ghcr.io/scaibu/platform-api:latest ghcr.io/scaibu/rust-worker:latest ghcr.io/scaibu/developer-portal:latest
 
 k8s-render:
 	@echo "==> Rendering $(K8S_OVERLAY)..."
@@ -68,4 +68,4 @@ k8s-destroy:
 
 clean:
 	@echo "==> Cleaning build artifacts..."
-	rm -rf dist/ cpp-modules/build/ typescript-modules/dist/ typescript-modules/node_modules/
+	rm -rf dist/ typescript-modules/dist/ typescript-modules/node_modules/

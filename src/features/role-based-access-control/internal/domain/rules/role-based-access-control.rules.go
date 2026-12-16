@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,11 +34,14 @@ var DefaultRoleDefinitions = map[rbacContracts.RoleName][]rbacContracts.Permissi
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionWrite},
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionUpdate},
 		{Resource: rbacContracts.ResourceInfrastructure, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionExecute},
 	},
 	rbacContracts.RoleViewer: {
 		{Resource: rbacContracts.ResourceAuth, Action: rbacContracts.ActionRead},
 		{Resource: rbacContracts.ResourceServiceCatalog, Action: rbacContracts.ActionRead},
 		{Resource: rbacContracts.ResourceInfrastructure, Action: rbacContracts.ActionRead},
+		{Resource: rbacContracts.ResourceSourceControl, Action: rbacContracts.ActionRead},
 	},
 }
 
@@ -63,6 +67,31 @@ func validateSubjectAndBreakGlass(req rbacContracts.EvaluationRequest, now time.
 		return EvaluateBreakGlassElevation(*req.BreakGlass), true
 	}
 	return rbacContracts.EvaluationResult{}, false
+}
+
+func CheckTokenGrant(caller rbacContracts.Subject, requested rbacContracts.Subject) error {
+	if hasPlatformAdminRole(caller.Roles) {
+		return nil
+	}
+	if requested.TenantID != caller.TenantID {
+		return errors.NewForbiddenError("cannot issue a token for another tenant")
+	}
+	if !isSubset(requested.Roles, caller.Roles) || !isSubset(requested.Permissions, caller.Permissions) || !isSubset(requested.GroupMemberships, caller.GroupMemberships) {
+		return errors.NewForbiddenError("cannot issue a token with more access than your own")
+	}
+	if (requested.MFAVerified && !caller.MFAVerified) || (requested.Classification != "" && requested.Classification != caller.Classification) {
+		return errors.NewForbiddenError("cannot issue a token with stronger assurance than your own")
+	}
+	return nil
+}
+
+func isSubset[T comparable](want []T, have []T) bool {
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasPlatformAdminRole(roles []rbacContracts.RoleName) bool {
@@ -375,6 +404,16 @@ func ValidateJITRequest(req rbacContracts.AccessGrantRequest) error {
 	}
 	if req.ApproverRole != "PlatformAdmin" && req.ApproverRole != "SecurityLead" {
 		return errors.NewForbiddenError("JIT access grants must be approved by PlatformAdmin or SecurityLead")
+	}
+	return nil
+}
+
+func ValidateJITApprover(approver rbacContracts.Subject, req rbacContracts.AccessGrantRequest) error {
+	if err := ValidateJITRequest(req); err != nil {
+		return err
+	}
+	if req.TenantID != approver.TenantID || req.SubjectID == approver.ID || !slices.Contains(approver.Roles, rbacContracts.RoleName(req.ApproverRole)) {
+		return errors.NewForbiddenError("a JIT grant must be approved by a caller of the same tenant who holds the approver role and is not the grant subject")
 	}
 	return nil
 }

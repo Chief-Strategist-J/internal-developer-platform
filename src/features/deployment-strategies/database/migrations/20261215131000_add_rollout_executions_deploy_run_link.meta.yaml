@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261215131000"
+feature: deployment-strategies
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 120s
+lock_impact: medium
+locks:
+  - object: deployment_strategies.rollout_executions
+    mode: ACCESS_EXCLUSIVE
+    note: additive nullable deploy_run_id, one NOT VALID check, partial index built non-concurrently (the runner only accepts schema-qualified CONCURRENTLY index names, which PostgreSQL rejects), so statement_timeout is 120s and the index build blocks writes for its duration
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

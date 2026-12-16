@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261215100000"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.deployment_runs
+    mode: ACCESS_EXCLUSIVE
+    note: additive source columns (dockerfile_path, build_mode, repository_*, ref, commit_sha, context_dir, repository_url, commit_message, commit_author, build_duration_ms, triggered_by) plus two NOT VALID checks (do_runs_build_mode_ck, do_runs_build_duration_ck) with constant defaults plus NOT VALID check
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

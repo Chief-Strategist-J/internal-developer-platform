@@ -10,8 +10,10 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/shared/kernel/orchestration"
 )
 
 type OrchestratorRepositoryPort interface {
@@ -19,6 +21,28 @@ type OrchestratorRepositoryPort interface {
 	UpdateRun(ctx context.Context, run contracts.DeploymentRun) error
 	GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error)
 	ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error)
+	GetPreviousReadyRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)
+	GetRollbackRunFor(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)
+}
+
+type StrategyPlanPort interface {
+	GetPlan(ctx context.Context, tenantID string, planID string) (contracts.StrategyPlanRef, bool, error)
+}
+
+type OrchestrationDurabilityPort interface {
+	SaveStepResult(ctx context.Context, rec contracts.StepResultRecord) error
+	FindStepResult(ctx context.Context, tenantID string, stepKey string) (*orchestration.StepOutcome, error)
+	SaveOutcomeAndOutbox(ctx context.Context, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord) error
+	ListOutboxEvents(ctx context.Context, tenantID string) ([]contracts.OutboxEventRecord, error)
+}
+
+type OutcomeRecoveryPort interface {
+	ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error)
+}
+
+type WorkloadLifecyclePort interface {
+	CompensateWorkload(ctx context.Context, req contracts.DeployRequest) error
+	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
 }
 
 type SecurityGatePort interface {
@@ -40,6 +64,10 @@ type EcosystemGovernancePort interface {
 
 type RolloutExecutorPort interface {
 	ProvisionAndDeploy(ctx context.Context, req contracts.DeployRequest) (string, error)
+}
+
+type WorkloadInventoryPort interface {
+	ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error)
 }
 
 type GateRunnerPort interface {

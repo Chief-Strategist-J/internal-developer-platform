@@ -13,6 +13,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
@@ -27,6 +28,32 @@ type DeploymentStrategiesService struct {
 	repo     ports.RepositoryPort
 	traffic  ports.TrafficPort
 	workflow *workflows.CanaryRolloutWorkflow
+	runs     ports.DeployRunLookupPort
+}
+
+func (s *DeploymentStrategiesService) SetDeployRunLookup(runs ports.DeployRunLookupPort) {
+	s.runs = runs
+}
+
+func (s *DeploymentStrategiesService) applyDeployRun(ctx context.Context, input contracts.StartRolloutInput) (contracts.StartRolloutInput, error) {
+	if strings.TrimSpace(input.DeployRunID) == "" {
+		return input, nil
+	}
+	runID, err := contracts.ValidateDeployRunID(input.DeployRunID)
+	if err != nil {
+		return input, err
+	}
+	if s.runs == nil {
+		return input, errors.NewDownstreamUnavailableError(contracts.MsgDeployRunBridgeDown)
+	}
+	run, found, err := s.runs.GetRunSummary(ctx, input.TenantID, runID)
+	if err != nil {
+		return input, err
+	}
+	if !found {
+		return input, errors.NewRuleViolationError(contracts.RuleIDDS01, contracts.MsgDeployRunNotFound)
+	}
+	return contracts.ApplyRunToStart(input, run)
 }
 
 func NewDeploymentStrategiesService(
@@ -48,9 +75,12 @@ func (s *DeploymentStrategiesService) SetCanaryPolicy(policy contracts.CanaryPol
 	s.workflow.SetPolicy(policy)
 }
 
-func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan contracts.RolloutPlan) error {
-	if err := contracts.ValidateRolloutPlan(plan); err != nil {
+func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *contracts.RolloutPlan) error {
+	if err := contracts.ValidateRolloutPlan(*plan); err != nil {
 		return errors.NewValidationError(err.Error())
+	}
+	if err := s.defaultPlanReplicas(ctx, plan); err != nil {
+		return err
 	}
 	if plan.ID == "" {
 		plan.ID = fmt.Sprintf("plan-%d", time.Now().UnixNano())
@@ -61,14 +91,22 @@ func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan contr
 	if plan.Version == 0 {
 		plan.Version = 1
 	}
-	return s.repo.CreatePlan(ctx, plan)
+	return s.repo.CreatePlan(ctx, *plan)
 }
 
 func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, planID string) (*contracts.RolloutPlan, error) {
 	return s.repo.GetPlan(ctx, tenantID, planID)
 }
 
+func (s *DeploymentStrategiesService) ListPlans(ctx context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
+	return s.repo.ListPlans(ctx, tenantID)
+}
+
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
+	input, err := s.applyDeployRun(ctx, input)
+	if err != nil {
+		return nil, err
+	}
 	plan, active, err := s.validateAndCheckActive(ctx, input)
 	if err != nil {
 		return nil, err
@@ -118,6 +156,7 @@ func buildNewExecution(input contracts.StartRolloutInput, planID string) contrac
 		PublicID:      fmt.Sprintf("dexec_%026x", time.Now().UnixNano()),
 		TenantID:      input.TenantID,
 		PlanID:        planID,
+		DeployRunID:   input.DeployRunID,
 		WorkloadID:    input.WorkloadID,
 		TargetImage:   input.TargetImage,
 		Status:        contracts.RolloutStatusInitializing,
@@ -150,6 +189,10 @@ func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input co
 		ErrorMsg:        input.Reason,
 		ExpectedVersion: exec.Version,
 	})
+}
+
+func (s *DeploymentStrategiesService) ListExecutions(ctx context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
+	return s.repo.ListExecutions(ctx, tenantID)
 }
 
 func (s *DeploymentStrategiesService) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {

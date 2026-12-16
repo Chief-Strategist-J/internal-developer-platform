@@ -1,0 +1,61 @@
+feature: source-control-integration
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/source-control/providers
+  - /api/v1/source-control/detect
+  - /api/v1/source-control/github/oauth/exchange
+  - /api/v1/source-control/connections
+  - /api/v1/source-control/connections/{id}
+  - /api/v1/source-control/connections/{id}/verify
+  - /api/v1/source-control/connections/{id}/suspend
+  - /api/v1/source-control/connections/{id}/resume
+  - /api/v1/source-control/connections/{id}/revoke
+  - /api/v1/source-control/connections/{id}/orgs
+  - /api/v1/source-control/connections/{id}/remote-repositories
+  - /api/v1/source-control/connections/{id}/repositories:sync
+  - /api/v1/source-control/repositories
+  - /api/v1/source-control/repositories/{id}
+  - /api/v1/source-control/repositories/{id}/webhook-secret/rotate
+  - /api/v1/source-control/repositories/{id}/branches
+  - /api/v1/source-control/repositories/{id}/branches/{branch}
+  - /api/v1/source-control/repositories/{id}/branches/{branch}/protection
+  - /api/v1/source-control/repositories/{id}/compare
+  - /api/v1/source-control/repositories/{id}/commits
+  - /api/v1/source-control/repositories/{id}/commits/{sha}
+  - /api/v1/source-control/repositories/{id}/commits/{sha}/files
+  - /api/v1/source-control/repositories/{id}/commits/{sha}/diff
+  - /api/v1/source-control/repositories/{id}/commits/{sha}/workflows
+  - /api/v1/source-control/repositories/{id}/commits/{sha}/pull-requests
+  - /api/v1/source-control/repositories/{id}/ci-bindings
+  - /api/v1/source-control/ci-bindings/{id}/runs
+  - /api/v1/source-control/ci-runs/{id}
+  - /api/v1/source-control/repositories/{id}/workflows
+  - /api/v1/source-control/repositories/{id}/workflows/{workflowId}/dispatch
+  - /api/v1/source-control/repositories/{id}/workflow-runs
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/jobs
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/logs
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/artifacts
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/rerun-failed
+  - /api/v1/source-control/repositories/{id}/workflow-runs/{runId}/cancel
+  - /api/v1/source-control/repositories/{id}/local/clone
+  - /api/v1/source-control/repositories/{id}/local/fetch
+  - /api/v1/source-control/repositories/{id}/local/checkout
+  - /api/v1/source-control/repositories/{id}/local/pull
+  - /api/v1/source-control/repositories/{id}/local/commit
+  - /api/v1/source-control/repositories/{id}/local/push
+  - /api/v1/source-control/repositories/{id}/local/compare
+  - /api/v1/source-control/repositories/{id}/local/status
+  - /api/v1/source-control/repositories/{id}/local/jobs
+  - /api/v1/source-control/local/jobs/{jobId}
+  - /api/v1/source-control/webhooks/dead-letter
+  - /api/v1/source-control/webhooks/dead-letter/{id}/replay
+tiers: []
+deviations: []
+waivers: []

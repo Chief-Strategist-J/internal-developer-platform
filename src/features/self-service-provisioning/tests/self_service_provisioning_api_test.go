@@ -31,6 +31,7 @@ import (
 	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
@@ -204,14 +205,14 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 
 	spans := exporter.GetSpans()
 	seen := map[string]bool{
-		"self_service.cluster.provision":              false,
-		"self_service.service.provision_cluster":      false,
-		"self_service.ledger.memory.record_intent":    false,
-		"self_service.client.gke.provision_cluster":   false,
-		"self_service.ledger.memory.record_outcome":   false,
-		"self_service.cluster.get":                    false,
-		"self_service.service.get_cluster":            false,
-		"self_service.client.gke.get_cluster":         false,
+		"self_service.cluster.provision":            false,
+		"self_service.service.provision_cluster":    false,
+		"self_service.ledger.memory.record_intent":  false,
+		"self_service.client.gke.provision_cluster": false,
+		"self_service.ledger.memory.record_outcome": false,
+		"self_service.cluster.get":                  false,
+		"self_service.service.get_cluster":          false,
+		"self_service.client.gke.get_cluster":       false,
 	}
 	errorSeen := map[string]bool{
 		"self_service.cluster.provision": false,
@@ -312,7 +313,7 @@ func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 	req1.Header.Set("X-User-Id", "user-ec02")
 	req1.Header.Set("Idempotency-Key", "idem-key-01")
 	rec1 := httptest.NewRecorder()
-	mux.ServeHTTP(rec1, req1)
+	middlewaretest.As(mux).ServeHTTP(rec1, req1)
 	if rec1.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created on first submit, got %d", rec1.Code)
 	}
@@ -322,7 +323,7 @@ func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 	req2.Header.Set("X-User-Id", "user-ec02")
 	req2.Header.Set("Idempotency-Key", "idem-key-01")
 	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, req2)
+	middlewaretest.As(mux).ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created on idempotent replay, got %d", rec2.Code)
 	}
@@ -337,7 +338,7 @@ func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 	req3.Header.Set("X-User-Id", "user-ec02")
 	req3.Header.Set("Idempotency-Key", "idem-key-01")
 	rec3 := httptest.NewRecorder()
-	mux.ServeHTTP(rec3, req3)
+	middlewaretest.As(mux).ServeHTTP(rec3, req3)
 	if rec3.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 Unprocessable Entity on payload mismatch, got %d", rec3.Code)
 	}

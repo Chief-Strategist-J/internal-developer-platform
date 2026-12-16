@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261214180000"
+feature: environment-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: none
+locks:
+  - object: environment_management.edge_settings
+    mode: none
+    note: creates a new table; no existing relation is touched
+replica_impact:
+  wal: negligible (one row per tenant, written when an admin saves)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+reviewers:
+  - platform-security (review pending)
+  - platform-data (review pending)

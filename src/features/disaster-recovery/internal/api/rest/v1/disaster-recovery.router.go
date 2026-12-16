@@ -75,10 +75,21 @@ func (r *DisasterRecoveryRouter) RegisterRoutes(mux *http.ServeMux) {
 		{constants.EndpointDRBreakglassActivate, authz.ActionWrite, r.wrapIdem(constants.EndpointDRBreakglassActivate, r.handler.HandleBreakglass)},
 	}
 	for _, rt := range routes {
-		if r.rbacMiddle != nil {
-			mux.HandleFunc(rt.pattern, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, rt.action, rt.handler))
-			continue
+		mux.HandleFunc(rt.pattern, r.guard(rt.action, rt.handler))
+	}
+}
+
+func (r *DisasterRecoveryRouter) guard(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle == nil {
+		return next
+	}
+	declared := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, next)
+	write := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionWrite, next)
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet || req.Method == http.MethodHead {
+			declared(w, req)
+			return
 		}
-		mux.HandleFunc(rt.pattern, rt.handler)
+		write(w, req)
 	}
 }

@@ -28,6 +28,7 @@ var (
 	ErrEmptySteps          = errors.New("canary steps must contain at least one step")
 	ErrInvalidStepWeight   = errors.New("canary step weight must be between 1 and 100")
 	ErrNonMonotonicSteps   = errors.New("canary step weights must strictly ascend")
+	ErrInvalidReplicas     = errors.New("replicas must be between 0 and 1000")
 
 	publicIDRegex = regexp.MustCompile(`^d(plan|exec|anly)_[0-9a-f]{26}$`)
 )
@@ -57,6 +58,9 @@ func ValidateRolloutPlan(plan RolloutPlan) error {
 	}
 	if plan.PublicID != "" && !publicIDRegex.MatchString(plan.PublicID) {
 		return fmt.Errorf("%w: %s", ErrInvalidPublicID, plan.PublicID)
+	}
+	if plan.Replicas < 0 || plan.Replicas > MaxPlanReplicas {
+		return ErrInvalidReplicas
 	}
 	switch plan.StrategyType {
 	case StrategyTypeCanary, StrategyTypeBlueGreen, StrategyTypeProgressiveMesh:

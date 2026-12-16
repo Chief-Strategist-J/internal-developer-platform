@@ -1,0 +1,106 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Alert, Badge, Box, Loader, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
+import { label, tone } from "../utils.plain";
+import { AppButton } from "./action-button";
+import { AddRecord, createFields } from "./add-record";
+import { AppTextInput } from "./inputs";
+import { SectionHeader } from "./section-header";
+import { SignInRequired } from "./sign-in-required";
+
+export interface DataSource {
+  label: string;
+  path: string;
+  columns?: readonly string[];
+}
+
+const HIDDEN = /^tenant_?(id|ref)$/i;
+
+function Source({ source, token, onSignIn }: { source: DataSource; token: string; onSignIn?: () => void }) {
+  const [state, setState] = useState<{ loading: boolean; error?: string; data?: unknown }>({ loading: true });
+
+  const load = useCallback(async () => {
+    setState({ loading: true });
+    try {
+      const headers: Record<string, string> = token ? authHeaders(token) : {};
+      const res = await fetch(readUrl(source.path, headers), { headers });
+      const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
+      if (!res.ok) setState({ loading: false, error: `HTTP ${res.status}${body?.detail ? `: ${body.detail}` : ""}` });
+      else setState({ loading: false, data: body?.data ?? body });
+    } catch (e) {
+      setState({ loading: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }, [source.path, token]);
+
+  useEffect(() => { void load(); }, [load]);
+  const [find, setFind] = useState("");
+  const all = rowsOf(state.data);
+  const rows = all.filter((row) => JSON.stringify(row).toLowerCase().includes(find.toLowerCase()));
+  const columns = source.columns ?? Object.keys(all[0] ?? {}).filter((c) => !HIDDEN.test(c)).slice(0, 6);
+  const data = state.data;
+  const summary = data && typeof data === "object" && !Array.isArray(data) && !("settings" in data) && !Object.values(data).some(Array.isArray) ? Object.entries(data).filter(([k]) => !HIDDEN.test(k)) : null;
+
+  return (
+    <Paper p={16}>
+      <Stack gap={8}>
+        <SectionHeader
+          title={source.label}
+          count={!summary && all.length > 0 ? rows.length : undefined}
+          actions={
+            <AppButton intent="secondary" compact loading={state.loading} onClick={() => void load()}>
+              Refresh
+            </AppButton>
+          }
+        />
+        <Box w="100%">
+          <AddRecord path={source.path} token={token} onSignIn={onSignIn} onAdded={() => void load()} />
+        </Box>
+        {state.loading && <Loader size="xs" />}
+        {state.error && <Alert color="red" p={8}>{state.error}</Alert>}
+        {summary && (
+          <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
+            {summary.map(([k, v]) => (
+              <Paper key={k} p={8} bg="var(--bg-surface-elevated)">
+                <Text size="xs" tt="uppercase" fw={500} lts="0.04em" c="dimmed">{label(k)}</Text>
+                <Text size="lg" fw={600} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{cell(v, k)}</Text>
+              </Paper>
+            ))}
+          </SimpleGrid>
+        )}
+        {!summary && all.length > 0 && (
+          <AppTextInput
+            isSearch
+            clearable
+            w={{ base: "100%", sm: 320 }}
+            aria-label={`Search ${source.label}`}
+            placeholder={`Search ${all.length} records`}
+            value={find}
+            onChange={(e) => setFind(e.currentTarget.value)}
+          />
+        )}
+        {!state.loading && !state.error && all.length === 0 && <Text size="sm" c="dimmed">{createFields(source.path) ? "No records yet. Press Add to create the first one." : "No records yet."}</Text>}
+        {all.length > 0 && rows.length === 0 && <Text size="sm" c="dimmed">Nothing matches your search.</Text>}
+        {!summary && rows.length > 0 && (
+          <Table.ScrollContainer minWidth={Math.min(columns.length * 120, 700)}>
+            <Table highlightOnHover withTableBorder>
+              <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
+              <Table.Tbody>
+                {rows.slice(0, 50).map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}</Table.Tr>)}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+export function LiveData({ sources, token, onSignIn }: { sources: readonly DataSource[]; token: string; onSignIn?: () => void }) {
+  if (sources.length === 0) return <Text size="sm" c="dimmed">There is no history for this feature yet.</Text>;
+  if (!token) {
+    return <SignInRequired title="Sign in to see real data" onSignIn={onSignIn ?? (() => undefined)} />;
+  }
+  return <Stack gap={16}>{sources.map((s) => <Source key={s.path + s.label} source={s} token={token} onSignIn={onSignIn} />)}</Stack>;
+}

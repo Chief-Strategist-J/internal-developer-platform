@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY GOLDEN SPAN-TREE TEST (OB-90,
 
  1. Role:
     - Proves the actual D3 span tree emitted by the image-security feature matches the expected
-      golden tree declared in the OB v4.0 contract (Part X.1).
+    golden tree declared in the OB v4.0 contract (Part X.1).
     - Uses the OTel in-memory span exporter so no SDK is mocked and no network is needed.
     - Also proves every span carries code.function.name, code.file.path, code.line.number (OB-20).
     - Zero inline comments below this header.
@@ -13,6 +13,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -297,7 +298,7 @@ func TestGoldenSpanTree_HandlerToAdapter_ErrorOriginOnce(t *testing.T) {
 	body := `{"tenantId":"tenant-acme","imageDigest":"sha256:abc123def456abc123def456abc123def456abc123def456abc123def456abc1","namespace":"staging","imageRepository":"gcr.io/project/app"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/image-security/scans", bytes.NewBufferString(body))
 	rec := httptest.NewRecorder()
-	handler.HandleAssessScan(rec, req)
+	middlewaretest.As(http.HandlerFunc(handler.HandleAssessScan)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 from failed scanner, got %d", rec.Code)

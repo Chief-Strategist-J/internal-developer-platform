@@ -27,8 +27,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [serviceName, targetSha, hasContractMigration, removesStableConfigKeys, allCanaryStepsHaveAnalysis, stableHealthy]
+              required: [hasContractMigration, removesStableConfigKeys, allCanaryStepsHaveAnalysis, stableHealthy]
+              description: serviceName and targetSha are derived from the deploy run when deployRunId is given; typed values must match it (422 RB-15).
               properties:
+                deployRunId: { type: string, pattern: '^drun_[0-9a-f]{26}$' }
                 serviceName: { type: string }
                 targetSha: { type: string }
                 hasContractMigration: { type: boolean }
@@ -146,8 +148,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [serviceName, rolloutId, abortedSha, targetSha, mode, reason]
+              required: [mode, reason]
+              description: serviceName, rolloutId, abortedSha and targetSha are derived from the deploy run (and its previous good run) when deployRunId is given; typed values must match (422 RB-15).
               properties:
+                deployRunId: { type: string, pattern: '^drun_[0-9a-f]{26}$' }
                 serviceName: { type: string }
                 rolloutId: { type: string }
                 abortedSha: { type: string }
@@ -178,6 +182,108 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         "422":
           description: Rollback blocked by data compatibility or policy rule
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/rollbacks/targets:
+    get:
+      operationId: previewRollbackTarget
+      summary: Preview the previous good deploy run a rollback would go back to
+      description: Reads the previous READY deploy run of the same service and environment for the given run (RB-14 unknown or cross-tenant run, RB-16 none).
+      parameters:
+        - name: deployRunId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^drun_[0-9a-f]{26}$'
+      responses:
+        "200":
+          description: Rollback target preview (target is null when canRollBack is false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid deployRunId
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "422":
+          description: Deploy run not found for this tenant
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /automated-rollback/rollbacks/reasons:
+    get:
+      operationId: listRollbackReasons
+      summary: List standard and tenant rollback reasons
+      description: Returns the global standard reasons followed by the caller tenant's own reasons as {code,label,category}.
+      responses:
+        "200":
+          description: Rollback reasons
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createRollbackReason
+      summary: Create a tenant rollback reason (idempotent)
+      description: Creates the reason for the caller tenant; the identical reason again returns 200, a different one under an existing code returns 409.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, label, category]
+              properties:
+                code: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+                label: { type: string, minLength: 1, maxLength: 128 }
+                category: { type: string, enum: [CANARY_ABORT, POST_PROMOTION] }
+      responses:
+        "200":
+          description: The identical reason already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "201":
+          description: Reason created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        "400":
+          description: Invalid reason
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "409":
+          description: Code exists with a different label or category
           content:
             application/problem+json:
               schema:

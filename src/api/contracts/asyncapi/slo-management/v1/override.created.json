@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "slo-management.override.created.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "tenantId", "sloId", "serviceName", "approverRole", "expiresAt"],
+  "properties": {
+    "subject": { "type": "string" },
+    "tenantId": { "type": "string" },
+    "sloId": { "type": "string" },
+    "serviceName": { "type": "string" },
+    "approverRole": { "type": "string", "enum": ["VP_ENGINEERING", "DIRECTOR"] },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  }
+}

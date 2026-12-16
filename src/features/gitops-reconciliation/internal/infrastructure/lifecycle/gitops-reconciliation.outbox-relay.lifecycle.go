@@ -16,6 +16,7 @@ import (
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -29,14 +30,20 @@ type GitOpsOutboxRelayLifecycle struct {
 	ready    atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+	publish  func(context.Context, contracts.OutboxEvent) error
+
+	exclusive db.Exclusive
 }
 
-func NewGitOpsOutboxRelayLifecycle(svc *service.GitOpsReconciliationService, interval time.Duration) *GitOpsOutboxRelayLifecycle {
+func (l *GitOpsOutboxRelayLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
+
+func NewGitOpsOutboxRelayLifecycle(svc *service.GitOpsReconciliationService, interval time.Duration, publish func(context.Context, contracts.OutboxEvent) error) *GitOpsOutboxRelayLifecycle {
 	if interval <= 0 {
 		interval = defaultGitOpsRelayInterval
 	}
 	return &GitOpsOutboxRelayLifecycle{
 		svc:      svc,
+		publish:  publish,
 		interval: interval,
 		done:     make(chan struct{}),
 	}
@@ -78,7 +85,7 @@ func (l *GitOpsOutboxRelayLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			l.relayOnce(ctx)
+			l.exclusive.Run(ctx, l.relayOnce)
 		}
 	}
 }
@@ -87,14 +94,7 @@ func (l *GitOpsOutboxRelayLifecycle) relayOnce(ctx context.Context) {
 	if l.svc == nil {
 		return
 	}
-	_, err := l.svc.RelayPendingOutboxEvents(ctx, defaultGitOpsRelayBatchSize, func(pubCtx context.Context, ev contracts.OutboxEvent) error {
-		observability.GetLogger().Info(pubCtx, "gitops outbox event dispatched",
-			observability.String("event_id", ev.ID),
-			observability.String("event_type", string(ev.EventType)),
-			observability.String("aggregate_id", ev.AggregateID),
-		)
-		return nil
-	})
+	_, err := l.svc.RelayPendingOutboxEvents(ctx, defaultGitOpsRelayBatchSize, l.publish)
 	if err != nil {
 		observability.GetLogger().Error(ctx, "gitops outbox relay cycle failed",
 			observability.String("error", err.Error()),

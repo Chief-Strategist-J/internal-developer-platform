@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT TEST SUITE (V.3 role 
 
  1. Purpose:
     - Verifies architecture invariants (zero inline comments, zero cross-feature imports),
-      CREATE_NEW and ATTACH_EXISTING project onboarding workflows, HTTP GCP API failure injection
-      (I-146 redirect block, 403 IAM missing, I-15 kill switch), REST endpoints, and live Postgres RLS.
+    CREATE_NEW and ATTACH_EXISTING project onboarding workflows, HTTP GCP API failure injection
+    (I-146 redirect block, 403 IAM missing, I-15 kill switch), REST endpoints, and live Postgres RLS.
 */
 package tests
 
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"go/parser"
 	"go/token"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,7 +80,7 @@ func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
 		Mode:             contracts.OnboardingModeCreateNew,
 	})
 	rec1 := httptest.NewRecorder()
-	mux.ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/api/v1/projects:initialize", bytes.NewReader(createBody)))
+	middlewaretest.As(mux).ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/api/v1/projects:initialize", bytes.NewReader(createBody)))
 	if rec1.Code != http.StatusCreated || !strings.Contains(rec1.Body.String(), `"ACTIVE"`) {
 		t.Fatalf("expected 201 ACTIVE for CREATE_NEW, got %d body=%s", rec1.Code, rec1.Body.String())
 	}
@@ -90,13 +91,13 @@ func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
 		Mode:         contracts.OnboardingModeAttachExisting,
 	})
 	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/api/v1/projects:initialize", bytes.NewReader(attachBody)))
+	middlewaretest.As(mux).ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/api/v1/projects:initialize", bytes.NewReader(attachBody)))
 	if rec2.Code != http.StatusCreated || !strings.Contains(rec2.Body.String(), `"ACTIVE"`) {
 		t.Fatalf("expected 201 ACTIVE for ATTACH_EXISTING, got %d body=%s", rec2.Code, rec2.Body.String())
 	}
 
 	listRec := httptest.NewRecorder()
-	mux.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/projects?tenantId=tenant-1", nil))
+	middlewaretest.As(mux).ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/projects?tenantId=tenant-1", nil))
 	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "new-proj-1") || !strings.Contains(listRec.Body.String(), "existing-proj-1") {
 		t.Fatalf("expected both projects listed, got %d body=%s", listRec.Code, listRec.Body.String())
 	}
