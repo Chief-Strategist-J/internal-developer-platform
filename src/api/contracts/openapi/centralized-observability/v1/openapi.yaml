@@ -1008,6 +1008,9 @@ components:
       - detail
       - code
       - retryable
+      - traceId
+      - requestId
+      - correlationId
       properties:
         type:
           type: string
@@ -1084,7 +1087,9 @@ components:
       description: "Metadata of a success envelope."
       additionalProperties: false
       required:
+      - traceId
       - requestId
+      - correlationId
       - timestamp
       - executionTimeMs
       - apiVersion

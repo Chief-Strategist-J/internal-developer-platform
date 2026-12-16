@@ -164,31 +164,12 @@ func (a *PostgresClusterRegistryAdapter) GetCluster(ctx context.Context, cluster
 		return nil, sharedErrors.NewValidationError("clusterId is required")
 	}
 	return instrument.ClientSpanResult(ctx, spanRegistryGet, func(c context.Context) (*contracts.ClusterRecord, error) {
-		rec := contracts.ClusterRecord{}
-		var spec, posture []byte
-		var status string
-		var project string
 		tx, sc, err := a.begin(c)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		err = tx.QueryRowContext(c, queries.SelectRegisteredClusterSQL, clusterID, sc.TenantID, sc.Platform).Scan(&project, &spec, &status, &posture, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, sharedErrors.NewNotFoundError("cluster not found: " + clusterID)
-		}
-		if err != nil {
-			return nil, sharedErrors.NewDownstreamUnavailableError("cluster registry could not be read")
-		}
-		if err = json.Unmarshal(spec, &rec.Spec); err != nil {
-			return nil, sharedErrors.NewInternalError("stored cluster spec is invalid")
-		}
-		if err = json.Unmarshal(posture, &rec.Posture); err != nil {
-			return nil, sharedErrors.NewInternalError("stored cluster posture is invalid")
-		}
-		rec.Status = cluster.ClusterStatus(status)
-		rec.CreatedAt, rec.UpdatedAt = rec.CreatedAt.UTC(), rec.UpdatedAt.UTC()
-		return &rec, nil
+		return scanRegisteredCluster(tx.QueryRowContext(c, queries.SelectRegisteredClusterSQL, clusterID, sc.TenantID, sc.Platform), clusterID)
 	}, attribute.String(attrDBSystem, dbSystemPostgres), attribute.String(attrClusterID, clusterID))
 }
 
@@ -214,4 +195,26 @@ func (a *PostgresClusterRegistryAdapter) UnregisterCluster(ctx context.Context, 
 		}
 		return nil
 	}, attribute.String(attrDBSystem, dbSystemPostgres), attribute.String(attrClusterID, clusterID))
+}
+
+func scanRegisteredCluster(row *sql.Row, clusterID string) (*contracts.ClusterRecord, error) {
+	rec := contracts.ClusterRecord{}
+	var spec, posture []byte
+	var status, project string
+	err := row.Scan(&project, &spec, &status, &posture, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, sharedErrors.NewNotFoundError("cluster not found: " + clusterID)
+	}
+	if err != nil {
+		return nil, sharedErrors.NewDownstreamUnavailableError("cluster registry could not be read")
+	}
+	if err = json.Unmarshal(spec, &rec.Spec); err != nil {
+		return nil, sharedErrors.NewInternalError("stored cluster spec is invalid")
+	}
+	if err = json.Unmarshal(posture, &rec.Posture); err != nil {
+		return nil, sharedErrors.NewInternalError("stored cluster posture is invalid")
+	}
+	rec.Status = cluster.ClusterStatus(status)
+	rec.CreatedAt, rec.UpdatedAt = rec.CreatedAt.UTC(), rec.UpdatedAt.UTC()
+	return &rec, nil
 }

@@ -91,7 +91,7 @@ func (a *PostgresClusterMetadataAdapter) Save(ctx context.Context, rec contracts
 			return contracts.ClusterMetadataRecord{}, bErr
 		}
 		defer func() { _ = tx.Rollback() }()
-		saved, sErr := upsertClusterMetadata(c, tx, rec, labels, annotations, expectedVersion)
+		saved, sErr := upsertClusterMetadata(c, tx, metadataWrite{rec: rec, labels: labels, annotations: annotations, expectedVersion: expectedVersion})
 		if sErr != nil {
 			return contracts.ClusterMetadataRecord{}, sErr
 		}
@@ -107,10 +107,18 @@ func (a *PostgresClusterMetadataAdapter) Save(ctx context.Context, rec contracts
 	}, metadataSpanAttrs(contracts.DBOpUpsert, rec.OwnerID, rec.ClusterID)...)
 }
 
-func upsertClusterMetadata(ctx context.Context, q clusterRowQuerier, rec contracts.ClusterMetadataRecord, labels, annotations []byte, expectedVersion int64) (contracts.ClusterMetadataRecord, error) {
+type metadataWrite struct {
+	rec             contracts.ClusterMetadataRecord
+	labels          []byte
+	annotations     []byte
+	expectedVersion int64
+}
+
+func upsertClusterMetadata(ctx context.Context, q clusterRowQuerier, w metadataWrite) (contracts.ClusterMetadataRecord, error) {
+	rec := w.rec
 	row := q.QueryRowContext(ctx, queries.FLOW_UPSERT_CLUSTER_METADATA,
 		rec.OwnerID, rec.ClusterID, rec.DisplayName, rec.Description, rec.Environment,
-		string(labels), string(annotations), rec.Version, rec.Deleted, rec.UpdatedAt.UTC(), expectedVersion)
+		string(w.labels), string(w.annotations), rec.Version, rec.Deleted, rec.UpdatedAt.UTC(), w.expectedVersion)
 	saved, err := scanClusterMetadata(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return contracts.ClusterMetadataRecord{}, sharedErrors.NewPreconditionFailedError("cluster metadata was modified concurrently")

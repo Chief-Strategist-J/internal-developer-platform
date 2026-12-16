@@ -211,6 +211,15 @@ func declareClusterFlags(spec clusterCommand) *clusterFlags {
 	f.fs.SetOutput(io.Discard)
 	f.tenant = f.fs.String(flagTenant, config.LoadCLISettings().TenantID, "")
 	f.asJSON = f.fs.Bool(flagJSON, false, "")
+	f.declareHeaderFlags(spec)
+	f.declareQueryFlags(spec)
+	for _, b := range spec.Body {
+		f.declareField(b)
+	}
+	return f
+}
+
+func (f *clusterFlags) declareHeaderFlags(spec clusterCommand) {
 	if spec.HasBody {
 		f.body = f.fs.String(flagBody, "", "")
 	}
@@ -226,6 +235,9 @@ func declareClusterFlags(spec clusterCommand) *clusterFlags {
 	if spec.DryRun {
 		f.dry = f.fs.Bool(flagDryRun, false, "")
 	}
+}
+
+func (f *clusterFlags) declareQueryFlags(spec clusterCommand) {
 	for _, q := range spec.Query {
 		if q.Bool {
 			f.query[q.Name] = f.fs.Bool(kebab(q.Name), false, "")
@@ -233,10 +245,6 @@ func declareClusterFlags(spec clusterCommand) *clusterFlags {
 			f.query[q.Name] = f.fs.String(kebab(q.Name), "", "")
 		}
 	}
-	for _, b := range spec.Body {
-		f.declareField(b)
-	}
-	return f
 }
 
 func (f *clusterFlags) declareField(b bodyField) {
@@ -519,30 +527,10 @@ func runResourceCommand(ctx context.Context, resource string, args []string) err
 
 func sendClusterRequest(ctx context.Context, token string, r clusterRequest) (clusterResponse, error) {
 	return instrument.ClientSpanResult(ctx, spanClusterHTTP, func(spanCtx context.Context) (clusterResponse, error) {
-		var reader io.Reader
-		if r.Body != nil {
-			reader = bytes.NewReader(r.Body)
-		}
-		req, err := http.NewRequestWithContext(spanCtx, r.Spec.Method, apiURL()+r.Target, reader)
+		req, err := newClusterHTTPRequest(spanCtx, token, r)
 		if err != nil {
 			return clusterResponse{}, err
 		}
-		req.Header.Set(constants.HeaderAuthorization, "Bearer "+token)
-		req.Header.Set(constants.HeaderAccept, constants.ContentTypeJSON)
-		req.Header.Set(constants.HeaderXTenantID, r.Tenant)
-		if r.Body != nil {
-			req.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-		}
-		if r.IdempotencyKey != "" {
-			req.Header.Set(constants.HeaderIdempotencyKey, r.IdempotencyKey)
-		}
-		if r.IfMatch != "" {
-			req.Header.Set(constants.HeaderIfMatch, r.IfMatch)
-		}
-		if r.IfNoneMatch != "" {
-			req.Header.Set(headerIfNoneMatch, r.IfNoneMatch)
-		}
-		instrument.InjectHTTPHeaders(spanCtx, req.Header)
 		resp, err := resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: clusterHTTPTimeout}).Do(req)
 		if err != nil {
 			return clusterResponse{}, err
@@ -551,6 +539,38 @@ func sendClusterRequest(ctx context.Context, token string, r clusterRequest) (cl
 		raw, err := io.ReadAll(resp.Body)
 		return clusterResponse{Status: resp.StatusCode, Body: raw, Header: resp.Header}, err
 	})
+}
+
+func newClusterHTTPRequest(ctx context.Context, token string, r clusterRequest) (*http.Request, error) {
+	var reader io.Reader
+	if r.Body != nil {
+		reader = bytes.NewReader(r.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, r.Spec.Method, apiURL()+r.Target, reader)
+	if err != nil {
+		return nil, err
+	}
+	setClusterHeaders(req.Header, token, r)
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	return req, nil
+}
+
+func setClusterHeaders(h http.Header, token string, r clusterRequest) {
+	h.Set(constants.HeaderAuthorization, "Bearer "+token)
+	h.Set(constants.HeaderAccept, constants.ContentTypeJSON)
+	h.Set(constants.HeaderXTenantID, r.Tenant)
+	if r.Body != nil {
+		h.Set(constants.HeaderContentType, constants.ContentTypeJSON)
+	}
+	for name, value := range map[string]string{
+		constants.HeaderIdempotencyKey: r.IdempotencyKey,
+		constants.HeaderIfMatch:        r.IfMatch,
+		headerIfNoneMatch:              r.IfNoneMatch,
+	} {
+		if value != "" {
+			h.Set(name, value)
+		}
+	}
 }
 
 type responseIdentity struct {
@@ -705,22 +725,35 @@ func renderClusterBody(spec clusterCommand, raw []byte, asJSON bool) []byte {
 	} else if asJSON {
 		return raw
 	}
-	if m, ok := doc.(map[string]any); ok && !asJSON {
-		if _, isEnvelope := m[envelopeSuccessKey]; isEnvelope {
-			doc = m[envelopeDataKey]
-		}
-	}
-	if s, ok := doc.(string); ok && !asJSON {
-		return []byte(s)
-	}
-	if text, ok := logLines(doc); ok && !asJSON {
-		return []byte(text)
+	doc = unwrapData(doc, asJSON)
+	if out, ok := plainText(doc, asJSON); ok {
+		return out
 	}
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return raw
 	}
 	return out
+}
+
+func unwrapData(doc any, asJSON bool) any {
+	if m, ok := doc.(map[string]any); ok && !asJSON {
+		if _, isEnvelope := m[envelopeSuccessKey]; isEnvelope {
+			return m[envelopeDataKey]
+		}
+	}
+	return doc
+}
+
+func plainText(doc any, asJSON bool) ([]byte, bool) {
+	if asJSON {
+		return nil, false
+	}
+	if s, ok := doc.(string); ok {
+		return []byte(s), true
+	}
+	text, ok := logLines(doc)
+	return []byte(text), ok
 }
 
 func logLines(doc any) (string, bool) {

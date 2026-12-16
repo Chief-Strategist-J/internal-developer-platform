@@ -2367,6 +2367,9 @@ components:
       - detail
       - code
       - retryable
+      - traceId
+      - requestId
+      - correlationId
       properties:
         type:
           type: string
@@ -2417,7 +2420,9 @@ components:
       type: object
       additionalProperties: false
       required:
+      - traceId
       - requestId
+      - correlationId
       - timestamp
       - executionTimeMs
       - apiVersion
