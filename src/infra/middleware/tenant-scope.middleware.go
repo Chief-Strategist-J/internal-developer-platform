@@ -90,5 +90,10 @@ func IsPlatformPrincipal(r *http.Request) bool {
 			return true
 		}
 	}
+	for _, role := range sub.Roles {
+		if role == authz.RolePlatformAdmin {
+			return true
+		}
+	}
 	return false
 }

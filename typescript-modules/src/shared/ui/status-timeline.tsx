@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Badge, Box, Collapse, Group, Paper, Progress, Stack, Text, ThemeIcon, Timeline, Title } from "@mantine/core";
-import { IconCheck, IconChevronDown, IconChevronUp, IconClock, IconPlayerPlay, IconX } from "@tabler/icons-react";
+import { IconAlertCircle, IconAlertTriangle, IconChevronDown, IconChevronUp, IconCircleCheck, IconCircleDashed } from "@tabler/icons-react";
 import { AppButton } from "./action-button";
 import { StatusBandSkeleton } from "./shimmer";
 
@@ -11,10 +11,10 @@ export interface StatusAction { label: string; onClick: () => void; color?: stri
 export interface StatusItem { title: string; state: StepState; detail: string; actions?: readonly StatusAction[] }
 
 const LOOK = {
-  done: { color: "olive", label: "Done", Icon: IconCheck },
-  now: { color: "orange", label: "Action needed", Icon: IconPlayerPlay },
-  todo: { color: "gray", label: "Pending", Icon: IconClock },
-  failed: { color: "red", label: "Failed", Icon: IconX }
+  done: { color: "green", label: "Done", Icon: IconCircleCheck },
+  now: { color: "orange", label: "Action needed", Icon: IconAlertCircle },
+  todo: { color: "gray", label: "Pending", Icon: IconCircleDashed },
+  failed: { color: "red", label: "Failed", Icon: IconAlertTriangle }
 } as const;
 
 export function StatusTimeline({ headline, items, header, loading }: {
@@ -28,6 +28,7 @@ export function StatusTimeline({ headline, items, header, loading }: {
   const next = items.find((i) => i.state === "failed") ?? items.find((i) => i.state === "now") ?? items.find((i) => i.state === "todo");
   const percent = items.length > 0 ? (done / items.length) * 100 : 0;
   const primaryAction = next?.actions?.[0];
+  const summaryColor = next?.state === "failed" ? "red" : done === items.length ? "green" : next?.state === "now" ? "orange" : "gray";
 
   return (
     <Stack gap={8}>
@@ -43,7 +44,7 @@ export function StatusTimeline({ headline, items, header, loading }: {
                 <Badge
                   size="sm"
                   variant="light"
-                  color={next?.state === "failed" ? "red" : done === items.length ? "green" : "olive"}
+                  color={summaryColor}
                   className="tabular-nums"
                   style={{ flexShrink: 0 }}
                 >
@@ -74,7 +75,7 @@ export function StatusTimeline({ headline, items, header, loading }: {
               </Group>
             </Group>
 
-            <Progress value={percent} color={next?.state === "failed" ? "red" : "olive"} size="sm" radius="xl" />
+            <Progress value={percent} color={summaryColor} size="sm" radius="xl" />
 
             <Box className="portal-status-rail" role="list" aria-label="Status steps">
               {items.map((item) => {
@@ -82,8 +83,8 @@ export function StatusTimeline({ headline, items, header, loading }: {
                 return (
                   <Box key={item.title} className="portal-status-pill" role="listitem" title={`${item.title}: ${label}`}>
                     <Group gap={8} wrap="nowrap" miw={0}>
-                      <ThemeIcon size={20} radius="xl" color={color} variant={item.state === "todo" ? "light" : "filled"} style={{ flexShrink: 0 }}>
-                        <Icon size={12} aria-hidden="true" />
+                      <ThemeIcon size={20} radius="xl" color={color} variant="light" style={{ flexShrink: 0 }}>
+                        <Icon size={14} aria-hidden="true" />
                       </ThemeIcon>
                       <Text size="sm" fw={500} style={{ whiteSpace: "nowrap" }}>{item.title}</Text>
                     </Group>
@@ -101,7 +102,7 @@ export function StatusTimeline({ headline, items, header, loading }: {
                     return (
                       <Timeline.Item
                         key={item.title}
-                        bullet={<ThemeIcon size={24} radius="xl" color={color} variant={item.state === "todo" ? "light" : "filled"}><Icon size={13} aria-hidden="true" /></ThemeIcon>}
+                        bullet={<ThemeIcon size={24} radius="xl" color={color} variant="light"><Icon size={15} aria-hidden="true" /></ThemeIcon>}
                         title={<Group gap={8} wrap="wrap"><Text size="sm" fw={600}>{item.title}</Text><Badge size="xs" variant="light" color={color}>{label}</Badge></Group>}
                       >
                         <Text size="sm" c="dimmed" mt={8}>{item.detail}</Text>

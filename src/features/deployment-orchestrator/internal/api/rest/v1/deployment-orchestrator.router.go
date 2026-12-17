@@ -61,7 +61,7 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
 	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
 
-	mux.HandleFunc(constants.EndpointDeploymentWorkloads, onlyGet(r.guard(authz.ActionWrite, r.handler.HandleListWorkloads)))
+	mux.HandleFunc(constants.EndpointDeploymentWorkloads, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListWorkloads)))
 	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			create(w, req)

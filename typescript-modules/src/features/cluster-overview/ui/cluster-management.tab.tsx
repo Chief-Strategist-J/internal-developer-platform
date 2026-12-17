@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Group, Stack, Tabs, Text } from "@mantine/core";
+import React, { useEffect, useMemo, useState } from "react";
+import { Badge, Group, Paper, SimpleGrid, Stack, Tabs, Text } from "@mantine/core";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -11,7 +11,7 @@ import { SelfServiceProvisioningHttpAdapter } from "../../self-service-provision
 import { ClusterManagementHttpAdapter } from "../adapter/cluster-management.adapter";
 import type { ClusterResult } from "../adapter/cluster-overview.adapter";
 import { CLUSTER_DEFAULT_ID, MANAGE_COLUMNS as C, MANAGE_TABS, MANAGE_TEXT as T } from "../constants/cluster-management.constants";
-import { DESCRIPTIONS, SECTIONS, TEXT, type DescriptionKey } from "../constants/cluster-overview.constants";
+import { DESCRIPTIONS, SECTIONS, TEXT, type DescriptionKey, type TabId } from "../constants/cluster-overview.constants";
 import { clusterRecordRow, doneNotice, fromResult, itemsOf, noticeOf, type RegisteredClusterRow } from "../controller/cluster-management.helpers";
 import { formatBytes, formatMillicores, labelsText } from "../controller/cluster-overview.helpers";
 import {
@@ -80,7 +80,7 @@ const view = (c: Common, title: string, hint: DescriptionKey, load: () => Promis
 const create = (label: string, open: () => void) => <AppButton compact onClick={open}>{label}</AppButton>;
 
 /** GET and POST /api/v1/clusters, through the existing self-service adapter. */
-function RegisteredPanel({ baseUrl, token, onManage }: { baseUrl: string; token: string; onManage: (id: string) => void }) {
+function RegisteredPanel({ baseUrl, token, onManage, refreshVersion = 0 }: { baseUrl: string; token: string; onManage: (id: string) => void; refreshVersion?: number }) {
   const ssp = useMemo(() => new SelfServiceProvisioningHttpAdapter(baseUrl), [baseUrl]);
   const [key, setKey] = useState(0);
   const [registering, setRegistering] = useState(false);
@@ -88,7 +88,7 @@ function RegisteredPanel({ baseUrl, token, onManage }: { baseUrl: string; token:
     fromResult(await ssp.listClustersPage(token, cursor), (p) => ({ items: p.items.map(clusterRecordRow), truncated: false, partial: false, hasMore: p.hasMore, nextCursor: p.nextCursor }));
   return (
     <>
-      <ListPanel<RegisteredClusterRow> title={SECTIONS.registered} hint="registered" load={load} loadKey={`reg|${key}`} rowKey={(r) => r.name} header={() => create(T.registerCluster, () => setRegistering(true))}
+      <ListPanel<RegisteredClusterRow> title={SECTIONS.registered} hint="registered" load={load} loadKey={`reg|${key}|${refreshVersion}`} rowKey={(r) => r.name} header={() => create(T.registerCluster, () => setRegistering(true))}
         columns={[
           { header: C.name, cell: (r) => nameCell({ name: r.name }) }, { header: C.status, cell: (r) => status(r.status) }, { header: C.location, cell: (r) => r.location },
           { header: C.project, cell: (r) => r.projectId }, { header: C.channel, cell: (r) => r.releaseChannel }, { header: C.drift, cell: (r) => String(r.driftCount) }, { header: C.version, cell: (r) => String(r.version) }
@@ -103,6 +103,73 @@ const eventColumns: Column<EventWire>[] = [
   { header: C.namespace, cell: (e) => e.namespace || T.none }, { header: C.type, cell: (e) => status(e.type) }, { header: C.reason, cell: (e) => e.reason },
   { header: C.message, cell: (e) => <Text size="xs">{e.message}</Text> }, { header: C.object, cell: (e) => `${e.objectKind}/${e.objectName}` }, { header: C.count, cell: (e) => String(e.count) }, { header: C.lastSeen, cell: (e) => e.lastSeen }
 ];
+
+const detailValue = (value: string | number | undefined | null): string => {
+  if (value === undefined || value === null) return TEXT.emptyValue;
+  const trimmed = String(value).trim();
+  return trimmed || TEXT.emptyValue;
+};
+
+const detailMapValue = (entriesMap: Record<string, string> | undefined): string => {
+  const entries = Object.entries(entriesMap ?? {});
+  return entries.length ? entries.map(([k, v]) => `${k}=${v}`).join(", ") : TEXT.emptyValue;
+};
+
+/** Structured cluster record card with consistent label/value grid and empty-value fallbacks. */
+export function ClusterRecordCard({ cluster, banner }: { cluster: ClusterWire; banner?: React.ReactNode }) {
+  const displayName = detailValue(cluster.displayName || cluster.name);
+  const fields = [
+    { label: T.fieldDisplayName, value: displayName },
+    { label: TEXT.serverVersion, value: detailValue(cluster.serverVersion) },
+    { label: TEXT.platform, value: detailValue(cluster.platform) },
+    { label: TEXT.provider, value: detailValue(cluster.provider) },
+    { label: C.environment, value: detailValue(cluster.environment) },
+    { label: C.location, value: detailValue(cluster.location) },
+    { label: C.version, value: detailValue(cluster.version) },
+    { label: C.created, value: detailValue(cluster.createdAt) }
+  ];
+  const mapFields = [
+    { label: C.labels, value: detailMapValue(cluster.labels) },
+    { label: C.annotations, value: detailMapValue(cluster.annotations) }
+  ];
+  return (
+    <Stack gap={12}>
+      {banner}
+      <Paper withBorder p={16} bg="var(--bg-surface)">
+        <Stack gap={12}>
+          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+            <Text size="lg" fw={600}>{displayName}</Text>
+            <Group gap={8} wrap="wrap">
+              <StatusBadge status={cluster.reachable ? "healthy" : "unreachable"} label={cluster.reachable ? TEXT.reachable : TEXT.notReachable} />
+              {cluster.status ? (
+                <StatusBadge status={cluster.status} label={`${C.status}: ${cluster.status}`} />
+              ) : (
+                <Badge size="sm" variant="light" color="gray">{`${C.status}: ${TEXT.emptyValue}`}</Badge>
+              )}
+            </Group>
+          </Group>
+          {cluster.description && <Text size="sm" c="dimmed">{cluster.description}</Text>}
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={12} verticalSpacing={12}>
+            {fields.map((field) => (
+              <Stack gap={2} key={field.label}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{field.label}</Text>
+                <Text size="sm" fw={500} className="tabular-nums">{field.value}</Text>
+              </Stack>
+            ))}
+          </SimpleGrid>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={12} verticalSpacing={12}>
+            {mapFields.map((field) => (
+              <Stack gap={2} key={field.label}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{field.label}</Text>
+                <Text size="sm" style={{ overflowWrap: "anywhere" }}>{field.value}</Text>
+              </Stack>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      </Paper>
+    </Stack>
+  );
+}
 
 function ClusterPanel({ api, viewer, namespace }: Common) {
   const [etag, setEtag] = useState<string | undefined>();
@@ -122,28 +189,7 @@ function ClusterPanel({ api, viewer, namespace }: Common) {
   return (
     <Stack gap={16}>
       <ResourceSection title={SECTIONS.clusterDetail} hint="clusterDetail" resource={detail} actions={<RowActions items={links} />}>
-        {(d) => (
-          <Stack gap={4}>
-            {act.banner}
-            <Group gap={16} wrap="wrap">
-              <Text size="lg" fw={600}>{d.displayName || d.name}</Text>
-              <Text size="sm">{TEXT.serverVersion} {d.serverVersion}</Text>
-              <Text size="sm">{TEXT.platform} {d.platform}</Text>
-              <Text size="sm">{TEXT.provider} {d.provider}</Text>
-              <Text size="sm">{d.reachable ? TEXT.reachable : TEXT.notReachable}</Text>
-              {status(d.status)}
-            </Group>
-            <Group gap={16} wrap="wrap" className="tabular-nums">
-              <Text size="sm">{C.environment}: {d.environment || T.none}</Text>
-              <Text size="sm">{C.location}: {d.location || T.none}</Text>
-              <Text size="sm">{C.version}: {d.version}</Text>
-              <Text size="sm">{C.created}: {d.createdAt}</Text>
-            </Group>
-            {d.description && <Text size="sm">{d.description}</Text>}
-            <Text size="sm">{C.labels}: {labelsText(d.labels)}</Text>
-            <Text size="sm">{C.annotations}: {labelsText(d.annotations)}</Text>
-          </Stack>
-        )}
+        {(d) => <ClusterRecordCard cluster={d} banner={act.banner} />}
       </ResourceSection>
       <ListPanel<EventWire> title={SECTIONS.events} hint="events" load={(cur) => api.events({ namespace }, cur)} loadKey={`events|${namespace}`} rowKey={(e) => `${e.namespace}|${e.objectName}|${e.reason}|${e.lastSeen}`} columns={eventColumns} />
       <EditClusterDialog api={api} opened={editing} current={detail.data} etag={etag} onClose={() => setEditing(false)} onDone={detail.reload} />
@@ -166,7 +212,28 @@ function NodesPanel(c: Common) {
   return (
     <>
       <ListPanel<NodeWire, { aggregate?: NodeAggregateWire }> title={SECTIONS.nodes} hint="nodes" load={load} loadKey={`nodes|${key}`} rowKey={(n) => n.name} banner={act.banner}
-        after={(d) => d.aggregate && <Text size="sm" className="tabular-nums">{TEXT.nodesReady} {d.aggregate.nodesReady}, {TEXT.nodesNotReady} {d.aggregate.nodesNotReady}, {C.allocatable}: {amounts(d.aggregate.allocatable)}</Text>}
+        after={(d) => d.aggregate && (
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.nodesReady}</Text>
+                <Text size="lg" fw={600} c={d.aggregate.nodesReady > 0 ? "green" : undefined} className="tabular-nums">{d.aggregate.nodesReady}</Text>
+              </Stack>
+            </Paper>
+            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.nodesNotReady}</Text>
+                <Text size="lg" fw={600} c={d.aggregate.nodesNotReady > 0 ? "red" : undefined} className="tabular-nums">{d.aggregate.nodesNotReady}</Text>
+              </Stack>
+            </Paper>
+            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{C.allocatable}</Text>
+                <Text size="sm" fw={600} className="tabular-nums">{amounts(d.aggregate.allocatable)}</Text>
+              </Stack>
+            </Paper>
+          </SimpleGrid>
+        )}
         columns={[
           { header: C.name, cell: (n) => <><Text size="sm" fw={600}>{n.name}</Text><Text size="xs" c="dimmed">{join(n.roles)}</Text></> },
           { header: C.ready, cell: (n) => <StatusBadge status={n.ready ? "healthy" : "unreachable"} label={n.ready ? TEXT.ready : TEXT.notReady} /> },
@@ -197,7 +264,7 @@ function NamespacesPanel(c: Common) {
         header={() => create(T.createNamespace, () => setCreating(true))}
         columns={[
           { header: C.name, cell: (n) => nameCell(n) }, { header: C.status, cell: (n) => status(n.status) }, { header: C.labels, cell: (n) => <Text size="xs">{labelsText(n.labels)}</Text> },
-          { header: T.quotas, cell: (n) => (n.quotas.length ? n.quotas.map((q) => `${q.resource} ${q.used}/${q.hard}`).join(", ") : TEXT.noQuota) }, { header: C.created, cell: (n) => n.createdAt }
+          { header: T.quotas, cell: (n) => (n.quotas.length ? <Group gap={4} wrap="wrap">{n.quotas.map((q) => <Badge key={`${q.name}/${q.resource}`} size="xs" variant="light" color="gray" className="tabular-nums">{q.resource}: {q.used}/{q.hard}</Badge>)}</Group> : TEXT.noQuota) }, { header: C.created, cell: (n) => n.createdAt }
         ]}
         actionsFor={(n) => [
           view(c, T.details, "namespaces", () => api.namespace(n.name)), view(c, T.quotas, "quota", () => api.namespaceQuotas(n.name)), view(c, T.limits, "quota", () => api.namespaceLimits(n.name)), view(c, T.events, "events", () => api.namespaceEvents(n.name)),
@@ -424,12 +491,22 @@ function SecretsPanel(c: Common) {
   );
 }
 
+export interface ManageTabProps {
+  baseUrl: string;
+  token: string;
+  initialSubtab?: string;
+  refreshVersion?: number;
+  onSelectTab?: (tab: TabId) => void;
+  onOpenManage?: (subtab?: string) => void;
+}
+
 /** Reads and changes one cluster through /api/v1/clusters/{clusterId}. Panels mount only while their tab is active. */
-export function ManageTab({ baseUrl, token }: { baseUrl: string; token: string }) {
+export function ManageTab({ baseUrl, token, initialSubtab, refreshVersion = 0 }: ManageTabProps) {
   const [clusterId, setClusterId] = useState(CLUSTER_DEFAULT_ID);
-  const [tab, setTab] = useState<string>(MANAGE_TABS[0].id);
+  const [tab, setTab] = useState<string>(initialSubtab ?? MANAGE_TABS[0].id);
   const [namespace, setNamespace] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ViewerSpec | null>(null);
+  useEffect(() => { if (initialSubtab) setTab(initialSubtab); }, [initialSubtab]);
   const id = clusterId.trim() || CLUSTER_DEFAULT_ID;
   const api = useMemo(() => new ClusterManagementHttpAdapter(baseUrl, token, id), [baseUrl, token, id]);
   const spaces = useResource<ListPageWire<NamespaceWire>>(() => api.namespaces(), false, id);
@@ -443,7 +520,7 @@ export function ManageTab({ baseUrl, token }: { baseUrl: string; token: string }
       </Group>
       <Tabs value={tab} onChange={(v) => v && setTab(v)} keepMounted={false}>
         <Tabs.List className="portal-tabs-list" aria-label={DESCRIPTIONS.manage}>{MANAGE_TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}</Tabs.List>
-        <Tabs.Panel value="registered" pt={16}><RegisteredPanel baseUrl={baseUrl} token={token} onManage={(cid) => { setClusterId(cid); setTab("cluster"); }} /></Tabs.Panel>
+        <Tabs.Panel value="registered" pt={16}><RegisteredPanel baseUrl={baseUrl} token={token} refreshVersion={refreshVersion} onManage={(cid) => { setClusterId(cid); setTab("cluster"); }} /></Tabs.Panel>
         <Tabs.Panel value="cluster" pt={16}><ClusterPanel {...common} /></Tabs.Panel>
         <Tabs.Panel value="nodes" pt={16}><NodesPanel {...common} /></Tabs.Panel>
         <Tabs.Panel value="namespaces" pt={16}><NamespacesPanel {...common} /></Tabs.Panel>

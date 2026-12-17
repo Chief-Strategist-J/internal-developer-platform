@@ -58,7 +58,7 @@ func (r *DisasterRecoveryRouter) RegisterRoutes(mux *http.ServeMux) {
 		action  authz.Action
 		handler http.HandlerFunc
 	}{
-		{constants.EndpointDRPlans, authz.ActionWrite, r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)},
+		{constants.EndpointDRPlans, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)},
 		{constants.EndpointDRPlansPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlansPrefix, r.handler.HandleSinglePlan)},
 		{constants.EndpointDRIncidentsDeclare, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsDeclare, r.handler.HandleDeclareIncident)},
 		{constants.EndpointDRIncidentsApprovePrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, r.handler.HandleApproveIncident)},

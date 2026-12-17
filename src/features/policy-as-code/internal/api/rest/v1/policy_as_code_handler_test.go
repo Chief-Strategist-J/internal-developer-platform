@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POLICY-AS-CODE REST HANDLER TESTS
 
 1. Architecture Role:
   - Verifies HTTP REST endpoints for the Policy-as-Code API.
-  - Tests CreatePolicy, GetPolicy, ListActivePolicies, TransitionLifecycle, RequestException, and EvaluateAdmission.
+  - Tests CreatePolicy, GetPolicy, ListPolicies, TransitionLifecycle, RequestException, and EvaluateAdmission.
   - Asserts ApiResponse envelope compliance, status codes, and error formatting.
   - Zero inline comments inside function bodies.
 */

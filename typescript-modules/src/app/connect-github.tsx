@@ -11,6 +11,21 @@ import { AppSecretInput } from "../shared/ui/inputs/secret-input";
 const SECRET_PATH = "source-control/github";
 const CONNECTION = { name: "github", providerType: "github", authScheme: "token", baseUrl: "", credentialRef: SECRET_PATH };
 
+export function formatConnectError(e: Error): string {
+  const code = (e as { code?: string }).code ?? "";
+  const msg = e.message ?? "";
+  if (
+    code === "SCI-SECRET-UNRESOLVED" ||
+    code === "SCI_SECRET_UNRESOLVED" ||
+    msg.includes("SCI-SECRET-UNRESOLVED") ||
+    msg.includes("SCI_SECRET_UNRESOLVED") ||
+    msg.toLowerCase().includes("credential reference does not resolve")
+  ) {
+    return "Saved GitHub token could not be resolved for this tenant (or Secrets KMS is unconfigured). Enter a token above to save a fresh version, or check backend KMS config.";
+  }
+  return msg;
+}
+
 export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: string }) {
   const api = useMemo(() => new SourceControlHttpAdapter(baseUrl), [baseUrl]);
   const secrets = useMemo(() => new SecretsManagementHttpAdapter(baseUrl), [baseUrl]);
@@ -18,7 +33,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
   const [busy, setBusy] = useState(false);
   const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
   const [status, setStatus] = useState<{ text: string; bad?: boolean }>({ text: "" });
-  const fail = (e: Error) => { setLifecycle("error"); setStatus({ text: e.message, bad: true }); };
+  const fail = (e: Error) => { setLifecycle("error"); setStatus({ text: formatConnectError(e), bad: true }); };
 
   const current = async () => {
     const res = await api.connections(token);

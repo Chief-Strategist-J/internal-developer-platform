@@ -1,13 +1,13 @@
 "use client";
 
 import React from "react";
-import { Alert, Anchor, Badge, CopyButton, Group, SimpleGrid, Stack, Table, Text, VisuallyHidden } from "@mantine/core";
+import { Alert, Anchor, Badge, Code, CopyButton, Group, SimpleGrid, Stack, Table, Text, VisuallyHidden } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { InfoHint } from "../../../shared/ui/info-hint";
 import { show, tone, word } from "../../../shared/utils.plain";
 import { safeHttpUrl } from "../../../shared/utils.url";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_STAGE_NOTES } from "../models/deployment-orchestrator.descriptions";
-import { COMMIT_SHA_DISPLAY_LENGTH, canViewInKubernetes, type KubernetesFocusRequest, formatDurationMs, isScanSkipped, isStageRunning, repositoryLinkUrl, runElapsedMs, type DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { COMMIT_SHA_DISPLAY_LENGTH, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, canViewInKubernetes, type KubernetesFocusRequest, formatDurationMs, isScanSkipped, isStageRunning, repositoryLinkUrl, runElapsedMs, type DeploymentRunModel } from "../models/deployment-orchestrator.model";
 
 type Row = { label: string; node: React.ReactNode };
 
@@ -68,13 +68,25 @@ export function RunDetails({ run, onViewInKubernetes }: { run: DeploymentRunMode
     run.compose_service && { label: "Compose service", node: run.compose_service },
     run.build_target && { label: "Build target", node: run.build_target }
   ]);
+  const buildStage = buildPipelineStages(run).find((s) => s.id === "build");
+  const buildDuration = run.build_duration_ms ?? buildStage?.durationMs;
+  const buildStarted = run.build_started_at ?? buildStage?.startedAt;
+  const buildFinished = run.build_finished_at ?? buildStage?.finishedAt;
+  const buildCommandLabel = run.build_mode === "local" ? "CLI command" : run.build_mode === "ci" ? "CI workflow dispatch" : "Build process";
   const build = present([
     run.build_mode && { label: "Build mode", node: <Badge size="xs" variant="light">{word(run.build_mode)}</Badge> },
-    run.build_duration_ms !== undefined && { label: "Build duration", node: formatDurationMs(run.build_duration_ms) },
-    run.build_provider && { label: "Build provider", node: word(run.build_provider) },
-    run.ci_run_url && { label: "CI run", node: <SafeLink url={run.ci_run_url} text={run.ci_run_id ? `Run ${run.ci_run_id}` : run.ci_run_url} /> },
-    run.build_started_at && { label: "Build started", node: show(run.build_started_at, "build_started_at") },
-    run.build_finished_at && { label: "Build finished", node: show(run.build_finished_at, "build_finished_at") },
+    (run.build_provider || run.build_mode) && { label: "Build provider", node: word(buildProviderLabel(run)) },
+    run.build_mode && {
+      label: buildCommandLabel,
+      node: run.ci_run_url
+        ? <SafeLink url={run.ci_run_url} text={run.ci_run_id ? `Run ${run.ci_run_id}` : run.ci_run_url} />
+        : <Code style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{buildCommandOrDispatch(run)}</Code>
+    },
+    !run.build_mode && run.ci_run_url && { label: "CI run", node: <SafeLink url={run.ci_run_url} text={run.ci_run_id ? `Run ${run.ci_run_id}` : run.ci_run_url} /> },
+    buildDuration !== undefined && { label: "Build duration", node: formatDurationMs(buildDuration) },
+    buildStarted && { label: "Build started", node: show(buildStarted, "build_started_at") },
+    buildFinished && { label: "Build finished", node: show(buildFinished, "build_finished_at") },
+    buildStage?.reason && { label: "Build note", node: buildStage.reason },
     run.image_repository && { label: "Image repository", node: run.image_repository },
     run.image_digest && { label: "Image digest", node: <Copyable value={run.image_digest} label="image digest" /> }
   ]);
@@ -135,7 +147,7 @@ export function RunDetails({ run, onViewInKubernetes }: { run: DeploymentRunMode
                     </Table.Td>
                     <Table.Td className="tabular-nums">{s.started_at ? show(s.started_at, "started_at") : ""}</Table.Td>
                     <Table.Td className="tabular-nums">{s.finished_at ? show(s.finished_at, "finished_at") : ""}</Table.Td>
-                    <Table.Td ta="right" className="tabular-nums">{s.duration_ms ? formatDurationMs(s.duration_ms) : ""}</Table.Td>
+                    <Table.Td ta="right" className="tabular-nums">{s.duration_ms > 0 || s.finished_at ? formatDurationMs(s.duration_ms) : ""}</Table.Td>
                     <Table.Td>{s.message}{isScanSkipped(s) && <Text size="xs" role="note">{DEPLOYMENT_STAGE_NOTES.scanSkipped}</Text>}</Table.Td>
                   </Table.Tr>
                 ))}

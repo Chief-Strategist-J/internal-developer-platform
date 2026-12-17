@@ -26,6 +26,23 @@ export const TABS = [
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
+export const KUBERNETES_TABS = [
+  { id: "apps", label: "Applications" },
+  { id: "cluster", label: "Cluster" },
+  { id: "workloads", label: "Workloads & events" },
+  { id: "network", label: "Network" },
+  { id: "volumes", label: "Volumes" },
+  { id: "footprint", label: "Where is my app" },
+  { id: "manage", label: "Manage clusters" }
+] as const;
+export type KubernetesTabId = (typeof KUBERNETES_TABS)[number]["id"];
+
+export const RUNTIME_MODES = [
+  { value: "kubernetes", label: "Kubernetes Cluster" },
+  { value: "docker", label: "Docker Hosts" }
+] as const;
+export type RuntimeMode = (typeof RUNTIME_MODES)[number]["value"];
+
 /** Tone names resolved through Mantine colour names so no raw colours are hard-coded. */
 export type Tone = "green" | "yellow" | "red" | "gray";
 export const STATUS_TONES: Record<string, Tone> = {
@@ -89,7 +106,14 @@ export const TEXT = {
   noStorageClasses: "The cluster reports no storage classes, so a claim cannot be created yet.",
   noNamespaces: "No namespaces are labelled for this tenant yet.",
   reachable: "Reachable",
+  unreachable: "Unreachable",
   notReachable: "Not reachable",
+  clusterFallbackTitle: "Cluster",
+  emptyValue: "—",
+  restrictedValue: "Restricted",
+  noTenantPods: "No tenant pods",
+  noTenantNamespacesTitle: "No tenant namespaces shown",
+  noTenantNamespacesDetail: "Tenant-labeled namespaces (app.kubernetes.io/part-of) appear here once created or labeled. Use Create namespace in the selector above to create one.",
   serverVersion: "Server version",
   provider: "Provider",
   platform: "Platform",
@@ -102,10 +126,25 @@ export const TEXT = {
   defaultLabel: "Default",
   requests: "Requests",
   limits: "Limits",
+  totalClaims: "Total claims",
+  unboundClaims: "Unbound claims",
+  allBound: "All bound",
+  unboundSuffix: "unbound",
+  requested: "Requested",
+  allocated: "Allocated",
+  providedByVolumes: "Provided by volumes",
+  noClaimsTitle: "No persistent volume claims",
+  noClaimsClusterDetail: "No persistent volume claims exist in this cluster yet. Use Create volume claim to request storage.",
+  noClaimsNamespaceDetail: "No persistent volume claims exist in this namespace yet. Use Create volume claim to request storage.",
   noQuota: "No quota set",
   noUsage: "Live usage is not available (no metrics source). Capacity and allocatable are shown instead.",
   activeJobs: "active jobs",
   ingressNote: "Gateway routes and certificate expiry are not available yet.",
+  ingressConfigNote: "Ingresses route external host and path traffic to cluster Services configured above.",
+  noIngressesNote: "No ingresses returned for this scope. Create a Service above and apply an Ingress manifest to expose it.",
+  policyConfigNote: "Network policies restrict pod-to-pod traffic per namespace via deployment or policy manifests.",
+  noPoliciesNote: "No network policies returned for this scope. Configure default-deny and ingress/egress rules in your namespace manifests.",
+  noServicesNote: "No services returned for this scope. Use Create service to expose workloads inside or outside the cluster.",
   workloadKind: "Kind",
   footprintNotFound: "Nothing found for this run: it may not have been deployed to a namespace you can see.",
   footprintWorkloads: "Workloads",
@@ -115,7 +154,14 @@ export const TEXT = {
   allPods: "All pods",
   accepted: "would be created",
   createdOk: "created",
-  newName: "Name"
+  newName: "Name",
+  breadcrumbKubernetes: "Infrastructure > Kubernetes Cluster",
+  breadcrumbDocker: "Infrastructure > Docker Engine Runtime",
+  runtimeSwitcherLabel: "Infrastructure runtime",
+  createRegisterCluster: "Create / Register Cluster",
+  dockerRuntimeTitle: "Docker Engine Runtime",
+  dockerRuntimeSubtitle: "Manage Docker engine hosts, containers, networks, volumes, and images independently of Kubernetes namespaces.",
+  dockerRuntimeBadge: "Container Runtime"
 } as const;
 
 export const SECTIONS = {

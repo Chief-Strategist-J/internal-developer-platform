@@ -25,7 +25,8 @@ import type { DataSource } from "../shared/ui/live-data";
 import { RefDataProvider } from "../shared/ui/ref-input";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { ConnectGitHub } from "./connect-github";
-import { FeatureStatus } from "./feature-status";
+import { ConnectInfra } from "./connect-infra";
+import { FeatureStatus, FeatureStatusBadge, useFeatureChecks } from "./feature-status";
 import { FeatureDef, FEATURES, settingSpecs } from "./flows";
 import { MasterDataPage } from "./master-data";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
@@ -96,17 +97,20 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
   const specs = useMemo(() => settingSpecs(def), [def]);
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
   const stored = { version: 0, settings: Object.fromEntries(Object.entries(saved).map(([key, value]) => [key, { value, source: "tenant" as const }])) };
+  const sources = FEATURE_SOURCES[def.id] ?? NO_SOURCES;
+  const unset = specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length;
+  const { checks, loading, reload } = useFeatureChecks(Boolean(def.planned), sources, token);
   return (
     <FeaturePage
       featureId={def.id}
       token={token}
       console={consoleView}
-      history={<LiveData sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} onSignIn={onSignIn} />}
-      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={FEATURE_SOURCES[def.id] ?? NO_SOURCES} token={token} unset={specs.filter((s) => !String(saved[s.key] ?? s.fallback)).length} hasConsole={hasConsole} goTo={setTab} onSignIn={onSignIn} />}
+      history={<LiveData sources={sources} token={token} onSignIn={onSignIn} />}
+      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
-      badges={<Badge variant="dot" color={def.planned ? "gray" : "green"}>{def.planned ? "Coming soon" : "Available"}</Badge>}
+      badges={<FeatureStatusBadge planned={Boolean(def.planned)} token={token} loading={loading} checks={checks} sourcesCount={sources.length} unset={unset} />}
       specs={specs}
       settings={<SettingsPanel specs={specs} live={stored} note="Saved in this browser only: this feature has no settings API yet, so the platform does not use these values." onSave={async (changes) => { setSaved({ ...saved, ...(changes as typeof saved) }); setNotice({ ok: true, text: "Saved in this browser." }); return true; }} />}
       notice={notice}
@@ -303,6 +307,7 @@ export default function DeveloperPortalPage() {
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
               <ConnectGitHub token={token} baseUrl={backendUrl} />
+              <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
               <DevTools />
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
@@ -362,6 +367,7 @@ export default function DeveloperPortalPage() {
               <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed">Platform Tools</Text>
               <Group gap={8} wrap="wrap">
                 <ConnectGitHub token={token} baseUrl={backendUrl} />
+                <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
                 <DevTools />
                 {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
               </Group>

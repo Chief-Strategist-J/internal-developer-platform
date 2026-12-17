@@ -1,25 +1,103 @@
 "use client";
 
-import React, { useState } from "react";
-import { Alert, Anchor, CopyButton, Group, Stack, Text, VisuallyHidden } from "@mantine/core";
+import React, { useMemo, useState } from "react";
+import { Alert, Anchor, Badge, CopyButton, Group, Paper, SimpleGrid, Stack, Text, VisuallyHidden } from "@mantine/core";
+import { IconInfoCircle } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
+import { ClusterManagementHttpAdapter } from "../adapter/cluster-management.adapter";
 import type { ClusterOverviewHttpAdapter } from "../adapter/cluster-overview.adapter";
+import { CLUSTER_DEFAULT_ID, MANAGE_TEXT } from "../constants/cluster-management.constants";
 import { DESCRIPTIONS, EVENT_WARNING, SECTIONS, TEXT } from "../constants/cluster-overview.constants";
 import {
   formatBytes, formatMillicores, healthOf, labelsText, namespacesWithoutDefaultDeny, quotaPercent, readyText, ruleCount, safeHttpUrl, sortEvents,
-  summarizeStorage, truncateMessage
+  summarizeStorage, truncateMessage, type StorageTotals
 } from "../controller/cluster-overview.helpers";
-import { WORKLOAD_KINDS, type ClaimWire, type IngressWire, type NamespaceWire, type ResourceAmounts, type WorkloadKind } from "../models/cluster-overview.model";
+import { WORKLOAD_KINDS, type ClaimWire, type IngressWire, type NamespaceWire, type OverviewWire, type ResourceAmounts, type WorkloadKind } from "../models/cluster-overview.model";
+import { CreateServiceDialog } from "./cluster-management.forms";
 import { CreateClaimDialog } from "./cluster-overview.dialogs";
 import { DataTable, Hint, ResourceSection, StatusBadge, UsageBar, useResource } from "./cluster-overview.resource";
 
-export interface TabProps { api: ClusterOverviewHttpAdapter; namespace: string | null; namespaces: NamespaceWire[]; version: number }
+export interface TabProps { api: ClusterOverviewHttpAdapter; managementApi?: ClusterManagementHttpAdapter; namespace: string | null; namespaces: NamespaceWire[]; version: number }
 const key = (...parts: (string | number | null)[]) => parts.join("|");
 const join = (values?: readonly string[]) => (values && values.length ? values.join(", ") : TEXT.none);
 const amounts = (r: ResourceAmounts) => `${formatMillicores(r.cpuMillis)}, ${formatBytes(r.memoryBytes)}${r.pods === undefined ? "" : `, ${r.pods} pods`}`;
-const quantities = (q?: Record<string, string>) => labelsText(q);
+const identityValue = (value: string | undefined, reachable: boolean) => (value ?? "").trim() || (reachable ? TEXT.emptyValue : TEXT.restrictedValue);
+
+function ClusterKpiCard({ label, value, color, badge }: { label: string; value: React.ReactNode; color?: string; badge?: React.ReactNode }) {
+  return (
+    <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+      <Stack gap={4}>
+        <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{label}</Text>
+        <Group gap={8} align="center" wrap="wrap">
+          <Text size="lg" fw={600} c={color} className="tabular-nums">{value}</Text>
+          {badge}
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Cluster identity strip, health KPI cards, phase badges, and zero-namespace onboarding alert. */
+export function ClusterSummary({ overview }: { overview: OverviewWire }) {
+  const health = healthOf(overview);
+  const { identity, health: h } = overview;
+  const phaseEntries = Object.entries(h.podsByPhase);
+  const metadata = [
+    { label: TEXT.serverVersion, value: identityValue(identity.serverVersion, identity.reachable) },
+    { label: TEXT.platform, value: identityValue(identity.platform, identity.reachable) },
+    { label: TEXT.provider, value: identityValue(identity.provider, identity.reachable) }
+  ];
+  return (
+    <Stack gap={16}>
+      <Paper withBorder p={16} bg="var(--bg-surface)">
+        <Stack gap={12}>
+          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+            <Text size="lg" fw={600}>{identity.name.trim() || TEXT.clusterFallbackTitle}</Text>
+            <Group gap={8} wrap="wrap">
+              <StatusBadge status={identity.reachable ? "healthy" : "unreachable"} label={identity.reachable ? TEXT.reachable : TEXT.unreachable} />
+              <StatusBadge status={health} label={`${TEXT.healthPrefix}: ${health}`} />
+            </Group>
+          </Group>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+            {metadata.map((item) => (
+              <Stack gap={2} key={item.label}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{item.label}</Text>
+                <Text size="sm" fw={500} className="tabular-nums">{item.value}</Text>
+              </Stack>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      </Paper>
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
+        <ClusterKpiCard label={TEXT.nodesReady} value={h.nodesReady} color={h.nodesReady > 0 ? "green" : undefined} />
+        <ClusterKpiCard label={TEXT.nodesNotReady} value={h.nodesNotReady} color={h.nodesNotReady > 0 ? "red" : undefined} />
+        <ClusterKpiCard label={TEXT.warningEvents} value={h.warningEvents} color={h.warningEvents > 0 ? "orange" : undefined} />
+        <ClusterKpiCard label={TEXT.namespacesShown} value={h.namespacesShown} />
+        <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.podsByPhase}</Text>
+            {phaseEntries.length > 0 ? (
+              <Group gap={4} wrap="wrap" className="tabular-nums">
+                {phaseEntries.map(([phase, count]) => (
+                  <StatusBadge key={phase} status={phase} label={`${phase}: ${count}`} />
+                ))}
+              </Group>
+            ) : (
+              <Text size="sm" c="dimmed">{TEXT.noTenantPods}</Text>
+            )}
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+      {h.namespacesShown === 0 && (
+        <Alert p={12} variant="light" color="olive" title={TEXT.noTenantNamespacesTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
+          <Text size="sm">{TEXT.noTenantNamespacesDetail}</Text>
+        </Alert>
+      )}
+    </Stack>
+  );
+}
 
 export function ClusterTab({ api, version }: TabProps) {
   const [autoNodes, setAutoNodes] = useState(false);
@@ -29,25 +107,7 @@ export function ClusterTab({ api, version }: TabProps) {
   return (
     <Stack gap={16}>
       <ResourceSection title={SECTIONS.clusterHeader} hint="clusterHeader" resource={overview}>
-        {(o) => (
-          <Stack gap={4}>
-            <Group gap={16} wrap="wrap">
-              <Text size="lg" fw={600}>{o.identity.name}</Text>
-              <Text size="sm">{TEXT.serverVersion} {o.identity.serverVersion}</Text>
-              <Text size="sm">{TEXT.platform} {o.identity.platform}</Text>
-              <Text size="sm">{TEXT.provider} {o.identity.provider}</Text>
-              <Text size="sm">{o.identity.reachable ? TEXT.reachable : TEXT.notReachable}</Text>
-              <StatusBadge status={healthOf(o)} label={`${TEXT.healthPrefix}: ${healthOf(o)}`} />
-            </Group>
-            <Group gap={16} wrap="wrap" className="tabular-nums">
-              <Text size="sm">{TEXT.nodesReady} {o.health.nodesReady}</Text>
-              <Text size="sm">{TEXT.nodesNotReady} {o.health.nodesNotReady}</Text>
-              <Text size="sm">{TEXT.warningEvents} {o.health.warningEvents}</Text>
-              <Text size="sm">{TEXT.namespacesShown} {o.health.namespacesShown}</Text>
-              <Text size="sm">{TEXT.podsByPhase}: {labelsText(Object.fromEntries(Object.entries(o.health.podsByPhase).map(([k, v]) => [k, String(v)])))}</Text>
-            </Group>
-          </Stack>
-        )}
+        {(o) => <ClusterSummary overview={o} />}
       </ResourceSection>
       <ResourceSection title={SECTIONS.nodes} hint="nodes" resource={nodes} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: autoNodes, onChange: setAutoNodes }}>
         {(d) => (
@@ -110,14 +170,39 @@ export function ingressColumns(withNamespace = true) {
   ];
 }
 
-export function NetworkTab({ api, namespace, version }: TabProps) {
+export function EndpointBadges({ ready, notReady }: { ready: number; notReady: number }) {
+  return (
+    <Group gap={4} wrap="wrap">
+      <Badge size="xs" variant="light" color={ready > 0 ? "green" : "gray"} className="tabular-nums">
+        {ready} {TEXT.ready.toLowerCase()}
+      </Badge>
+      {notReady > 0 && (
+        <Badge size="xs" variant="light" color="orange" className="tabular-nums">
+          {notReady} {TEXT.notReady.toLowerCase()}
+        </Badge>
+      )}
+    </Group>
+  );
+}
+
+export function NetworkTab({ api, managementApi, namespace, namespaces, version }: TabProps) {
   const [autoServices, setAutoServices] = useState(false);
+  const [creatingService, setCreatingService] = useState(false);
+  const mgmt = useMemo(
+    () => managementApi ?? new ClusterManagementHttpAdapter(api.baseUrl ?? "", api.token ?? "", CLUSTER_DEFAULT_ID),
+    [managementApi, api]
+  );
   const services = useResource((c) => api.services(namespace, c), autoServices, key(version, namespace));
   const ingresses = useResource((c) => api.ingresses(namespace, c), false, key(version, namespace));
   const policies = useResource(() => api.networkPolicies(namespace), false, key(version, namespace));
   return (
     <Stack gap={16}>
-      <ResourceSection title={SECTIONS.services} hint="services" resource={services} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: autoServices, onChange: setAutoServices }}>
+      <ResourceSection
+        title={SECTIONS.services} hint="services" resource={services} rowsOf={(d) => d.items?.length ?? 0}
+        auto={{ value: autoServices, onChange: setAutoServices }}
+        emptyText={TEXT.noServicesNote}
+        actions={<AppButton compact onClick={() => setCreatingService(true)}>{MANAGE_TEXT.createService}</AppButton>}
+      >
         {(d) => (
           <DataTable caption={SECTIONS.services} rows={d.items ?? []} rowKey={(s) => `${s.namespace}/${s.name}`} columns={[
             { header: "Service", cell: (s) => <><Text size="sm" fw={600}>{s.name}</Text><Text size="xs" c="dimmed">{s.namespace}</Text></> },
@@ -126,22 +211,30 @@ export function NetworkTab({ api, namespace, version }: TabProps) {
             { header: "External address", cell: (s) => join([...s.externalIps, ...s.loadBalancerIngress]) },
             { header: "Ports", cell: (s) => join(s.ports.map((p) => `${p.port}${p.nodePort ? `:${p.nodePort}` : ""}/${p.protocol} to ${p.targetPort}`)) },
             { header: "Selector", hint: "selector", cell: (s) => labelsText(s.selector) },
-            { header: "Endpoints", hint: "endpoints", cell: (s) => `${s.endpointsReady} ${TEXT.ready.toLowerCase()}, ${s.endpointsNotReady} ${TEXT.notReady.toLowerCase()}` },
+            { header: "Endpoints", hint: "endpoints", cell: (s) => <EndpointBadges ready={s.endpointsReady} notReady={s.endpointsNotReady} /> },
             { header: "DNS name", hint: "dns", cell: (s) => <Group gap={4} wrap="nowrap"><Text size="xs" ff="monospace">{s.dnsName}</Text><Copy value={s.dnsName} /></Group> }
           ]} />
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.ingresses} hint="ingresses" resource={ingresses} rowsOf={(d) => d.items?.length ?? 0}>
+      <ResourceSection
+        title={SECTIONS.ingresses} hint="ingresses" resource={ingresses} rowsOf={(d) => d.items?.length ?? 0}
+        emptyText={TEXT.noIngressesNote}
+        actions={<AppButton compact intent="secondary" onClick={() => setCreatingService(true)}>{MANAGE_TEXT.createService}</AppButton>}
+      >
         {(d) => (
           <Stack gap={4}>
-            <Text size="xs" c="dimmed">{TEXT.ingressNote}</Text>
+            <Text size="xs" c="dimmed">{TEXT.ingressConfigNote} {TEXT.ingressNote}</Text>
             <DataTable caption={SECTIONS.ingresses} rows={d.items ?? []} rowKey={(i) => `${i.namespace}/${i.name}`} columns={ingressColumns()} />
           </Stack>
         )}
       </ResourceSection>
-      <ResourceSection title={SECTIONS.policies} hint="policies" resource={policies} rowsOf={(d) => d.policies?.length ?? 0}>
+      <ResourceSection
+        title={SECTIONS.policies} hint="policies" resource={policies} rowsOf={(d) => d.policies?.length ?? 0}
+        emptyText={TEXT.noPoliciesNote}
+      >
         {(d) => (
           <Stack gap={8}>
+            <Text size="xs" c="dimmed">{TEXT.policyConfigNote}</Text>
             {namespacesWithoutDefaultDeny(d.namespaces ?? []).map((n) => <Alert key={n} p={8} color="yellow">{n}: {TEXT.noDefaultDeny}. <Text span size="sm">{DESCRIPTIONS.defaultDeny}</Text></Alert>)}
             <DataTable caption={SECTIONS.policies} rows={d.policies ?? []} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
               { header: "Policy", cell: (p) => <><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.namespace}</Text></> },
@@ -153,6 +246,14 @@ export function NetworkTab({ api, namespace, version }: TabProps) {
           </Stack>
         )}
       </ResourceSection>
+      <CreateServiceDialog
+        api={mgmt}
+        namespaces={namespaces.map((n) => n.name)}
+        defaultNamespace={namespace}
+        opened={creatingService}
+        onClose={() => setCreatingService(false)}
+        onDone={() => { services.reload(); }}
+      />
     </Stack>
   );
 }
@@ -161,12 +262,50 @@ export function claimColumns() {
   return [
     { header: "Claim", cell: (c: ClaimWire) => <><Text size="sm" fw={600}>{c.name}</Text><Text size="xs" c="dimmed">{c.namespace}</Text></> },
     { header: "Status", hint: "claimStatus" as const, cell: (c: ClaimWire) => <StatusBadge status={c.phase} /> },
-    { header: "Requested and allocated", hint: "claimCapacity" as const, cell: (c: ClaimWire) => `${c.requested} / ${c.capacity ?? "?"}` },
+    {
+      header: "Requested and allocated",
+      hint: "claimCapacity" as const,
+      cell: (c: ClaimWire) => (
+        <Stack gap={2}>
+          <Text size="xs" className="tabular-nums">{TEXT.requested}: {c.requested || TEXT.emptyValue}</Text>
+          <Text size="xs" c="dimmed" className="tabular-nums">{TEXT.allocated}: {c.capacity || TEXT.emptyValue}</Text>
+        </Stack>
+      )
+    },
     { header: "Access modes", hint: "accessModes" as const, cell: (c: ClaimWire) => join(c.accessModes) },
     { header: "Storage class", cell: (c: ClaimWire) => c.storageClass || TEXT.none },
     { header: "Bound volume", cell: (c: ClaimWire) => c.volumeName || TEXT.none },
     { header: "Used by", hint: "usedBy" as const, cell: (c: ClaimWire) => join(c.usedByPods) }
   ];
+}
+
+/** Five-card KPI grid summarizing PVC and PV storage capacity with onboarding alert when empty. */
+export function CapacitySummary({ totals, namespace, onCreateClaim }: { totals: StorageTotals; namespace?: string | null; onCreateClaim?: () => void }) {
+  const unboundBadge = totals.claims > 0
+    ? (totals.unbound > 0
+      ? <Badge size="sm" variant="light" color="orange" className="tabular-nums">{totals.unbound} {TEXT.unboundSuffix}</Badge>
+      : <Badge size="sm" variant="light" color="green">{TEXT.allBound}</Badge>)
+    : undefined;
+  return (
+    <Stack gap={8}>
+      <Group gap={4}><Text fw={600}>{SECTIONS.capacity}</Text><Hint id="capacitySummary" subject={SECTIONS.capacity} /></Group>
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
+        <ClusterKpiCard label={TEXT.totalClaims} value={totals.claims} />
+        <ClusterKpiCard label={TEXT.unboundClaims} value={totals.unbound} color={totals.unbound > 0 ? "orange" : undefined} badge={unboundBadge} />
+        <ClusterKpiCard label={TEXT.requested} value={formatBytes(totals.requested) || TEXT.emptyValue} />
+        <ClusterKpiCard label={TEXT.allocated} value={formatBytes(totals.allocated) || TEXT.emptyValue} />
+        <ClusterKpiCard label={TEXT.providedByVolumes} value={formatBytes(totals.provided) || TEXT.emptyValue} />
+      </SimpleGrid>
+      {totals.claims === 0 && (
+        <Alert p={12} variant="light" color="yellow" title={TEXT.noClaimsTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
+          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+            <Text size="sm">{namespace ? TEXT.noClaimsNamespaceDetail : TEXT.noClaimsClusterDetail}</Text>
+            {onCreateClaim && <AppButton compact intent="secondary" onClick={onCreateClaim}>{TEXT.createClaimButton}</AppButton>}
+          </Group>
+        </Alert>
+      )}
+    </Stack>
+  );
 }
 
 export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
@@ -178,12 +317,7 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
   const totals = claims.data && volumes.data ? summarizeStorage(claims.data.items ?? [], volumes.data.items ?? []) : null;
   return (
     <Stack gap={16}>
-      {totals && (
-        <Stack gap={4}>
-          <Group gap={4}><Text fw={600}>{SECTIONS.capacity}</Text><Hint id="capacitySummary" subject={SECTIONS.capacity} /></Group>
-          <Text size="sm" className="tabular-nums">{totals.claims} claims ({totals.unbound} not bound). Requested {formatBytes(totals.requested)}, allocated {formatBytes(totals.allocated)}, provided by volumes {formatBytes(totals.provided)}.</Text>
-        </Stack>
-      )}
+      {totals && <CapacitySummary totals={totals} namespace={namespace} onCreateClaim={() => setCreating(true)} />}
       <ResourceSection
         title={SECTIONS.claims} hint="claims" resource={claims} rowsOf={(d) => d.items?.length ?? 0} auto={{ value: auto, onChange: setAuto }}
         actions={<AppButton compact onClick={() => setCreating(true)}>{TEXT.createClaimButton}</AppButton>}
@@ -210,7 +344,7 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
             { header: "Provisioner", hint: "provisioner", cell: (c) => c.provisioner },
             { header: "Reclaim policy", hint: "reclaim", cell: (c) => c.reclaimPolicy },
             { header: "Binding mode", hint: "bindingMode", cell: (c) => c.volumeBindingMode },
-            { header: "Expansion allowed", hint: "expansion", cell: (c) => (c.allowVolumeExpansion ? TEXT.yes : TEXT.no) }
+            { header: "Expansion allowed", hint: "expansion", cell: (c) => <Badge size="xs" variant="light" color={c.allowVolumeExpansion ? "green" : "gray"}>{c.allowVolumeExpansion ? TEXT.yes : TEXT.no}</Badge> }
           ]} />
         )}
       </ResourceSection>
@@ -219,8 +353,28 @@ export function VolumesTab({ api, namespace, namespaces, version }: TabProps) {
   );
 }
 
-export function resourceText(requests?: Record<string, string>, limits?: Record<string, string>): string {
-  return `${TEXT.requests} ${quantities(requests)}; ${TEXT.limits.toLowerCase()} ${quantities(limits)}`;
+export function ResourceQuantities({ requests, limits }: { requests?: Record<string, string>; limits?: Record<string, string> }) {
+  const reqEntries = Object.entries(requests ?? {});
+  const limEntries = Object.entries(limits ?? {});
+  if (reqEntries.length === 0 && limEntries.length === 0) {
+    return <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>;
+  }
+  return (
+    <Stack gap={4}>
+      <Group gap={4} wrap="wrap">
+        <Text size="xs" c="dimmed" fw={500}>{TEXT.requests}:</Text>
+        {reqEntries.length > 0
+          ? reqEntries.map(([k, v]) => <Badge key={`req-${k}`} size="xs" variant="light" color="gray" className="tabular-nums">{k}={v}</Badge>)
+          : <Text size="xs" c="dimmed">{TEXT.emptyValue}</Text>}
+      </Group>
+      <Group gap={4} wrap="wrap">
+        <Text size="xs" c="dimmed" fw={500}>{TEXT.limits}:</Text>
+        {limEntries.length > 0
+          ? limEntries.map(([k, v]) => <Badge key={`lim-${k}`} size="xs" variant="light" color="gray" className="tabular-nums">{k}={v}</Badge>)
+          : <Text size="xs" c="dimmed">{TEXT.emptyValue}</Text>}
+      </Group>
+    </Stack>
+  );
 }
 
 export function WorkloadsTab({ api, namespace, version }: TabProps) {
@@ -255,7 +409,7 @@ export function WorkloadsTab({ api, namespace, version }: TabProps) {
             { header: "Last termination", hint: "termination", cell: (p) => p.lastTerminationReason || TEXT.none },
             { header: "Node", cell: (p) => p.node || TEXT.none },
             { header: "Images", cell: (p) => join(p.images) },
-            { header: "Requests and limits", hint: "resources", cell: (p) => resourceText(p.requests, p.limits) }
+            { header: "Requests and limits", hint: "resources", cell: (p) => <ResourceQuantities requests={p.requests} limits={p.limits} /> }
           ]} />
         )}
       </ResourceSection>

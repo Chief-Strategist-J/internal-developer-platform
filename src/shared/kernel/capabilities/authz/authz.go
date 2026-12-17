@@ -47,6 +47,8 @@ const (
 	ActionExecute       Action = "execute"
 	ActionManageSecrets Action = "manage-secrets"
 	ActionIssueLease    Action = "issue-lease"
+
+	RolePlatformAdmin = "PlatformAdmin"
 )
 
 type Permission struct {

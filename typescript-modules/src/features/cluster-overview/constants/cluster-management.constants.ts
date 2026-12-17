@@ -91,7 +91,6 @@ export const MANAGE_TEXT = {
   fieldEnvironment: "Environment",
   fieldVersion: "ETag of the last read (If-Match)",
   fieldLabels: "Labels (key=value, one per line)",
-  fieldAnnotations: "Annotations (key=value, one per line)",
   health: "Health",
   version: "Version",
   nodeEvents: "Events",

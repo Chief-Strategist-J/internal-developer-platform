@@ -360,3 +360,193 @@ export function serviceSummaryLines(s: ServiceInput): readonly (readonly [label:
   ];
   return entries.filter((e): e is readonly [string, string] => Boolean(e[1]));
 }
+
+export type PipelineStageId = "source" | "build" | "gates" | "deploy";
+export type PipelineStageStatus = "PASSED" | "RUNNING" | "QUEUED" | "BLOCKED" | "FAILED" | "SKIPPED" | "PENDING";
+
+export interface PipelineStageView {
+  id: PipelineStageId;
+  step: number;
+  title: string;
+  subtitle: string;
+  status: PipelineStageStatus;
+  provider?: string;
+  commandOrDispatch?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  reason?: string;
+  stages: DeploymentStageResultModel[];
+}
+
+const SOURCE_STAGE_NAMES: readonly string[] = ["source_fetch"];
+const SERVER_BUILD_STAGE_NAMES: readonly string[] = ["build", "image_import"];
+const CI_BUILD_STAGE_NAMES: readonly string[] = ["ci_dispatch", "ci_build", "ci_artifact"];
+const GATE_STAGE_NAMES: readonly string[] = ["image_gate", "identity-integration", "image-security", "policy-as-code"];
+const DEPLOY_STAGE_NAMES: readonly string[] = ["provision-and-rollout", "compensate-workload"];
+
+function aggregateStageStatus(stages: readonly DeploymentStageResultModel[], fallback: PipelineStageStatus): PipelineStageStatus {
+  if (!stages.length) return fallback;
+  const upper = stages.map((s) => s.status.toUpperCase());
+  if (upper.some((s) => s === "FAILED")) return "FAILED";
+  if (upper.some((s) => s === "BLOCKED")) return "BLOCKED";
+  if (upper.some((s) => s === "RUNNING")) return "RUNNING";
+  if (upper.some((s) => s === "QUEUED")) return "QUEUED";
+  if (stages.every((s) => isScanSkipped(s) || /skipped/i.test(s.status))) return "SKIPPED";
+  if (upper.every((s) => s === "PASSED")) return "PASSED";
+  return fallback;
+}
+
+function stageWindow(stages: readonly DeploymentStageResultModel[]): { startedAt?: string; finishedAt?: string; durationMs?: number } {
+  const started = stages.map((s) => s.started_at).filter((v): v is string => Boolean(v));
+  const finished = stages.map((s) => s.finished_at).filter((v): v is string => Boolean(v));
+  const totalMs = stages.reduce((acc, s) => acc + (s.duration_ms > 0 ? s.duration_ms : 0), 0);
+  return {
+    startedAt: started[0],
+    finishedAt: finished[finished.length - 1],
+    durationMs: totalMs > 0 ? totalMs : undefined
+  };
+}
+
+function stageReason(stages: readonly DeploymentStageResultModel[], fallback?: string): string | undefined {
+  const problematic = stages.find((s) => ["FAILED", "BLOCKED"].includes(s.status.toUpperCase()) && s.message);
+  if (problematic?.message) return problematic.message;
+  const skipped = stages.find((s) => (isScanSkipped(s) || /skipped/i.test(s.message ?? "")) && s.message);
+  if (skipped?.message) return skipped.message;
+  return fallback;
+}
+
+export function buildModeStageLabel(mode?: BuildMode): string {
+  if (mode === "local") return "Local";
+  if (mode === "ci") return "CI-CD";
+  return "Platform";
+}
+
+export function buildProviderLabel(run: Pick<DeploymentRunModel, "build_mode" | "build_provider">): string {
+  if (run.build_provider) return run.build_provider;
+  if (run.build_mode === "local") return "idp-cli (local host)";
+  if (run.build_mode === "ci") return "CI workflow";
+  return "Platform builder";
+}
+
+export function buildCommandOrDispatch(run: Pick<DeploymentRunModel, "build_mode" | "service_name" | "environment" | "dockerfile_path" | "ci_run_id" | "stages">): string {
+  if (run.build_mode === "local") {
+    const df = run.dockerfile_path ? ` --dockerfile ${run.dockerfile_path}` : "";
+    return `idp deploy --service ${run.service_name} --env ${run.environment}${df}`;
+  }
+  if (run.build_mode === "ci") {
+    const dispatch = run.stages.find((s) => s.stage === "ci_dispatch");
+    if (run.ci_run_id) return `CI workflow run #${run.ci_run_id}`;
+    return dispatch?.message || "CI workflow dispatch";
+  }
+  return run.dockerfile_path ? `Platform build (${run.dockerfile_path})` : "Platform container build";
+}
+
+export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineStageView[] {
+  const byNames = (names: readonly string[]) => run.stages.filter((s) => names.includes(s.stage));
+  const sourceStages = byNames(SOURCE_STAGE_NAMES);
+  const buildNames = run.build_mode === "ci" ? CI_BUILD_STAGE_NAMES : run.build_mode === "local" ? ["build"] : SERVER_BUILD_STAGE_NAMES;
+  const buildStages = byNames(buildNames);
+  const gateStages = byNames(GATE_STAGE_NAMES);
+  const deployStages = byNames(DEPLOY_STAGE_NAMES);
+
+  const repoLabel = run.repository_owner && run.repository_name ? `${run.repository_owner}/${run.repository_name}` : run.repository_id;
+  const sourceSubtitle = repoLabel ? `${repoLabel}${run.ref ? `@${run.ref}` : ""}` : run.build_mode === "local" ? "Local workspace (idp CLI)" : "Repository & Dockerfile";
+  const sourceFallback: PipelineStageStatus =
+    run.build_mode === "local"
+      ? (run.image_repository || run.dockerfile_path || run.commit_sha ? "PASSED" : "PENDING")
+      : buildStages.length > 0 || run.commit_sha || run.dockerfile_path
+        ? "PASSED"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : "PENDING";
+  const sourceWin = stageWindow(sourceStages);
+
+  const buildFallback: PipelineStageStatus =
+    run.build_mode === "local"
+      ? (run.image_repository && run.image_digest ? "PASSED" : run.status === "FAILED" ? "FAILED" : "PENDING")
+      : run.image_digest
+        ? "PASSED"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : "PENDING";
+  const buildStatus = aggregateStageStatus(buildStages, buildFallback);
+  const buildWin = stageWindow(buildStages);
+
+  const gateFallback: PipelineStageStatus =
+    run.status === "CHECKING_GATES"
+      ? "RUNNING"
+      : ["READY", "DEPLOYING", "PROVISIONING"].includes(run.status.toUpperCase())
+        ? "PASSED"
+        : run.status === "BLOCKED"
+          ? "BLOCKED"
+          : "PENDING";
+  const gateStatus = aggregateStageStatus(gateStages, gateFallback);
+  const gateWin = stageWindow(gateStages);
+
+  const deployFallback: PipelineStageStatus =
+    run.status === "READY"
+      ? "PASSED"
+      : ["PROVISIONING", "DEPLOYING"].includes(run.status.toUpperCase())
+        ? "RUNNING"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : run.status === "BLOCKED"
+            ? "BLOCKED"
+            : "PENDING";
+  const deployStatus = aggregateStageStatus(deployStages, deployFallback);
+  const deployWin = stageWindow(deployStages);
+
+  return [
+    {
+      id: "source",
+      step: 1,
+      title: "1. Source & Dockerfile",
+      subtitle: sourceSubtitle,
+      status: aggregateStageStatus(sourceStages, sourceFallback),
+      startedAt: sourceWin.startedAt,
+      finishedAt: sourceWin.finishedAt,
+      durationMs: sourceWin.durationMs,
+      reason: stageReason(sourceStages),
+      stages: sourceStages
+    },
+    {
+      id: "build",
+      step: 2,
+      title: `2. Image Build (${buildModeStageLabel(run.build_mode)})`,
+      subtitle: run.image_repository || "Container image build",
+      status: buildStatus,
+      provider: buildProviderLabel(run),
+      commandOrDispatch: buildCommandOrDispatch(run),
+      startedAt: run.build_started_at ?? buildWin.startedAt,
+      finishedAt: run.build_finished_at ?? buildWin.finishedAt,
+      durationMs: run.build_duration_ms ?? buildWin.durationMs,
+      reason: stageReason(buildStages, buildStatus === "FAILED" ? run.failure_reason : undefined),
+      stages: buildStages
+    },
+    {
+      id: "gates",
+      step: 3,
+      title: "3. Security & Policy Gates",
+      subtitle: "Image security, identity & policy-as-code",
+      status: gateStatus,
+      startedAt: gateWin.startedAt,
+      finishedAt: gateWin.finishedAt,
+      durationMs: gateWin.durationMs,
+      reason: stageReason(gateStages, gateStatus === "BLOCKED" ? run.failure_reason : undefined),
+      stages: gateStages
+    },
+    {
+      id: "deploy",
+      step: 4,
+      title: "4. Cluster Deploy",
+      subtitle: `${run.environment}${run.namespace ? ` (${run.namespace})` : ""}`,
+      status: deployStatus,
+      startedAt: deployWin.startedAt,
+      finishedAt: deployWin.finishedAt,
+      durationMs: deployWin.durationMs,
+      reason: stageReason(deployStages, deployStatus === "FAILED" ? run.failure_reason : undefined),
+      stages: deployStages
+    }
+  ];
+}

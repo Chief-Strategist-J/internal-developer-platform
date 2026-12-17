@@ -13,7 +13,7 @@ export interface CallIds { traceId?: string; requestId?: string; correlationId?:
 export type ClusterResult<T> = { ok: true; data: T; page?: PageMetaWire; ids?: CallIds; etag?: string } | ({ ok: false; problem: string; status?: number; code?: string } & CallIds);
 
 export class ClusterOverviewHttpAdapter {
-  constructor(private readonly baseUrl: string, private readonly token: string) {}
+  constructor(readonly baseUrl: string, readonly token: string) {}
 
   private async call<T>(path: string, init?: RequestInit, extraHeaders?: Record<string, string>): Promise<ClusterResult<T>> {
     const res = await fetch(`${this.baseUrl}${CLUSTER_API_BASE}${path}`, {

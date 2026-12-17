@@ -176,6 +176,10 @@ func TestPostgresRepository_PolicyCRUDAndTenantIsolation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, list, 2)
 
+	allPolicies, err := repo.ListPolicies(ctx, tenantA)
+	require.NoError(t, err)
+	assert.Len(t, allPolicies, 2)
+
 	activeCEL, err := repo.ListActiveCELPolicies(ctx, tenantA)
 	require.NoError(t, err)
 	assert.Len(t, activeCEL, 1)

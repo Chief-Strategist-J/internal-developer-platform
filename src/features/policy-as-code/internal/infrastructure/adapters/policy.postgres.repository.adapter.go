@@ -22,6 +22,7 @@ const (
 	SpanGetPolicyByID                  = "db.policy.get_by_id"
 	SpanGetPolicyByPublicID            = "db.policy.get_by_public_id"
 	SpanListPoliciesKeyset             = "db.policy.list_keyset"
+	SpanListPolicies                   = "db.policy.list"
 	SpanListActiveCELPolicies          = "db.policy.list_active_cel"
 	SpanUpdatePolicy                   = "db.policy.update"
 	SpanUpdatePolicyLifecycle          = "db.policy.update_lifecycle"
@@ -183,8 +184,16 @@ func (a *PostgresPolicyRepositoryAdapter) ListPoliciesKeyset(ctx context.Context
 	return records, nil
 }
 
+func (a *PostgresPolicyRepositoryAdapter) ListPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
+	return a.listPoliciesByQuery(ctx, SpanListPolicies, queries.FLOW_LIST_POLICIES, tenantID)
+}
+
 func (a *PostgresPolicyRepositoryAdapter) ListActiveCELPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanListActiveCELPolicies, attribute.String(AttrTenantID, tenantID))
+	return a.listPoliciesByQuery(ctx, SpanListActiveCELPolicies, queries.FLOW_LIST_ACTIVE_CEL_POLICIES, tenantID)
+}
+
+func (a *PostgresPolicyRepositoryAdapter) listPoliciesByQuery(ctx context.Context, spanName, query, tenantID string) ([]contracts.PolicyRecord, error) {
+	ctx, span := observability.GetTracer().StartSpan(ctx, spanName, attribute.String(AttrTenantID, tenantID))
 	defer span.End()
 
 	if strings.TrimSpace(tenantID) == "" {
@@ -193,7 +202,7 @@ func (a *PostgresPolicyRepositoryAdapter) ListActiveCELPolicies(ctx context.Cont
 		return nil, err
 	}
 
-	rows, err := a.db.QueryContext(ctx, queries.FLOW_LIST_ACTIVE_CEL_POLICIES, tenantID)
+	rows, err := a.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
 		observability.RecordError(span, err)
 		return nil, err

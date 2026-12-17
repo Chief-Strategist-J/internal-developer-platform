@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Code, Group, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
@@ -11,11 +11,138 @@ import { TableSkeleton } from "../../../shared/ui/shimmer";
 import type { ClusterResult } from "../adapter/cluster-overview.adapter";
 import type { ClusterManagementHttpAdapter } from "../adapter/cluster-management.adapter";
 import { LOG_TAIL_DEFAULT, LOG_TAIL_MAX, MANAGE_TEXT as T, RELEASE_CHANNELS, REGISTER_DEFAULT_LOCATION, REPLICAS_MAX, SECRET_TYPE_DEFAULT, WORKLOAD_DEFAULT_REPLICAS } from "../constants/cluster-management.constants";
-import { ACCESS_MODES, DESCRIPTIONS, TEXT } from "../constants/cluster-overview.constants";
+import { ACCESS_MODES, DESCRIPTIONS, STATUS_TONES, TEXT, type Tone } from "../constants/cluster-overview.constants";
 import { itemsOf, noticeOf, parseEnvLines, parseKeyValueLines, parsePortLines, parseWords, stripSecretValues, toCreateResult } from "../controller/cluster-management.helpers";
 import { SERVICE_TYPES, WORKLOAD_MANAGED_KINDS, type ClusterWire, type ContainerWire, type DrainNodeRequest, type EnvVarRef, type PodExecRequest, type PodLogsWire, type PodRef, type RollbackWorkloadRequest, type ServiceType, type StorageClassWire, type UpdateClusterWorkloadRequest, type UpdateConfigMapRequest, type UpdateServiceRequest, type UpdateNamespaceRequest, type WorkloadManagedKind } from "../models/cluster-management.model";
 import { buildGkeClusterSpec, type ReleaseChannel, type SelfServiceProvisioningHttpAdapter } from "../../self-service-provisioning/adapter/self-service-provisioning.adapter";
 import { DryRunDialog } from "./cluster-overview.dialogs";
+
+const KEY_ACRONYMS = /\b(id|ip|ips|url|urls|uri|tls|dns|cpu|cidr|os|tty|kms|etag)\b/g;
+const MAX_STRUCTURED_DEPTH = 6;
+const isPrimitive = (v: unknown): v is string | number | boolean | null | undefined => v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+/** Formats camelCase and snake_case API keys into readable labels while preserving Kubernetes label/annotation keys. */
+export function formatStructuredKey(key: string): string {
+  if (key.includes("/") || key.includes(".")) return key;
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  if (!spaced) return key;
+  const withAcronyms = spaced.replace(KEY_ACRONYMS, (w) => w.toUpperCase());
+  return withAcronyms.charAt(0).toUpperCase() + withAcronyms.slice(1);
+}
+
+function statusBadgeTone(fieldKey: string, value: string): Tone | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/(status|phase|state|health|condition|outcome|result)$/i.test(fieldKey)) {
+    if (Object.prototype.hasOwnProperty.call(STATUS_TONES, trimmed)) return STATUS_TONES[trimmed] ?? "gray";
+    if (/^(healthy|active|ready|running|succeeded|bound|available|true|ok|passed|connected)$/i.test(trimmed)) return "green";
+    if (/^(degraded|pending|terminating|warning|released|provisioning|unknown)$/i.test(trimmed)) return "yellow";
+    if (/^(unreachable|failed|error|lost|false|cordoned|denied|rejected)$/i.test(trimmed)) return "red";
+    return "gray";
+  }
+  if (/type$/i.test(fieldKey) && Object.prototype.hasOwnProperty.call(STATUS_TONES, trimmed)) {
+    return STATUS_TONES[trimmed] ?? null;
+  }
+  return null;
+}
+
+function itemLabel(item: unknown, parentKey: string, index: number): string {
+  if (isPlainRecord(item)) {
+    for (const candidate of ["name", "kind", "type", "groupVersion", "id"]) {
+      const v = item[candidate];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+  }
+  const base = parentKey ? formatStructuredKey(parentKey) : "Item";
+  return `${base} #${index + 1}`;
+}
+
+function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: unknown; depth: number }) {
+  if (depth >= MAX_STRUCTURED_DEPTH) {
+    return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{value === null || value === undefined || value === "" ? TEXT.emptyValue : String(value)}</Text>;
+  }
+  if (value === null || value === undefined || value === "") {
+    return <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>;
+  }
+  if (typeof value === "boolean") {
+    return <Badge size="sm" variant="light" color={value ? "green" : "gray"}>{value ? TEXT.yes : TEXT.no}</Badge>;
+  }
+  if (typeof value === "number") {
+    return <Text size="sm" className="tabular-nums">{String(value)}</Text>;
+  }
+  if (typeof value === "string") {
+    const tone = statusBadgeTone(fieldKey, value);
+    if (tone) return <Badge size="sm" variant="light" color={tone}>{value}</Badge>;
+    return <Text size="sm" style={{ whiteSpace: value.includes("\n") ? "pre-wrap" : undefined, overflowWrap: "anywhere" }}>{value}</Text>;
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return <Text size="sm" c="dimmed">{TEXT.none}</Text>;
+    if (value.every(isPrimitive)) {
+      return (
+        <Group gap={4} wrap="wrap">
+          {value.map((item, idx) => (
+            <Badge key={idx} size="sm" variant="light" color={typeof item === "boolean" ? (item ? "green" : "gray") : "gray"}>
+              {typeof item === "boolean" ? (item ? TEXT.yes : TEXT.no) : item === null || item === undefined || item === "" ? TEXT.emptyValue : String(item)}
+            </Badge>
+          ))}
+        </Group>
+      );
+    }
+    return (
+      <Stack gap={8}>
+        {value.map((item, idx) => (
+          <Paper key={idx} withBorder p={12} bg="var(--bg-surface)">
+            <Stack gap={8}>
+              <Text size="xs" fw={600} c="dimmed">{itemLabel(item, fieldKey, idx)}</Text>
+              <StructuredValue fieldKey={fieldKey} value={item} depth={depth + 1} />
+            </Stack>
+          </Paper>
+        ))}
+      </Stack>
+    );
+  }
+  if (isPlainRecord(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 0) return <Text size="sm" c="dimmed">{TEXT.none}</Text>;
+    const flatEntries = entries.filter(([, v]) => isPrimitive(v) || (Array.isArray(v) && v.every(isPrimitive)));
+    const nestedEntries = entries.filter(([, v]) => !isPrimitive(v) && !(Array.isArray(v) && v.every(isPrimitive)));
+    return (
+      <Stack gap={12}>
+        {flatEntries.length > 0 && (
+          <Table.ScrollContainer minWidth={320}>
+            <Table withTableBorder striped highlightOnHover stickyHeader={false} verticalSpacing={6} horizontalSpacing={12} fz="sm">
+              <Table.Tbody>
+                {flatEntries.map(([k, v]) => (
+                  <Table.Tr key={k}>
+                    <Table.Th scope="row" w="36%" style={{ whiteSpace: "normal", textTransform: "none", letterSpacing: "normal", overflowWrap: "anywhere" }}>
+                      {formatStructuredKey(k)}
+                    </Table.Th>
+                    <Table.Td><StructuredValue fieldKey={k} value={v} depth={depth + 1} /></Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+        {nestedEntries.map(([k, v]) => (
+          <Paper key={k} withBorder p={12} bg="var(--bg-surface-elevated)">
+            <Stack gap={8}>
+              <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>{formatStructuredKey(k)}</Text>
+              <StructuredValue fieldKey={k} value={v} depth={depth + 1} />
+            </Stack>
+          </Paper>
+        ))}
+      </Stack>
+    );
+  }
+  return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{String(value)}</Text>;
+}
+
+/** Readable key-value and nested-section view for cluster API responses; strips secret values before rendering. */
+export function StructuredDataView({ data }: { data: unknown }) {
+  return <StructuredValue fieldKey="" value={stripSecretValues(data)} depth={0} />;
+}
 
 interface Base { api: ClusterManagementHttpAdapter; opened: boolean; onClose: () => void; onDone: () => void }
 type Spaces = { namespaces: readonly string[]; defaultNamespace: string | null };
@@ -378,7 +505,7 @@ export function ViewerDialog({ view, onClose }: { view: ViewerSpec | null; onClo
       <Stack gap={8}>
         {!data && !problem && <TableSkeleton rows={3} columns={2} />}
         {problem && <NoticeAlert notice={problem} />}
-        {data !== null && <Code block className="tabular-nums">{JSON.stringify(stripSecretValues(data), null, 2)}</Code>}
+        {data !== null && <StructuredDataView data={data} />}
         <Group justify="flex-end"><AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton></Group>
       </Stack>
     </Modal>
@@ -473,12 +600,12 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
     setProblem(null); setResult(res.data); onDone();
   };
   return (
-    <Modal opened={opened} onClose={onClose} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <Modal opened={opened} onClose={onClose} size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void run(); }}>
         <Stack gap={8}>
           {children}
           {problem && <NoticeAlert notice={problem} />}
-          {result !== null && <Code block className="tabular-nums">{JSON.stringify(stripSecretValues(result), null, 2)}</Code>}
+          {result !== null && <StructuredDataView data={result} />}
           <Group justify="flex-end" gap={8}>
             <AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton>
             <AppButton compact type="submit" loading={busy} disabled={!complete}>{label}</AppButton>

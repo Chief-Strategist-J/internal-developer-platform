@@ -17,7 +17,7 @@ export function settingSpecs(def: FeatureDef): SettingSpec[] {
 
 export const FEATURES: readonly FeatureDef[] = [
   {
-    id: "cluster-overview", name: "Cluster overview", category: "Delivery", summary: "Inspect live cluster applications, workloads, networking, and storage.",
+    id: "cluster-overview", name: "Clusters & Docker", category: "Delivery", summary: "Manage Kubernetes clusters, workloads, networking, storage, and Docker engine hosts.",
     settings: []
   },
   {

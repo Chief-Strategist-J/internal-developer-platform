@@ -89,12 +89,27 @@ export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Read
         />
         {connection ? (
           <Alert p={8} variant="light" color="green" title={`Active project: ${connection.projectId}`}>
-            <Group wrap="wrap" gap={16}>
-              <Text size="sm">API base URL: <Code>{connection.apiBaseUrl}</Code></Text>
-              <Text size="sm">Credential ref: <Code>{connection.credentialRef}</Code></Text>
-              <Text size="sm" className="tabular-nums">Poll: {connection.pollIntervalSeconds}s · Timeout: {connection.operationTimeoutSeconds}s</Text>
-              <Text size="xs" c="dimmed" className="tabular-nums">Updated: {new Date(connection.updatedAt).toLocaleString()}</Text>
-            </Group>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>API base URL</Text>
+                <Code>{connection.apiBaseUrl}</Code>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Credential ref</Text>
+                <Code>{connection.credentialRef}</Code>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Polling &amp; timeout</Text>
+                <Group gap={6} wrap="wrap">
+                  <Badge size="sm" variant="light" color="green" className="tabular-nums">Poll: {connection.pollIntervalSeconds}s</Badge>
+                  <Badge size="sm" variant="light" color="gray" className="tabular-nums">Timeout: {connection.operationTimeoutSeconds}s</Badge>
+                </Group>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Updated</Text>
+                <Text size="xs" className="tabular-nums">{new Date(connection.updatedAt).toLocaleString()}</Text>
+              </Stack>
+            </SimpleGrid>
           </Alert>
         ) : (
           <Alert p={8} variant="light" color="orange">
@@ -396,8 +411,18 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         </Stack>
       </Paper>
       {posture && (
-        <Alert p={8} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
-          <Text size="sm" className="tabular-nums">Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
+        <Alert p={12} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
+          <Group gap={8} wrap="wrap">
+            <Badge size="sm" variant="light" color={posture.compliant ? "green" : "red"}>
+              {posture.compliant ? "Compliant" : "Non-compliant"}
+            </Badge>
+            <Badge size="sm" variant="light" color="gray" className="tabular-nums">
+              Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length}
+            </Badge>
+            <Badge size="sm" variant="light" color={posture.driftCount > 0 ? "orange" : "green"} className="tabular-nums">
+              Drift count: {posture.driftCount}
+            </Badge>
+          </Group>
         </Alert>
       )}
       {manifest && (
@@ -424,7 +449,31 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
             </Grid>
           </form>
           {ledgerReport && (
-            <Text size="sm" className="tabular-nums">Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Managed</Text>
+                  <Text size="lg" fw={600} className="tabular-nums">{ledgerReport.total_managed}</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Active</Text>
+                  <Text size="lg" fw={600} c={ledgerReport.active_count > 0 ? "green" : undefined} className="tabular-nums">{ledgerReport.active_count}</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Orphaned</Text>
+                  <Group gap={8} align="center">
+                    <Text size="lg" fw={600} c={ledgerReport.orphaned_count > 0 ? "orange" : undefined} className="tabular-nums">{ledgerReport.orphaned_count}</Text>
+                    <Badge size="xs" variant="light" color={ledgerReport.orphaned_count > 0 ? "orange" : "green"}>
+                      {ledgerReport.orphaned_count > 0 ? "Needs cleanup" : "Clean"}
+                    </Badge>
+                  </Group>
+                </Stack>
+              </Paper>
+            </SimpleGrid>
           )}
         </Stack>
       </Paper>

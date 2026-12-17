@@ -96,19 +96,24 @@ func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (h *PolicyAsCodeHandler) ListActivePolicies(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.list_active", func(ctx context.Context) error {
+func (h *PolicyAsCodeHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "policy.handler.list", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
 			return err
 		}
-		records, err := h.service.ListActivePolicies(ctx, tenantID)
+		activeFlag := "false"
+		if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("activeOnly")), "true") {
+			activeFlag = "true"
+		}
+		records, err := h.loadPolicies(ctx, tenantID, activeFlag == "true")
 		if err != nil {
 			h.handleError(w, r, err)
 			return err
 		}
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), records, func(p contracts.PolicyRecord) string { return p.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
+		hash := middleware.BuildFilterHash("tenantId="+tenantID, "activeOnly="+activeFlag)
+		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), records, func(p contracts.PolicyRecord) string { return p.ID }, hash)
 		if pErr != nil {
 			h.handleError(w, r, pErr)
 			return pErr
@@ -116,6 +121,13 @@ func (h *PolicyAsCodeHandler) ListActivePolicies(w http.ResponseWriter, r *http.
 		writeSuccessResponse(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
+}
+
+func (h *PolicyAsCodeHandler) loadPolicies(ctx context.Context, tenantID string, activeOnly bool) ([]contracts.PolicyRecord, error) {
+	if activeOnly {
+		return h.service.ListActivePolicies(ctx, tenantID)
+	}
+	return h.service.ListPolicies(ctx, tenantID)
 }
 
 func (h *PolicyAsCodeHandler) TransitionLifecycle(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +329,9 @@ func (h *PolicyAsCodeHandler) resolveQueryTenant(w http.ResponseWriter, r *http.
 	tenantID := r.URL.Query().Get("tenantId")
 	if tenantID == "" {
 		tenantID = meta.TenantID
+	}
+	if tenantID == "" {
+		tenantID, _ = middleware.PrincipalTenant(r)
 	}
 	if tenantID == "" {
 		err := appErrors.NewValidationError("tenantId is required")

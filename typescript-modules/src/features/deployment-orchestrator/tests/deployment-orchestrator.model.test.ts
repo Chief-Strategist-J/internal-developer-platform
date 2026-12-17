@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
+import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
 
 test("buildSourcePayload: empty without a source and default build mode", () => {
   assert.deepEqual(buildSourcePayload(NO_SOURCE, "local"), {});
@@ -154,4 +154,80 @@ test("pollDecision: terminal, errors, ceiling and hidden tab", () => {
   assert.equal(pollDecision({ ...base, consecutiveErrors: POLL_MAX_CONSECUTIVE_ERRORS }), "errors");
   assert.equal(pollDecision({ ...base, watchedMs: POLL_MAX_RUN_MS - 1 }), "poll");
   assert.equal(pollDecision({ ...base, watchedMs: POLL_MAX_RUN_MS }), "ceiling");
+});
+
+test("buildPipelineStages: local host build maps 4 stages with CLI command and provider", () => {
+  const localRun = run({
+    build_mode: "local",
+    dockerfile_path: "api/Dockerfile",
+    build_started_at: "2026-01-01T00:00:10Z",
+    build_finished_at: "2026-01-01T00:00:40Z",
+    build_duration_ms: 30000,
+    stages: [
+      { stage: "image-security", status: "PASSED", duration_ms: 500 },
+      { stage: "provision-and-rollout", status: "PASSED", duration_ms: 2000 }
+    ]
+  });
+  const stages = buildPipelineStages(localRun);
+  assert.equal(stages.length, 4);
+  const [sourceStage, buildStage, gateStage, deployStage] = stages;
+  assert.ok(sourceStage && buildStage && gateStage && deployStage);
+  assert.equal(sourceStage.title, "1. Source & Dockerfile");
+  assert.equal(sourceStage.status, "PASSED");
+  assert.equal(buildStage.title, "2. Image Build (Local)");
+  assert.equal(buildStage.status, "PASSED");
+  assert.equal(buildStage.provider, "idp-cli (local host)");
+  assert.equal(buildStage.commandOrDispatch, "idp deploy --service svc --env env --dockerfile api/Dockerfile");
+  assert.equal(buildStage.durationMs, 30000);
+  assert.equal(gateStage.status, "PASSED");
+  assert.equal(deployStage.status, "PASSED");
+});
+
+test("buildPipelineStages: CI build surfaces workflow dispatch, provider, timestamps and failure reason", () => {
+  const ciRun = run({
+    build_mode: "ci",
+    status: "FAILED",
+    build_provider: "github-actions",
+    ci_run_id: "98765",
+    ci_run_url: "https://github.com/acme/api/actions/runs/98765",
+    failure_reason: "ci workflow run did not succeed",
+    stages: [
+      { stage: "ci_dispatch", status: "PASSED", message: "dispatched workflow", started_at: "2026-01-01T00:00:01Z", finished_at: "2026-01-01T00:00:02Z", duration_ms: 1000 },
+      { stage: "ci_build", status: "FAILED", message: "docker build exited with code 1", started_at: "2026-01-01T00:00:02Z", finished_at: "2026-01-01T00:00:22Z", duration_ms: 20000 }
+    ]
+  });
+  const [sourceStage, buildStage] = buildPipelineStages(ciRun);
+  assert.ok(sourceStage && buildStage);
+  assert.equal(sourceStage.status, "PASSED");
+  assert.equal(buildStage.title, "2. Image Build (CI-CD)");
+  assert.equal(buildStage.status, "FAILED");
+  assert.equal(buildStage.provider, "github-actions");
+  assert.equal(buildStage.commandOrDispatch, "CI workflow run #98765");
+  assert.equal(buildStage.durationMs, 21000);
+  assert.equal(buildStage.startedAt, "2026-01-01T00:00:01Z");
+  assert.equal(buildStage.finishedAt, "2026-01-01T00:00:22Z");
+  assert.equal(buildStage.reason, "docker build exited with code 1");
+});
+
+test("buildPipelineStages: platform build surfaces skipped image gate reason", () => {
+  const serverRun = run({
+    build_mode: "server",
+    build_provider: "docker",
+    stages: [
+      { stage: "source_fetch", status: "PASSED", duration_ms: 400 },
+      { stage: "build", status: "PASSED", duration_ms: 5000 },
+      { stage: "image_import", status: "PASSED", duration_ms: 1200 },
+      { stage: "image_gate", status: "PASSED", message: "scan skipped by policy", duration_ms: 5 },
+      { stage: "provision-and-rollout", status: "RUNNING", duration_ms: 0 }
+    ]
+  });
+  const [, buildStage, gateStage, deployStage] = buildPipelineStages(serverRun);
+  assert.ok(buildStage && gateStage && deployStage);
+  assert.equal(buildStage.title, "2. Image Build (Platform)");
+  assert.equal(buildStage.durationMs, 6200);
+  assert.equal(gateStage.status, "SKIPPED");
+  assert.equal(gateStage.reason, "scan skipped by policy");
+  assert.equal(deployStage.status, "RUNNING");
+  assert.equal(buildProviderLabel({ build_mode: "local" }), "idp-cli (local host)");
+  assert.equal(buildCommandOrDispatch({ build_mode: "server", service_name: "svc", environment: "prod", dockerfile_path: "Dockerfile", stages: [] }), "Platform build (Dockerfile)");
 });

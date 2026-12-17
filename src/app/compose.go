@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	k8s "k8s.io/client-go/kubernetes"
+
 	"internal-developer-platform/src/app/bridges"
 	automatedrollback "internal-developer-platform/src/features/automated-rollback"
 	autoscaling "internal-developer-platform/src/features/autoscaling"
@@ -48,6 +50,8 @@ import (
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	slomanagement "internal-developer-platform/src/features/slo-management"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
+	"internal-developer-platform/src/infra/clients/kms"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
@@ -157,11 +161,30 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 	}
 }
 
+func resolveLocalKubeClientset(cfg *config.AppConfig, resCfg resilience.ResilienceConfig) k8s.Interface {
+	if cfg == nil {
+		return nil
+	}
+	client, err := k8sclient.NewKubernetesClientFromConfig(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint, resCfg)
+	if err != nil || client == nil {
+		return nil
+	}
+	return client.Clientset()
+}
+
+func resolveKMSClient(cfg *config.AppConfig, kubeCS k8s.Interface) kms.KMSClientPort {
+	if kubeCS == nil {
+		return nil
+	}
+	return kms.NewK8sKMSClient(kubeCS, cfg.Build.IsolatedNamespace)
+}
+
 func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
 	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW, Events: auditEvents(mw.broker, cfg.Messaging)})
+	kubeCS := resolveLocalKubeClientset(cfg, mw.resCfg)
 	var err error
 	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
-		DB: db, Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, KMS: resolveKMSClient(cfg, kubeCS), Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		Config: secretsConfig(cfg.SecretsManagement, cfg.Server.ShutdownDeadlineSeconds),
 	})
 	if err != nil {
@@ -211,7 +234,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		Broker:         mw.broker,
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
-		DB: db, RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, K8sClient: resolveLocalKubeClientset(cfg, mw.resCfg), RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		GCPAllowedAPIBaseURLs: cfg.GCP.AllowedAPIBaseURLs,
 		GCPCredentials:        bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Broker:                mw.broker,
