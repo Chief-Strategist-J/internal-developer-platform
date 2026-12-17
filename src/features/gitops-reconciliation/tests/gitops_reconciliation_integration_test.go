@@ -16,13 +16,15 @@ import (
 
 func TestGitOpsReconciliationServiceExecution(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argoClient := adapters.NewArgoCDClientAdapter("https://argocd.internal:443", "test-token")
+	tenant := unique(tenant)
+	recID := unique("rec-test")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	argoClient := newHTTPArgoAdapter(t)
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-test-1",
-		TenantID:           "tenant-dev",
+		ID:                 recID,
+		TenantID:           tenant,
 		ServiceID:          "payment-service",
 		AppName:            "payment-service-dev",
 		TargetRevision:     "v1.2.0",
@@ -33,7 +35,7 @@ func TestGitOpsReconciliationServiceExecution(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idemp-001",
+		IdempotencyKey:     unique("idemp"),
 	}
 
 	result, err := svc.TriggerReconciliation(ctx, cmd)
@@ -59,15 +61,15 @@ func TestGitOpsReconciliationServiceExecution(t *testing.T) {
 		t.Errorf("expected idempotent replay message, got: %s", replay.Message)
 	}
 
-	fetched, err := svc.GetReconciliation(ctx, "tenant-dev", "rec-test-1")
+	fetched, err := svc.GetReconciliation(ctx, tenant, recID)
 	if err != nil {
 		t.Fatalf("unexpected error fetching record: %v", err)
 	}
-	if fetched.ID != "rec-test-1" {
-		t.Errorf("expected ID rec-test-1, got %s", fetched.ID)
+	if fetched.ID != recID {
+		t.Errorf("expected ID %s, got %s", recID, fetched.ID)
 	}
 
-	list, err := svc.ListReconciliations(ctx, contracts.FilterCriteria{TenantID: "tenant-dev"})
+	list, err := svc.ListReconciliations(ctx, contracts.FilterCriteria{TenantID: tenant})
 	if err != nil {
 		t.Fatalf("unexpected error listing records: %v", err)
 	}
@@ -107,13 +109,13 @@ func TestGitOpsReconciliationWithLiveArgoCDClient(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
 	liveClient := argocd.NewArgoCDClient(argoCfg, resCfg)
 
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	adapter := adapters.NewLiveArgoCDClientAdapter(liveClient)
 	svc := service.NewGitOpsReconciliationService(store, adapter)
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-live-1",
-		TenantID:           "tenant-billing",
+		ID:                 unique("rec-live"),
+		TenantID:           unique("tenant-billing"),
 		ServiceID:          "billing-app",
 		AppName:            "billing-app",
 		TargetRevision:     "v2.0.0",
@@ -124,7 +126,7 @@ func TestGitOpsReconciliationWithLiveArgoCDClient(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idemp-live-001",
+		IdempotencyKey:     unique("idemp-live"),
 	}
 
 	result, err := svc.TriggerReconciliation(context.Background(), cmd)

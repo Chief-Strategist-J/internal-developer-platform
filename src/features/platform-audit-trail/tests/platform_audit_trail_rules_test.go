@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,8 +9,6 @@ import (
 
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
-	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/ports"
 )
 
 func patEvent(verb, status string) contracts.AuditEvent {
@@ -264,26 +261,6 @@ func TestP002_MerkleEdgeErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := rules.MerkleProof(leafSet(2), 2); !errors.Is(err, rules.ErrLeafOutOfRange) {
-		t.Fatal(err)
-	}
-}
-
-func TestP002_WormPublisherIsWriteOnce(t *testing.T) {
-	ctx := context.Background()
-	w := adapters.NewMemoryWormPublisher()
-	key := ports.AnchorKey{TenantID: tenantFixture, ToSeq: chainLength}
-	a := ports.RootAnchor{Key: key, Root: rules.Hash{1}, LeafCount: chainLength}
-	if err := w.Publish(ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Publish(ctx, a); err != nil {
-		t.Fatalf("idempotent republish failed: %v", err)
-	}
-	a.Root = rules.Hash{2}
-	if err := w.Publish(ctx, a); !errors.Is(err, ports.ErrWormConflict) {
-		t.Fatalf("got %v", err)
-	}
-	if _, err := w.Get(ctx, ports.AnchorKey{TenantID: "x"}); !errors.Is(err, ports.ErrWormNotFound) {
 		t.Fatal(err)
 	}
 }

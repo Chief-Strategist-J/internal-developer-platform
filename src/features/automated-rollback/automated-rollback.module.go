@@ -83,10 +83,7 @@ func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfi
 }
 
 func resolveRepository(dbPool *sql.DB) ports.RepositoryPort {
-	if dbPool != nil {
-		return adapters.NewPostgresRepositoryAdapter(dbPool)
-	}
-	return adapters.NewMemoryRepositoryAdapter()
+	return adapters.NewPostgresRepositoryAdapter(dbPool)
 }
 
 func seconds(n int) time.Duration {
@@ -131,31 +128,23 @@ func failClosedControlPlane(reason string) controlPlane {
 	return controlPlane{rollout: fc, gitops: fc, gitrev: fc, signals: fc, forensicPods: fc, telemetry: fc, store: fc, peers: fc, flags: fc}
 }
 
-func fakeControlPlane() controlPlane {
-	fk := adapters.NewFakeControlPlaneAdapter()
-	return controlPlane{rollout: fk, gitops: fk, gitrev: fk, signals: fk, forensicPods: fk, telemetry: fk, store: fk, peers: fk, flags: fk}
-}
-
 func resolveControlPlanePorts(cfg *config.AppConfig) controlPlane {
 	isProd := cfg != nil && strings.EqualFold(cfg.Environment, "production")
 	if cfg != nil && cfg.FeatureFlags.EnableCanaryRollouts {
 		dyn, kube, err := buildKubeClients(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
 		if err == nil {
-			return resolveLivePorts(cfg, dyn, kube, isProd)
+			return resolveLivePorts(cfg, dyn, kube)
 		}
 		if isProd {
 			return failClosedControlPlane("automated-rollback kubernetes client unavailable in production: fail-closed")
 		}
 	}
-	if isProd {
-		return failClosedControlPlane("automated-rollback disabled in production configuration: fail-closed")
-	}
-	return fakeControlPlane()
+	return failClosedControlPlane("automated-rollback disabled in configuration: fail-closed")
 }
 
-func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, kube kubernetes.Interface, isProd bool) controlPlane {
+func resolveLivePorts(cfg *config.AppConfig, dyn dynamic.Interface, kube kubernetes.Interface) controlPlane {
 	rb := cfg.Rollback
-	signals := resolveSignalsPort(cfg.Observability.PrometheusURL, rb, isProd)
+	signals := resolveSignalsPort(cfg.Observability.PrometheusURL, rb)
 	peers, _ := signals.(ports.PeerSignalsPort)
 	return controlPlane{
 		rollout:      resolveRolloutPort(dyn, rb.Namespace, seconds(rb.DrainSeconds)),
@@ -270,15 +259,12 @@ func resolveGitRevertPort(gr config.GitRevertConfig, timeoutSeconds int) ports.G
 	return adapters.NewHTTPGitRevertAdapter(gr.Endpoint, gr.Token, gr.Repository, gr.BaseBranch, seconds(timeoutSeconds))
 }
 
-func resolveSignalsPort(promURL string, rb config.RollbackConfig, isProd bool) ports.SignalsPort {
+func resolveSignalsPort(promURL string, rb config.RollbackConfig) ports.SignalsPort {
 	timeoutSeconds := rb.PrometheusTimeoutSeconds
 	if strings.TrimSpace(promURL) != "" && timeoutSeconds > 0 {
 		return adapters.NewHTTPPrometheusSignalsAdapter(promURL, seconds(timeoutSeconds)).WithPeerQuery(rb.PeerErrorQuery)
 	}
-	if isProd || strings.TrimSpace(promURL) != "" {
-		return unconfiguredPort("prometheus url or timeout")
-	}
-	return adapters.NewFakeControlPlaneAdapter()
+	return unconfiguredPort("prometheus url or timeout")
 }
 
 func buildKubeClients(kubeconfigPath, endpoint string) (dynamic.Interface, kubernetes.Interface, error) {

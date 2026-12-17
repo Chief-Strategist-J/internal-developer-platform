@@ -92,10 +92,11 @@ func TestEvaluateSecretInGitOpsPath(t *testing.T) {
 
 func TestConfigurableSecretAdapter(t *testing.T) {
 	ctx := context.Background()
-	adapter := adapters.NewConfigurableSecretAdapter()
+	adapter := adapters.NewConfigurableSecretAdapterWithDB(openDatabase(t))
+	tenant := unique("tenant-eso")
 
 	cfg := contracts.SecretBackendConfig{
-		TenantID:       "tenant-eso",
+		TenantID:       tenant,
 		Mechanism:      contracts.SecretMechanismExternalSecretsOperator,
 		SecretStoreRef: "aws-secrets-manager",
 		Enabled:        true,
@@ -109,7 +110,7 @@ func TestConfigurableSecretAdapter(t *testing.T) {
 		t.Fatalf("expected mechanism EXTERNAL_SECRETS_OPERATOR, got %s", saved.Mechanism)
 	}
 
-	resolved, err := adapter.ResolveSecretReference(ctx, "tenant-eso", contracts.SecretReference{
+	resolved, err := adapter.ResolveSecretReference(ctx, tenant, contracts.SecretReference{
 		Name:         "db-creds",
 		Namespace:    "prod",
 		Mechanism:    contracts.SecretMechanismExternalSecretsOperator,

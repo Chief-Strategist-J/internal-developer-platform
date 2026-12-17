@@ -37,6 +37,7 @@ const idRandomBytes = 12
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	SCMTargets            ports.SCMTargetPort
 	Config                *config.AppConfig
 	ResilienceCfg         resilience.ResilienceConfig
 	RBACMiddleware        *middleware.RBACMiddleware
@@ -73,7 +74,7 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 		cfg = &config.AppConfig{}
 	}
 	policy := policyFromConfig(cfg.IaC)
-	out := resolveOutbound(cfg, policy, deps.ResilienceCfg)
+	out := resolveOutbound(cfg, deps.SCMTargets, deps.ResilienceCfg)
 	svc := service.NewInfrastructureAsCodeService(service.ServiceDeps{
 		Repo: resolveRepository(deps.DB), Engine: out.engine, Pricing: out.pricing, SCM: out.scm, State: out.state, Publish: out.publisher,
 		Policy: policy, Now: time.Now, NewID: newID,
@@ -84,10 +85,7 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 }
 
 func resolveRepository(pool *sql.DB) ports.RepositoryPort {
-	if pool != nil {
-		return adapters.NewPostgresRepositoryAdapter(pool)
-	}
-	return adapters.NewMemoryRepositoryAdapter()
+	return adapters.NewPostgresRepositoryAdapter(pool)
 }
 
 func buildLifecycles(svc *service.InfrastructureAsCodeService, cfg config.IaCConfig, pub ports.PublisherPort) []kernel.Lifecycle {
@@ -102,43 +100,25 @@ func buildLifecycles(svc *service.InfrastructureAsCodeService, cfg config.IaCCon
 	return out
 }
 
-func resolveOutbound(cfg *config.AppConfig, p contracts.Policy, res resilience.ResilienceConfig) outbound {
-	isProd := strings.EqualFold(cfg.Environment, "production")
+func resolveOutbound(cfg *config.AppConfig, targets ports.SCMTargetPort, res resilience.ResilienceConfig) outbound {
 	ks := cfg.IaC.KillSwitch
 	return outbound{
-		engine:    resolveEngine(cfg.IaC, p, res, isProd),
+		engine:    resolveEngine(cfg.IaC, res),
 		pricing:   resolvePricing(ks.Pricing),
-		scm:       resolveSCM(ks.SCM, isProd),
-		state:     resolveState(ks.State, isProd),
+		scm:       resolveSCM(cfg.IaC, targets, res),
+		state:     resolveState(),
 		publisher: resolvePublisher(cfg.IaC, res),
 	}
 }
 
-func resolveEngine(cfg config.IaCConfig, p contracts.Policy, res resilience.ResilienceConfig, isProd bool) ports.EnginePort {
+func resolveEngine(cfg config.IaCConfig, res resilience.ResilienceConfig) ports.EnginePort {
 	switch {
 	case cfg.KillSwitch.Engine:
 		return adapters.NewUnconfiguredAdapter("engine kill switch is set")
 	case strings.TrimSpace(cfg.Runner.URL) != "" && cfg.Runner.TimeoutSeconds > 0:
 		return adapters.NewRunnerHTTPEngineAdapter(cfg.Runner.URL, cfg.Runner.Token, seconds(cfg.Runner.TimeoutSeconds), res)
-	case isProd:
-		return adapters.NewUnconfiguredAdapter("iac.runner.url or timeout_seconds")
 	}
-	return adapters.NewFakeEngineAdapter(fakeProfile(p))
-}
-
-func fakeProfile(p contracts.Policy) adapters.EngineProfile {
-	prof := adapters.EngineProfile{Types: map[string]string{}, Regions: map[string]string{}, KeyLabel: p.CustomerKeyLabel}
-	for _, m := range p.Catalog {
-		if len(m.AllowedTypes) > 0 {
-			prof.Types[m.Name] = m.AllowedTypes[0]
-		}
-	}
-	for cloud, regions := range p.Regions {
-		if len(regions) > 0 {
-			prof.Regions[cloud] = regions[0]
-		}
-	}
-	return prof
+	return adapters.NewUnconfiguredAdapter("iac.runner.url or timeout_seconds")
 }
 
 func resolvePricing(killed bool) ports.PricingPort {
@@ -148,18 +128,18 @@ func resolvePricing(killed bool) ports.PricingPort {
 	return adapters.NewCatalogPricingAdapter()
 }
 
-func resolveSCM(killed, isProd bool) ports.SCMPort {
-	if killed || isProd {
-		return adapters.NewUnconfiguredAdapter("scm adapter is not configured or its kill switch is set")
+func resolveSCM(cfg config.IaCConfig, targets ports.SCMTargetPort, res resilience.ResilienceConfig) ports.SCMPort {
+	switch {
+	case cfg.KillSwitch.SCM:
+		return adapters.NewUnconfiguredAdapter("scm kill switch is set")
+	case targets == nil || strings.TrimSpace(cfg.StackFileName) == "":
+		return adapters.NewUnconfiguredAdapter("source-control targets or iac.stack_file_name")
 	}
-	return adapters.NewFakeSCMAdapter()
+	return adapters.NewTenantSCMAdapter(targets, adapters.SCMLayout{RootPath: cfg.StackRootPath, FileName: cfg.StackFileName}, res)
 }
 
-func resolveState(killed, isProd bool) ports.StatePort {
-	if killed || isProd {
-		return adapters.NewUnconfiguredAdapter("state adapter is not configured or its kill switch is set")
-	}
-	return adapters.NewFakeStateAdapter()
+func resolveState() ports.StatePort {
+	return adapters.NewUnconfiguredAdapter("state adapter is not configured or its kill switch is set")
 }
 
 func resolvePublisher(cfg config.IaCConfig, res resilience.ResilienceConfig) ports.PublisherPort {

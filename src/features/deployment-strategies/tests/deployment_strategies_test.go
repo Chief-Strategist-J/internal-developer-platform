@@ -18,7 +18,6 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/workflows"
-	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -128,16 +127,17 @@ func TestExpandContract_BreakingMigration(t *testing.T) {
 
 func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-alpha"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
-	drGuard := adapters.NewFakeDRGuardAdapter()
+	tenantID := newTenant("tenant-alpha")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
+	drGuard := newDRGuardDouble()
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-canary-01",
-		PublicID:         "dplan_0123456789abcdef0123456789",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "canary-three-step",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -158,9 +158,10 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 
 	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
 
+	execID, execPublicID := newExecIDs()
 	exec := contracts.RolloutExecution{
-		ID:               "exec-001",
-		PublicID:         "dexec_0123456789abcdef0123456789",
+		ID:               execID,
+		PublicID:         execPublicID,
 		TenantID:         tenantID,
 		PlanID:           plan.ID,
 		WorkloadID:       "workload-payment",
@@ -210,16 +211,17 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 
 func TestCanaryRolloutWorkflow_AutomatedAbort(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-beta"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
-	drGuard := adapters.NewFakeDRGuardAdapter()
+	tenantID := newTenant("tenant-beta")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
+	drGuard := newDRGuardDouble()
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-canary-abort",
-		PublicID:         "dplan_0123456789abcdef012345678a",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "canary-abort-test",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -254,17 +256,18 @@ func TestCanaryRolloutWorkflow_AutomatedAbort(t *testing.T) {
 
 func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-dr"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
-	drGuard := adapters.NewFakeDRGuardAdapter()
+	tenantID := newTenant("tenant-dr")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
+	drGuard := newDRGuardDouble()
 	drGuard.SetWorkloadFenced(tenantID, "workload-fenced", true)
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-fenced",
-		PublicID:         "dplan_0123456789abcdef012345678f",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "canary-fenced-test",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -278,9 +281,10 @@ func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 
 	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
 
+	execID, execPublicID := newExecIDs()
 	exec := contracts.RolloutExecution{
-		ID:               "exec-fenced-01",
-		PublicID:         "dexec_0123456789abcdef012345678f",
+		ID:               execID,
+		PublicID:         execPublicID,
 		TenantID:         tenantID,
 		PlanID:           plan.ID,
 		WorkloadID:       "workload-fenced",
@@ -310,15 +314,16 @@ func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 
 func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-nil-dr"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
+	tenantID := newTenant("tenant-nil-dr")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-nil-dr",
-		PublicID:         "dplan_0123456789abcdef0123456799",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "canary-nil-dr",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -331,9 +336,10 @@ func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
 	_ = repo.CreatePlan(ctx, plan)
 
 	wf := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, nil)
+	execID, execPublicID := newExecIDs()
 	exec := contracts.RolloutExecution{
-		ID:               "exec-nil-dr",
-		PublicID:         "dexec_0123456789abcdef0123456799",
+		ID:               execID,
+		PublicID:         execPublicID,
 		TenantID:         tenantID,
 		PlanID:           plan.ID,
 		WorkloadID:       "workload-nil-dr",
@@ -355,16 +361,17 @@ func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
 
 func TestStartRollout_Case04BreakingMigrationAndTier7MeshGate(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-gates"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
-	drGuard := adapters.NewFakeDRGuardAdapter()
+	tenantID := newTenant("tenant-gates")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
+	drGuard := newDRGuardDouble()
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-gates",
-		PublicID:         "dplan_0123456789abcdef0123456701",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "gates-plan",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -401,16 +408,17 @@ func TestStartRollout_Case04BreakingMigrationAndTier7MeshGate(t *testing.T) {
 
 func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 	ctx := context.Background()
-	tenantID := "tenant-p03"
-	repo := adapters.NewMemoryRepositoryAdapter()
-	traffic := adapters.NewFakeTrafficAdapter()
-	orchestrator := adapters.NewFakeOrchestratorAdapter()
-	analysis := adapters.NewFakeAnalysisAdapter()
-	drGuard := adapters.NewFakeDRGuardAdapter()
+	tenantID := newTenant("tenant-p03")
+	repo := newRepo(t)
+	traffic := newTrafficDouble()
+	orchestrator := newOrchestratorDouble()
+	analysis := newAnalysisDouble()
+	drGuard := newDRGuardDouble()
 
+	planID, planPublicID := newPlanIDs()
 	plan := contracts.RolloutPlan{
-		ID:               "plan-p03",
-		PublicID:         "dplan_0123456789abcdef0123456702",
+		ID:               planID,
+		PublicID:         planPublicID,
 		TenantID:         tenantID,
 		Name:             "p03-plan",
 		StrategyType:     contracts.StrategyTypeCanary,
@@ -430,9 +438,10 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 		AbortMax:   20 * time.Millisecond,
 		MinSamples: 5,
 	})
+	execID, execPublicID := newExecIDs()
 	exec := contracts.RolloutExecution{
-		ID:         "exec-p03",
-		PublicID:   "dexec_0123456789abcdef0123456702",
+		ID:         execID,
+		PublicID:   execPublicID,
 		TenantID:   tenantID,
 		PlanID:     plan.ID,
 		WorkloadID: "svc-drain",
@@ -453,15 +462,21 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 
 func TestListPlans_ReturnsOnlyTheCallersPlans(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryRepositoryAdapter()
-	for _, tenant := range []string{"tenant-a", "tenant-b"} {
-		if err := repo.CreatePlan(ctx, contracts.RolloutPlan{ID: "plan-" + tenant, TenantID: tenant, Name: tenant}); err != nil {
+	repo := newRepo(t)
+	steps := []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10, PauseDuration: time.Second}}
+	tenants := []string{newTenant("tenant-a"), newTenant("tenant-b")}
+	planIDs := make([]string, len(tenants))
+	for i, tenant := range tenants {
+		id, publicID := newPlanIDs()
+		planIDs[i] = id
+		plan := contracts.RolloutPlan{ID: id, PublicID: publicID, TenantID: tenant, Name: tenant, StrategyType: contracts.StrategyTypeCanary, FailureThreshold: 1.0, Version: 1, Steps: steps}
+		if err := repo.CreatePlan(ctx, plan); err != nil {
 			t.Fatal(err)
 		}
 	}
-	svc := service.NewDeploymentStrategiesService(repo, adapters.NewFakeTrafficAdapter(), adapters.NewFakeOrchestratorAdapter(), adapters.NewFakeAnalysisAdapter(), adapters.NewFakeDRGuardAdapter())
-	plans, err := svc.ListPlans(ctx, "tenant-a")
-	if err != nil || len(plans) != 1 || plans[0].ID != "plan-tenant-a" {
-		t.Fatalf("want only tenant-a plan, got %+v err %v", plans, err)
+	svc := service.NewDeploymentStrategiesService(repo, newTrafficDouble(), newOrchestratorDouble(), newAnalysisDouble(), newDRGuardDouble())
+	plans, err := svc.ListPlans(ctx, tenants[0])
+	if err != nil || len(plans) != 1 || plans[0].ID != planIDs[0] {
+		t.Fatalf("want only the first tenant plan, got %+v err %v", plans, err)
 	}
 }

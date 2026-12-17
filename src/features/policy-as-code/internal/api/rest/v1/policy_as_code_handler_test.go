@@ -11,12 +11,18 @@ package restv1
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
@@ -26,19 +32,41 @@ import (
 	"internal-developer-platform/src/shared/types"
 )
 
-func setupTestPolicyHandler() *PolicyAsCodeHandler {
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+func openDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	pool, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	if err := pool.Ping(); err != nil {
+		t.Fatalf("ping database: %v", err)
+	}
+	return pool
+}
+
+func uniqueName(base string) string {
+	return base + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+func setupTestPolicyHandler(t *testing.T) *PolicyAsCodeHandler {
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 	return NewPolicyAsCodeHandler(svc)
 }
 
 func TestPolicyHttpCreateAndGet(t *testing.T) {
-	handler := setupTestPolicyHandler()
+	handler := setupTestPolicyHandler(t)
+	tenantID, policyID := uniqueName("tenant-dev"), uuid.NewString()
 
 	policyPayload := contracts.PolicyRecord{
-		ID:               "pol-test-01",
-		PublicID:         "pol_public_01",
-		TenantID:         "tenant-dev",
+		ID:               policyID,
+		PublicID:         uniqueName("pol_public_01"),
+		TenantID:         tenantID,
 		ExternalID:       "SEC-01",
 		Name:             "Restricted Pod Security",
 		Description:      "Disallow privileged containers",
@@ -57,7 +85,7 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/policies", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(constants.HeaderXTenantID, "tenant-dev")
+	req.Header.Set(constants.HeaderXTenantID, tenantID)
 
 	rec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
@@ -74,7 +102,7 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 		t.Errorf("expected success: true in envelope")
 	}
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/pol-test-01?tenantId=tenant-dev", nil)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/"+policyID+"?tenantId="+tenantID, nil)
 	getRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.GetPolicy)).ServeHTTP(getRec, getReq)
 
@@ -84,11 +112,12 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 }
 
 func TestPolicyHttpTransitionLifecycle(t *testing.T) {
-	handler := setupTestPolicyHandler()
+	handler := setupTestPolicyHandler(t)
+	tenantID, policyID := uniqueName("tenant-dev"), uuid.NewString()
 
 	policyPayload := contracts.PolicyRecord{
-		ID:               "pol-fsm-01",
-		TenantID:         "tenant-dev",
+		ID:               policyID,
+		TenantID:         tenantID,
 		ExternalID:       "SEC-02",
 		Name:             "Non-root Policy",
 		Description:      "Require runAsNonRoot",
@@ -110,7 +139,7 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 		ActiveViolations: 0,
 	}
 	tBody, _ := json.Marshal(transitionPayload)
-	tReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/pol-fsm-01/lifecycle?tenantId=tenant-dev", bytes.NewReader(tBody))
+	tReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/"+policyID+"/lifecycle?tenantId="+tenantID, bytes.NewReader(tBody))
 	tReq.Header.Set("Content-Type", "application/json")
 	tRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.TransitionLifecycle)).ServeHTTP(tRec, tReq)
@@ -121,7 +150,7 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 }
 
 func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
-	handler := setupTestPolicyHandler()
+	handler := setupTestPolicyHandler(t)
 
 	evalInput := workflows.AdmissionEvaluationInput{
 		TenantID:     "tenant-dev",
@@ -131,7 +160,7 @@ func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
 		ResourceJSON: `{"privileged":true}`,
 		Policies: []contracts.PolicyRecord{
 			{
-				ID:               "p-eval-01",
+				ID:               uuid.NewString(),
 				ExternalID:       "SEC-09",
 				Severity:         contracts.SeverityCritical,
 				EnforcementPoint: contracts.EnforcementPointCEL,
@@ -164,11 +193,12 @@ func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
 }
 
 func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
-	handler := setupTestPolicyHandler()
-	tenantID := "tenant-scan-01"
+	handler := setupTestPolicyHandler(t)
+	tenantID := uniqueName("tenant-scan-01")
+	policyID := uuid.NewString()
 
 	policyPayload := contracts.PolicyRecord{
-		ID:               "pol-scan-01",
+		ID:               policyID,
 		TenantID:         tenantID,
 		ExternalID:       "SEC-SCAN-01",
 		Name:             "Audit Scan Policy",
@@ -214,7 +244,7 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 		t.Fatalf("expected HTTP 200 OK for audit scan, got: %d", scanRec.Code)
 	}
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/pol-scan-01/violations?tenantId="+tenantID, nil)
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/"+policyID+"/violations?tenantId="+tenantID, nil)
 	listRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.ListViolations)).ServeHTTP(listRec, listReq)
 
@@ -236,7 +266,7 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 	viol := listResp.Data[0]
 	resolvePayload := ResolveViolationRequest{Version: viol.Version}
 	rBody, _ := json.Marshal(resolvePayload)
-	resolveReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/pol-scan-01/violations/"+viol.ID+"/resolve?tenantId="+tenantID, bytes.NewReader(rBody))
+	resolveReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/"+policyID+"/violations/"+viol.ID+"/resolve?tenantId="+tenantID, bytes.NewReader(rBody))
 	resolveReq.Header.Set("Content-Type", "application/json")
 	resolveRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.ResolveViolation)).ServeHTTP(resolveRec, resolveReq)

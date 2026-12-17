@@ -64,6 +64,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: GCP connection missing or GKE unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
       requestBody:
         required: true
         content:
@@ -126,6 +132,60 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: clusterId not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/gcp-connection:
+    put:
+      summary: Register or replace the tenant GCP connection
+      description: Stores the GCP project, Container API base URL and credential the
+        tenant uses for real GKE provisioning. The credential is written to
+        secrets-management and only its reference is persisted; it is never returned.
+        Without a saved connection POST /api/v1/clusters answers 503.
+      operationId: putGcpConnection
+      parameters:
+      - $ref: '#/components/parameters/TenantHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GCPConnectionRequest'
+      responses:
+        '200':
+          description: Connection saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GCPConnectionResponse'
+        '400':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Secrets management unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    get:
+      summary: Read the tenant GCP connection
+      description: Returns the saved connection without the credential.
+      operationId: getGcpConnection
+      parameters:
+      - $ref: '#/components/parameters/TenantHeader'
+      responses:
+        '200':
+          description: Connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GCPConnectionResponse'
+        '404':
+          description: No connection saved
           content:
             application/problem+json:
               schema:
@@ -2684,6 +2744,72 @@ components:
       - DEGRADED
       - NON_COMPLIANT
       - FAILED
+    GCPConnectionRequest:
+      type: object
+      additionalProperties: false
+      description: Tenant GCP access for GKE provisioning; the tenant comes from the
+        credential, never the body.
+      required:
+      - projectId
+      - apiBaseUrl
+      - credential
+      - pollIntervalSeconds
+      - operationTimeoutSeconds
+      properties:
+        pollIntervalSeconds:
+          type: integer
+          minimum: 1
+          description: Seconds between GKE operation status polls.
+        operationTimeoutSeconds:
+          type: integer
+          minimum: 1
+          description: Seconds a cluster create may run before it is abandoned.
+        projectId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        apiBaseUrl:
+          type: string
+          format: uri
+          maxLength: 512
+        credential:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 8192
+    GCPConnectionResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - tenantId
+      - projectId
+      - apiBaseUrl
+      - credentialRef
+      - pollIntervalSeconds
+      - operationTimeoutSeconds
+      - createdAt
+      - updatedAt
+      properties:
+        tenantId:
+          type: string
+          readOnly: true
+        projectId:
+          type: string
+        apiBaseUrl:
+          type: string
+        credentialRef:
+          type: string
+          description: Secrets-management path; the secret value is never returned.
+        pollIntervalSeconds:
+          type: integer
+        operationTimeoutSeconds:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     GKEClusterSpec:
       type: object
       additionalProperties: false

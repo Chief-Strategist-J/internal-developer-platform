@@ -98,7 +98,8 @@ func TestImageSecurityHTTPScanner_FailureInjectionAndKillSwitch(t *testing.T) {
 }
 
 func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
-	scanner := adapters.NewMemoryImageScannerAdapter()
+	tenant := unique("tenant")
+	scanner := newScannerDouble()
 	scanner.SetImageSBOM(testDigest, contracts.SBOMAttestation{
 		Format:       "spdx",
 		Signature:    "sig-ok",
@@ -106,12 +107,12 @@ func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
 		GeneratedAt:  time.Now().UTC(),
 		PackageCount: 10,
 	})
-	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: openDatabase(t), Scanner: scanner})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
 	waiverBody := map[string]any{
-		"tenantId":    "tenant-1",
+		"tenantId":    tenant,
 		"imageDigest": testDigest,
 		"waiver": map[string]any{
 			"cveId":                "CVE-2026-0001",
@@ -129,7 +130,7 @@ func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
 	}
 
 	invBody := map[string]any{
-		"tenantId":     "tenant-1",
+		"tenantId":     tenant,
 		"clusterId":    "gke-prod-1",
 		"namespace":    "payments",
 		"workloadName": "checkout-api",
@@ -144,7 +145,7 @@ func TestImageSecurityREST_AssessWaiversAndInventory(t *testing.T) {
 	}
 
 	invGet := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(invGet, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory?tenantId=tenant-1", nil))
+	middlewaretest.As(mux).ServeHTTP(invGet, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory?tenantId="+tenant, nil))
 	if invGet.Code != http.StatusOK || !strings.Contains(invGet.Body.String(), "checkout-api") {
 		t.Fatalf("expected inventory list with checkout-api, got %d body=%s", invGet.Code, invGet.Body.String())
 	}
@@ -171,30 +172,32 @@ func TestImageSecurityPostgres_LiveSchemaAndRLS(t *testing.T) {
 	}
 
 	repo := adapters.NewPostgresRepositoryAdapter(db)
+	tenantPG := unique("tenant-pg")
 	ctx := context.Background()
 	waiver := contracts.SecurityExceptionWaiver{
-		ExceptionID:  "waiv-pg-01",
+		ExceptionID:  unique("waiv-pg"),
 		CVEID:        "CVE-2026-9999",
 		ApprovedBy:   "sec-lead",
 		Reason:       "mitigated",
 		Compensating: "network policy",
 		ExpiresAt:    time.Now().UTC().Add(24 * time.Hour),
 	}
-	if err := repo.SaveWaiver(ctx, "tenant-pg", testDigest, waiver); err != nil {
+	if err := repo.SaveWaiver(ctx, tenantPG, testDigest, waiver); err != nil {
 		t.Fatalf("SaveWaiver failed: %v", err)
 	}
-	got, err := repo.GetActiveWaiver(ctx, "tenant-pg", testDigest, "CVE-2026-9999")
+	got, err := repo.GetActiveWaiver(ctx, tenantPG, testDigest, "CVE-2026-9999")
 	if err != nil || got == nil || got.ApprovedBy != "sec-lead" {
 		t.Fatalf("GetActiveWaiver failed: got=%+v err=%v", got, err)
 	}
-	otherTenant, err := repo.GetActiveWaiver(ctx, "tenant-other", testDigest, "CVE-2026-9999")
+	otherTenant, err := repo.GetActiveWaiver(ctx, tenantPG+"-other", testDigest, "CVE-2026-9999")
 	if err != nil || otherTenant != nil {
 		t.Fatalf("expected RLS tenant isolation, got=%+v err=%v", otherTenant, err)
 	}
 }
 
 func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
-	scanner := adapters.NewMemoryImageScannerAdapter()
+	tenant := unique("tenant")
+	scanner := newScannerDouble()
 	scanner.SetImageSBOM(testDigest, contracts.SBOMAttestation{
 		Format:       "spdx",
 		Signature:    "sig-ok",
@@ -202,12 +205,12 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 		GeneratedAt:  time.Now().UTC(),
 		PackageCount: 10,
 	})
-	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: openDatabase(t), Scanner: scanner})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
 	invBody, _ := json.Marshal(map[string]any{
-		"tenantId":     "tenant-gd",
+		"tenantId":     tenant,
 		"clusterId":    "gke-prod-1",
 		"namespace":    "edge",
 		"workloadName": "ingress-proxy",
@@ -221,13 +224,13 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 	}
 
 	byDigestRec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(byDigestRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory:by-digest?tenantId=tenant-gd&digest="+testDigest, nil))
+	middlewaretest.As(mux).ServeHTTP(byDigestRec, httptest.NewRequest(http.MethodGet, "/api/v1/image-security/inventory:by-digest?tenantId="+tenant+"&digest="+testDigest, nil))
 	if byDigestRec.Code != http.StatusOK || !strings.Contains(byDigestRec.Body.String(), "ingress-proxy") {
 		t.Fatalf("expected RB-I1 disclosure-to-inventory match for ingress-proxy, got %d body=%s", byDigestRec.Code, byDigestRec.Body.String())
 	}
 
 	unattestedSlotCmd, _ := json.Marshal(contracts.ImageScanCommand{
-		TenantID:        "tenant-gd",
+		TenantID:        tenant,
 		Namespace:       "prod",
 		ImageRepository: "us-docker.pkg.dev/org/app",
 		ImageDigest:     testDigest,
@@ -254,14 +257,15 @@ func TestImageSecurityGameDay_Section10AndDisclosureInventory(t *testing.T) {
 }
 
 func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
-	scanner := adapters.NewMemoryImageScannerAdapter()
-	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: scanner})
+	tenant := unique("tenant")
+	scanner := newScannerDouble()
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: openDatabase(t), Scanner: scanner})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
 	digest := "sha256:" + strings.Repeat("b", 64)
 	vexPayload, _ := json.Marshal(map[string]any{
-		"tenantId": "t1",
+		"tenantId": tenant,
 		"vex": contracts.VEXStatement{
 			CVEID:         "CVE-2026-9999",
 			TargetDigest:  digest,
@@ -278,7 +282,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	}
 
 	quarPayload, _ := json.Marshal(map[string]any{
-		"tenantId":    "t1",
+		"tenantId":    tenant,
 		"imageDigest": digest,
 		"reason":      "compromised upstream package",
 		"playbookRef": "RB-I1",
@@ -291,7 +295,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	}
 
 	assessBody, _ := json.Marshal(contracts.ImageScanCommand{
-		TenantID:        "t1",
+		TenantID:        tenant,
 		Namespace:       "dev",
 		ImageRepository: "ghcr.io/scaibu/demo",
 		ImageDigest:     digest,
@@ -303,13 +307,13 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	}
 
 	rescanRec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rescanRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/rescans:trigger?tenantId=t1", nil))
+	middlewaretest.As(mux).ServeHTTP(rescanRec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/rescans:trigger?tenantId="+tenant, nil))
 	if rescanRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for rescan trigger, got %d body=%s", rescanRec.Code, rescanRec.Body.String())
 	}
 
 	prioUBreachBody, _ := json.Marshal(contracts.ImageScanCommand{
-		TenantID:              "t1",
+		TenantID:              tenant,
 		Namespace:             "dev",
 		ImageRepository:       "ghcr.io/scaibu/demo",
 		ImageDigest:           "sha256:" + strings.Repeat("c", 64),
@@ -329,7 +333,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	}
 
 	prio0WaiverBody, _ := json.Marshal(map[string]any{
-		"tenantId":    "t1",
+		"tenantId":    tenant,
 		"imageDigest": digest,
 		"waiver": contracts.SecurityExceptionWaiver{
 			CVEID:        "CVE-2026-BACKDOOR",
@@ -351,7 +355,7 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 	}
 
 	shBody, _ := json.Marshal(contracts.ImageScanCommand{
-		TenantID:        "t1",
+		TenantID:        tenant,
 		Namespace:       "dev",
 		ImageRepository: "ghcr.io/scaibu/demo",
 		ImageDigest:     "sha256:" + strings.Repeat("d", 64),
@@ -370,10 +374,11 @@ func TestImageSecurity_VEXQuarantineAndRescan(t *testing.T) {
 }
 
 func TestImageSecurityREST_CloudGCPUnconfiguredIsContract503WithoutConfigDetail(t *testing.T) {
-	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{Scanner: adapters.NewMemoryImageScannerAdapter()})
+	tenant := unique("tenant")
+	mod := imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: openDatabase(t), Scanner: newScannerDouble()})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
-	body := `{"tenantId":"tenant-1","namespace":"payments","imageRepository":"registry.example/app:1","imageDigest":"` + testDigest + `"}`
+	body := `{"tenantId":"` + tenant + `","namespace":"payments","imageRepository":"registry.example/app:1","imageDigest":"` + testDigest + `"}`
 	rec := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/image-security/scans:cloud-gcp", strings.NewReader(body)))
 	if rec.Code != http.StatusServiceUnavailable {

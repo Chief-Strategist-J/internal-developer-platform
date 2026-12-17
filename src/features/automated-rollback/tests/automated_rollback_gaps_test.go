@@ -37,9 +37,10 @@ func (r *eventRecordingRepo) UpdateRollbackStatus(ctx context.Context, ev contra
 }
 
 func TestReconcileGitPagesWhenSyncWindowExceeded(t *testing.T) {
+	tid := newTenant()
 	ctx := context.Background()
-	repo := &eventRecordingRepo{RepositoryPort: adapters.NewMemoryRepositoryAdapter()}
-	fk := adapters.NewFakeControlPlaneAdapter()
+	repo := &eventRecordingRepo{RepositoryPort: newRepo(t)}
+	fk := newControlPlaneDouble()
 	clock := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	pol := testPolicy()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
@@ -47,7 +48,7 @@ func TestReconcileGitPagesWhenSyncWindowExceeded(t *testing.T) {
 		NowFunc: func() time.Time { return clock },
 	})
 	ev, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-		TenantID: "t-1", ServiceName: "payments-api", RolloutID: "r-1",
+		TenantID: tid, ServiceName: "payments-api", RolloutID: "r-1",
 		AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
 	})
 	if err != nil {
@@ -56,7 +57,7 @@ func TestReconcileGitPagesWhenSyncWindowExceeded(t *testing.T) {
 	reconcile := func(at time.Time) contracts.RollbackEvent {
 		clock = at
 		out, rErr := svc.ReconcileGit(ctx, contracts.ReconcileGitInput{
-			TenantID: "t-1", PublicID: ev.PublicID, RevertPRURL: "https://git.internal/pr/1",
+			TenantID: tid, PublicID: ev.PublicID, RevertPRURL: "https://git.internal/pr/1",
 			MergedSHA: "bbbb2222", ArgoCDSyncedSHA: "cccc3333", RolloutHealthy: false,
 		})
 		if rErr != nil {
@@ -125,6 +126,7 @@ func TestPolicyRejectsScaleDownDelayBelowDrain(t *testing.T) {
 }
 
 func TestHTTPFeatureFlagAdapterConformance(t *testing.T) {
+	tid := newTenant()
 	var got struct {
 		TenantID, ServiceName string
 		Flags                 []string
@@ -138,15 +140,15 @@ func TestHTTPFeatureFlagAdapterConformance(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	var port ports.FeatureFlagPort = adapters.NewHTTPFeatureFlagAdapter(srv.URL, "tok", 2*time.Second)
-	if err := port.DisableFlags(context.Background(), "t-1", "svc", []string{"f1", "f2"}); err != nil {
+	if err := port.DisableFlags(context.Background(), tid, "svc", []string{"f1", "f2"}); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
-	if auth != "Bearer tok" || got.TenantID != "t-1" || got.ServiceName != "svc" || len(got.Flags) != 2 {
+	if auth != "Bearer tok" || got.TenantID != tid || got.ServiceName != "svc" || len(got.Flags) != 2 {
 		t.Fatalf("auth=%q body=%+v", auth, got)
 	}
 	for _, s := range []int{401, 429, 503, 422} {
 		status = s
-		if err := port.DisableFlags(context.Background(), "t-1", "svc", []string{"f1"}); err == nil {
+		if err := port.DisableFlags(context.Background(), tid, "svc", []string{"f1"}); err == nil {
 			t.Fatalf("status %d must fail", s)
 		}
 	}

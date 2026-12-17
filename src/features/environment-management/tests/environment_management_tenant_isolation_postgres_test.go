@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT TENANT ISOLATION + RL
 
  1. Role:
     - Proves E1/E2/E3: id-only lookups across tenants return not-found, writes with empty or foreign tenant are
-      rejected, and raw SQL under SET ROLE svc_environment_management sees only the GUC tenant (or platform scope).
+    rejected, and raw SQL under SET ROLE svc_environment_management sees only the GUC tenant (or platform scope).
 */
 package tests
 

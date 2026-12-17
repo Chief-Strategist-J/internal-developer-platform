@@ -29,8 +29,7 @@ import (
 	"internal-developer-platform/src/shared/kernel/orchestration"
 )
 
-func buildConformanceStepDeps(fakeCS *k8sfake.Clientset) (*adapters.MemoryOrchestratorRepository, *stepsv1.DeploymentStepsHandler, *middleware.StepChain) {
-	repo := adapters.NewMemoryOrchestratorRepository()
+func buildConformanceStepDeps(fakeCS *k8sfake.Clientset, repo *scopedRepo) (*stepsv1.DeploymentStepsHandler, *middleware.StepChain) {
 	kubeClient := k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
 	rollout := adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
 	leases := infraorch.NewLeaseManager()
@@ -40,17 +39,17 @@ func buildConformanceStepDeps(fakeCS *k8sfake.Clientset) (*adapters.MemoryOrches
 		Security: adapters.NewSecurityGateBridgeAdapter(func(context.Context, contracts.DeployRequest) (bool, string, error) { return true, "", nil }),
 		Policy:   adapters.NewPolicyGateBridgeAdapter(func(context.Context, contracts.DeployRequest) (bool, string, error) { return true, "", nil }),
 	})
-	return repo, handler, chain
+	return handler, chain
 }
 
-func makeStepTask(stepID, contract, key string, payload []byte) orchestration.StepTask {
+func makeStepTask(tenant, instance, stepID, contract, key string, payload []byte) orchestration.StepTask {
 	now := time.Now().UTC()
 	return orchestration.StepTask{
 		ProcessID: "deployment-orchestrator.deploy-workload", ProcessVersion: "1",
-		InstanceID: "drun_conf1", TenantID: "default", StepID: stepID, StepContract: contract,
+		InstanceID: instance, TenantID: tenant, StepID: stepID, StepContract: contract,
 		IdempotencyKey: key, FencingToken: 0, Deadline: now.Add(time.Minute),
 		OnBehalfOf: orchestration.OnBehalfOfClaim{
-			Actor: "workload:idp-orchestration-engine", Subject: "ci-bot", TenantID: "default", ExpiresAt: now.Add(time.Minute),
+			Actor: "workload:idp-orchestration-engine", Subject: "ci-bot", TenantID: tenant, ExpiresAt: now.Add(time.Minute),
 		},
 		Payload: payload,
 	}
@@ -58,49 +57,54 @@ func makeStepTask(stepID, contract, key string, payload []byte) orchestration.St
 
 func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 	fakeCS := k8sfake.NewSimpleClientset()
-	repo, handler, chain := buildConformanceStepDeps(fakeCS)
+	env := newEnv(t)
+	tenant, instance := env.tenant("conf"), env.runID(1)
+	handler, chain := buildConformanceStepDeps(fakeCS, env.repo)
 	bindings := handler.StepBindings(chain)
 	if len(bindings) != 9 {
 		t.Fatalf("expected 9 step bindings, got %d", len(bindings))
 	}
 	req := contracts.DeployRequest{
-		TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging",
+		TenantID: tenant, ServiceName: "orders", Namespace: "staging", Environment: "staging",
 		ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Port: 8080, Replicas: 1, Strategy: "rolling",
 	}
 	rawReq, _ := json.Marshal(req)
-	provKey := infraorch.BuildStepKey("default", "deployment-orchestrator.deploy-workload", "drun_conf1", "provision-workload")
-	out, err := bindings[4].Handler(context.Background(), makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
+	provKey := infraorch.BuildStepKey(tenant, "deployment-orchestrator.deploy-workload", instance, "provision-workload")
+	out, err := bindings[4].Handler(context.Background(), makeStepTask(tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
 	if err != nil || !out.Succeeded {
 		t.Fatalf("expected provision step to succeed, out=%+v err=%v", out, err)
 	}
-	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
+	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask(tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
 	if err2 != nil || !replay.Succeeded || string(replay.Output) != string(out.Output) {
 		t.Fatalf("expected idempotent replay from step_results, got %+v", replay)
 	}
-	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask("lookup-workload", stepsv1.ContractLookupWorkload, provKey+":lookup", rawReq))
+	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask(tenant, instance, "lookup-workload", stepsv1.ContractLookupWorkload, provKey+":lookup", rawReq))
 	if lkpErr != nil || !lkpOut.Succeeded {
 		t.Fatalf("expected lookup-workload to find deployed workload, got %+v err=%v", lkpOut, lkpErr)
 	}
-	compOut, compErr := bindings[5].Handler(context.Background(), makeStepTask("compensate-workload", stepsv1.ContractCompensate, infraorch.BuildCompensationKey(provKey), rawReq))
+	compOut, compErr := bindings[5].Handler(context.Background(), makeStepTask(tenant, instance, "compensate-workload", stepsv1.ContractCompensate, infraorch.BuildCompensationKey(provKey), rawReq))
 	if compErr != nil || !compOut.Succeeded {
 		t.Fatalf("expected compensate-workload to delete resources, got %+v err=%v", compOut, compErr)
 	}
 	assertWorkloadDeleted(t, fakeCS, req)
-	assertOutcomeAndOutboxSaved(t, repo, bindings[8].Handler, req)
+	assertOutcomeAndOutboxSaved(t, env, bindings[8].Handler, req)
 }
 
-func assertOutcomeAndOutboxSaved(t *testing.T, repo *adapters.MemoryOrchestratorRepository, recordFn orchestration.StepHandlerFunc, req contracts.DeployRequest) {
+func assertOutcomeAndOutboxSaved(t *testing.T, env *doEnv, recordFn orchestration.StepHandlerFunc, req contracts.DeployRequest) {
 	t.Helper()
-	run := contracts.DeploymentRun{ID: "drun_conf1", TenantID: "default", ServiceName: req.ServiceName, Status: contracts.RunStatusReady}
-	_ = repo.SaveRun(context.Background(), run)
+	tenant, instance := req.TenantID, env.runID(1)
+	run := env.run(tenant, 1, contracts.RunStatusReady, func(r *contracts.DeploymentRun) { r.ServiceName = req.ServiceName })
+	if err := env.repo.SaveRun(context.Background(), run); err != nil {
+		t.Fatalf("save run: %v", err)
+	}
 	outPayload, _ := json.Marshal(contracts.DeployWorkflowOutput{Run: run, Outcome: "completed"})
-	outKey := infraorch.BuildOutcomeKey("default", "deployment-orchestrator.deploy-workload", "drun_conf1", "completed")
-	res, err := recordFn(context.Background(), makeStepTask("record-outcome", stepsv1.ContractRecordOutcome, outKey, outPayload))
+	outKey := infraorch.BuildOutcomeKey(tenant, "deployment-orchestrator.deploy-workload", instance, "completed")
+	res, err := recordFn(context.Background(), makeStepTask(tenant, instance, "record-outcome", stepsv1.ContractRecordOutcome, outKey, outPayload))
 	if err != nil || !res.Succeeded {
 		t.Fatalf("expected record-outcome to succeed, res=%+v err=%v", res, err)
 	}
-	events, _ := repo.ListOutboxEvents(context.Background(), "default")
+	events, _ := env.repo.ListOutboxEvents(context.Background(), tenant)
 	if len(events) != 1 || events[0].EventType != "deployment-orchestrator.deploy-workload.completed.v1" || events[0].Visibility != "internal" {
 		t.Fatalf("expected 1 internal outbox event, got %+v", events)
 	}

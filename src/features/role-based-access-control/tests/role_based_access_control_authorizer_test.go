@@ -18,8 +18,8 @@ import (
 
 func TestAuthorizerCapabilityProvider_CheckEnforcesRBAC(t *testing.T) {
 	verifier := adapters.NewJWTTokenVerifierAdapter("authz-test-secret-0123456789", "idp-test")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
+	revocation := newTestRevocationStore()
+	grantRepo := adapters.NewPostgresRBACAdapter(openDatabase(t))
 	svc := service.NewRBACServiceWithDeps(service.RBACServiceDeps{
 		TokenVerifier:   verifier,
 		RevocationStore: revocation,

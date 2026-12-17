@@ -10,6 +10,7 @@ package tests
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -36,21 +37,22 @@ func (p *imtSlowPager) Page(_ context.Context, _ contracts.Target, page contract
 	return nil
 }
 
-func imtLeaseFixture(t *testing.T, lease, pagerTimeout, step time.Duration) (*service.IncidentService, *adapters.MemoryAdapter, *imtClock, *imtSlowPager) {
+func imtLeaseFixture(t *testing.T, lease, pagerTimeout, step time.Duration) (*service.IncidentService, *sql.DB, string, *imtClock, *imtSlowPager) {
 	t.Helper()
-	repo, clock := adapters.NewMemoryAdapter(), &imtClock{now: time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)}
+	db, tenant := imtOpenDB(t), imtUniqueTenant()
+	repo, clock := adapters.NewPostgresAdapter(db), &imtClock{now: time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)}
 	pager := &imtSlowPager{clock: clock, step: step, onNth: map[int]func(){}}
 	svc := service.NewIncidentService(service.Deps{
 		Repo: repo, Pager: pager, Runtime: contracts.Runtime{IDs: &imtIDs{}, Clock: clock},
 		Config: contracts.Config{
-			WebhookTokens: imtTenant + ":" + imtToken, PagerTargets: "tenant-a:primary:pagerduty:p,tenant-a:secondary:pagerduty:s",
-			PageLease: lease, PagerTimeout: pagerTimeout,
+			WebhookTokens: tenant + ":" + imtToken, PagerTargets: tenant + ":primary:pagerduty:p," + tenant + ":secondary:pagerduty:s",
+			PageLease: lease, PagerTimeout: pagerTimeout, WorkerBatch: 1000,
 		},
 	})
-	return svc, repo, clock, pager
+	return svc, db, tenant, clock, pager
 }
 
-func imtOpen(t *testing.T, svc *service.IncidentService, services ...string) {
+func imtOpen(t *testing.T, svc *service.IncidentService, tenant string, services ...string) {
 	t.Helper()
 	for _, name := range services {
 		raw, err := json.Marshal(contracts.Webhook{Version: contracts.WebhookVersion, Alerts: []contracts.Alert{{
@@ -58,7 +60,7 @@ func imtOpen(t *testing.T, svc *service.IncidentService, services ...string) {
 			Labels: map[string]string{"alertname": name, "service": name, "cluster": "c1", "environment": "prod", "severity": "high"},
 		}}})
 		imtMust(t, err)
-		imtMust(t, svc.Receive(context.Background(), imtTenant, raw))
+		imtMust(t, svc.Receive(context.Background(), tenant, raw))
 	}
 	imtMust(t, svc.ProcessInbox(context.Background()))
 }
@@ -97,8 +99,8 @@ func TestM157_ShutdownShorterThanOneIncidentIsRefusedAtStartup(t *testing.T) {
 }
 
 func TestM158_OverrunningTickNeverPagesAnIncidentTwice(t *testing.T) {
-	svc, _, clock, pager := imtLeaseFixture(t, 12*time.Second, 5*time.Second, 5*time.Second)
-	imtOpen(t, svc, "svc-a", "svc-b", "svc-c", "svc-d")
+	svc, _, tenant, clock, pager := imtLeaseFixture(t, 12*time.Second, 5*time.Second, 5*time.Second)
+	imtOpen(t, svc, tenant, "svc-a", "svc-b", "svc-c", "svc-d")
 	_ = svc.Escalate(context.Background())
 	first := len(pager.keys)
 	if first == 0 || first >= 4 {
@@ -125,15 +127,15 @@ func TestM158_OverrunningTickNeverPagesAnIncidentTwice(t *testing.T) {
 }
 
 func TestI150_WorkerThatLostItsLeaseCannotRecordAStep(t *testing.T) {
-	svc, repo, clock, pager := imtLeaseFixture(t, 12*time.Second, 5*time.Second, time.Second)
-	imtOpen(t, svc, "svc-a")
+	svc, db, tenant, clock, pager := imtLeaseFixture(t, 12*time.Second, 5*time.Second, time.Second)
+	imtOpen(t, svc, tenant, "svc-a")
 	pager.onNth[1] = func() {
 		clock.now = clock.now.Add(13 * time.Second)
 		pager.onNth[2] = nil
 		_ = svc.Escalate(context.Background())
 	}
 	_ = svc.Escalate(context.Background())
-	all, err := svc.List(context.Background(), contracts.ListQuery{TenantID: imtTenant})
+	all, err := svc.List(context.Background(), contracts.ListQuery{TenantID: tenant})
 	imtMust(t, err)
 	if len(all) != 1 {
 		t.Fatalf("one incident expected, got %d", len(all))
@@ -141,7 +143,7 @@ func TestI150_WorkerThatLostItsLeaseCannotRecordAStep(t *testing.T) {
 	if all[0].Tier != 1 {
 		t.Fatalf("only the worker holding the lease advances the tier, got tier %d", all[0].Tier)
 	}
-	if n := repo.Timeline(imtTenant, all[0].ID, contracts.EntryPage); n != 1 {
+	if n := imtTimeline(t, db, tenant, all[0].ID, contracts.EntryPage); n != 1 {
 		t.Fatalf("the stale worker must not append a second page entry, got %d", n)
 	}
 	if len(pager.keys) < 2 || pager.keys[0] != pager.keys[1] {

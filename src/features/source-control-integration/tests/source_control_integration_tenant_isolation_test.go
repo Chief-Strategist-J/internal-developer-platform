@@ -30,34 +30,36 @@ import (
 func TestTenantIsolation_ServiceRejectsCrossTenantReadsAndMutations(t *testing.T) {
 	ctx := context.Background()
 	cfg := fullValidConfig()
+	tenantA := sciUniqueTenant(t, "tenant-a")
+	tenantB := sciUniqueTenant(t, "tenant-b")
 	secrets := newMemSecretStore()
-	tokRef, _ := secrets.Store(ctx, "tenant-a", "tok", contracts.NewCredential("valid-token"))
+	tokRef, _ := secrets.Store(ctx, tenantA, "tok", contracts.NewCredential("valid-token"))
 	srv := newMockGitHubServer(t, false)
 	defer srv.Close()
 	parsed, _ := url.Parse(srv.URL)
 	cfg.AllowInsecureLoopback = true
-	cfg.TenantAllowedHosts = map[string][]string{"tenant-a": {parsed.Hostname()}}
-	repo := adapters.NewMemoryAdapter()
+	cfg.TenantAllowedHosts = map[string][]string{tenantA: {parsed.Hostname()}}
+	repo := adapters.NewPostgresAdapter(sciOpenReady(t))
 	svc := service.NewSourceControlService(service.Deps{
 		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: secrets,
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
 	conn, err := svc.RegisterConnection(ctx, contracts.RegisterConnection{
-		TenantID: "tenant-a", Actor: "alice", Provider: "github", Name: "a-conn", BaseURL: srv.URL,
+		TenantID: tenantA, Actor: "alice", Provider: "github", Name: "a-conn", BaseURL: srv.URL,
 		AuthScheme: "token", CredentialRefs: map[string]string{"token": tokRef},
 	})
 	if err != nil {
 		t.Fatalf("RegisterConnection failed: %v", err)
 	}
-	if _, err := svc.GetConnection(ctx, contracts.Ref{TenantID: "tenant-b", Actor: "mallory", PublicID: conn.PublicID}); !errors.Is(err, contracts.ErrNotFound) {
+	if _, err := svc.GetConnection(ctx, contracts.Ref{TenantID: tenantB, Actor: "mallory", PublicID: conn.PublicID}); !errors.Is(err, contracts.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant GetConnection, got %v", err)
 	}
-	if _, err := svc.SuspendConnection(ctx, contracts.Ref{TenantID: "tenant-b", Actor: "mallory", PublicID: conn.PublicID, ExpectedVersion: 1}); !errors.Is(err, contracts.ErrNotFound) {
+	if _, err := svc.SuspendConnection(ctx, contracts.Ref{TenantID: tenantB, Actor: "mallory", PublicID: conn.PublicID, ExpectedVersion: 1}); !errors.Is(err, contracts.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant SuspendConnection, got %v", err)
 	}
-	items, err := svc.ListConnections(ctx, contracts.ListQuery{TenantID: "tenant-b", Limit: 10})
+	items, err := svc.ListConnections(ctx, contracts.ListQuery{TenantID: tenantB, Limit: 10})
 	if err != nil || len(items) != 0 {
-		t.Fatalf("expected 0 connections for tenant-b, got %d err=%v", len(items), err)
+		t.Fatalf("expected 0 connections for tenant B, got %d err=%v", len(items), err)
 	}
 }
 

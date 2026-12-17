@@ -1,7 +1,7 @@
 // Package adapters provides health checker repository adapters.
 //
 // Architectural Blueprint:
-// - Step 11 Adapter: In-memory health checker adapter probing database and cache health.
+// - Step 11 Adapter: Health checker adapter probing the real database and cache.
 // - Spawns Tier-4 infrastructure spans via observability.RunTraced.
 // - 100% comment-free function bodies.
 package adapters
@@ -22,44 +22,45 @@ type Pinger interface {
 	PingContext(ctx context.Context) error
 }
 
-type MemoryHealthCheckerAdapter struct {
+type CachePinger interface {
+	Ping(ctx context.Context) error
+}
+
+type HealthCheckerAdapter struct {
 	database Pinger
+	cache    CachePinger
 }
 
-func (a *MemoryHealthCheckerAdapter) WithDatabase(database Pinger) *MemoryHealthCheckerAdapter {
-	a.database = database
-	return a
+func NewHealthCheckerAdapter(database Pinger, cache CachePinger) *HealthCheckerAdapter {
+	return &HealthCheckerAdapter{database: database, cache: cache}
 }
 
-func NewMemoryHealthCheckerAdapter() *MemoryHealthCheckerAdapter {
-	return &MemoryHealthCheckerAdapter{}
-}
-
-func (a *MemoryHealthCheckerAdapter) GetDatabaseHealth(ctx context.Context) healthContracts.ComponentHealth {
+func (a *HealthCheckerAdapter) GetDatabaseHealth(ctx context.Context) healthContracts.ComponentHealth {
 	res, _ := observability.RunTraced(ctx, "health.probe.database", func(ctx context.Context) (healthContracts.ComponentHealth, error) {
-		if a.database != nil {
-			pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
-			defer cancel()
-			if err := a.database.PingContext(pingCtx); err != nil {
-				return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusUnhealthy, Message: "database unreachable"}, nil
-			}
+		if a.database == nil {
+			return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusUnhealthy, Message: "database not configured"}, nil
 		}
-		return healthContracts.ComponentHealth{
-			Component: "postgresql",
-			Status:    healthContracts.StatusHealthy,
-			Message:   "database connection active",
-		}, nil
+		pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+		defer cancel()
+		if err := a.database.PingContext(pingCtx); err != nil {
+			return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusUnhealthy, Message: "database unreachable"}, nil
+		}
+		return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusHealthy, Message: "database connection active"}, nil
 	}, attribute.String("component", "postgresql"))
 	return res
 }
 
-func (a *MemoryHealthCheckerAdapter) GetCacheHealth(ctx context.Context) healthContracts.ComponentHealth {
+func (a *HealthCheckerAdapter) GetCacheHealth(ctx context.Context) healthContracts.ComponentHealth {
 	res, _ := observability.RunTraced(ctx, "health.probe.cache", func(ctx context.Context) (healthContracts.ComponentHealth, error) {
-		return healthContracts.ComponentHealth{
-			Component: "redis",
-			Status:    healthContracts.StatusHealthy,
-			Message:   "cache ping ok",
-		}, nil
+		if a.cache == nil {
+			return healthContracts.ComponentHealth{Component: "redis", Status: healthContracts.StatusUnhealthy, Message: "cache not configured"}, nil
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+		defer cancel()
+		if err := a.cache.Ping(pingCtx); err != nil {
+			return healthContracts.ComponentHealth{Component: "redis", Status: healthContracts.StatusUnhealthy, Message: "cache unreachable"}, nil
+		}
+		return healthContracts.ComponentHealth{Component: "redis", Status: healthContracts.StatusHealthy, Message: "cache ping ok"}, nil
 	}, attribute.String("component", "redis"))
 	return res
 }

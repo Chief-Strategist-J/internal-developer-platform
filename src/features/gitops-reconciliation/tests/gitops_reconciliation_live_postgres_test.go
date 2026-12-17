@@ -17,15 +17,7 @@ import (
 )
 
 func getTestPostgresDB(t *testing.T) *sql.DB {
-	dbURL := "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		t.Skipf("skipping live postgres test: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skipf("skipping live postgres test, db unreachable: %v", err)
-	}
-	return db
+	return openDatabase(t)
 }
 
 func TestLivePostgresGitOpsReconciliationEndToEnd(t *testing.T) {

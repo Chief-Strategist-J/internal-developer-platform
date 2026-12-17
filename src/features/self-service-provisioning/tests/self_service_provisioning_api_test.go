@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -164,32 +165,39 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
-	ledger := adapters.NewMemoryProvisioningLedgerAdapter()
+	ledger := adapters.NewPostgresProvisioningLedgerAdapter(openDatabase(t))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetLedgerPort(ledger)
 	handler := restv1.NewSelfServiceProvisioningHandler(svc)
 
-	spec := createTestClusterSpec("cluster-traced-01")
+	suffix := uniqueSuffix()
+	tenantID := "tenant-ssp-trace-" + suffix
+	clusterID := "cluster-traced-" + suffix
+	spec := createTestClusterSpec(clusterID)
 	body, _ := json.Marshal(spec)
 	provReq := httptest.NewRequest(http.MethodPost, constants.EndpointClusters, bytes.NewReader(body))
-	provReq.Header.Set("X-Tenant-Id", "tenant-ssp-trace")
+	provReq.Header.Set("X-Tenant-Id", tenantID)
 	provRec := httptest.NewRecorder()
 	handler.ProvisionCluster(provRec, provReq)
 	if provRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created, got %d", provRec.Code)
 	}
 
-	if len(ledger.Intents) != 1 {
-		t.Fatalf("expected 1 INV-01 intent recorded in ledger, got %d", len(ledger.Intents))
+	intents, listErr := ledger.ListIntents(context.Background(), tenantID, 50)
+	if listErr != nil {
+		t.Fatalf("ListIntents failed: %v", listErr)
 	}
-	for _, it := range ledger.Intents {
-		if it.Status != "READY" || it.OutcomeID != "cluster-traced-01" {
+	if len(intents) != 1 {
+		t.Fatalf("expected 1 INV-01 intent recorded in ledger, got %d", len(intents))
+	}
+	for _, it := range intents {
+		if it.Status != "READY" || it.OutcomeID != clusterID {
 			t.Fatalf("expected READY intent with outcome cluster-traced-01, got status=%s outcome=%s", it.Status, it.OutcomeID)
 		}
 	}
 
 	notFoundReq := httptest.NewRequest(http.MethodGet, constants.EndpointClusters+"?clusterId=missing-cluster", nil)
-	notFoundReq.Header.Set("X-Tenant-Id", "tenant-ssp-trace")
+	notFoundReq.Header.Set("X-Tenant-Id", tenantID)
 	notFoundRec := httptest.NewRecorder()
 	handler.GetCluster(notFoundRec, notFoundReq)
 	if notFoundRec.Code != http.StatusNotFound {
@@ -205,14 +213,14 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 
 	spans := exporter.GetSpans()
 	seen := map[string]bool{
-		"self_service.cluster.provision":            false,
-		"self_service.service.provision_cluster":    false,
-		"self_service.ledger.memory.record_intent":  false,
-		"self_service.client.gke.provision_cluster": false,
-		"self_service.ledger.memory.record_outcome": false,
-		"self_service.cluster.get":                  false,
-		"self_service.service.get_cluster":          false,
-		"self_service.client.gke.get_cluster":       false,
+		"self_service.cluster.provision":              false,
+		"self_service.service.provision_cluster":      false,
+		"self_service.ledger.postgres.record_intent":  false,
+		"self_service.client.gke.provision_cluster":   false,
+		"self_service.ledger.postgres.record_outcome": false,
+		"self_service.cluster.get":                    false,
+		"self_service.service.get_cluster":            false,
+		"self_service.client.gke.get_cluster":         false,
 	}
 	errorSeen := map[string]bool{
 		"self_service.cluster.provision": false,
@@ -245,55 +253,45 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 	}
 }
 
-type failingIntentLedger struct{}
-
-func (f *failingIntentLedger) RecordIntent(_ context.Context, _ contracts.ProvisioningIntent) error {
-	return errors.NewInternalError("ledger unavailable")
-}
-
-func (f *failingIntentLedger) RecordOutcome(_ context.Context, _ contracts.OutcomeRecordSpec) error {
-	return nil
-}
-
-func (f *failingIntentLedger) ListIntents(_ context.Context, _ string, _ int) ([]contracts.ProvisioningIntent, error) {
-	return nil, nil
-}
-
 func TestSelfService_INV01_IntentFailureAbortsBeforeEffect(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
-	svc.SetLedgerPort(&failingIntentLedger{})
+	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(closedDatabase(t)))
 
-	_, err := svc.ProvisionCluster(context.Background(), createTestClusterSpec("cluster-inv01-abort"))
+	clusterID := "cluster-inv01-abort-" + uniqueSuffix()
+	_, err := svc.ProvisionCluster(context.Background(), createTestClusterSpec(clusterID))
 	if err == nil {
 		t.Fatal("expected ProvisionCluster to fail when intent persistence fails")
 	}
-	if _, getErr := svc.GetCluster(context.Background(), "cluster-inv01-abort"); getErr == nil {
+	if _, getErr := svc.GetCluster(context.Background(), clusterID); getErr == nil {
 		t.Fatal("expected cluster not to be created when intent persistence failed")
 	}
 }
 
 func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
-	ledger := adapters.NewMemoryProvisioningLedgerAdapter()
+	ledger := adapters.NewPostgresProvisioningLedgerAdapter(openDatabase(t))
+	suffix := uniqueSuffix()
+	intentID := "intent-fence-" + suffix
+	targetID := "cluster-fence-" + suffix
 	err := ledger.RecordIntent(context.Background(), contracts.ProvisioningIntent{
-		ID:           "intent-fence-01",
-		PublicID:     "sspi_0123456789abcdef0123456789",
-		TenantID:     "tenant-a",
+		ID:           intentID,
+		PublicID:     fmt.Sprintf("sspi_%026x", time.Now().UnixNano()),
+		TenantID:     "tenant-fence-" + suffix,
 		ResourceKind: "CLUSTER",
-		TargetID:     "cluster-fence-01",
+		TargetID:     targetID,
 		Attempt:      2,
 		Status:       "PENDING",
 	})
 	if err != nil {
 		t.Fatalf("unexpected RecordIntent error: %v", err)
 	}
-	staleErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: "intent-fence-01", Attempt: 1, Status: "READY", OutcomeID: "cluster-fence-01"})
+	staleErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 1, Status: "READY", OutcomeID: targetID})
 	if !errors.IsConflictError(staleErr) {
 		t.Fatalf("expected conflict error for stale attempt 1, got: %v", staleErr)
 	}
-	if okErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: "intent-fence-01", Attempt: 2, Status: "READY", OutcomeID: "cluster-fence-01"}); okErr != nil {
+	if okErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 2, Status: "READY", OutcomeID: targetID}); okErr != nil {
 		t.Fatalf("expected attempt 2 to succeed, got: %v", okErr)
 	}
 }
@@ -349,23 +347,24 @@ func TestSelfService_EC03_NameRaceReturns409Conflict(t *testing.T) {
 	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
-	svc.SetReservationPort(adapters.NewMemoryProvisioningReservationAdapter())
+	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(openDatabase(t)))
 	handler := restv1.NewSelfServiceProvisioningHandler(svc)
 
-	specA := createTestClusterSpec("Cluster-Race-01")
+	suffix := uniqueSuffix()
+	specA := createTestClusterSpec("Cluster-Race-" + suffix)
 	bodyA, _ := json.Marshal(specA)
 	reqA := httptest.NewRequest(http.MethodPost, constants.EndpointClusters, bytes.NewReader(bodyA))
-	reqA.Header.Set("X-Tenant-Id", "tenant-alpha")
+	reqA.Header.Set("X-Tenant-Id", "tenant-alpha-"+suffix)
 	recA := httptest.NewRecorder()
 	handler.ProvisionCluster(recA, reqA)
 	if recA.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created for first tenant, got %d", recA.Code)
 	}
 
-	specB := createTestClusterSpec("  cluster-race-01  ")
+	specB := createTestClusterSpec("  cluster-race-" + suffix + "  ")
 	bodyB, _ := json.Marshal(specB)
 	reqB := httptest.NewRequest(http.MethodPost, constants.EndpointClusters, bytes.NewReader(bodyB))
-	reqB.Header.Set("X-Tenant-Id", "tenant-beta")
+	reqB.Header.Set("X-Tenant-Id", "tenant-beta-"+suffix)
 	recB := httptest.NewRecorder()
 	handler.ProvisionCluster(recB, reqB)
 	if recB.Code != http.StatusConflict {
@@ -374,9 +373,11 @@ func TestSelfService_EC03_NameRaceReturns409Conflict(t *testing.T) {
 }
 
 func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
-	resAdapter := adapters.NewMemoryProvisioningReservationAdapter()
+	resAdapter := adapters.NewPostgresProvisioningReservationAdapter(openDatabase(t))
+	suffix := uniqueSuffix()
+	cappedTenant := "tenant-capped-" + suffix
 	if err := resAdapter.SetTenantCeiling(context.Background(), contracts.TenantCapacityCeiling{
-		TenantID:            "tenant-capped",
+		TenantID:            cappedTenant,
 		MaxQuotaUnits:       1,
 		MaxIPCIDRBlocks:     1,
 		MaxClusterIPUtilPct: 80,
@@ -391,8 +392,8 @@ func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
 	svc.SetReservationPort(resAdapter)
 
 	_, err := svc.ProvisionCluster(context.Background(), func() contracts.ClusterSpec {
-		s := createTestClusterSpec("cluster-cap-01")
-		s.ProjectID = "tenant-capped"
+		s := createTestClusterSpec("cluster-cap-01-" + suffix)
+		s.ProjectID = cappedTenant
 		return s
 	}())
 	if err != nil {
@@ -400,21 +401,21 @@ func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
 	}
 
 	_, secondErr := svc.ProvisionCluster(context.Background(), func() contracts.ClusterSpec {
-		s := createTestClusterSpec("cluster-cap-02")
-		s.ProjectID = "tenant-capped"
+		s := createTestClusterSpec("cluster-cap-02-" + suffix)
+		s.ProjectID = cappedTenant
 		return s
 	}())
 	if !errors.IsConflictError(secondErr) {
 		t.Fatalf("expected conflict error when exceeding tenant ceiling, got: %v", secondErr)
 	}
-	if _, getErr := svc.GetCluster(context.Background(), "cluster-cap-02"); getErr == nil {
+	if _, getErr := svc.GetCluster(context.Background(), "cluster-cap-02-"+suffix); getErr == nil {
 		t.Fatal("expected cluster-cap-02 not to be provisioned after reservation rejection")
 	}
 
 	_, ipErr := resAdapter.Reserve(context.Background(), contracts.ReservationRequest{
-		TenantID:         "tenant-other",
+		TenantID:         "tenant-other-" + suffix,
 		ResourceKind:     "CLUSTER",
-		RawName:          "cluster-ip-full",
+		RawName:          "cluster-ip-full-" + suffix,
 		QuotaUnits:       1,
 		IPCIDRBlocks:     1,
 		ClusterIPUtilPct: 85,
@@ -425,18 +426,21 @@ func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
 }
 
 func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
-	appAdapter := adapters.NewMemoryProvisioningApprovalAdapter()
+	appAdapter := adapters.NewPostgresProvisioningApprovalAdapter(openDatabase(t))
+	suffix := uniqueSuffix()
+	pinTenant := "tenant-pin-" + suffix
+	pinName := "cluster-pin-" + suffix
 	plan := contracts.PinnedPlan{
 		TemplateSHA:    "tpl-sha-v1",
 		PolicySHA:      "pol-sha-v1",
 		Sizing:         "medium",
-		NormalizedName: "cluster-pin-01",
+		NormalizedName: pinName,
 	}
 	planHash := rules.ComputePlanHash(plan)
 
 	selfErr := appAdapter.RecordApproval(context.Background(), contracts.ApprovalRecord{
-		ID:          "app-self-01",
-		TenantID:    "tenant-pin",
+		ID:          "app-self-" + suffix,
+		TenantID:    pinTenant,
 		RequesterID: "alice",
 		ApproverID:  "alice",
 		PlanHash:    planHash,
@@ -450,8 +454,8 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 	}
 
 	if err := appAdapter.RecordApproval(context.Background(), contracts.ApprovalRecord{
-		ID:          "app-expired-01",
-		TenantID:    "tenant-pin",
+		ID:          "app-expired-" + suffix,
+		TenantID:    pinTenant,
 		RequesterID: "alice",
 		ApproverID:  "bob",
 		PlanHash:    planHash,
@@ -462,13 +466,13 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("unexpected RecordApproval error: %v", err)
 	}
-	if expErr := appAdapter.VerifyAndConsumeApproval(context.Background(), "app-expired-01", plan, 10); !errors.IsConflictError(expErr) {
+	if expErr := appAdapter.VerifyAndConsumeApproval(context.Background(), "app-expired-"+suffix, plan, 10); !errors.IsConflictError(expErr) {
 		t.Fatalf("expected conflict error for expired approval, got: %v", expErr)
 	}
 
 	if err := appAdapter.RecordApproval(context.Background(), contracts.ApprovalRecord{
-		ID:          "app-valid-01",
-		TenantID:    "tenant-pin",
+		ID:          "app-valid-" + suffix,
+		TenantID:    pinTenant,
 		RequesterID: "alice",
 		ApproverID:  "bob",
 		PlanHash:    planHash,
@@ -488,18 +492,18 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 
 	driftedPlan := plan
 	driftedPlan.TemplateSHA = "tpl-sha-v2"
-	driftedCtx := service.WithApprovalPin(context.Background(), "app-valid-01", driftedPlan, 5)
-	if _, driftErr := svc.ProvisionCluster(driftedCtx, createTestClusterSpec("cluster-pin-01")); !errors.IsConflictError(driftErr) {
+	driftedCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, driftedPlan, 5)
+	if _, driftErr := svc.ProvisionCluster(driftedCtx, createTestClusterSpec(pinName)); !errors.IsConflictError(driftErr) {
 		t.Fatalf("expected conflict error when template SHA drifts mid-saga, got: %v", driftErr)
 	}
 
-	overBudgetCtx := service.WithApprovalPin(context.Background(), "app-valid-01", plan, 1)
-	if _, budgetErr := svc.ProvisionCluster(overBudgetCtx, createTestClusterSpec("cluster-pin-01")); !errors.IsConflictError(budgetErr) {
+	overBudgetCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, plan, 1)
+	if _, budgetErr := svc.ProvisionCluster(overBudgetCtx, createTestClusterSpec(pinName)); !errors.IsConflictError(budgetErr) {
 		t.Fatalf("expected conflict error when aggregate period budget exceeded, got: %v", budgetErr)
 	}
 
-	validCtx := service.WithApprovalPin(context.Background(), "app-valid-01", plan, 5)
-	if _, okErr := svc.ProvisionCluster(validCtx, createTestClusterSpec("cluster-pin-01")); okErr != nil {
+	validCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, plan, 5)
+	if _, okErr := svc.ProvisionCluster(validCtx, createTestClusterSpec(pinName)); okErr != nil {
 		t.Fatalf("expected valid pinned plan to provision, got: %v", okErr)
 	}
 }
@@ -567,18 +571,20 @@ func TestSelfService_GovernanceRules_StateMachine_And_Saga(t *testing.T) {
 		t.Fatalf("EC-08: expected FORWARD_COMPLETE, got %s", act)
 	}
 
-	gov := adapters.NewMemoryProvisioningGovernanceAdapter()
-	if err := gov.EnterDNSCooldown(context.Background(), "tenant-a", "Api.Example.COM", time.Minute); err != nil {
+	gov := adapters.NewPostgresProvisioningGovernanceAdapter(openDatabase(t))
+	suffix := uniqueSuffix()
+	govTenant := "tenant-gov-" + suffix
+	if err := gov.EnterDNSCooldown(context.Background(), govTenant, "Api-"+suffix+".Example.COM", time.Minute); err != nil {
 		t.Fatalf("unexpected EnterDNSCooldown error: %v", err)
 	}
-	inCooldown, _ := gov.IsDNSInCooldown(context.Background(), "api.example.com")
+	inCooldown, _ := gov.IsDNSInCooldown(context.Background(), "api-"+suffix+".example.com")
 	if !inCooldown {
 		t.Fatal("INV-07: expected normalized DNS name to be in cooldown")
 	}
-	if err := gov.AcquireSagaLock(context.Background(), "svc-1", "tenant-a", "PROVISION"); err != nil {
+	if err := gov.AcquireSagaLock(context.Background(), "svc-"+suffix, govTenant, "PROVISION"); err != nil {
 		t.Fatalf("unexpected AcquireSagaLock error: %v", err)
 	}
-	if err := gov.AcquireSagaLock(context.Background(), "svc-1", "tenant-a", "DECOMMISSION"); !errors.IsConflictError(err) {
+	if err := gov.AcquireSagaLock(context.Background(), "svc-"+suffix, govTenant, "DECOMMISSION"); !errors.IsConflictError(err) {
 		t.Fatalf("EC-13: expected conflict when decommission races active provision lock, got: %v", err)
 	}
 }

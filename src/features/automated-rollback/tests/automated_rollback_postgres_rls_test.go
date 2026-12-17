@@ -72,7 +72,7 @@ func TestPostgres_RowLevelSecurityTenantIsolationAndLeastPrivilege(t *testing.T)
 	db := openRollbackDB(t)
 	ctx := context.Background()
 	repo := adapters.NewPostgresRepositoryAdapter(db)
-	fk := adapters.NewFakeControlPlaneAdapter()
+	fk := newControlPlaneDouble()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})

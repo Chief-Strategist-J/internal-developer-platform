@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE OUTBOUND PORTS (V.3 r
 
 1. Purpose:
    - Narrow feature-owned contracts for the repository, the IaC engine runner, price estimation, Git config commits,
-     state inspection and event publishing.
+     per-tenant SCM target resolution, state inspection and event publishing.
 2. Invariants:
    - Every method takes a context whose deadline bounds the call; mutating calls carry a deterministic idempotency key.
    - Repository methods are tenant-scoped by argument; the few platform-scope methods are named explicitly (Platform*).
@@ -64,6 +64,10 @@ type PricingPort interface {
 
 type SCMPort interface {
 	CommitConfig(ctx context.Context, run contracts.Run, config, key string) (string, error)
+}
+
+type SCMTargetPort interface {
+	Targets(ctx context.Context, tenantID string) ([]contracts.SCMTarget, error)
 }
 
 type StatePort interface {

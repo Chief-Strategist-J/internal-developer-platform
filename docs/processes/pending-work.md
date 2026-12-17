@@ -184,3 +184,10 @@ Branch `feat/portal-ui-consistency-and-e2e`. All work below was written **static
 3. Build Docker and Terraform backend, CLI and frontend against the contracts, RLS from the start.
 4. Contract reviewer pass on every endpoint, field, header, status code and event; fix gaps.
 5. First build (compile fixes expected in many files), contract gates, tests; then deploy one sample app to one Docker host as the end-to-end proof.
+
+## 9. Update 2026-12-17: fake and in-memory adapters deleted (unbuilt)
+
+Owner order: delete every fake and in-memory adapter; tests use real Postgres only; no build until all implementation is done. Rule added to AGENTS.md, CLAUDE.md, GEMINI.md.
+- Deleted 42 files (all `*fake*`, `*memory*`, `*stub*` adapters) plus the memory sections of the gitops outbox and RBAC audit adapters. Module fallbacks now use Postgres (compose already refuses a nil database) or the existing fail-closed adapters.
+- Now fail closed with no real adapter yet: infrastructure-as-code SCM and state; deployment-strategies traffic, orchestrator and analysis when Kubernetes or Prometheus is not configured; automated-rollback control plane when canary rollouts are off; cost-allocation billing export.
+- Still open: about 65 test files in 21 features call the deleted constructors and do not compile; they must move to real Postgres (`DATABASE_URL`). `health-checks` still has a database ping that reports healthy when no database is set, and a cache probe that always reports healthy (a fake). Curl scripts for all existing feature APIs not written. Docker and Terraform backends not started.

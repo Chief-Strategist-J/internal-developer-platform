@@ -138,7 +138,7 @@ type driftWire struct {
 func (a *RunnerHTTPEngineAdapter) Drift(ctx context.Context, tenantID, stackKey string, id contracts.RunnerIdentity) (contracts.DriftScan, error) {
 	var wire driftWire
 	body := map[string]any{"tenantId": tenantID, "stackKey": stackKey, "identity": id, "readOnly": true}
-	if err := a.post(ctx, runnerCall{runnerPathDrift, "iac-drift-read:"+tenantID+":"+stackKey+":"+id.SessionName, true}, body, &wire); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathDrift, "iac-drift-read:" + tenantID + ":" + stackKey + ":" + id.SessionName, true}, body, &wire); err != nil {
 		return contracts.DriftScan{}, err
 	}
 	return contracts.DriftScan{Changes: wire.Changes, Unmanaged: wire.Unmanaged}, nil

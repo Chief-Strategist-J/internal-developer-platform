@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT REPOSITORY CONFORMANCE AND INTEGRATION TESTS (TS-02, TS-20)
 
  1. Role:
-    - One suite for the memory and Postgres adapters; Postgres-only guard and RLS checks.
+    - One suite for the Postgres adapter; Postgres-only guard and RLS checks.
  2. Invariants:
     - Postgres tests skip without a migrated database unless INCIDENT_MANAGEMENT_REQUIRE_DB=1.
     - Zero inline comments below this header.
@@ -152,8 +152,6 @@ func imtConformance(t *testing.T, repo ports.Repository) {
 		t.Errorf("foreign tenant reached the incident: %v", err)
 	}
 }
-
-func TestTS02_MemoryConformance(t *testing.T) { imtConformance(t, adapters.NewMemoryAdapter()) }
 
 func TestTS02_PostgresConformance(t *testing.T) {
 	imtConformance(t, adapters.NewPostgresAdapter(imtOpenDB(t)))

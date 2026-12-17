@@ -2,8 +2,8 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT PORT CONFORMANCE TESTS (V.3 role 14, I-110)
 
  1. Purpose:
-    - Runs identical conformance assertions against MemoryRegistryAdapter (and PostgresRegistryAdapter
-    when DATABASE_URL is configured) plus failure-injection tests for ControlPlaneHTTPAdapter and
+    - Runs identical conformance assertions against PostgresRegistryAdapter
+    (DATABASE_URL required) plus failure-injection tests for ControlPlaneHTTPAdapter and
     GCPHTTPProvisionerAdapter (I-146 redirect block, I-147 4 MiB body cap, I-15 kill switch).
  2. Invariants:
     - Zero inline comments below this header.
@@ -12,11 +12,9 @@ package tests
 
 import (
 	"context"
-	"database/sql"
 	infradb "internal-developer-platform/src/infra/db"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +38,7 @@ func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRep
 	ctx := infradb.WithTenantScope(context.Background(), "tenant-conf-"+suffix)
 	now := time.Now().UTC().Truncate(time.Second)
 	ttlMax := int64(3600)
+	retiredID := "np-" + suffix
 
 	cls := contracts.EnvironmentClass{
 		ID:                     "cls-" + suffix,
@@ -82,7 +81,7 @@ func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRep
 		ClassRef:   cls.ID,
 		Mode:       contracts.EnvironmentModeCreate,
 		Regions:    []string{"us-central1"},
-		ProjectIDs: map[string]string{"us-central1": "nonprod-abc123"},
+		ProjectIDs: map[string]string{"us-central1": retiredID},
 		Identities: map[string]string{"workload": "sa@proj"},
 		State:      contracts.EnvironmentStateReady,
 		Version:    1,
@@ -94,8 +93,8 @@ func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRep
 	require.NoError(t, err)
 	require.Equal(t, 1, cnt)
 
-	require.NoError(t, repo.RetireProjectID(ctx, "nonprod-abc123", now))
-	retired, err := repo.IsProjectIDRetired(ctx, "nonprod-abc123")
+	require.NoError(t, repo.RetireProjectID(ctx, retiredID, now))
+	retired, err := repo.IsProjectIDRetired(ctx, retiredID)
 	require.NoError(t, err)
 	require.True(t, retired)
 
@@ -149,20 +148,8 @@ func runRegistryConformanceSuite(t *testing.T, repo ports.EnvironmentRegistryRep
 	require.NoError(t, repo.MarkOutboxPublished(ctx, pending[0].ID, now))
 }
 
-func TestEnvironmentManagementPortConformance_MemoryAndPostgres(t *testing.T) {
-	runRegistryConformanceSuite(t, newMemoryRegistryAdapter(), "mem")
-
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		return
-	}
-	db, err := sql.Open("postgres", dbURL)
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-	if err := db.Ping(); err != nil {
-		t.Skipf("postgres unreachable: %v", err)
-	}
-	runRegistryConformanceSuite(t, adapters.NewPostgresRegistryAdapter(db), "pg-"+time.Now().Format("150405"))
+func TestEnvironmentManagementPortConformance_Postgres(t *testing.T) {
+	runRegistryConformanceSuite(t, newPostgresRegistry(t), "pg"+testSuffix(t))
 }
 
 func loadTestExternalEndpoints(t *testing.T) map[string]string {
@@ -365,17 +352,17 @@ func TestControlPlaneHTTPAdapter_Flow3Layer_AndFailBoot(t *testing.T) {
 		ID: "f-3layer", SourceEnv: "dev-env", TargetEnv: "prod-env",
 		Identities: []string{"serviceAccount:app@dev.iam"}, ExpiresAt: time.Now().UTC().Add(time.Hour),
 	}
-	require.NoError(t, cp.ApplyFlowControls(context.Background(), flow, "ap-1"))
+	require.NoError(t, cp.ApplyFlowControls(platformCtx(), flow, "ap-1"))
 	require.True(t, argoSynced)
-	np, err := fakeCS.NetworkingV1().NetworkPolicies("prod-env").Get(context.Background(), "flow-f-3layer", metav1.GetOptions{})
+	np, err := fakeCS.NetworkingV1().NetworkPolicies("prod-env").Get(platformCtx(), "flow-f-3layer", metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, "f-3layer", np.Labels["flow-id"])
-	require.NoError(t, cp.RevokeFlowControls(context.Background(), flow, "ap-1"))
-	_, err = fakeCS.NetworkingV1().NetworkPolicies("prod-env").Get(context.Background(), "flow-f-3layer", metav1.GetOptions{})
+	require.NoError(t, cp.RevokeFlowControls(platformCtx(), flow, "ap-1"))
+	_, err = fakeCS.NetworkingV1().NetworkPolicies("prod-env").Get(platformCtx(), "flow-f-3layer", metav1.GetOptions{})
 	require.Error(t, err)
 
 	_, bootErr := envmgmt.BuildModuleWithError(envmgmt.ModuleDeps{
-		ProjectRepo: newMemoryRepositoryAdapter(), RegistryRepo: newMemoryRegistryAdapter(),
+		DB:     openRequiredTestDB(t),
 		Config: &config.AppConfig{EnvironmentManagement: config.EnvironmentManagementConfig{ControlPlaneFailMode: "fail_boot"}},
 	})
 	require.Error(t, bootErr)

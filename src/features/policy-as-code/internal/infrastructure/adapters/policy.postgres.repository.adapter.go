@@ -623,3 +623,13 @@ func scanViolationRecord(scanner rowScanner) (*contracts.PolicyViolationRecord, 
 	rec.Status = contracts.PolicyViolationStatus(status)
 	return &rec, nil
 }
+
+func normalizePageLimit(pageSize int) int {
+	if pageSize <= 0 {
+		return contracts.DefaultPageSize
+	}
+	if pageSize > contracts.MaxPageSize {
+		return contracts.MaxPageSize
+	}
+	return pageSize
+}

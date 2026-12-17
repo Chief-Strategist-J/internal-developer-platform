@@ -55,8 +55,9 @@ func (c *stepClock) Advance(d time.Duration) {
 }
 
 func seedClassAndTypes(t *testing.T, svc *service.EnvironmentRegistryService, classID string, regions []string) {
+	sfx := testSuffix(t)
 	t.Helper()
-	ctx := context.Background()
+	ctx := platformCtx()
 	ttl := int64(3600)
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID: classID, Name: classID, FolderID: "folders/1", AllowedRegions: regions,
@@ -65,9 +66,9 @@ func seedClassAndTypes(t *testing.T, svc *service.EnvironmentRegistryService, cl
 		TTLMaxSeconds:         &ttl, GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: classID})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev" + sfx, Name: "dev" + sfx, ClassRef: classID})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-prod", Name: "prod", ClassRef: classID, PromotionFrom: []string{"dev"}})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-prod" + sfx, Name: "prod" + sfx, ClassRef: classID, PromotionFrom: []string{"dev" + sfx}})
 	require.NoError(t, err)
 }
 
@@ -137,21 +138,22 @@ func TestPartB_DynamicWIF_STSTokenChain_And_SplitGitToken(t *testing.T) {
 }
 
 func TestPartB_PerimeterDryRunSoak_PromoteCleanAndRevokeOnViolation(t *testing.T) {
-	ctx := context.Background()
+	sfx := testSuffix(t)
+	ctx := tenantCtx("t-1" + sfx)
 	clk := &stepClock{now: time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)}
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	settings := contracts.DefaultRegistrySettings()
 	settings.PerimeterSoakSeconds = 300
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, clk, adapters.UUIDGenerator{}, settings)
-	seedClassAndTypes(t, svc, "nonprod", []string{"us-central1"})
+	seedClassAndTypes(t, svc, "nonprod"+sfx, []string{"us-central1"})
 
 	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "app-1", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "app-1", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	prodEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "app-1", TypeRef: "typ-prod", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "app-1", TypeRef: "typ-prod" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 
@@ -211,23 +213,24 @@ func TestPartB_PerimeterDryRunSoak_PromoteCleanAndRevokeOnViolation(t *testing.T
 }
 
 func TestPartB_FullHCLJSONTerraform_And_PlanHashRollout(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	settings := contracts.DefaultRegistrySettings()
 	settings.TFStateBucket = "org-locked-tfstate"
 	settings.TFStateKMSKey = "projects/sec/locations/us-central1/keyRings/tf/cryptoKeys/state"
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
-	seedClassAndTypes(t, svc, "prod", []string{"us-central1"})
+	seedClassAndTypes(t, svc, "prod"+sfx, []string{"us-central1"})
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "prod", Name: "prod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		ID: "prod" + sfx, Name: "prod" + sfx, FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "perim-1", SharedVPCHostByRegion: map[string]string{"us-central1": "host-net-proj"},
 		GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
 
 	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "billing", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "billing", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 
@@ -244,7 +247,7 @@ func TestPartB_FullHCLJSONTerraform_And_PlanHashRollout(t *testing.T) {
 	require.NotContains(t, string(parsed["resource"]), "google_project_iam_policy")
 
 	prodEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "billing", TypeRef: "typ-prod", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "billing", TypeRef: "typ-prod" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	promo, err := svc.CreatePromotion(ctx, prodEnv.EnvUID, contracts.CreatePromotionRequest{
@@ -272,24 +275,25 @@ func TestPartB_FullHCLJSONTerraform_And_PlanHashRollout(t *testing.T) {
 }
 
 func TestPartB_AtomicIPAM_DataClassResidency_And_RegionalKMSGKE(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	seedClassAndTypes(t, svc, "multi", []string{"us-central1", "us-east1", "europe-west1"})
 
 	_, err := svc.PlanEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "payments", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate,
+		TenantRef: "t-1" + sfx, AppRef: "payments", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate,
 		Regions: []string{"us-central1"}, DataClasses: []string{"eu-pii"},
 	})
 	require.ErrorIs(t, err, rules.ErrDataClassRegionDeny)
 
 	env1, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "payments", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "payments", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	env2, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-2", AppRef: "orders", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-2" + sfx, AppRef: "orders", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, env1.SubnetCIDRs["us-central1"])
@@ -306,6 +310,7 @@ func TestPartB_AtomicIPAM_DataClassResidency_And_RegionalKMSGKE(t *testing.T) {
 }
 
 func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
+	sfx := testSuffix(t)
 	gcsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/storage/v1/b/"):
@@ -329,20 +334,20 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 		AssetInventoryBaseURL: gcsSrv.URL, IAMBaseURL: gcsSrv.URL, GCSBaseURL: gcsSrv.URL,
 		TFStateBucket: "bucket-existing", Endpoints: loadTestExternalEndpoints(t),
 	})
-	audit, err := httpCP.AuditProject(context.Background(), "legacy-proj-9", "folders/1", "bill-1")
+	audit, err := httpCP.AuditProject(platformCtx(), "legacy-proj-9"+sfx, "folders/1", "bill-1")
 	require.NoError(t, err)
 	require.True(t, audit.HasExistingTFState)
 
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	cp.AuditOverride = &contracts.AdoptionAuditInput{ParentFolderID: "folders/1", HasExistingTFState: true}
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	seedClassAndTypes(t, svc, "adopt-cls", []string{"us-central1"})
 
 	blockedEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "crm", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeAdopt,
-		Regions: []string{"us-central1"}, ExistingProjectIDs: map[string]string{"us-central1": "legacy-proj-9"},
+		TenantRef: "t-1" + sfx, AppRef: "crm", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeAdopt,
+		Regions: []string{"us-central1"}, ExistingProjectIDs: map[string]string{"us-central1": "legacy-proj-9" + sfx},
 	})
 	require.NoError(t, err)
 	require.Equal(t, contracts.EnvironmentStateAdoptionBlocked, blockedEnv.State)
@@ -369,6 +374,7 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 }
 
 func TestPartB_DNSAndIAPPreviewTeardownOrder(t *testing.T) {
+	sfx := testSuffix(t)
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -387,21 +393,21 @@ func TestPartB_DNSAndIAPPreviewTeardownOrder(t *testing.T) {
 
 	httpCP := adapters.NewControlPlaneHTTPAdapter(adapters.ControlPlaneHTTPConfig{
 		CloudDNSBaseURL: srv.URL, IAPBaseURL: srv.URL, CloudDNSProjectID: "edge-proj",
-		CloudDNSZone: "preview-zone", IAPBackendService: "preview-be", Endpoints: loadTestExternalEndpoints(t),
+		CloudDNSZone: "preview-zone" + sfx, IAPBackendService: "preview-be" + sfx, Endpoints: loadTestExternalEndpoints(t),
 	})
-	require.NoError(t, httpCP.CleanupPreviewEdgeResources(context.Background(), contracts.EphemeralPreview{
-		ID: "prv-1", DNSRecord: "pr-1.app.preview.internal",
+	require.NoError(t, httpCP.CleanupPreviewEdgeResources(platformCtx(), contracts.EphemeralPreview{
+		ID: "prv-1" + sfx, DNSRecord: "pr-1.app.preview.internal",
 	}))
 	require.Equal(t, []string{"dns_delete", "iap_get", "iap_set"}, calls)
 
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	seedClassAndTypes(t, svc, "ephemeral", []string{"us-central1"})
 
 	prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{
-		TenantRef: "t-1", AppRef: "web", TypeRef: "typ-dev", PRRef: "pr-42", TTLSeconds: 600,
+		TenantRef: "t-1" + sfx, AppRef: "web", TypeRef: "typ-dev" + sfx, PRRef: "pr-42", TTLSeconds: 600,
 	})
 	require.NoError(t, err)
 	cp.ExecutedSteps = nil
@@ -469,6 +475,7 @@ func TestPartC_HeadlessGitHubApp_JWTExchangeAndCaching(t *testing.T) {
 }
 
 func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
+	sfx := testSuffix(t)
 	createdSAs := map[string]bool{"sa-env-provisioner@ctrl-proj.iam.gserviceaccount.com": true}
 	folderSetAttempts := 0
 	var grantedFolderBindings []string
@@ -532,7 +539,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 		IAMBaseURL: srv.URL, ResourceManagerBaseURL: srv.URL,
 		BearerToken: "adc-admin-tok", BootstrapProfiles: bootProfiles, Endpoints: loadTestExternalEndpoints(t),
 	})
-	svc := service.NewEnvironmentRegistryServiceWithDeps(newMemoryRegistryAdapter(), httpCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	svc := service.NewEnvironmentRegistryServiceWithDeps(newPostgresRegistry(t), httpCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
@@ -541,7 +548,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsBootstrapGCP, strings.NewReader(reqBody))
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Idempotency-Key", "idem-boot-1")
-	req.Header.Set("X-Tenant-Id", "tenant-boot")
+	req.Header.Set("X-Tenant-Id", "tenant-boot"+sfx)
 	rec := doMuxReq(mux, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -557,7 +564,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 	require.Contains(t, grantedFolderBindings, "roles/cloudkms.admin")
 	require.Len(t, tokenCreatorTargets, 2)
 
-	nineRes, err := svc.BootstrapGCPControlPlane(context.Background(), contracts.BootstrapGCPRequest{
+	nineRes, err := svc.BootstrapGCPControlPlane(platformCtx(), contracts.BootstrapGCPRequest{
 		ProjectID: "ctrl-proj", TargetFolderOrOrg: "folders/901",
 		RuntimeSA: "sa-env-mgmt-runtime@ctrl-proj.iam.gserviceaccount.com", Topology: "nine_role", DryRun: true,
 	})
@@ -568,16 +575,17 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 }
 
 func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	_, err := rules.RenderTerraformConfigWithSettings(contracts.Environment{EnvUID: "e1", Regions: []string{"us-central1"}, ProjectIDs: map[string]string{"us-central1": "p1"}}, contracts.EnvironmentClass{}, nil, contracts.DefaultRegistrySettings())
 	require.ErrorIs(t, err, rules.ErrTerraformStateBucketMissing)
 
 	_, err = svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "cls-hcl", Name: "prod", FolderID: "folders/hcl", AllowedRegions: []string{"us-central1"},
+		ID: "cls-hcl" + sfx, Name: "prod" + sfx, FolderID: "folders/hcl", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "perim-hcl", SharedVPCHostByRegion: map[string]string{"us-central1": "host-vpc-1"},
 		TFStateBucket: "org-strict-state-bucket",
 		TFStateKMSKeyByRegion: map[string]string{
@@ -587,12 +595,12 @@ func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *test
 	})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID: "typ-hcl", Name: "prod", ClassRef: "cls-hcl", RequiredAPIs: []string{"spanner.googleapis.com"},
+		ID: "typ-hcl" + sfx, Name: "prod" + sfx, ClassRef: "cls-hcl" + sfx, RequiredAPIs: []string{"spanner.googleapis.com"},
 	})
 	require.NoError(t, err)
 
 	env, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-hcl", AppRef: "ledger", TypeRef: "typ-hcl", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-hcl", AppRef: "ledger", TypeRef: "typ-hcl" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, contracts.EnvironmentStateReady, env.State)
@@ -625,7 +633,7 @@ func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *test
 
 	cp.AdoptPlanJSON = `{"resource_changes":[{"address":"google_project.env_us_central1","type":"google_project","change":{"actions":["delete","create"]}}]}`
 	blockedAdopt, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-hcl", AppRef: "legacy", TypeRef: "typ-hcl", Mode: contracts.EnvironmentModeAdopt,
+		TenantRef: "t-hcl", AppRef: "legacy", TypeRef: "typ-hcl" + sfx, Mode: contracts.EnvironmentModeAdopt,
 		Regions: []string{"us-central1"}, ExistingProjectIDs: map[string]string{"us-central1": "legacy-hcl-proj"},
 	})
 	require.NoError(t, err)
@@ -645,13 +653,14 @@ func TestPartD_RealHCLJSON_KMSEncryptionKey_SavedPlanHash_And_AdoptGuard(t *test
 }
 
 func TestDeletePreviewResumesTeardownLeftInTearingDown(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := tenantCtx("t-1" + sfx)
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
-	seedClassAndTypes(t, svc, "ephemeral", []string{"us-central1"})
+	seedClassAndTypes(t, svc, "ephemeral"+sfx, []string{"us-central1"})
 	prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{
-		TenantRef: "t-1", AppRef: "web", TypeRef: "typ-dev", PRRef: "pr-43", TTLSeconds: 600,
+		TenantRef: "t-1" + sfx, AppRef: "web", TypeRef: "typ-dev" + sfx, PRRef: "pr-43", TTLSeconds: 600,
 	})
 	require.NoError(t, err)
 	stuck := prv

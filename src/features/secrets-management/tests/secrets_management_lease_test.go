@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"testing"
+	"time"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
@@ -18,6 +19,7 @@ const (
 	smtAdminDSN   = "postgres://admin:admin-pass@db.internal:5432/app?grant_roles=app_read"
 	smtSweepLimit = 1000
 	smtHour       = 3600
+	smtDueScan    = 100000
 )
 
 type smtClock struct{ offset int }
@@ -59,6 +61,26 @@ func (d *smtDatabase) Revoke(_ context.Context, _ contracts.SecretValue, usernam
 	return nil
 }
 
+type smtTenantScoped struct {
+	ports.Repository
+	tenant string
+}
+
+// shortcut: scans the first smtDueScan due leases across tenants, raise it if the shared database holds more.
+func (r smtTenantScoped) DueLeases(ctx context.Context, now time.Time, limit int) ([]contracts.LeaseKey, error) {
+	keys, err := r.Repository.DueLeases(ctx, now, smtDueScan)
+	if err != nil {
+		return nil, err
+	}
+	var own []contracts.LeaseKey
+	for _, key := range keys {
+		if key.TenantID == r.tenant && len(own) < limit {
+			own = append(own, key)
+		}
+	}
+	return own, nil
+}
+
 type smtLeases struct {
 	svc    *service.SecretsService
 	db     *smtDatabase
@@ -78,7 +100,7 @@ func smtLeaseFixture(t *testing.T, repo ports.Repository) smtLeases {
 		clock: &smtClock{}, tenant: tenant,
 	}
 	f.svc = service.NewSecretsService(service.Deps{
-		Repo: repo, Keys: adapters.NewKMSKeyWrap(client), Databases: f.db,
+		Repo: smtTenantScoped{Repository: repo, tenant: tenant}, Keys: adapters.NewKMSKeyWrap(client), Databases: f.db,
 		Runtime: contracts.Runtime{IDs: contracts.DefaultRuntime().IDs, Clock: f.clock},
 		Config:  contracts.Config{AllowedDatabaseHosts: []string{"db.internal"}},
 	})

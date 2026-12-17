@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION MODULE (V.3 role 15, X-
 
  1. Role:
     - Wires IdentityService with Postgres/memory stores, HTTP IdP/WIF clients, REST router,
-      directory reconciliation lifecycle worker, and X-03 IdentityBridgeProvider.
+    directory reconciliation lifecycle worker, and X-03 IdentityBridgeProvider.
  2. Invariants:
     - Zero goroutines or tickers in constructors (G-11).
     - Zero inline comments below this header.
@@ -91,10 +91,7 @@ func resolveIdentityRepo(deps ModuleDeps) ports.IdentityRepositoryPort {
 	if deps.Repo != nil {
 		return deps.Repo
 	}
-	if deps.DB != nil {
-		return adapters.NewPostgresRepositoryAdapter(deps.DB)
-	}
-	return adapters.NewMemoryRepositoryAdapter()
+	return adapters.NewPostgresRepositoryAdapter(deps.DB)
 }
 
 func buildIdentityService(deps ModuleDeps, cfg config.IdentityConfig) *service.IdentityService {

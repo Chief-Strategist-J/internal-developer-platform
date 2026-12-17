@@ -2,8 +2,8 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION MODULE (V.3 role 15, X-05, G-11)
 
 1. Purpose:
-   - Assembles repository adapter, service, handler and router and conforms to kernel.Module. With a database the
-     Postgres adapter is used; without one (unit and local runs only) the in-memory adapter is used.
+   - Assembles repository adapter, service, handler and router and conforms to kernel.Module. The
+     Postgres adapter is the only repository.
 2. Invariants:
    - Pure construction: zero goroutines, tickers or connections (G-11). No events or lifecycles are declared.
    - Zero inline comments below this header.
@@ -40,12 +40,7 @@ type CostAllocationModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *CostAllocationModule {
-	var repo ports.RepositoryPort
-	if deps.DB != nil {
-		repo = adapters.NewPostgresRepositoryAdapter(deps.DB)
-	} else {
-		repo = adapters.NewMemoryRepositoryAdapter()
-	}
+	var repo ports.RepositoryPort = adapters.NewPostgresRepositoryAdapter(deps.DB)
 	svc := service.NewCostAllocationService(repo)
 	handler := restv1.NewCostAllocationHandler(svc)
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware, deps.OperatorTenantID)

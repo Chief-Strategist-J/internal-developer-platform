@@ -30,7 +30,7 @@ ports:
   - name: pricing
     adapters: [catalog, fake]
   - name: scm
-    adapters: [fake]
+    adapters: [github, gitlab, multi]
   - name: state
     adapters: [fake]
   - name: publisher

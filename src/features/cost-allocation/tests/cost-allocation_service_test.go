@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION SERVICE TEST SUITE (V.3 role 14, CA-01, CA-02, CF-04)
 
 1. Purpose:
-   - Service behaviour against the real in-memory repository adapter: idempotent runs, conflicting inputs,
+   - Service behaviour against the real Postgres repository adapter: idempotent runs, conflicting inputs,
      replay reproducibility, the publish gate, not-found mapping and strict-parse rejection.
 2. Invariants:
    - No mocks of the code under test. Zero inline comments below this header.
@@ -15,14 +15,8 @@ import (
 	"testing"
 
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
-	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/cost-allocation/internal/service"
 	"internal-developer-platform/src/shared/errors"
 )
-
-func newService() *service.CostAllocationService {
-	return service.NewCostAllocationService(adapters.NewMemoryRepositoryAdapter())
-}
 
 func statusOf(err error) int {
 	if appErr, ok := err.(*errors.ApplicationError); ok {
@@ -32,23 +26,26 @@ func statusOf(err error) int {
 }
 
 func TestService_RunAllocationIsIdempotentByRunID(t *testing.T) {
-	svc := newService()
-	first, err := svc.RunAllocation(context.Background(), compliantInput())
+	svc := newService(t)
+	input := uniqueInput()
+	first, err := svc.RunAllocation(context.Background(), input)
 	if err != nil || first.State != contracts.StatementStateReconciled {
 		t.Fatalf("first run: err=%v alloc=%+v", err, first)
 	}
-	second, err := svc.RunAllocation(context.Background(), compliantInput())
+	second, err := svc.RunAllocation(context.Background(), input)
 	if err != nil || second.ResultHash != first.ResultHash {
 		t.Fatalf("replayed identical request must return the stored result: err=%v", err)
 	}
 }
 
 func TestService_SameRunIDWithDifferentInputsConflicts(t *testing.T) {
-	svc := newService()
-	if _, err := svc.RunAllocation(context.Background(), compliantInput()); err != nil {
+	svc := newService(t)
+	input := uniqueInput()
+	if _, err := svc.RunAllocation(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
-	changed := compliantInput()
+	changed := uniqueInput()
+	changed.RunID = input.RunID
 	changed.Lines[0].CostMinor = 10001
 	changed.Invoice.NetMinor = 25301
 	if _, err := svc.RunAllocation(context.Background(), changed); statusOf(err) != 409 {
@@ -57,40 +54,42 @@ func TestService_SameRunIDWithDifferentInputsConflicts(t *testing.T) {
 }
 
 func TestService_ReplayReproducesTheStoredResult(t *testing.T) {
-	svc := newService()
-	if _, err := svc.RunAllocation(context.Background(), compliantInput()); err != nil {
+	svc := newService(t)
+	input := uniqueInput()
+	if _, err := svc.RunAllocation(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
-	report, err := svc.ReplayRun(context.Background(), "run-2026-10")
+	report, err := svc.ReplayRun(context.Background(), input.RunID)
 	if err != nil || !report.Reproduced || report.StoredHash != report.ReplayHash {
 		t.Fatalf("replay must reproduce: err=%v report=%+v", err, report)
 	}
 }
 
 func TestService_PublishOnlyReconciledAndThenTerminal(t *testing.T) {
-	svc := newService()
-	if _, err := svc.RunAllocation(context.Background(), compliantInput()); err != nil {
+	svc := newService(t)
+	input := uniqueInput()
+	if _, err := svc.RunAllocation(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
-	published, err := svc.PublishStatement(context.Background(), "run-2026-10")
+	published, err := svc.PublishStatement(context.Background(), input.RunID)
 	if err != nil || published.State != contracts.StatementStatePublished {
 		t.Fatalf("publish: err=%v alloc=%+v", err, published)
 	}
-	if _, err := svc.PublishStatement(context.Background(), "run-2026-10"); statusOf(err) != 409 {
+	if _, err := svc.PublishStatement(context.Background(), input.RunID); statusOf(err) != 409 {
 		t.Fatalf("a published statement must not publish again, got %v", err)
 	}
-	replay, err := svc.ReplayRun(context.Background(), "run-2026-10")
+	replay, err := svc.ReplayRun(context.Background(), input.RunID)
 	if err != nil || !replay.Reproduced {
 		t.Fatalf("replay must still reproduce after publication (state excluded from hash): %v %+v", err, replay)
 	}
 }
 
 func TestService_BlockedAndProvisionalStatementsCannotPublish(t *testing.T) {
-	svc := newService()
-	blocked := compliantInput()
-	blocked.RunID, blocked.Invoice.NetMinor = "run-blocked", 1
-	provisional := compliantInput()
-	provisional.RunID, provisional.ExportGapDays = "run-prov", []string{"2026-10-14"}
+	svc := newService(t)
+	blocked := uniqueInput()
+	blocked.Invoice.NetMinor = 1
+	provisional := uniqueInput()
+	provisional.ExportGapDays = []string{"2026-10-14"}
 	for _, input := range []contracts.AllocationInput{blocked, provisional} {
 		if _, err := svc.RunAllocation(context.Background(), input); err != nil {
 			t.Fatal(err)
@@ -102,11 +101,11 @@ func TestService_BlockedAndProvisionalStatementsCannotPublish(t *testing.T) {
 }
 
 func TestService_UnknownRunIsNotFoundAndBadInputIs400(t *testing.T) {
-	svc := newService()
-	if _, err := svc.GetRun(context.Background(), "nope"); statusOf(err) != 404 {
+	svc := newService(t)
+	if _, err := svc.GetRun(context.Background(), "nope-"+randomSuffix()); statusOf(err) != 404 {
 		t.Fatalf("expected 404, got %v", err)
 	}
-	bad := compliantInput()
+	bad := uniqueInput()
 	bad.Lines[0].Currency = "EUR"
 	if _, err := svc.RunAllocation(context.Background(), bad); statusOf(err) != 400 {
 		t.Fatalf("mixed currency must be rejected with 400, got %v", err)
@@ -142,18 +141,19 @@ func TestSchema_RejectsMalformedInputs(t *testing.T) {
 }
 
 func TestService_TenantBillingAccountRoundtripAndFailClosed(t *testing.T) {
-	svc := newService()
+	svc := newService(t)
 	ctx := context.Background()
-	if _, err := svc.ResolveTenantBillingAccount(ctx, "tenant-missing"); err == nil {
+	tenant := "tenant-" + randomSuffix()
+	if _, err := svc.ResolveTenantBillingAccount(ctx, tenant+"-missing"); err == nil {
 		t.Fatal("expected error for unknown tenant billing account")
 	}
 	if err := svc.UpsertTenantBillingAccount(ctx, "", "012345-6789AB-CDEF01"); statusOf(err) != 400 {
 		t.Fatalf("expected 400 for empty tenantID, got %v", err)
 	}
-	if err := svc.UpsertTenantBillingAccount(ctx, "tenant-a", "012345-6789AB-CDEF01"); err != nil {
+	if err := svc.UpsertTenantBillingAccount(ctx, tenant, "012345-6789AB-CDEF01"); err != nil {
 		t.Fatalf("upsert failed: %v", err)
 	}
-	acct, err := svc.ResolveTenantBillingAccount(ctx, "tenant-a")
+	acct, err := svc.ResolveTenantBillingAccount(ctx, tenant)
 	if err != nil || acct != "012345-6789AB-CDEF01" {
 		t.Fatalf("expected 012345-6789AB-CDEF01, got acct=%q err=%v", acct, err)
 	}

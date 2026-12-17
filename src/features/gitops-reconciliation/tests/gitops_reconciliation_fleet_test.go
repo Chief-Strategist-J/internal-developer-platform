@@ -11,12 +11,12 @@ import (
 
 func TestFleetRingRolloutSuccess(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argoClient := adapters.NewArgoCDClientAdapter("https://argocd.internal:443", "test-token")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	argoClient := newHTTPArgoAdapter(t)
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 
 	cmd := contracts.FleetRolloutCommand{
-		TenantID:       "tenant-fleet",
+		TenantID:       unique("tenant-fleet"),
 		AppName:        "checkout",
 		TargetRevision: "v2.0.0",
 		Targets: []contracts.FleetRolloutTarget{

@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL PORT CONFORMANCE TESTS (V.3, I-43, I-91)
 
  1. Role:
-    - Verifies MemoryAdapter persistence conformance and GitHubAdapter / RegistryAdapter HTTP wire conformance over httptest.
+    - Verifies Postgres adapter persistence conformance and GitHubAdapter / RegistryAdapter HTTP wire conformance over httptest.
  2. Invariants:
     - All outbound calls target an ephemeral httptest.Server; zero external network access. Zero inline comments below this header.
 */
@@ -93,7 +93,7 @@ func newMockGitHubServer(t *testing.T, rejectAuth bool) *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
-func testHostConfig(t *testing.T, rawURL string) (contracts.Config, string) {
+func testHostConfig(t *testing.T, rawURL, tenant string) (contracts.Config, string) {
 	t.Helper()
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -103,16 +103,19 @@ func testHostConfig(t *testing.T, rawURL string) (contracts.Config, string) {
 	cfg.AllowInsecureLoopback = true
 	cfg.OAuthClientID = "cid"
 	cfg.OAuthClientSecret = "csec"
-	cfg.TenantAllowedHosts = map[string][]string{"tenant-a": {parsed.Hostname()}}
+	cfg.TenantAllowedHosts = map[string][]string{tenant: {parsed.Hostname()}}
 	return cfg, parsed.Hostname()
 }
 
-func TestPort_MemoryAdapterUnitOfWorkAndInbox(t *testing.T) {
-	repo := adapters.NewMemoryAdapter()
+func TestPort_PostgresAdapterUnitOfWorkAndExternalID(t *testing.T) {
+	repo := adapters.NewPostgresAdapter(sciOpenReady(t))
 	ctx := context.Background()
 	now := time.Now().UTC()
-	conn := contracts.Connection{ID: "id1", PublicID: "scn_1", TenantID: "t1", Provider: "github", Name: "corp", BaseURL: "https://api.github.com", AuthScheme: "token", State: contracts.ConnectionActive, Version: 1, CreatedAt: now, UpdatedAt: now}
-	errRollback := repo.RunTenant(ctx, "t1", func(ctx context.Context) error {
+	tenant := sciUniqueTenant(t, "sci-port")
+	id, pub := sciNewPrefixed(t, contracts.IDPrefixConnection)
+	extID, _ := sciNewPrefixed(t, contracts.IDPrefixConnection)
+	conn := contracts.Connection{ID: id, PublicID: pub, TenantID: tenant, Provider: "github", Name: "corp-" + pub[len(pub)-8:], BaseURL: "https://api.github.com", AuthScheme: "token", CredentialRefs: map[string]string{"token": "sec_1"}, State: contracts.ConnectionActive, Version: 1, CreatedAt: now, UpdatedAt: now}
+	errRollback := repo.RunTenant(ctx, tenant, func(ctx context.Context) error {
 		if err := repo.InsertConnection(ctx, conn); err != nil {
 			return err
 		}
@@ -121,28 +124,35 @@ func TestPort_MemoryAdapterUnitOfWorkAndInbox(t *testing.T) {
 	if errRollback == nil {
 		t.Fatal("expected rollback error")
 	}
-	_ = repo.RunTenant(ctx, "t1", func(ctx context.Context) error {
-		if _, err := repo.GetConnection(ctx, "t1", "scn_1"); !errors.Is(err, contracts.ErrNotFound) {
+	if err := repo.RunTenant(ctx, tenant, func(ctx context.Context) error {
+		if _, err := repo.GetConnection(ctx, tenant, pub); !errors.Is(err, contracts.ErrNotFound) {
 			t.Fatalf("expected rollback to clear connection, got %v", err)
 		}
 		return repo.InsertConnection(ctx, conn)
-	})
-	_ = repo.RunTenant(ctx, "t1", func(ctx context.Context) error {
-		return repo.PutExternalID(ctx, contracts.ExternalID{ID: "e1", TenantID: "t1", OwnerKind: contracts.OwnerConnection, OwnerID: "scn_1", System: "github", Kind: contracts.ExternalInstall, ExternalID: "99", CreatedAt: now})
-	})
-	_ = repo.RunRelay(ctx, func(ctx context.Context) error {
-		ext, err := repo.FindExternalOwnerRelay(ctx, contracts.ExternalInstall, "99")
-		if err != nil || ext.TenantID != "t1" || ext.OwnerID != "scn_1" {
+	}); err != nil {
+		t.Fatalf("InsertConnection after rollback: %v", err)
+	}
+	externalID := "99-" + tenant
+	if err := repo.RunTenant(ctx, tenant, func(ctx context.Context) error {
+		return repo.PutExternalID(ctx, contracts.ExternalID{ID: extID, TenantID: tenant, OwnerKind: contracts.OwnerConnection, OwnerID: pub, System: "github", Kind: contracts.ExternalInstall, ExternalID: externalID, CreatedAt: now})
+	}); err != nil {
+		t.Fatalf("PutExternalID: %v", err)
+	}
+	if err := repo.RunRelay(ctx, func(ctx context.Context) error {
+		ext, err := repo.FindExternalOwnerRelay(ctx, contracts.ExternalInstall, externalID)
+		if err != nil || ext.TenantID != tenant || ext.OwnerID != pub {
 			t.Fatalf("unexpected FindExternalOwnerRelay: %+v err=%v", ext, err)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatalf("RunRelay: %v", err)
+	}
 }
 
 func TestPort_GitHubAdapterAndRegistry(t *testing.T) {
 	srv := newMockGitHubServer(t, false)
 	defer srv.Close()
-	cfg, host := testHostConfig(t, srv.URL)
+	cfg, host := testHostConfig(t, srv.URL, "tenant-a")
 	gh := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second}))
 	reg := adapters.NewRegistryAdapter(cfg, gh)
 	if _, ok := reg.Provider("github"); !ok {
@@ -184,7 +194,7 @@ func TestPort_GitHubAdapterAndRegistry(t *testing.T) {
 func TestPort_GitHubAdapterRejectsVendor401(t *testing.T) {
 	srv := newMockGitHubServer(t, true)
 	defer srv.Close()
-	cfg, host := testHostConfig(t, srv.URL)
+	cfg, host := testHostConfig(t, srv.URL, "tenant-a")
 	gh := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second}))
 	target := contracts.ProviderTarget{
 		BaseURL: srv.URL, Hosts: []string{host}, TenantID: "tenant-a", AuthScheme: "token",
@@ -243,7 +253,7 @@ func TestPort_GitHubAdapterExplorerAndActions(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	cfg, host := testHostConfig(t, srv.URL)
+	cfg, host := testHostConfig(t, srv.URL, "tenant-a")
 	gh := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second}))
 	reg := adapters.NewRegistryAdapter(cfg, gh)
 	if _, ok := reg.CommitExplorer("github"); !ok {

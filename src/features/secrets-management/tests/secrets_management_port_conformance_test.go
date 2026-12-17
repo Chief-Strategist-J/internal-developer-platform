@@ -242,10 +242,8 @@ func smtConformance(t *testing.T, repo ports.Repository) {
 	t.Run("leases", func(t *testing.T) { smtConformLeases(t, repo) })
 }
 
-func TestTS02_MemoryConformance(t *testing.T) { smtConformance(t, adapters.NewMemoryAdapter()) }
-
 func TestP002_EnvelopeIsBoundToTenantPathAndVersion(t *testing.T) {
-	f, ctx := smtNewFixture(t, adapters.NewMemoryAdapter()), context.Background()
+	f, ctx := smtNewFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t))), context.Background()
 	wrap := adapters.NewKMSKeyWrap(f.kms)
 	bound := ports.Binding{TenantID: f.tenant, Path: "p", Version: 1}
 	env, err := wrap.Seal(ctx, f.keyURI, contracts.NewSecretValue([]byte(smtPlain)), bound)

@@ -30,7 +30,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	restv1 "internal-developer-platform/src/features/automated-rollback/internal/api/rest/v1"
-	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
@@ -54,8 +53,9 @@ func setupRollbackSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 
 func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	rec := setupRollbackSpanRecorder(t)
-	repo := adapters.NewMemoryRepositoryAdapter()
-	fk := adapters.NewFakeControlPlaneAdapter()
+	repo := newRepo(t)
+	tenant := newTenant()
+	fk := newControlPlaneDouble()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
@@ -68,8 +68,8 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	body := `{"serviceName":"payments-trace","rolloutId":"roll-1","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"latency spike","quarantinePod":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/automated-rollback/rollbacks", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Tenant-Id", "t-trace")
-	req.Header.Set("Idempotency-Key", "rb-trace-e2e-1")
+	req.Header.Set("X-Tenant-Id", tenant)
+	req.Header.Set("Idempotency-Key", "rb-trace-e2e-"+tenant)
 	req.Header.Set("Traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
 	rr := httptest.NewRecorder()
 	middlewaretest.As(wrapped).ServeHTTP(rr, req)
@@ -109,8 +109,8 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	errTraceID := "6bf92f3577b34da6a3ce929d0e0e4738"
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/automated-rollback/rollbacks", bytes.NewBufferString(failBody))
 	req2.Header.Set("Content-Type", "application/json")
-	req2.Header.Set("X-Tenant-Id", "t-trace")
-	req2.Header.Set("Idempotency-Key", "rb-trace-e2e-2")
+	req2.Header.Set("X-Tenant-Id", tenant)
+	req2.Header.Set("Idempotency-Key", "rb-trace-e2e-2-"+tenant)
 	req2.Header.Set("Traceparent", "00-"+errTraceID+"-00f067aa0ba902b7-01")
 	rr2 := httptest.NewRecorder()
 	middlewaretest.As(wrapped).ServeHTTP(rr2, req2)
@@ -147,10 +147,10 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 }
 
 func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
-	db := openRollbackDB(t)
 	rec := setupRollbackSpanRecorder(t)
-	repo := adapters.NewPostgresRepositoryAdapter(db)
-	fk := adapters.NewFakeControlPlaneAdapter()
+	repo := newRepo(t)
+	tenant := newTenant()
+	fk := newControlPlaneDouble()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
@@ -163,8 +163,8 @@ func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
 	body := `{"serviceName":"payments-pg-trace","rolloutId":"roll-pg-` + strconv.FormatInt(time.Now().UnixNano(), 10) + `","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"db trace verify"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/automated-rollback/rollbacks", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Tenant-Id", "t-pg-trace")
-	req.Header.Set("Idempotency-Key", "rb-pg-trace-1")
+	req.Header.Set("X-Tenant-Id", tenant)
+	req.Header.Set("Idempotency-Key", "rb-pg-trace-"+tenant)
 	req.Header.Set("Traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
 	rr := httptest.NewRecorder()
 	middlewaretest.As(wrapped).ServeHTTP(rr, req)

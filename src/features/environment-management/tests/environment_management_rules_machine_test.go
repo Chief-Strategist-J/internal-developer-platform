@@ -3,14 +3,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT RULES, MACHINES & WOR
 
  1. Purpose:
     - Exhaustive verification of EM-01..EM-27, EC-E03..EC-E25, state machines, config hardcoding guard,
-      Terraform plan JSON policy checks, drift classification, and PreviewReaperLifecycle.
+    Terraform plan JSON policy checks, drift classification, and PreviewReaperLifecycle.
  2. Invariants:
     - Zero inline comments below this header.
 */
 package tests
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -117,9 +116,10 @@ func TestAdoptionAudit_ConfigGuard_AndTerraformPlanPolicies(t *testing.T) {
 }
 
 func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	settings := contracts.DefaultRegistrySettings()
 	settings.PromoSoakSeconds = 300
 	settings.PerimeterSoakSeconds = 0
@@ -127,8 +127,8 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 
 	ttl := int64(1800)
 	cls, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID:                     "cls-np",
-		Name:                   "nonprod",
+		ID:                     "cls-np" + sfx,
+		Name:                   "nonprod" + sfx,
 		FolderID:               "folders/1",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "p-np",
@@ -137,17 +137,17 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 		GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
-	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: cls.ID})
+	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev" + sfx, Name: "dev" + sfx, ClassRef: cls.ID})
 	require.NoError(t, err)
-	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-stg", Name: "staging", ClassRef: cls.ID, PromotionFrom: []string{"dev"}})
+	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-stg" + sfx, Name: "staging" + sfx, ClassRef: cls.ID, PromotionFrom: []string{"dev" + sfx}})
 	require.NoError(t, err)
 
 	devEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "app-1", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "app-1", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	stgEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-1", AppRef: "app-1", TypeRef: "typ-stg", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-1" + sfx, AppRef: "app-1", TypeRef: "typ-stg" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 
@@ -173,12 +173,12 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 	require.False(t, rep.Passed)
 
 	adoptedBlocked, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef:          "t-1",
+		TenantRef:          "t-1" + sfx,
 		AppRef:             "app-2",
-		TypeRef:            "typ-dev",
+		TypeRef:            "typ-dev" + sfx,
 		Mode:               contracts.EnvironmentModeAdopt,
 		Regions:            []string{"us-central1"},
-		ExistingProjectIDs: map[string]string{"us-central1": "legacy-proj-1"},
+		ExistingProjectIDs: map[string]string{"us-central1": "legacy-proj-1" + sfx},
 		AdoptionAudit: &contracts.AdoptionAuditInput{
 			ParentFolderID:     "folders/1",
 			DirectUserBindings: []string{"user:alice@ex.com"},
@@ -214,12 +214,12 @@ func TestPromotionEmergency_ReaperLifecycle_AndPreviewTeardownBlock(t *testing.T
 	require.ErrorIs(t, err, rules.ErrCrossEnvHardcoding)
 
 	require.NoError(t, regRepo.SavePreview(ctx, contracts.EphemeralPreview{
-		ID: "prv-td", TenantRef: "t-1", AppRef: "app-1", PRRef: "pr-99",
+		ID: "prv-td" + sfx, TenantRef: "t-1" + sfx, AppRef: "app-1", PRRef: "pr-99",
 		EnvUID: devEnv.EnvUID, TTLSeconds: 600, ReapAt: time.Now().UTC().Add(time.Hour),
 		State: contracts.EnvironmentStateTearingDown,
 	}))
 	_, err = regSvc.CreatePreview(ctx, contracts.CreatePreviewRequest{
-		TenantRef: "t-1", AppRef: "app-1", PRRef: "pr-99", TypeRef: "typ-dev", TTLSeconds: 600,
+		TenantRef: "t-1" + sfx, AppRef: "app-1", PRRef: "pr-99", TypeRef: "typ-dev" + sfx, TTLSeconds: 600,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "teardown in progress")

@@ -18,11 +18,11 @@ import (
 )
 
 type PersistentClusterProvisionerAdapter struct {
-	provisioner ports.ClusterProvisionerPort
+	provisioner ports.ClusterCreatorPort
 	registry    ports.ClusterRegistryPort
 }
 
-func NewPersistentClusterProvisionerAdapter(provisioner ports.ClusterProvisionerPort, registry ports.ClusterRegistryPort) *PersistentClusterProvisionerAdapter {
+func NewPersistentClusterProvisionerAdapter(provisioner ports.ClusterCreatorPort, registry ports.ClusterRegistryPort) *PersistentClusterProvisionerAdapter {
 	return &PersistentClusterProvisionerAdapter{provisioner: provisioner, registry: registry}
 }
 

@@ -12,6 +12,7 @@ package healthchecks
 import (
 	"context"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/health-checks/internal/api/rest/v1"
 	"internal-developer-platform/src/features/health-checks/internal/infrastructure/adapters"
@@ -25,8 +26,8 @@ type HealthChecksModule struct {
 	router  *restv1.HealthCheckRouter
 }
 
-func BuildModule(database adapters.Pinger) *HealthChecksModule {
-	repo := adapters.NewMemoryHealthCheckerAdapter().WithDatabase(database)
+func BuildModule(database adapters.Pinger, redisAddr string, redisTimeout time.Duration) *HealthChecksModule {
+	repo := adapters.NewHealthCheckerAdapter(database, adapters.NewRedisCachePinger(redisAddr, redisTimeout))
 	svc := service.NewHealthCheckService(repo)
 	handler := restv1.NewHealthCheckHandler(svc)
 	router := restv1.NewHealthCheckRouter(handler)

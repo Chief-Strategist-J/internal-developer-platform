@@ -1,9 +1,8 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE TEST DOUBLES AND HARNESS (V.3 role 14)
+ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE TEST FIXTURES (V.3 role 14)
 
 1. Purpose:
-   - Shared policy fixture mirroring the ConfigMap defaults, principals for four roles and two tenants, and a harness
-     wiring the service to the memory repository and the fake adapters with an injectable clock and id source.
+   - Shared policy fixture mirroring the ConfigMap defaults and principals for four roles and two tenants.
 2. Invariants:
    - Zero inline comments below this header.
 */
@@ -11,14 +10,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE TEST DOUBLES AND HARN
 package tests
 
 import (
-	"context"
-	"strconv"
-	"testing"
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
-	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
 )
 
 const (
@@ -85,93 +79,3 @@ var (
 	sam     = principal("sam", tenantA, "SecurityApprover")
 	mallory = principal("mallory", tenantB, "TenantOwner", "BudgetApprover", "DataOwner", "SecurityApprover")
 )
-
-type harness struct {
-	t       *testing.T
-	svc     *service.InfrastructureAsCodeService
-	repo    *adapters.MemoryRepositoryAdapter
-	engine  *adapters.FakeEngineAdapter
-	pricing *adapters.FakePricingAdapter
-	scm     *adapters.FakeSCMAdapter
-	state   *adapters.FakeStateAdapter
-	pub     *adapters.FakePublisherAdapter
-	now     time.Time
-	seq     int
-	ctx     context.Context
-}
-
-func newHarness(t *testing.T) *harness {
-	return newHarnessWith(t, testPolicy())
-}
-
-func newHarnessWith(t *testing.T, policy contracts.Policy) *harness {
-	h := &harness{t: t, repo: adapters.NewMemoryRepositoryAdapter(), pricing: adapters.NewFakePricingAdapter(30), scm: adapters.NewFakeSCMAdapter(), state: adapters.NewFakeStateAdapter(), pub: adapters.NewFakePublisherAdapter(), now: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), ctx: context.Background()}
-	h.engine = adapters.NewFakeEngineAdapter(adapters.EngineProfile{
-		Types: map[string]string{modDB: dbType, modNet: netType, modQueue: queueType}, Regions: map[string]string{"gcp": "us-central1", "aws": "us-east-1"}, KeyLabel: policy.CustomerKeyLabel,
-	})
-	h.svc = service.NewInfrastructureAsCodeService(service.ServiceDeps{
-		Repo: h.repo, Engine: h.engine, Pricing: h.pricing, SCM: h.scm, State: h.state, Publish: h.pub, Policy: policy,
-		Now: func() time.Time { return h.now }, NewID: func(prefix string) string { h.seq++; return prefix + strconv.Itoa(h.seq) },
-	})
-	return h
-}
-
-func (h *harness) advance(d time.Duration) {
-	h.now = h.now.Add(d)
-}
-
-func dbInput(size string) contracts.CreateInput {
-	return contracts.CreateInput{Cloud: cloudGCP, Env: envDev, Module: modDB, Version: modVer, Inputs: map[string]any{"size_class": size}}
-}
-
-func netInput() contracts.CreateInput {
-	return contracts.CreateInput{Cloud: cloudGCP, Env: envDev, Module: modNet, Version: modVer, Inputs: map[string]any{"size_class": "small"}}
-}
-
-func (h *harness) create(who contracts.Principal, in contracts.CreateInput, key string) contracts.Run {
-	h.t.Helper()
-	run, err := h.svc.CreateRun(h.ctx, who, in, key)
-	if err != nil {
-		h.t.Fatalf("create run: %v", err)
-	}
-	return run
-}
-
-func (h *harness) drive(run contracts.Run) contracts.Run {
-	h.t.Helper()
-	out, err := h.svc.Drive(h.ctx, run)
-	if err != nil {
-		h.t.Fatalf("drive: %v", err)
-	}
-	return out
-}
-
-func (h *harness) reload(run contracts.Run) contracts.Run {
-	h.t.Helper()
-	out, err := h.repo.GetRun(h.ctx, run.TenantID, run.PublicID)
-	if err != nil {
-		h.t.Fatalf("reload: %v", err)
-	}
-	return out
-}
-
-func (h *harness) approveAll(run contracts.Run, approvers ...contracts.Principal) contracts.Run {
-	h.t.Helper()
-	for _, who := range approvers {
-		approved, err := h.svc.Approve(h.ctx, who, run.PublicID, run.PlanHash)
-		if err != nil {
-			h.t.Fatalf("approve by %s: %v", who.ID, err)
-		}
-		run = approved
-	}
-	return run
-}
-
-func (h *harness) succeed(who contracts.Principal, in contracts.CreateInput, key string, approvers ...contracts.Principal) contracts.Run {
-	h.t.Helper()
-	run := h.drive(h.create(who, in, key))
-	if run.Status != contracts.StatusAwaitingApproval {
-		h.t.Fatalf("expected AWAITING_APPROVAL, got %s (%s)", run.Status, run.FailureClass)
-	}
-	return h.drive(h.approveAll(run, approvers...))
-}

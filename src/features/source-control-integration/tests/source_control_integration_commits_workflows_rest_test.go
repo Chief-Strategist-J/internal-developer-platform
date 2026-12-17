@@ -15,6 +15,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -104,7 +105,9 @@ type explorerServerState struct {
 
 type explorerFixture struct {
 	mux     *http.ServeMux
-	repo    *adapters.MemoryAdapter
+	repo    *adapters.PostgresAdapter
+	pool    *sql.DB
+	tenant  string
 	svc     *service.SourceControlService
 	cfg     contracts.Config
 	state   *explorerServerState
@@ -292,7 +295,9 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 	middleware.ConfigureAPIContract(apiCfg)
 
 	ghSrv, _, st := newExplorerMockServers(t)
-	cfg, _ := testHostConfig(t, ghSrv.URL)
+	pool := sciOpenReady(t)
+	tenant := sciUniqueTenant(t, "tenant-a")
+	cfg, _ := testHostConfig(t, ghSrv.URL, tenant)
 	cfg.MaxDiffBytes = 1024
 	cfg.MaxLogBytes = 4096
 	cfg.MaxLogArchiveBytes = 16384
@@ -301,7 +306,7 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 	cfg.LogDownloadAllowedHosts = []string{st.cdnHost}
 
 	secrets := newMemSecretStore()
-	_, _ = secrets.Store(context.Background(), "tenant-a", "gh-tok", contracts.NewCredential("valid-token"))
+	_, _ = secrets.Store(context.Background(), tenant, "gh-tok", contracts.NewCredential("valid-token"))
 	ghClient := githubclient.NewClient(githubclient.Config{
 		AllowInsecureLoopback: true,
 		Timeout:               5 * time.Second,
@@ -314,13 +319,13 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 			AllowedHosts:         cfg.LogDownloadAllowedHosts,
 		},
 	})
-	repo := adapters.NewMemoryAdapter()
+	repo := adapters.NewPostgresAdapter(pool)
 	ghAdapter := adapters.NewGitHubAdapter(cfg, ghClient)
 	svc := service.NewSourceControlService(service.Deps{
 		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, ghAdapter), Secrets: secrets,
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
-	rbacMW := middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: "tenant-a", allowExec: allowExec})
+	rbacMW := middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: allowExec})
 	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
@@ -357,7 +362,7 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(syncRec.Body.Bytes(), &syncEnv)
-	return explorerFixture{mux: mux, repo: repo, svc: svc, cfg: cfg, state: st, repoID: syncEnv.Data[0].RepositoryID, baseURL: ghSrv.URL}
+	return explorerFixture{mux: mux, repo: repo, pool: pool, tenant: tenant, svc: svc, cfg: cfg, state: st, repoID: syncEnv.Data[0].RepositoryID, baseURL: ghSrv.URL}
 }
 
 func TestREST_CommitWorkflowExplorerSerializationRedactionAndLimits(t *testing.T) {
@@ -545,7 +550,7 @@ func TestREST_WorkflowDispatchValidationIdempotencyCancelAndRBAC(t *testing.T) {
 	f.state.rerunStatus = http.StatusNotFound
 	f.state.mu.Unlock()
 	reopenCmd := contracts.WorkflowRunActionCommand{
-		TenantID: "tenant-a", Actor: "user-1", RepositoryID: f.repoID, RunID: testRunID, IdempotencyKey: "k-rerun-reopen",
+		TenantID: f.tenant, Actor: "user-1", RepositoryID: f.repoID, RunID: testRunID, IdempotencyKey: "k-rerun-reopen",
 	}
 	if _, rErr := f.svc.RerunWorkflow(context.Background(), reopenCmd); !errors.Is(rErr, contracts.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound before side-effect to mark ledger failed, got %v", rErr)
@@ -586,18 +591,28 @@ func TestREST_WorkflowDispatchValidationIdempotencyCancelAndRBAC(t *testing.T) {
 	f.state.cancelStatus = 0
 	f.state.mu.Unlock()
 	now := time.Now().UTC()
+	bindingID, bindingPub := sciNewPrefixed(t, contracts.IDPrefixBinding)
+	runID, runPub := sciNewPrefixed(t, contracts.IDPrefixRun)
+	extID, _ := sciNewPrefixed(t, contracts.IDPrefixRun)
+	binding := contracts.CIBinding{
+		ID: bindingID, PublicID: bindingPub, TenantID: f.tenant, RepositoryID: f.repoID,
+		CISystem: "github-actions", PipelineRef: "deploy.yml", DefaultRef: "main", Version: 1, CreatedAt: now,
+	}
 	ciRun := contracts.CIRun{
-		ID: "run_internal_1", PublicID: "cir_1", TenantID: "tenant-a", BindingID: "bind_1",
+		ID: runID, PublicID: runPub, TenantID: f.tenant, BindingID: bindingPub,
 		RepositoryID: f.repoID, Ref: "main", CommitSHA: testCommitSHA, IdempotencyKey: "k-ci",
 		ProviderRunID: testRunID, URL: "https://gh/run/1", State: contracts.RunRunning,
 		Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := f.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
+	if err := f.repo.RunTenant(context.Background(), f.tenant, func(ctx context.Context) error {
+		if err := f.repo.InsertBinding(ctx, binding); err != nil {
+			return err
+		}
 		if err := f.repo.InsertRun(ctx, ciRun); err != nil {
 			return err
 		}
 		return f.repo.PutExternalID(ctx, contracts.ExternalID{
-			ID: "ext_1", TenantID: "tenant-a", OwnerKind: contracts.OwnerRun, OwnerID: ciRun.PublicID,
+			ID: extID, TenantID: f.tenant, OwnerKind: contracts.OwnerRun, OwnerID: ciRun.PublicID,
 			System: "github", Kind: contracts.ExternalRun, ExternalID: f.repoID + "/" + testRunID, CreatedAt: now,
 		})
 	}); err != nil {
@@ -608,14 +623,9 @@ func TestREST_WorkflowDispatchValidationIdempotencyCancelAndRBAC(t *testing.T) {
 		t.Fatalf("expected 202 cancel, got %d %s", cancelOK.Code, cancelOK.Body.String())
 	}
 	var updatedRun contracts.CIRun
-	var outbox []contracts.OutboxEvent
-	if err := f.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
+	if err := f.repo.RunTenant(context.Background(), f.tenant, func(ctx context.Context) error {
 		var rErr error
-		updatedRun, rErr = f.repo.GetRun(ctx, "tenant-a", ciRun.PublicID)
-		if rErr != nil {
-			return rErr
-		}
-		outbox, rErr = f.repo.ClaimPending(ctx, 50)
+		updatedRun, rErr = f.repo.GetRun(ctx, f.tenant, ciRun.PublicID)
 		return rErr
 	}); err != nil || updatedRun.State != contracts.RunCancelled {
 		t.Fatalf("expected correlated ci_runs row cancelled, got state=%q err=%v", updatedRun.State, err)
@@ -625,13 +635,11 @@ func TestREST_WorkflowDispatchValidationIdempotencyCancelAndRBAC(t *testing.T) {
 	if r := doAuthJSON(f.mux, http.MethodPost, rerunFailedPath, "k-rerun-failed", "", nil); r.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 rerun-failed, got %d %s", r.Code, r.Body.String())
 	}
-	foundCancelAudit := false
-	for _, ev := range outbox {
-		if ev.Type == contracts.EventWorkflowRunCancelled {
-			foundCancelAudit = true
-		}
+	var cancelAudits int
+	if err := f.pool.QueryRow("SELECT COUNT(*) FROM source_control_integration.source_control_outbox WHERE tenant_id = $1 AND event_type = $2", f.tenant, contracts.EventWorkflowRunCancelled).Scan(&cancelAudits); err != nil {
+		t.Fatalf("count outbox audit events: %v", err)
 	}
-	if !foundCancelAudit {
+	if cancelAudits == 0 {
 		t.Fatalf("expected %s outbox audit event to be emitted", contracts.EventWorkflowRunCancelled)
 	}
 
@@ -654,7 +662,7 @@ func TestREST_WorkflowDispatchValidationIdempotencyCancelAndRBAC(t *testing.T) {
 	noIdempMux := http.NewServeMux()
 	restv1.NewSourceControlRouter(
 		restv1.NewSourceControlHandler(f.svc, f.cfg),
-		middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: "tenant-a", allowExec: true}),
+		middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: f.tenant, allowExec: true}),
 		nil,
 	).RegisterRoutes(noIdempMux)
 	if r := doAuthJSON(noIdempMux, http.MethodPost, "/api/v1/source-control/repositories/"+f.repoID+"/workflow-runs/"+testRunID+"/rerun", "k-no-idemp-mw", "", nil); r.Code != http.StatusServiceUnavailable {

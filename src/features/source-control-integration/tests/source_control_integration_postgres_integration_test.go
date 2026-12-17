@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,6 +103,24 @@ func sciOpenPostgres(t *testing.T) *sql.DB {
 		t.Skipf("postgres unavailable: %v", pingErr)
 	}
 	return pool
+}
+
+var sciSchemaOnce sync.Once
+
+func sciOpenReady(t *testing.T) *sql.DB {
+	t.Helper()
+	pool := sciOpenPostgres(t)
+	sciSchemaOnce.Do(func() { sciApplySchema(t, pool) })
+	return pool
+}
+
+func sciUniqueTenant(t *testing.T, prefix string) string {
+	t.Helper()
+	id, err := contracts.DefaultRuntime().IDs.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prefix + "-" + strings.ReplaceAll(id, "-", "")[:12]
 }
 
 func sciApplySchema(t *testing.T, pool *sql.DB) {

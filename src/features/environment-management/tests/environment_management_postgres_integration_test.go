@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT REAL POSTGRESQL INTEG
 
  1. Role:
     - Tier 1 real-database integration suite (09-test-writing.md) verifying FK integrity
-      (em_cidr_env_fk), unique constraints (23505), CAS version conflicts, and full
-      CreateOrAdoptEnvironment persistence + CIDR allocation in live PostgreSQL.
+    (em_cidr_env_fk), unique constraints (23505), CAS version conflicts, and full
+    CreateOrAdoptEnvironment persistence + CIDR allocation in live PostgreSQL.
 */
 package tests
 

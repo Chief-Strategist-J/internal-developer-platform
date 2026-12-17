@@ -200,7 +200,7 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
-	out.HealthModule = healthchecks.BuildModule(db)
+	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 }
 

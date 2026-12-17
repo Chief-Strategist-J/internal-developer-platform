@@ -93,7 +93,7 @@ func wireArgoCDClient(deps ModuleDeps) ports.ArgoCDClientPort {
 		}, deps.ResilienceCfg)
 		return adapters.NewLiveArgoCDClientAdapter(liveArgo)
 	}
-	return adapters.NewArgoCDClientAdapter(deps.Config.ArgoCD.Endpoint, deps.Config.ArgoCD.Token)
+	return adapters.NewUnconfiguredArgoCDAdapter()
 }
 
 func (m *GitOpsModule) Name() string                         { return "gitops-reconciliation" }

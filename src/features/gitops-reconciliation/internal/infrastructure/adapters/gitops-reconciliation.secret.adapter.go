@@ -3,7 +3,6 @@ package adapters
 import (
 	"context"
 	"database/sql"
-	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -18,20 +17,13 @@ import (
 type secretMechanismHandler func(ctx context.Context, cfg contracts.SecretBackendConfig, ref contracts.SecretReference) (map[string]string, error)
 
 type ConfigurableSecretAdapter struct {
-	mu       sync.RWMutex
 	db       *sql.DB
-	configs  map[string]contracts.SecretBackendConfig
 	handlers map[contracts.SecretMechanismType]secretMechanismHandler
-}
-
-func NewConfigurableSecretAdapter() *ConfigurableSecretAdapter {
-	return NewConfigurableSecretAdapterWithDB(nil)
 }
 
 func NewConfigurableSecretAdapterWithDB(db *sql.DB) *ConfigurableSecretAdapter {
 	return &ConfigurableSecretAdapter{
-		db:      db,
-		configs: make(map[string]contracts.SecretBackendConfig),
+		db: db,
 		handlers: map[contracts.SecretMechanismType]secretMechanismHandler{
 			contracts.SecretMechanismSealedSecrets:           resolveSealedSecretRef,
 			contracts.SecretMechanismExternalSecretsOperator: resolveExternalSecretRef,
@@ -52,18 +44,16 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 		observability.RecordError(span, err)
 		return nil, err
 	}
-	if a.db != nil {
-		if _, err := a.db.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
-			cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
-			cfg.SecretStoreRef, cfg.CSIDriverName, cfg.EncryptionKeyRef, cfg.Enabled,
-		); err != nil {
-			observability.RecordError(span, err)
-			return nil, errors.NewInternalError(constants.ErrSecretPersistFailed)
-		}
+	if a.db == nil {
+		return nil, errors.NewDownstreamUnavailableError(constants.ErrSecretStoreNotConfigured)
 	}
-	a.mu.Lock()
-	a.configs[cfg.TenantID] = cfg
-	a.mu.Unlock()
+	if _, err := a.db.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
+		cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
+		cfg.SecretStoreRef, cfg.CSIDriverName, cfg.EncryptionKeyRef, cfg.Enabled,
+	); err != nil {
+		observability.RecordError(span, err)
+		return nil, errors.NewInternalError(constants.ErrSecretPersistFailed)
+	}
 	saved := cfg
 	return &saved, nil
 }
@@ -71,21 +61,14 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
 	ctx, span := observability.GetTracer().StartSpan(ctx, "gitops.secret_adapter.get_config", attribute.String("tenant.id", tenantID))
 	defer span.End()
-	if a.db != nil {
-		cfg, err := a.loadSecretConfigFromDB(ctx, tenantID)
-		if err != nil {
-			observability.RecordError(span, err)
-		}
-		return cfg, err
+	if a.db == nil {
+		return nil, errors.NewDownstreamUnavailableError(constants.ErrSecretStoreNotConfigured)
 	}
-	a.mu.RLock()
-	cfg, ok := a.configs[tenantID]
-	a.mu.RUnlock()
-	if !ok {
-		return nil, errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
+	cfg, err := a.loadSecretConfigFromDB(ctx, tenantID)
+	if err != nil {
+		observability.RecordError(span, err)
 	}
-	copyCfg := cfg
-	return &copyCfg, nil
+	return cfg, err
 }
 
 func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
@@ -117,11 +100,8 @@ func (a *ConfigurableSecretAdapter) ResolveSecretReference(
 	)
 	defer span.End()
 
-	a.mu.RLock()
-	cfg, ok := a.configs[tenantID]
-	a.mu.RUnlock()
-	if !ok {
-		err := errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
+	cfg, err := a.GetSecretMechanismConfig(ctx, tenantID)
+	if err != nil {
 		observability.RecordError(span, err)
 		return nil, err
 	}
@@ -133,7 +113,7 @@ func (a *ConfigurableSecretAdapter) ResolveSecretReference(
 		return nil, err
 	}
 
-	return handler(ctx, cfg, ref)
+	return handler(ctx, *cfg, ref)
 }
 
 func resolveSealedSecretRef(

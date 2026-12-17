@@ -18,16 +18,19 @@ import (
 
 func TestGitOpsReconciliationOutboxEventEmission(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argoClient := adapters.NewArgoCDClientAdapter("https://argocd.internal:443", "test-token")
-	outbox := adapters.NewMemoryOutboxAdapter()
+	db := openDatabase(t)
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(db)
+	argoClient := newHTTPArgoAdapter(t)
+	outbox := adapters.NewPostgresOutboxAdapter(db)
+	tenant := unique("tenant-outbox")
+	recID := unique("rec-outbox")
 
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	svc.SetOutboxPort(outbox)
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-outbox-01",
-		TenantID:           "tenant-outbox",
+		ID:                 recID,
+		TenantID:           tenant,
 		ServiceID:          "svc-outbox",
 		AppName:            "outbox-app",
 		TargetRevision:     "v1.0.0",
@@ -36,7 +39,7 @@ func TestGitOpsReconciliationOutboxEventEmission(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idem-outbox-01",
+		IdempotencyKey:     unique("idem-outbox"),
 	}
 
 	res, err := svc.TriggerReconciliation(ctx, cmd)
@@ -46,46 +49,62 @@ func TestGitOpsReconciliationOutboxEventEmission(t *testing.T) {
 	if res.Reconciliation.SyncPhase != contracts.SyncPhaseSynced {
 		t.Fatalf("expected SYNCED, got %s", res.Reconciliation.SyncPhase)
 	}
-	if len(outbox.Events) != 1 {
-		t.Fatalf("expected 1 outbox event, got %d", len(outbox.Events))
+	pending := ownedOutboxEvents(t, outbox, tenant)
+	if len(pending) != 1 {
+		t.Fatalf("expected 1 outbox event, got %d", len(pending))
 	}
-	if outbox.Events[0].EventType != contracts.OutboxEventReconciliationSucceeded {
-		t.Errorf("expected ReconciliationSucceeded, got %s", outbox.Events[0].EventType)
+	if pending[0].EventType != contracts.OutboxEventReconciliationSucceeded {
+		t.Errorf("expected ReconciliationSucceeded, got %s", pending[0].EventType)
 	}
-	if outbox.Events[0].AggregateID != "rec-outbox-01" {
-		t.Errorf("expected aggregateId rec-outbox-01, got %s", outbox.Events[0].AggregateID)
+	if pending[0].AggregateID != recID {
+		t.Errorf("expected aggregateId %s, got %s", recID, pending[0].AggregateID)
 	}
 
 	relayedCount := 0
-	relayed, err := svc.RelayPendingOutboxEvents(ctx, 10, func(ctx context.Context, ev contracts.OutboxEvent) error {
-		relayedCount++
+	_, err = svc.RelayPendingOutboxEvents(ctx, outboxRelayLimit, func(ctx context.Context, ev contracts.OutboxEvent) error {
+		if ev.TenantID == tenant {
+			relayedCount++
+		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("unexpected error relaying outbox events: %v", err)
 	}
-	if relayed != 1 || relayedCount != 1 {
-		t.Fatalf("expected 1 relayed event, got %d (callback %d)", relayed, relayedCount)
+	if relayedCount != 1 {
+		t.Fatalf("expected 1 relayed event, got callback %d", relayedCount)
 	}
 
-	remaining, err := outbox.FetchUnpublished(ctx, 10)
-	if err != nil {
-		t.Fatalf("unexpected error fetching unpublished: %v", err)
-	}
-	if len(remaining) != 0 {
+	if remaining := ownedOutboxEvents(t, outbox, tenant); len(remaining) != 0 {
 		t.Fatalf("expected 0 remaining unpublished events, got %d", len(remaining))
 	}
 }
 
+const outboxRelayLimit = 1000
+
+func ownedOutboxEvents(t *testing.T, outbox *adapters.PostgresOutboxAdapter, tenant string) []contracts.OutboxEvent {
+	t.Helper()
+	all, err := outbox.FetchUnpublished(context.Background(), outboxRelayLimit)
+	if err != nil {
+		t.Fatalf("unexpected error fetching unpublished: %v", err)
+	}
+	owned := make([]contracts.OutboxEvent, 0)
+	for _, ev := range all {
+		if ev.TenantID == tenant {
+			owned = append(owned, ev)
+		}
+	}
+	return owned
+}
+
 func TestBreakGlassAutoSyncGuard(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argoClient := adapters.NewArgoCDClientAdapter("https://argocd.internal:443", "test-token")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	argoClient := newHTTPArgoAdapter(t)
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 
 	cmd := contracts.SyncCommand{
-		ID:                          "rec-bg-01",
-		TenantID:                    "tenant-bg",
+		ID:                          unique("rec-bg"),
+		TenantID:                    unique("tenant-bg"),
 		ServiceID:                   "svc-bg",
 		AppName:                     "bg-app",
 		TargetRevision:              "v1.0.0",
@@ -96,7 +115,7 @@ func TestBreakGlassAutoSyncGuard(t *testing.T) {
 		InAllowWindow:               true,
 		EmergencyChangePending:      true,
 		EmergencyCommittedAndSigned: false,
-		IdempotencyKey:              "idem-bg-01",
+		IdempotencyKey:              unique("idem-bg"),
 	}
 
 	_, err := svc.TriggerReconciliation(ctx, cmd)
@@ -116,15 +135,19 @@ func TestOutboxRelayMultiSpanTracing(t *testing.T) {
 	}()
 
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argoClient := adapters.NewArgoCDClientAdapter("https://argocd.internal:443", "test-token")
-	outbox := adapters.NewMemoryOutboxAdapter()
+	db := openDatabase(t)
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(db)
+	argoClient := newHTTPArgoAdapter(t)
+	outbox := adapters.NewPostgresOutboxAdapter(db)
+	tenant := unique("tenant-trace")
+	okID := unique("evt-trace")
+	errID := unique("evt-trace-err")
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	svc.SetOutboxPort(outbox)
 
 	if err := outbox.Enqueue(ctx, contracts.OutboxEvent{
-		ID:          "evt-trace-01",
-		TenantID:    "tenant-trace",
+		ID:          okID,
+		TenantID:    tenant,
 		AggregateID: "rec-trace-01",
 		EventType:   contracts.OutboxEventReconciliationSucceeded,
 		AppName:     "trace-app",
@@ -135,21 +158,25 @@ func TestOutboxRelayMultiSpanTracing(t *testing.T) {
 	}
 	exporter.Reset()
 
-	relayed, err := svc.RelayPendingOutboxEvents(ctx, 10, func(ctx context.Context, ev contracts.OutboxEvent) error {
+	seen := 0
+	_, err := svc.RelayPendingOutboxEvents(ctx, outboxRelayLimit, func(ctx context.Context, ev contracts.OutboxEvent) error {
+		if ev.ID == okID {
+			seen++
+		}
 		return nil
 	})
-	if err != nil || relayed != 1 {
-		t.Fatalf("expected 1 relayed event, got %d (err=%v)", relayed, err)
+	if err != nil || seen != 1 {
+		t.Fatalf("expected 1 relayed event, got %d (err=%v)", seen, err)
 	}
 
 	spans := exporter.GetSpans()
 	expected := map[string]bool{
 		"gitops.reconciliation.outbox_relay":               false,
 		"gitops.reconciliation.outbox_relay.fetch":         false,
-		"gitops.outbox.memory.fetch_unpublished":           false,
+		"gitops.outbox.postgres.fetch_unpublished":         false,
 		"gitops.reconciliation.outbox_relay.process_event": false,
 		"gitops.reconciliation.outbox_relay.publish":       false,
-		"gitops.outbox.memory.mark_published":              false,
+		"gitops.outbox.postgres.mark_published":            false,
 	}
 	parentByName := make(map[string]string, len(spans))
 	idToName := make(map[string]string, len(spans))
@@ -173,8 +200,8 @@ func TestOutboxRelayMultiSpanTracing(t *testing.T) {
 
 	exporter.Reset()
 	if err := outbox.Enqueue(ctx, contracts.OutboxEvent{
-		ID:          "evt-trace-err",
-		TenantID:    "tenant-trace",
+		ID:          errID,
+		TenantID:    tenant,
 		AggregateID: "rec-trace-02",
 		EventType:   contracts.OutboxEventReconciliationFailed,
 		AppName:     "trace-app",
@@ -185,7 +212,10 @@ func TestOutboxRelayMultiSpanTracing(t *testing.T) {
 	}
 	exporter.Reset()
 
-	_, relayErr := svc.RelayPendingOutboxEvents(ctx, 10, func(ctx context.Context, ev contracts.OutboxEvent) error {
+	_, relayErr := svc.RelayPendingOutboxEvents(ctx, outboxRelayLimit, func(ctx context.Context, ev contracts.OutboxEvent) error {
+		if ev.ID != errID {
+			return nil
+		}
 		return errors.New("broker unavailable")
 	})
 	if relayErr == nil {

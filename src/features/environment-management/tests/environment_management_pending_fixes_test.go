@@ -97,9 +97,10 @@ func TestCloudBuildPlan_MissingPlanHashOrJSONFailsClosed(t *testing.T) {
 }
 
 func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	clk := &stepClock{now: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
 	settings := contracts.DefaultRegistrySettings()
 	settings.TFStateBucket = "org-locked-bucket"
@@ -107,22 +108,22 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	svc.SetBillingPort(testBillingPort{acct: "ba-tenant-live"})
 
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "prod-strict", Name: "prod-strict", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		ID: "prod-strict" + sfx, Name: "prod-strict" + sfx, FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "perim-1", GuardrailBundleVersion: "v1",
 		FreezeWindows: []contracts.FreezeWindow{{
 			StartAt: clk.Now().Add(-time.Hour), EndAt: clk.Now().Add(time.Hour), Reason: "year-end freeze",
 		}},
 	})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev-s", Name: "dev", ClassRef: "prod-strict"})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev-s" + sfx, Name: "dev" + sfx, ClassRef: "prod-strict" + sfx})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID: "typ-prd-s", Name: "prod", ClassRef: "prod-strict", PromotionFrom: []string{"dev"}, AllowEmergency: true,
+		ID: "typ-prd-s" + sfx, Name: "prod" + sfx, ClassRef: "prod-strict" + sfx, PromotionFrom: []string{"dev" + sfx}, AllowEmergency: true,
 	})
 	require.NoError(t, err)
 
 	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-dev-s", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-dev-s" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "ba-tenant-live", devEnv.BillingAccount)
@@ -132,13 +133,13 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	require.Equal(t, "ba-tenant-live", tfCfg.Resources.GoogleProject["env_us_central1"].BillingAccount)
 
 	prdEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-prd-s", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-prd-s" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 
 	svc.SetBillingPort(testBillingPort{err: errors.New("billing db down")})
 	_, err = svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-dev-s", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-bill", AppRef: "pay", TypeRef: "typ-dev-s" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.ErrorIs(t, err, rules.ErrBillingAccountRequired)
 
@@ -149,7 +150,7 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 
 	svc.SetAttestationPort(fakeAttestPort{admitted: false, reason: "unsigned image"})
 	_, err = svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "prod-strict", Name: "prod-strict", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		ID: "prod-strict" + sfx, Name: "prod-strict" + sfx, FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "perim-1", GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)

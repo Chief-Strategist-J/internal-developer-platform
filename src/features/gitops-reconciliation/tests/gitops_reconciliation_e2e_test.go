@@ -39,10 +39,11 @@ func setupE2EGitOpsServer(t *testing.T) (http.Handler, *tracetest.InMemoryExport
 		propagation.Baggage{},
 	))
 
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argo := adapters.NewArgoCDClientAdapter("http://localhost:8085", "test-token")
+	db := openDatabase(t)
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(db)
+	argo := newHTTPArgoAdapter(t)
 	svc := gitopsService.NewGitOpsReconciliationService(store, argo)
-	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapter())
+	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapterWithDB(db))
 
 	handler := restv1.NewGitOpsReconciliationHandler(svc)
 	router := restv1.NewGitOpsReconciliationRouter(handler, nil)
@@ -63,10 +64,11 @@ func setupE2EGitOpsServer(t *testing.T) (http.Handler, *tracetest.InMemoryExport
 func TestGitOpsReconciliationE2ETraceHierarchyAndPropagation(t *testing.T) {
 	server, exporter, cleanup := setupE2EGitOpsServer(t)
 	defer cleanup()
+	tenant := unique("tenant-e2e")
 
 	body, err := json.Marshal(contracts.SyncCommand{
-		ID:                 "rec-e2e-001",
-		TenantID:           "tenant-e2e-1",
+		ID:                 unique("rec-e2e"),
+		TenantID:           tenant,
 		ServiceID:          "svc-orders",
 		AppName:            "orders-dev",
 		TargetRevision:     "abc1234",
@@ -75,7 +77,7 @@ func TestGitOpsReconciliationE2ETraceHierarchyAndPropagation(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idem-e2e-001",
+		IdempotencyKey:     unique("idem-e2e"),
 	})
 	if err != nil {
 		t.Fatalf("failed to marshal sync command: %v", err)
@@ -87,7 +89,7 @@ func TestGitOpsReconciliationE2ETraceHierarchyAndPropagation(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointReconciliations, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(constants.HeaderXTenantID, "tenant-e2e-1")
+	req.Header.Set(constants.HeaderXTenantID, tenant)
 	req.Header.Set(constants.HeaderXCorrelationID, "corr-e2e-001")
 	req.Header.Set(constants.HeaderTraceparent, traceparent)
 
@@ -130,11 +132,11 @@ func TestGitOpsReconciliationE2ETraceHierarchyAndPropagation(t *testing.T) {
 		"gitops.workflow.fetch_manifests",
 		"gitops.workflow.apply_sync_waves",
 		"gitops.workflow.verify_health",
-		"memory.gitops.save",
+		"postgres.gitops.save",
 		"argocd.diff_manifests",
 		"argocd.trigger_sync",
 		"argocd.get_application_status",
-		"memory.gitops.update",
+		"postgres.gitops.update",
 	}
 	for _, name := range expectedSpans {
 		if !spanNames[name] {

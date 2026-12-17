@@ -347,6 +347,8 @@ iac:
   engine: opentofu
   kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false }
   runner: { url: "", token: "", timeout_seconds: 600 }
+  stack_root_path: ""
+  stack_file_name: ""
   plan: { max_age_seconds: 14400, approval_timeout_seconds: 86400 }
   cost:
     change_threshold_usd: 500

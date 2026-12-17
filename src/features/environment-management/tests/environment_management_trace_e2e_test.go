@@ -59,25 +59,26 @@ func setupTestSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 }
 
 func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
+	sfx := testSuffix(t)
 	rec := setupTestSpanRecorder(t)
-	ctx := context.Background()
-	repo := newMemoryRegistryAdapter()
+	ctx := platformCtx()
+	repo := newPostgresRegistry(t)
 	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, nil, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	svc.SetAttestationPort(fakeAttestPort{admitted: false, reason: "unsigned digest blocked"})
 
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "cls-trace", Name: "prod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"}, PerimeterID: "perim-trace", ApproverRoles: []string{"PlatformAdmin"}, GuardrailBundleVersion: "v1",
+		ID: "cls-trace" + sfx, Name: "prod" + sfx, FolderID: "folders/1", AllowedRegions: []string{"us-central1"}, PerimeterID: "perim-trace", ApproverRoles: []string{"PlatformAdmin"}, GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
 	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID: "typ-trace", Name: "prod", ClassRef: "cls-trace", PromotionFrom: []string{"dev"},
+		ID: "typ-trace" + sfx, Name: "prod" + sfx, ClassRef: "cls-trace" + sfx, PromotionFrom: []string{"dev" + sfx},
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-src-tr", TenantRef: "t-tr", ClassRef: "cls-trace", TypeRef: "typ-trace", State: contracts.EnvironmentStateReady,
+		EnvUID: "env-src-tr" + sfx, TenantRef: "t-tr", ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-dst-tr", TenantRef: "t-tr", ClassRef: "cls-trace", TypeRef: "typ-trace", State: contracts.EnvironmentStateReady,
+		EnvUID: "env-dst-tr" + sfx, TenantRef: "t-tr", ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 
 	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
@@ -86,8 +87,8 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 	wrapped := observability.IngressTelemetryMiddleware(mux)
 
 	traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
-	body := `{"source_env":"env-src-tr","digest":"sha256:bad","plan_hash":"ph-1","requester":"dev"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/environments/env-dst-tr/promotions", bytes.NewBufferString(body))
+	body := `{"source_env":"env-src-tr` + sfx + `","digest":"sha256:bad","plan_hash":"ph-1","requester":"dev"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/environments/env-dst-tr"+sfx+"/promotions", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-Id", "t-tr")
 	req.Header.Set("Idempotency-Key", "trace-e2e-promo-1")
@@ -126,7 +127,7 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 
 func TestPreviewReaper_GoldenSpanTreeAndOriginError(t *testing.T) {
 	rec := setupTestSpanRecorder(t)
-	repo := newMemoryRegistryAdapter()
+	repo := newPostgresRegistry(t)
 	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, nil, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	fakeCS := k8sfake.NewSimpleClientset()
@@ -136,7 +137,7 @@ func TestPreviewReaper_GoldenSpanTreeAndOriginError(t *testing.T) {
 
 	reaper := lifecycle.NewPreviewReaperLifecycle(svc, time.Minute)
 	reaper.SetInfraClients(kubernetes.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()), nil)
-	reaper.RunOnce(context.Background())
+	reaper.RunOnce(platformCtx())
 
 	spans := rec.Ended()
 	byName := make(map[string]sdktrace.ReadOnlySpan, len(spans))
@@ -170,16 +171,17 @@ func TestPreviewReaper_GoldenSpanTreeAndOriginError(t *testing.T) {
 	}
 }
 
-func expiredPreviewPair(t *testing.T) (*service.EnvironmentRegistryService, *memoryRegistryAdapter, contracts.EphemeralPreview, contracts.EphemeralPreview) {
+func expiredPreviewPair(t *testing.T) (*service.EnvironmentRegistryService, *adapters.PostgresRegistryAdapter, contracts.EphemeralPreview, contracts.EphemeralPreview) {
+	sfx := testSuffix(t)
 	t.Helper()
-	ctx := context.Background()
-	repo := newMemoryRegistryAdapter()
-	cp := &failingPreviewCleanup{memoryControlPlaneAdapter: newMemoryControlPlaneAdapter()}
+	ctx := tenantCtx("t-1" + sfx)
+	repo := newPostgresRegistry(t)
+	cp := &failingPreviewCleanup{controlPlaneDouble: newControlPlaneDouble()}
 	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
-	seedClassAndTypes(t, svc, "ephemeral", []string{"us-central1"})
+	seedClassAndTypes(t, svc, "ephemeral"+sfx, []string{"us-central1"})
 	var made []contracts.EphemeralPreview
 	for _, pr := range []string{"pr-fails", "pr-ok"} {
-		prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{TenantRef: "t-1", AppRef: "web", TypeRef: "typ-dev", PRRef: pr, TTLSeconds: 600})
+		prv, err := svc.CreatePreview(ctx, contracts.CreatePreviewRequest{TenantRef: "t-1" + sfx, AppRef: "web", TypeRef: "typ-dev" + sfx, PRRef: pr, TTLSeconds: 600})
 		require.NoError(t, err)
 		prv.ReapAt = time.Now().UTC().Add(-time.Minute)
 		require.NoError(t, repo.SavePreview(ctx, prv))
@@ -190,7 +192,7 @@ func expiredPreviewPair(t *testing.T) (*service.EnvironmentRegistryService, *mem
 }
 
 func TestReapExpiredPreviewsContinuesPastAFailingPreview(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenantCtx("t-1" + testSuffix(t))
 	svc, repo, failing, healthy := expiredPreviewPair(t)
 
 	reaped, err := svc.ReapExpiredPreviews(ctx, time.Now().UTC())
@@ -205,7 +207,7 @@ func TestReapExpiredPreviewsContinuesPastAFailingPreview(t *testing.T) {
 }
 
 func TestReaperTickStillRelaysOutboxWhenReapStepFails(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenantCtx("t-1" + testSuffix(t))
 	svc, repo, _, _ := expiredPreviewPair(t)
 
 	lifecycle.NewPreviewReaperLifecycle(svc, time.Minute).RunOnce(ctx)

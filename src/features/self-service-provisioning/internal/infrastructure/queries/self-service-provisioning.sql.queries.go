@@ -187,6 +187,23 @@ const (
 		WHERE cluster_id = $1 AND unregistered_at IS NULL AND (project_id = $2 OR $3::boolean)
 	`
 
+	UpsertGCPConnectionSQL = `
+		INSERT INTO self_service_provisioning.gcp_connections (
+			tenant_id, project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds
+		) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id, api_base_url = EXCLUDED.api_base_url, credential_ref = EXCLUDED.credential_ref,
+			poll_interval_seconds = EXCLUDED.poll_interval_seconds, operation_timeout_seconds = EXCLUDED.operation_timeout_seconds,
+			updated_at = NOW()
+		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+	`
+
+	SelectGCPConnectionSQL = `
+		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+		FROM self_service_provisioning.gcp_connections
+		WHERE tenant_id = $1
+	`
+
 	InsertClusterOutboxSQL = `
 		INSERT INTO self_service_provisioning.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6)

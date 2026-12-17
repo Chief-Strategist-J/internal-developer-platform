@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: POLICY SERVICE & WORKFLOW INTEGRATION TESTS
 
 1. Test Execution Architecture:
-  - Step 14 Tests: Validates integration between PolicyAsCodeService, EvaluationWorkflow, and MemoryRepository.
+  - Step 14 Tests: Validates integration between PolicyAsCodeService, EvaluationWorkflow, and PostgresRepository.
   - Tests lifecycle transitions, exception grants, and admission verdicts.
   - 100% comment-free function bodies.
 */
@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
@@ -22,10 +24,10 @@ import (
 
 func TestPolicyAsCodeService_CompleteLifecycleAndAdmission(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-ecommerce"
+	tenantID := uniqueName("tenant-ecommerce")
 
 	policyInput := contracts.PolicyRecord{
 		TenantID:         tenantID,
@@ -117,13 +119,13 @@ func TestPolicyAsCodeService_CompleteLifecycleAndAdmission(t *testing.T) {
 
 func TestPolicyViolationPersistenceAndFSMGuard(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-fsm-test"
+	tenantID := uniqueName("tenant-fsm-test")
 	p := contracts.PolicyRecord{
-		ID:               "pol-fsm-guard-01",
-		PublicID:         "pol_guard_01",
+		ID:               uuid.NewString(),
+		PublicID:         uniqueName("pol_guard_01"),
 		TenantID:         tenantID,
 		ExternalID:       "POD-01",
 		Name:             "No Privileged Containers",
@@ -212,13 +214,13 @@ func TestPolicyViolationPersistenceAndFSMGuard(t *testing.T) {
 
 func TestContinuousAuditScanWorkflow(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-audit-test"
+	tenantID := uniqueName("tenant-audit-test")
 	pol := contracts.PolicyRecord{
-		ID:               "pol-audit-scan-01",
-		PublicID:         "pol_as_01",
+		ID:               uuid.NewString(),
+		PublicID:         uniqueName("pol_as_01"),
 		TenantID:         tenantID,
 		ExternalID:       "SEC-AUDIT-01",
 		Name:             "Audit Scan Non-root Rule",
@@ -281,15 +283,15 @@ func TestContinuousAuditScanWorkflow(t *testing.T) {
 
 func TestExceptionReconcileExpiredExceptions_Integration(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-reconcile-test"
+	tenantID := uniqueName("tenant-reconcile-test")
 	now := time.Now().UTC()
 
 	pol := contracts.PolicyRecord{
-		ID:               "pol-reconcile-01",
-		PublicID:         "pol_rec_01",
+		ID:               uuid.NewString(),
+		PublicID:         uniqueName("pol_rec_01"),
 		TenantID:         tenantID,
 		ExternalID:       "POD-11",
 		Name:             "Read Only Root Filesystem Enforcer",
@@ -312,8 +314,8 @@ func TestExceptionReconcileExpiredExceptions_Integration(t *testing.T) {
 	}
 
 	excReq := contracts.PolicyExceptionRecord{
-		ID:            "exc-reconcile-01",
-		PublicID:      "exc_rec_01",
+		ID:            uuid.NewString(),
+		PublicID:      uniqueName("exc_rec_01"),
 		TenantID:      tenantID,
 		PolicyID:      pol.ID,
 		WorkloadID:    "w-expired-pod",
@@ -322,7 +324,7 @@ func TestExceptionReconcileExpiredExceptions_Integration(t *testing.T) {
 		Justification: "Temporary bypass that has expired",
 		Status:        contracts.ExceptionStatusActive,
 		ExpiresAt:     now.Add(-10 * time.Minute),
-		CorrelationID: "corr-1",
+		CorrelationID: uuid.NewString(),
 		Version:       1,
 		CreatedAt:     now.Add(-20 * time.Minute),
 		UpdatedAt:     now.Add(-20 * time.Minute),
@@ -360,14 +362,14 @@ func TestExceptionReconcileExpiredExceptions_Integration(t *testing.T) {
 
 func TestPolicyAsCodeService_AdmissionEvaluation_AdHocPolicy_SkipsUnregisteredViolationPersistence(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-adhoc"
+	tenantID := uniqueName("tenant-adhoc")
 	now := time.Now().UTC()
 
 	adHocPolicy := contracts.PolicyRecord{
-		ID:               "adhoc-pol-01",
+		ID:               uuid.NewString(),
 		TenantID:         tenantID,
 		Name:             "AdHoc Disallow Privileged",
 		Description:      "Adhoc rule not persisted to database",
@@ -413,27 +415,27 @@ func TestPolicyAsCodeService_AdmissionEvaluation_AdHocPolicy_SkipsUnregisteredVi
 
 func TestPolicyAsCodeService_ExpandedRuleCatalogEvaluations(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
 	svc := service.NewPolicyAsCodeService(repo)
 
-	tenantID := "tenant-expanded"
+	tenantID := uniqueName("tenant-expanded")
 	now := time.Now().UTC()
 
 	catalogPolicies := []contracts.PolicyRecord{
 		{
-			ID: "pol-hostpath", TenantID: tenantID, ExternalID: "POD-03", Name: "No hostPath",
+			ID: uuid.NewString(), TenantID: tenantID, ExternalID: "POD-03", Name: "No hostPath",
 			RuleExpression: "hostPath == false", LifecycleState: contracts.LifecycleDeny,
 		},
 		{
-			ID: "pol-seccomp", TenantID: tenantID, ExternalID: "POD-07", Name: "Seccomp profile",
+			ID: uuid.NewString(), TenantID: tenantID, ExternalID: "POD-07", Name: "Seccomp profile",
 			RuleExpression: "seccompProfile", LifecycleState: contracts.LifecycleDeny,
 		},
 		{
-			ID: "pol-mtls", TenantID: tenantID, ExternalID: "NET-02", Name: "mTLS STRICT",
+			ID: uuid.NewString(), TenantID: tenantID, ExternalID: "NET-02", Name: "mTLS STRICT",
 			RuleExpression: "mTLS == STRICT", LifecycleState: contracts.LifecycleDeny,
 		},
 		{
-			ID: "pol-scope", TenantID: tenantID, ExternalID: "TEN-02", Name: "No cluster-scoped kinds",
+			ID: uuid.NewString(), TenantID: tenantID, ExternalID: "TEN-02", Name: "No cluster-scoped kinds",
 			RuleExpression: "cluster_scoped == false", LifecycleState: contracts.LifecycleDeny,
 		},
 	}

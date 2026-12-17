@@ -33,7 +33,7 @@ func (a *UnavailableK8sClientAdapter) ApplyPDB(context.Context, string, string, 
 }
 
 func (a *UnavailableK8sClientAdapter) GetWorkloadHealth(context.Context, string, string) (contracts.WorkloadStatus, error) {
-	return contracts.WorkloadStatus{}, sharedErrors.NewDownstreamUnavailableError(msgK8sUnavailable)
+	return "", sharedErrors.NewDownstreamUnavailableError(msgK8sUnavailable)
 }
 
 func (a *UnavailableK8sClientAdapter) GenerateManifestBundle(context.Context, contracts.WorkloadProvisionCommand, rules.WorkloadMutations) (*contracts.ManifestBundle, error) {

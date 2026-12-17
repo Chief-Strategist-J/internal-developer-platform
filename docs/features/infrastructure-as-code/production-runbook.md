@@ -53,6 +53,14 @@ Trigger: lock older than cfg.lock.max_age
 - **Quarterly:** commitment coverage/utilisation; guardrail bypass test (Layer 2 must block); permission review in both clouds.
 - **Owners:** platform (runners, state, modules, policy, cost engine), budget role (gates, budgets), finance (commitments), security (destructive approvals, trust policies), tenants (their inputs and schedules).
 
+## SCM configuration
+
+The generate stage commits the rendered stack config through the SCM port. GitHub and GitLab are real adapters driven only by configured data (`iac.scm.*`, env `IAC_SCM_GITHUB_*` and `IAC_SCM_GITLAB_*`):
+
+- A provider is active only when its base URL, repository (GitHub `owner/name`, GitLab project id or path), branch and token are set and `iac.scm.file_name` is set.
+- One active provider receives the commit; two active providers both receive it, GitHub first, and the returned source ref is the first provider's. None active, or `iac.kill_switch.scm` set: the port answers 503 (dependency not configured).
+- File path is `<root_path>/<tenantId>/<stackKey>/<file_name>`; the commit message ends with an `Idempotency-Key: <key>` trailer. A retry finds that trailer in the file's branch history and returns the existing commit without writing.
+
 ## Roadmap and go-live gates
 
 Google Cloud first (the platform already lives there), AWS second once its organization guardrails exist; the template's Kubernetes-native claims phase is left out because Terraform is the single writer for cloud infrastructure.

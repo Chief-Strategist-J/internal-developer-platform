@@ -126,6 +126,8 @@ type IaCConfig struct {
 	Engine        string                      `yaml:"engine"`
 	KillSwitch    IaCKillSwitchConfig         `yaml:"kill_switch"`
 	Runner        IaCRunnerConfig             `yaml:"runner"`
+	StackRootPath string                      `yaml:"stack_root_path"`
+	StackFileName string                      `yaml:"stack_file_name"`
 	Plan          IaCPlanConfig               `yaml:"plan"`
 	Cost          IaCCostConfig               `yaml:"cost"`
 	StateMaxDrop  int                         `yaml:"state_max_drop"`

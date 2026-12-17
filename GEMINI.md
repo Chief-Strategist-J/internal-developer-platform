@@ -229,3 +229,9 @@ Before implementing or modifying code, you MUST look up your active feature cate
 | Cmd Idp 14 Dirs | 482 symbols | `analyze(operation:"communities", id:"community-752")` |
 
 <!-- gortex:communities:end -->
+
+## Mandatory: no hardcoded values, no fake or in-memory adapters
+
+- Never write hardcoded strings, numbers, URLs, ports, limits or timeouts in code. Read them from config, constants files or the contracts, and ask the owner when a value has no source.
+- Never write in-memory, fake, stub or mock adapters or repositories in production code. Adapters talk to the real backing system (Postgres, NATS, Kubernetes, Docker, cloud APIs). If one already exists, delete it first. Test doubles live only in `_test.go` files.
+- Contract order when rules conflict: integration, then data, then API, then domain. The harmonization contract settles any conflict between them.

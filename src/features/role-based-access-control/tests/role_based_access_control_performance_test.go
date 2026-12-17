@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func BenchmarkRBAC_EvaluateAuthorization(b *testing.B) {
 func BenchmarkRBAC_AuthenticateAndAuthorize(b *testing.B) {
 	ctx := context.Background()
 	verifier := adapters.NewJWTTokenVerifierAdapter("bench-secret-key", "idp-bench")
-	revocation := adapters.NewMemoryRevocationAdapter()
+	revocation := newTestRevocationStore()
 	svc := rbacService.NewRBACService(verifier, revocation)
 
 	token, err := svc.IssueToken(rbacContracts.Subject{
@@ -80,25 +81,28 @@ func BenchmarkRBAC_ValidateRoleHierarchyDAG(b *testing.B) {
 func BenchmarkRBAC_RequestJITAccess(b *testing.B) {
 	ctx := context.Background()
 	verifier := adapters.NewJWTTokenVerifierAdapter("bench-secret-key", "idp-bench")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
+	revocation := newTestRevocationStore()
+	grantRepo := adapters.NewPostgresRBACAdapter(openDatabase(b))
 	svc := rbacService.NewRBACService(verifier, revocation, grantRepo)
 
+	runID := uniqueID("bench")
 	req := rbacContracts.AccessGrantRequest{
-		ID:              "bench-grant-1",
-		TenantID:        "bench-tenant",
-		SubjectID:       "bench-user-3",
+		ID:              runID + "-grant",
+		TenantID:        runID + "-tenant",
+		SubjectID:       runID + "-user",
 		TargetNamespace: "prod-ns",
 		Role:            string(rbacContracts.RoleDeveloper),
 		Reason:          "benchmark jit access",
 		DurationSeconds: 1800,
 		ApproverRole:    string(rbacContracts.RolePlatformAdmin),
-		IdempotencyKey:  "bench-idem-1",
+		IdempotencyKey:  runID + "-idem",
 	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
+		req.ID = fmt.Sprintf("%s-grant-%d", runID, i)
+		req.IdempotencyKey = fmt.Sprintf("%s-idem-%d", runID, i)
 		if _, err := svc.RequestJITAccess(ctx, req); err != nil {
 			b.Fatalf("RequestJITAccess failed: %v", err)
 		}

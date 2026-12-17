@@ -15,17 +15,21 @@ events:
 projections: []
 ports:
   - name: cluster
-    adapters: [gke-client]
+    adapters: [gke-client, unconfigured]
+  - name: gcp_connection
+    adapters: [postgres]
+  - name: gcp_credential
+    adapters: [secrets-bridge]
   - name: cloudresource
     adapters: [cnrm-client]
   - name: ledger
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: reservation
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: approval
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: governance
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: sweeper
     adapters: [postgres]
 roles:
@@ -160,3 +164,64 @@ entities:
     invariants:
       - text: "Provisioning approvals cryptographically bind requester, approver, plan_hash, template_sha, and policy_sha before execution (SSP-03)"
         enforced_by: provisioning_approvals_pkey
+  - entity: gcp_connections
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: none
+    consistency_boundary: gcp_connections
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gcp_connections_pkey, gcp_connections_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: project_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gcp_connections_project_ck]
+        mutability: mutable
+        data_class: internal
+      - name: api_base_url
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gcp_connections_url_ck]
+        mutability: mutable
+        data_class: internal
+      - name: credential_ref
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gcp_connections_credential_ref_ck]
+        mutability: mutable
+        data_class: confidential
+      - name: poll_interval_seconds
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [gcp_connections_timing_ck]
+        mutability: mutable
+        data_class: internal
+      - name: operation_timeout_seconds
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [gcp_connections_timing_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "The credential value is never stored here; only the secrets-management path is, and FORCE RLS isolates tenants (SSP-04)"
+        enforced_by: gcp_connections_credential_ref_ck

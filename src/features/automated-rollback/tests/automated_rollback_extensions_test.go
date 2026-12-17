@@ -107,15 +107,16 @@ func TestFirstDeployGate(t *testing.T) {
 }
 
 func TestServiceFirstDeployFailsClosedWithoutApproverConfig(t *testing.T) {
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: adapters.NewMemoryRepositoryAdapter(), Policy: testPolicy(), Wait: noWait})
-	_, err := svc.EvaluatePreflight(context.Background(), contracts.PreflightInput{ServiceName: "svc", TargetSHA: "abcdef12", FirstDeploy: true, AllCanaryStepsHaveAnalysis: true, StableHealthy: true})
+	tid := newTenant()
+	svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Policy: testPolicy(), Wait: noWait})
+	_, err := svc.EvaluatePreflight(context.Background(), contracts.PreflightInput{TenantID: tid, ServiceName: "svc", TargetSHA: "abcdef12", FirstDeploy: true, AllCanaryStepsHaveAnalysis: true, StableHealthy: true})
 	if err == nil {
 		t.Fatal("first-deploy gate without approver role/timeout must fail closed")
 	}
 	pol := testPolicy()
 	pol.FirstDeployRole, pol.FirstDeployWait = "platform-oncall", time.Minute
-	svc = service.NewAutomatedRollbackService(service.ServiceDeps{Repo: adapters.NewMemoryRepositoryAdapter(), Policy: pol, Wait: noWait})
-	dec, err := svc.EvaluatePreflight(context.Background(), contracts.PreflightInput{ServiceName: "svc", TargetSHA: "abcdef12", FirstDeploy: true, AllCanaryStepsHaveAnalysis: true, StableHealthy: true})
+	svc = service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Policy: pol, Wait: noWait})
+	dec, err := svc.EvaluatePreflight(context.Background(), contracts.PreflightInput{TenantID: tid, ServiceName: "svc", TargetSHA: "abcdef12", FirstDeploy: true, AllCanaryStepsHaveAnalysis: true, StableHealthy: true})
 	if err != nil || dec.Allowed || dec.Path != contracts.PathBlocked {
 		t.Fatalf("unapproved first deploy must be blocked: %+v err=%v", dec, err)
 	}
@@ -131,11 +132,12 @@ func (f fakeProbe) RunProbes(context.Context, string, string, string) (contracts
 }
 
 func TestSyntheticProbesDriveLowTrafficVerdict(t *testing.T) {
+	tid := newTenant()
 	pol := testPolicy()
 	pol.ProbeThreshold = 0.95
-	in := contracts.SignalInput{TenantID: "t-1", ServiceName: "svc", RolloutID: "r1", CanarySHA: "abcdef12", StableSHA: "fedcba21", SampleSize: 1}
+	in := contracts.SignalInput{TenantID: tid, ServiceName: "svc", RolloutID: "r1", CanarySHA: "abcdef12", StableSHA: "fedcba21", SampleSize: 1}
 	run := func(p ports.ProbePort) contracts.SignalDecision {
-		svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: adapters.NewMemoryRepositoryAdapter(), Policy: pol, Probe: p, Wait: noWait})
+		svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Policy: pol, Probe: p, Wait: noWait})
 		d, err := svc.EvaluateSignals(context.Background(), in)
 		if err != nil {
 			t.Fatalf("evaluate: %v", err)
@@ -174,18 +176,19 @@ func (r *outboxRepo) AppendOutboxEvent(_ context.Context, _, _, eventType string
 }
 
 func TestCrossServiceCorrelationRaisesPlatformIncident(t *testing.T) {
+	tid := newTenant()
 	ctx := context.Background()
-	repo := &outboxRepo{RepositoryPort: adapters.NewMemoryRepositoryAdapter()}
+	repo := &outboxRepo{RepositoryPort: newRepo(t)}
 	notifier := &captureNotifier{}
 	pol := testPolicy()
 	pol.CorrelationWindow, pol.CorrelationMin = 10*time.Minute, 3
-	fk := adapters.NewFakeControlPlaneAdapter()
+	fk := newControlPlaneDouble()
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: pol, Wait: noWait, Spawn: runInline, Notifier: notifier,
 	})
 	for i, name := range []string{"svc-a", "svc-b", "svc-c"} {
 		_, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-			TenantID: "t-1", ServiceName: name, RolloutID: "r-" + name, AbortedSHA: "aaaa111" + string(rune('1'+i)),
+			TenantID: tid, ServiceName: name, RolloutID: "r-" + name, AbortedSHA: "aaaa111" + string(rune('1'+i)),
 			TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
 		})
 		if err != nil {
@@ -205,6 +208,7 @@ func TestCrossServiceCorrelationRaisesPlatformIncident(t *testing.T) {
 }
 
 func TestPagerDutyAndWebhookNotifierConformance(t *testing.T) {
+	tid := newTenant()
 	var gotBody map[string]any
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +217,7 @@ func TestPagerDutyAndWebhookNotifierConformance(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	t.Cleanup(srv.Close)
-	n := contracts.Notification{TenantID: "t-1", ServiceName: "svc", PublicID: "rbevt_1", Summary: "s", RuleID: contracts.RuleIDRB04, RevertPRURL: "https://git/pr/1", ForensicBundle: "s3://b/k"}
+	n := contracts.Notification{TenantID: tid, ServiceName: "svc", PublicID: "rbevt_1", Summary: "s", RuleID: contracts.RuleIDRB04, RevertPRURL: "https://git/pr/1", ForensicBundle: "s3://b/k"}
 	var pd ports.NotifierPort = adapters.NewPagerDutyNotifierAdapter(srv.URL, "rk", 2*time.Second)
 	if err := pd.Notify(context.Background(), n); err != nil {
 		t.Fatalf("pagerduty: %v", err)

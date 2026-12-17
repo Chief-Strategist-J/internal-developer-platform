@@ -4,7 +4,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: RBAC AUDIT OUTBOX ADAPTERS
 1. Architecture Role:
   - Implements ports.RBACAuditOutboxPort for durable RBAC decision audit logging.
   - PostgresRBACAuditOutboxAdapter persists PERMIT, DENY, and ELEVATED_PERMIT events into rbac_audit_outbox.
-  - MemoryRBACAuditOutboxAdapter provides a thread-safe in-memory outbox for unit tests and non-DB mode.
   - Enforces Tier-4 OpenTelemetry spans and zero inline comments inside function bodies.
 */
 package adapters
@@ -20,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -151,34 +149,6 @@ func (a *PostgresRBACAuditOutboxAdapter) MarkAuditEventPublished(ctx context.Con
 		}
 		return nil
 	}, attribute.String("event.id", id))
-}
-
-type MemoryRBACAuditOutboxAdapter struct {
-	mu     sync.RWMutex
-	events []rbacContracts.RBACAuditEvent
-}
-
-func NewMemoryRBACAuditOutboxAdapter() *MemoryRBACAuditOutboxAdapter {
-	return &MemoryRBACAuditOutboxAdapter{
-		events: make([]rbacContracts.RBACAuditEvent, 0),
-	}
-}
-
-func (a *MemoryRBACAuditOutboxAdapter) EnqueueAuditEvent(ctx context.Context, event rbacContracts.RBACAuditEvent) error {
-	return observability.WithSpan(ctx, "memory.rbac_audit_outbox.enqueue", func(ctx context.Context) error {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.events = append(a.events, event)
-		return nil
-	}, attribute.String("event.id", event.ID), attribute.String("decision", event.Decision))
-}
-
-func (a *MemoryRBACAuditOutboxAdapter) ListEvents() []rbacContracts.RBACAuditEvent {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	copied := make([]rbacContracts.RBACAuditEvent, len(a.events))
-	copy(copied, a.events)
-	return copied
 }
 
 type HTTPBreakGlassTicketAdapter struct {
