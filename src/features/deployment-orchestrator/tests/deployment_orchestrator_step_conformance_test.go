@@ -32,7 +32,7 @@ import (
 func buildConformanceStepDeps(fakeCS *k8sfake.Clientset, repo *scopedRepo) (*stepsv1.DeploymentStepsHandler, *middleware.StepChain) {
 	kubeClient := k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
 	rollout := adapters.NewLiveKubernetesRolloutAdapter(kubeClient)
-	leases := infraorch.NewLeaseManager()
+	leases := infraorch.NewPostgresLeaseStore(repo.db, time.Minute)
 	chain := middleware.NewStepChain(leases, repo)
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{
 		Repo: repo, Durability: repo, Rollout: rollout, Lifecycle: rollout,

@@ -56,12 +56,30 @@ func onlyGet(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (r *DeploymentOrchestratorRouter) registerSettings(mux *http.ServeMux) {
+	getSettings := r.guard(authz.ActionRead, r.handler.HandleGetSettings)
+	putSettings := r.guard(authz.ActionWrite, r.handler.HandleUpdateSettings)
+	mux.HandleFunc(constants.EndpointDeploymentSettings, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			getSettings(w, req)
+		case http.MethodPut:
+			putSettings(w, req)
+		default:
+			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPut)
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		}
+	})
+}
+
 func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateDeployment))
 	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
 	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
 
 	mux.HandleFunc(constants.EndpointDeploymentWorkloads, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListWorkloads)))
+	mux.HandleFunc(constants.EndpointDeploymentBuildOptions, onlyGet(r.guard(authz.ActionRead, r.handler.HandleBuildOptions)))
+	r.registerSettings(mux)
 	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			create(w, req)
@@ -98,6 +116,9 @@ func prefixHandler(rollback, getByID http.HandlerFunc) http.HandlerFunc {
 func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentWorkloads, Handler: http.HandlerFunc(r.handler.HandleListWorkloads)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentBuildOptions, Handler: http.HandlerFunc(r.handler.HandleBuildOptions)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentSettings, Handler: http.HandlerFunc(r.handler.HandleGetSettings)},
+		{Method: http.MethodPut, Pattern: constants.EndpointDeploymentSettings, Handler: http.HandlerFunc(r.handler.HandleUpdateSettings)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleCreateDeployment)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeployments, Handler: http.HandlerFunc(r.handler.HandleListDeployments)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentsPrefix + "{id}" + constants.EndpointDeploymentRollbackSuffix, Handler: http.HandlerFunc(r.handler.HandleRollbackDeployment)},

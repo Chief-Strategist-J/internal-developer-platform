@@ -178,6 +178,41 @@ func (h *DeploymentOrchestratorHandler) HandleListWorkloads(w http.ResponseWrite
 	})
 }
 
+func (h *DeploymentOrchestratorHandler) HandleBuildOptions(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.build-options.handler", func(ctx context.Context) error {
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, h.svc.BuildOptions(ctx, ownTenant(r, "")))
+		return nil
+	})
+}
+
+func (h *DeploymentOrchestratorHandler) HandleGetSettings(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.settings.get.handler", func(ctx context.Context) error {
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, h.svc.BuildSettingsView(ctx, ownTenant(r, "")))
+		return nil
+	})
+}
+
+func (h *DeploymentOrchestratorHandler) HandleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	_ = instrument.Span(r.Context(), "deployment-orchestrator.settings.update.handler", func(ctx context.Context) error {
+		var in contracts.UpdateBuildSettingsRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
+			setSpanHeader(w, ctx)
+			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			return nil
+		}
+		view, err := h.svc.UpdateBuildSettings(ctx, ownTenant(r, ""), in)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		setSpanHeader(w, ctx)
+		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, view)
+		return nil
+	})
+}
+
 func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.get.handler", func(ctx context.Context) error {
 		runID := strings.TrimPrefix(r.URL.Path, constants.EndpointDeploymentsPrefix)

@@ -119,8 +119,8 @@ export const theme = createTheme({
           fontSize: "0.75rem",
           textTransform: "uppercase",
           letterSpacing: "0.04em",
-          color: "var(--mantine-color-dimmed)",
-          fontWeight: 500,
+          color: "var(--text-primary)",
+          fontWeight: 600,
           whiteSpace: "nowrap",
           backgroundColor: "var(--bg-surface-elevated)",
           borderBottom: "1px solid var(--border-subtle)"
@@ -131,19 +131,27 @@ export const theme = createTheme({
       }
     },
     Modal: {
-      defaultProps: { radius: "lg", shadow: "none" },
+      defaultProps: { radius: "lg", shadow: "none", centered: true },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        header: {
+          borderBottom: "1px solid var(--border-subtle)",
+          backgroundColor: "var(--bg-surface-elevated)",
+          padding: UI_SPACE.lg
+        },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 500 }
+        title: { fontWeight: 600, color: "var(--text-primary)" }
       }
     },
     Drawer: {
       defaultProps: { radius: "lg", shadow: "none" },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        header: {
+          borderBottom: "1px solid var(--border-subtle)",
+          backgroundColor: "var(--bg-surface-elevated)",
+          padding: UI_SPACE.lg
+        },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 500 }
+        title: { fontWeight: 600, color: "var(--text-primary)" }
       }
     },
     Badge: {

@@ -52,7 +52,7 @@ func TestOrchestratorRollbackBridge_FailClosedAndEcosystemGate(t *testing.T) {
 		t.Fatalf("expected pre-deploy governance BLOCKED, got reports=%+v reason=%q err=%v", reports, blockReason, gErr)
 	}
 
-	mod := automatedrollback.BuildModule(automatedrollback.ModuleDeps{})
+	mod := automatedrollback.BuildModule(automatedrollback.ModuleDeps{DB: openIdentityTestDB(t)})
 	allowed, _, mErr := mod.BridgeProvider().CheckReleaseAllowed(context.Background(), "t-1", "svc-1", "abcdef12")
 	if mErr != nil || !allowed {
 		t.Fatalf("expected clean module bridge check allowed, got allowed=%v err=%v", allowed, mErr)

@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261217160000"
+feature: identity-integration
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: identity_integration.identity_issuers
+    mode: ACCESS_EXCLUSIVE
+    note: add column with a constant default and a check constraint; the table holds a handful of rows per tenant
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "The issuer JWKS URI was accepted by the API but never stored, so token verification could not find the signing keys after a reload."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

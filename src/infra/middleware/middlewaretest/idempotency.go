@@ -2,115 +2,89 @@ package middlewaretest
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/lib/pq"
+
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/types"
 )
 
-type memoryRecord struct {
-	state       string
-	fence       int64
-	bodyHash    string
-	statusCode  int
-	headers     map[string]string
-	body        []byte
-	operationID string
-	leaseUntil  time.Time
-	expiresAt   time.Time
-}
+const (
+	envTestDatabaseURL = "TEST_DATABASE_URL"
+	envDatabaseURL     = "DATABASE_URL"
+	driverPostgres     = "postgres"
+	msgNoDatabase      = "middlewaretest: idempotency uses the real Postgres store; set %s or %s (see scripts/test) and apply the migrations"
+)
 
-type memoryIdempotencyStore struct {
-	mu      sync.Mutex
-	records map[string]memoryRecord
-}
+var (
+	sharedOnce sync.Once
+	sharedDB   *sql.DB
+	sharedErr  error
+)
 
-func NewMemoryIdempotencyMiddleware() *middleware.IdempotencyMiddleware {
-	return NewMemoryIdempotencyMiddlewareWithConfig(middleware.CurrentAPIConfig())
-}
-
-func NewMemoryIdempotencyMiddlewareWithConfig(apiCfg config.APIConfig) *middleware.IdempotencyMiddleware {
-	return middleware.NewIdempotencyMiddlewareWithPort(&memoryIdempotencyStore{
-		records: make(map[string]memoryRecord),
-	}, apiCfg)
-}
-
-func (s *memoryIdempotencyStore) Acquire(_ context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error) {
-	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
-	now := time.Now().UTC()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	existing, exists := s.records[key]
-	if exists && existing.expiresAt.After(now) && (existing.state != constants.IdempotencyStateInProgress || existing.leaseUntil.After(now)) {
-		return toAcquireResult(existing, scope.Fingerprint), nil
-	}
-	fence := existing.fence + 1
-	s.records[key] = memoryRecord{
-		state:      constants.IdempotencyStateInProgress,
-		fence:      fence,
-		bodyHash:   scope.Fingerprint,
-		leaseUntil: now.Add(time.Duration(cfg.LeaseSeconds) * time.Second),
-		expiresAt:  now.Add(time.Duration(cfg.RetentionSeconds) * time.Second),
-	}
-	return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeAcquired, Fence: fence}, nil
-}
-
-func (s *memoryIdempotencyStore) Complete(_ context.Context, in types.IdempotencyCompleteInput) {
-	key := in.Scope.PrincipalID + "|" + in.Scope.RouteTpl + "|" + in.Scope.Key
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cur, ok := s.records[key]
-	if !ok || cur.fence != in.Fence {
-		return
-	}
-	cur.state = constants.IdempotencyStateCompleted
-	cur.statusCode = in.StatusCode
-	cur.headers = in.Headers
-	cur.body = append([]byte(nil), in.Body...)
-	cur.operationID = in.OperationID
-	s.records[key] = cur
-}
-
-func (s *memoryIdempotencyStore) MarkPending(_ context.Context, scope types.IdempotencyScope, fence int64, opID string) {
-	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cur, ok := s.records[key]
-	if !ok || cur.fence != fence {
-		return
-	}
-	cur.state = constants.IdempotencyStatePendingConfirmation
-	cur.operationID = opID
-	s.records[key] = cur
-}
-
-func (s *memoryIdempotencyStore) Release(_ context.Context, scope types.IdempotencyScope, fence int64) {
-	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if cur, ok := s.records[key]; ok && cur.fence == fence {
-		delete(s.records, key)
-	}
-}
-
-func toAcquireResult(rec memoryRecord, fingerprint string) *types.IdempotencyAcquireResult {
-	if rec.bodyHash != fingerprint {
-		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeReused}
-	}
-	switch rec.state {
-	case constants.IdempotencyStateInProgress:
-		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeInProgress}
-	case constants.IdempotencyStatePendingConfirmation:
-		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomePendingConfirmation, OperationID: rec.operationID}
-	default:
-		return &types.IdempotencyAcquireResult{
-			Outcome:    types.IdempotencyOutcomeReplay,
-			StatusCode: rec.statusCode,
-			Headers:    rec.headers,
-			Body:       rec.body,
+func openSharedDB() (*sql.DB, error) {
+	sharedOnce.Do(func() {
+		dsn := config.TestDatabaseURL()
+		if dsn == "" {
+			sharedErr = fmt.Errorf(msgNoDatabase, envTestDatabaseURL, envDatabaseURL)
+			return
 		}
+		connector, err := pq.NewConnector(dsn)
+		if err != nil {
+			sharedErr = err
+			return
+		}
+		sharedDB = sql.OpenDB(connector)
+		sharedErr = sharedDB.Ping()
+	})
+	return sharedDB, sharedErr
+}
+
+func NewIdempotencyMiddleware() *middleware.IdempotencyMiddleware {
+	return NewIdempotencyMiddlewareWithConfig(middleware.CurrentAPIConfig())
+}
+
+func NewIdempotencyMiddlewareWithConfig(apiCfg config.APIConfig) *middleware.IdempotencyMiddleware {
+	handle, err := openSharedDB()
+	if err != nil {
+		panic(err)
 	}
+	store := &isolatedStore{inner: db.NewPostgresIdempotencyStore(handle), prefix: fmt.Sprintf("%d-%d-", time.Now().UnixNano(), instanceSeq.Add(1))}
+	return middleware.NewIdempotencyMiddlewareWithPort(store, apiCfg)
+}
+
+var instanceSeq atomic.Int64
+
+type isolatedStore struct {
+	inner  middleware.IdempotencyStorePort
+	prefix string
+}
+
+func (s *isolatedStore) scoped(scope types.IdempotencyScope) types.IdempotencyScope {
+	scope.Key = s.prefix + scope.Key
+	return scope
+}
+
+func (s *isolatedStore) Acquire(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error) {
+	return s.inner.Acquire(ctx, s.scoped(scope), cfg)
+}
+
+func (s *isolatedStore) Complete(ctx context.Context, in types.IdempotencyCompleteInput) {
+	in.Scope = s.scoped(in.Scope)
+	s.inner.Complete(ctx, in)
+}
+
+func (s *isolatedStore) MarkPending(ctx context.Context, scope types.IdempotencyScope, fence int64, opID string) {
+	s.inner.MarkPending(ctx, s.scoped(scope), fence, opID)
+}
+
+func (s *isolatedStore) Release(ctx context.Context, scope types.IdempotencyScope, fence int64) {
+	s.inner.Release(ctx, s.scoped(scope), fence)
 }

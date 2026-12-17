@@ -851,6 +851,7 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyIntEnvOverrides(cfg)
 	applyCoreStringEnvOverrides(cfg)
 	applySecurityEnvOverrides(cfg)
+	applyBuildEnvOverrides(cfg)
 	applyGitRevertEnvOverrides(cfg)
 	applyRBACAndIntegrationEnvOverrides(cfg)
 	applySLOManagementEnvOverrides(cfg)
@@ -864,6 +865,13 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 }
 
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
+
+func TestDatabaseURL() string {
+	if v := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("DATABASE_URL"))
+}
 
 func applyIntEnvOverrides(cfg *AppConfig) {
 	bindings := []intEnvBinding{
@@ -880,6 +888,18 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 	}
 	if cfg.Server.MetricsPort <= 0 {
 		cfg.Server.MetricsPort = 9090
+	}
+}
+
+func applyBuildEnvOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"BUILD_SERVER_EXECUTOR", &cfg.Build.ServerExecutor},
+		{"BUILD_IMAGE_REPOSITORY_PREFIX", &cfg.Build.ImageRepositoryPrefix},
+		{"BUILD_CLUSTER_NODE_CONTAINER", &cfg.Build.ClusterNodeContainer},
+		{"BUILD_WORKSPACE_ROOT", &cfg.Build.WorkspaceRoot},
+	})
+	if v := os.Getenv("BUILD_HOST_ALLOWED_ENVIRONMENTS"); v != "" {
+		cfg.Build.HostAllowedEnvironments = strings.Split(v, ",")
 	}
 }
 
@@ -998,6 +1018,7 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 		{"RBAC_REQUIRE_STEP_UP_MFA", &cfg.RBAC.RequireStepUpMFA},
 		{"API_RATELIMIT_TRUST_FORWARDED_FOR", &cfg.API.RateLimit.TrustForwardedFor},
 		{"TEMPORAL_ENABLED", &cfg.Temporal.Enabled},
+		{"BUILD_SERVER_ENABLED", &cfg.Build.ServerEnabled},
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")

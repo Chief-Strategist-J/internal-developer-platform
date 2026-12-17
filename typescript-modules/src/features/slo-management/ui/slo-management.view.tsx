@@ -310,19 +310,17 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
       )}
 
       <SimpleGrid w="100%" cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder w="100%" p={16}>
-          <Stack gap={16}>
+        <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Error budget gate" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
-            <Stack gap={8}>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <Stack gap={16} style={{ flex: 1 }}>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                 <RefInput label="Service name" description="Target service evaluated against remaining error budget" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
                 <AppSelect searchable label="Deployment type" description="Change classification determining whether budget gates block" data={["FEATURE", "RELIABILITY", "HOTFIX", "BUGFIX", "ROLLBACK"]} value={gateType} onChange={(v) => setGateType((v as DeploymentType) ?? "FEATURE")} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Deployment ID" description="Optional deployment identifier recorded in gate audits" value={gateDeploymentId} onChange={(e) => setGateDeploymentId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Override token (optional)" description="One-time emergency token bypassing an exhausted error budget" value={gateOverrideToken} onChange={(e) => setGateOverrideToken(e.currentTarget.value)} />
               </SimpleGrid>
-              <Group justify="flex-end" wrap="wrap" gap={8}>
+              <Group justify="flex-end" wrap="wrap" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                 <AppButton intent="secondary" loading={busy} onClick={() => void handleBudgetGate(false)}>Check gate</AppButton>
                 <AppButton loading={busy} onClick={() => void handleBudgetGate(true)}>Enforce gate</AppButton>
               </Group>
@@ -342,15 +340,15 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
           </Stack>
         </Paper>
 
-        <Paper withBorder w="100%" p={16}>
-          <Stack gap={16}>
+        <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Issue budget override" icon={<IconKey size={15} aria-hidden="true" />} />
-            <form onSubmit={(e) => void handleCreateOverride(e)}>
-              <Stack gap={8}>
+            <form onSubmit={(e) => void handleCreateOverride(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
                 <AppTextInput clearable label="Service Level Objective ID" description="Identifier of the frozen objective requiring an override" required value={overrideSloId} onChange={(e) => setOverrideSloId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Justification" description="Operational reason authorizing a temporary budget bypass" required value={overrideJustification} onChange={(e) => setOverrideJustification(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the one-time override token expires" min={60} max={86400} value={overrideTtl} onChange={(v) => setOverrideTtl(typeof v === "number" ? v : 1800)} />
-                <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
                 {issuedToken && (
                   <Alert p={8} color="yellow" title="One-time override token">
                     <Group gap={8} wrap="nowrap" align="center">

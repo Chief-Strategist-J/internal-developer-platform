@@ -50,6 +50,7 @@ func openDatabase(t *testing.T) *sql.DB {
 type scopedRepo struct {
 	*adapters.PostgresOrchestratorRepository
 	tenantPrefix string
+	db           *sql.DB
 }
 
 func (s *scopedRepo) ListRunsAwaitingBuild(ctx context.Context, reclaimBefore time.Time, limit int) ([]contracts.DeploymentRun, error) {
@@ -76,7 +77,7 @@ func newEnv(t *testing.T) *doEnv {
 	t.Helper()
 	db := openDatabase(t)
 	tag := strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
-	env := &doEnv{db: db, tag: tag, repo: &scopedRepo{PostgresOrchestratorRepository: adapters.NewPostgresOrchestratorRepository(db), tenantPrefix: "do-" + tag[:8] + "-"}}
+	env := &doEnv{db: db, tag: tag, repo: &scopedRepo{PostgresOrchestratorRepository: adapters.NewPostgresOrchestratorRepository(db), tenantPrefix: "do-" + tag[:8] + "-", db: db}}
 	t.Cleanup(env.retirePendingRuns)
 	return env
 }

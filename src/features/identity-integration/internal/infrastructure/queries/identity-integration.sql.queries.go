@@ -18,19 +18,19 @@ const (
 
 	UpsertIssuer = `
 		INSERT INTO identity_integration.identity_issuers (
-			tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, jwks_uri
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (tenant_id, issuer_url)
-		DO UPDATE SET client_id = EXCLUDED.client_id, allowed_algs = EXCLUDED.allowed_algs,
+		DO UPDATE SET client_id = EXCLUDED.client_id, allowed_algs = EXCLUDED.allowed_algs, jwks_uri = EXCLUDED.jwks_uri,
 		              mfa_required_prod = EXCLUDED.mfa_required_prod, version = identity_issuers.version + 1, updated_at = NOW()`
 
 	SelectIssuerByURL = `
-		SELECT tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, version
+		SELECT tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, jwks_uri, version
 		FROM identity_integration.identity_issuers
 		WHERE tenant_id = $1 AND issuer_url = $2`
 
 	ListIssuers = `
-		SELECT tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, version
+		SELECT tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, jwks_uri, version
 		FROM identity_integration.identity_issuers
 		WHERE tenant_id = $1
 		ORDER BY created_at DESC`

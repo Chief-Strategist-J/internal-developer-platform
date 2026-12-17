@@ -74,18 +74,19 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-src-tr" + sfx, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
+		EnvUID: "env-src-tr" + sfx, Version: 1, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-dst-tr" + sfx, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
+		EnvUID: "env-dst-tr" + sfx, Version: 1, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	wrapped := observability.IngressTelemetryMiddleware(mux)
 
 	traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
+	setupSpans := len(rec.Ended())
 	body := `{"source_env":"env-src-tr` + sfx + `","digest":"sha256:bad","plan_hash":"ph-1","requester":"dev"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/environments/env-dst-tr"+sfx+"/promotions", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -102,7 +103,7 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 	var envResp map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envResp))
 
-	spans := rec.Ended()
+	spans := rec.Ended()[setupSpans:]
 	require.GreaterOrEqual(t, len(spans), 2)
 	sawServiceSpan := false
 	for _, sp := range spans {
@@ -218,7 +219,7 @@ func TestReaperTickStillRelaysOutboxWhenReapStepFails(t *testing.T) {
 
 func TestDeletePreviewDependencyFailureIsContract503WithoutInternalDetail(t *testing.T) {
 	svc, _, failing, _ := expiredPreviewPair(t)
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	req := httptest.NewRequest(http.MethodDelete, constants.EndpointPreviewsPrefix+failing.ID, nil)

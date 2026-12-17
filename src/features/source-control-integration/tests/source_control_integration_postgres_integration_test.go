@@ -128,6 +128,8 @@ func sciApplySchema(t *testing.T, pool *sql.DB) {
 	bases := []string{
 		"20261214120000_create_source_control_integration_schema",
 		"20261214140000_add_local_git_execution_tables",
+		"20261217130000_relax_sci_webhook_inbox_relay_select",
+		"20261217140000_widen_sci_operation_ledger_state",
 	}
 	for _, base := range bases {
 		for _, suffix := range []string{"up", "check"} {

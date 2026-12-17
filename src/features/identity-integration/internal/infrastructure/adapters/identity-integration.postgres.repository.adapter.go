@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY POSTGRES REPOSITORY (V.3 role 09, D
 
  1. Role:
     - Tenant-isolated PostgreSQL persistence with optimistic version checks (412 PreconditionFailed)
-      and atomic transactional outbox writes.
+    and atomic transactional outbox writes.
  2. Invariants:
     - Every query runs inside withTenantTx (SET LOCAL app.current_tenant_id); zero inline comments below header.
 */
@@ -101,7 +101,7 @@ func (a *PostgresRepositoryAdapter) SaveIssuer(ctx context.Context, issuer contr
 	return a.withTenantTx(ctx, issuer.TenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertIssuer,
 			issuer.TenantID, issuer.ID, issuer.PublicID, issuer.IssuerURL, issuer.ClientID,
-			strings.Join(issuer.AllowedAlgs, ","), issuer.MFARequiredProd, issuer.ExternalParty,
+			strings.Join(issuer.AllowedAlgs, ","), issuer.MFARequiredProd, issuer.ExternalParty, issuer.JWKSURI,
 		)
 		if err != nil {
 			return mapPGError(err)
@@ -117,7 +117,7 @@ func (a *PostgresRepositoryAdapter) GetIssuerByURL(ctx context.Context, tenantID
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectIssuerByURL, tenantID, issuerURL).Scan(
 			&out.TenantID, &out.ID, &out.PublicID, &out.IssuerURL, &out.ClientID,
-			&algsCSV, &out.MFARequiredProd, &out.ExternalParty, &out.Version,
+			&algsCSV, &out.MFARequiredProd, &out.ExternalParty, &out.JWKSURI, &out.Version,
 		)
 		if qErr == sql.ErrNoRows {
 			return nil
@@ -146,7 +146,7 @@ func (a *PostgresRepositoryAdapter) ListIssuers(ctx context.Context, tenantID st
 		for rows.Next() {
 			var it contracts.IdentityIssuer
 			var algsCSV string
-			if sErr := rows.Scan(&it.TenantID, &it.ID, &it.PublicID, &it.IssuerURL, &it.ClientID, &algsCSV, &it.MFARequiredProd, &it.ExternalParty, &it.Version); sErr != nil {
+			if sErr := rows.Scan(&it.TenantID, &it.ID, &it.PublicID, &it.IssuerURL, &it.ClientID, &algsCSV, &it.MFARequiredProd, &it.ExternalParty, &it.JWKSURI, &it.Version); sErr != nil {
 				return mapPGError(sErr)
 			}
 			it.AllowedAlgs = splitCSV(algsCSV)

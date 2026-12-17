@@ -17,6 +17,7 @@ dist-test/
 deploy/docker/compose/secrets/
 
 # Build artifacts
+build-workspace/
 bin/
 target/
 deploy/helm/dist/
@@ -28,6 +29,22 @@ dist-test/
 /main
 main
 
+# Playwright artifacts (do not commit generated screenshots or reports)
+test-results/
+playwright-report/
+__screenshots__/
+typescript-modules/test-results/
+typescript-modules/playwright-report/
+typescript-modules/tests/visual/__screenshots__/
+
 # Binaries
 /main
 main
+
+# Playwright artifacts (do not commit generated screenshots or reports)
+test-results/
+playwright-report/
+__screenshots__/
+typescript-modules/test-results/
+typescript-modules/playwright-report/
+typescript-modules/tests/visual/__screenshots__/

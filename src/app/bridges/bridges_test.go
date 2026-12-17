@@ -9,6 +9,7 @@ import (
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -263,6 +264,8 @@ func (idTestPolGate) CheckWorkloadPolicy(_ context.Context, _ deploymentorchestr
 }
 
 func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	svc, repo := "orders-api-"+suffix, "repo-orders-"+suffix
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
@@ -278,6 +281,7 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 	fakeCS := k8sfake.NewSimpleClientset()
 	kubeClient := kubernetes.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
 	orchMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:           openIdentityTestDB(t),
 		KubeClient:   kubeClient,
 		SecurityGate: idTestSecGate{},
 		PolicyGate:   idTestPolGate{},
@@ -288,9 +292,9 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 
 	ciBody, _ := json.Marshal(map[string]any{
 		"tenantId":         "default",
-		"serviceName":      "orders-api",
+		"serviceName":      svc,
 		"environment":      "prod",
-		"repositoryId":     "repo-orders",
+		"repositoryId":     repo,
 		"ownerIdCondition": "github.repository_owner == 'org'",
 		"protectedRefs":    []string{"refs/heads/main"},
 	})
@@ -307,14 +311,14 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 
 	depPayload, _ := json.Marshal(map[string]any{
 		"tenant_id":        "default",
-		"service_name":     "orders-api",
+		"service_name":     svc,
 		"environment":      "prod",
 		"image_repository": "ghcr.io/org/orders",
 		"image_digest":     "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		"port":             8080,
 		"replicas":         2,
 		"strategy":         "rolling",
-		"repository_id":    "repo-orders",
+		"repository_id":    repo,
 		"ref":              "refs/heads/main",
 	})
 	blockedRec := httptest.NewRecorder()
@@ -337,18 +341,18 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 
 	orchBridge.SetDisabled(true)
 	if res, err := orchBridge.VerifyCallerAuthorization(context.Background(), deploymentorchestrator.IdentityGateRequest{
-		TenantID: "default", ServiceName: "orders-api", RepositoryID: "repo-orders",
+		TenantID: "default", ServiceName: svc, RepositoryID: repo,
 	}); err == nil || res.Allowed {
 		t.Fatalf("expected fail-closed error when OrchestratorIdentityBridge kill switch enabled")
 	}
 
-	bound, _, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod")
+	bound, _, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", svc, "prod")
 	if wErr != nil || bound {
 		t.Fatalf("expected unbound result before workload identity registration, bound=%v err=%v", bound, wErr)
 	}
 	wifBody, _ := json.Marshal(map[string]any{
 		"tenantId": "default",
-		"appName":  "orders-api",
+		"appName":  svc,
 		"envUid":   "prod",
 		"k8sSa":    "orders-sa",
 		"gcpSa":    "orders-gcp@proj.iam.gserviceaccount.com",
@@ -359,13 +363,13 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 	if wifRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 WIF registration, got %d body=%s", wifRec.Code, wifRec.Body.String())
 	}
-	bound, detail, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod")
+	bound, detail, wErr := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", svc, "prod")
 	if wErr != nil || !bound || !strings.Contains(detail, "orders-gcp@proj.iam.gserviceaccount.com") {
 		t.Fatalf("expected bound WIF identity via bridge, got bound=%v detail=%s err=%v", bound, detail, wErr)
 	}
 
 	workloadBridge.SetDisabled(true)
-	if b2, _, err := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", "orders-api", "prod"); err == nil || b2 {
+	if b2, _, err := workloadBridge.VerifyWorkloadIdentity(context.Background(), "default", svc, "prod"); err == nil || b2 {
 		t.Fatalf("expected fail-closed error when WorkloadIdentityBridge kill switch enabled")
 	}
 }
@@ -438,7 +442,7 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 }
 
 func TestEnvCostBridge_ResolveAndFailClosed(t *testing.T) {
-	costMod := costallocation.BuildModule(costallocation.ModuleDeps{})
+	costMod := costallocation.BuildModule(costallocation.ModuleDeps{DB: openIdentityTestDB(t)})
 	provider := costMod.BridgeProvider()
 	if err := provider.UpsertTenantBillingAccount(context.Background(), "tenant-alpha", "012345-6789AB-CDEF01"); err != nil {
 		t.Fatalf("seed billing account: %v", err)

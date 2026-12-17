@@ -84,7 +84,7 @@ func TestDOBuildImageGateNilFailsClosedDO_BUILD_IMAGE_GATE_OFF(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
 	env := newEnv(t)
 	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, nil, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	svc.WithBuild(builder, nil, nil, nil, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
 	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
 	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
@@ -96,7 +96,7 @@ func TestDOBuildImageGateNilFailsClosedDO_BUILD_IMAGE_GATE_OFF(t *testing.T) {
 func TestDOBuildImageGateDenialBlocksDeployDO_BUILD_IMAGE_GATE(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
 	svc, env := pbService(t, builder, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: false}, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	svc.WithBuild(builder, nil, nil, pbGate{admit: false}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
 	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
 	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
@@ -158,7 +158,7 @@ func TestDOBuildShutdownReleasesRunInsteadOfFailingDO_BUILD_SHUTDOWN(t *testing.
 	builder, rollout := &hgBlockingBuilder{cancel: cancel}, &pbRollout{}
 	env := newEnv(t)
 	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: true}, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	svc.WithBuild(builder, nil, nil, pbGate{admit: true}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
 	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(ctx)
 	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)

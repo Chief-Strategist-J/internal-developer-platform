@@ -326,45 +326,45 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         onSave={handleSaveGcpConnection}
       />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Provision hardened Google Kubernetes Engine cluster" />
-            <form onSubmit={(e) => void handleProvisionCluster(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleProvisionCluster(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Cluster ID" description="Unique identifier for the Kubernetes cluster" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Project ID" description="Google Cloud project hosting the cluster" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Location" description="Cloud region or zone for cluster control plane and nodes" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
                   <AppSelect searchable label="Release channel" description="Managed Kubernetes upgrade cadence" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
                 </SimpleGrid>
                 <AppTextInput clearable label="Etcd Key Management Service key" description="Customer-managed encryption key protecting cluster etcd secrets" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
-                <Group justify="space-between" align="center" wrap="wrap" gap={8}>
-                  <Group wrap="wrap" gap={16}>
-                    <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
-                    <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
-                  </Group>
+                <Group wrap="wrap" gap={16}>
+                  <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
+                  <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
+                </Group>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" loading={busy}>Provision cluster</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Provision Workload Identity binding" />
-            <form onSubmit={(e) => void handleProvisionResource(e)}>
-              <Stack gap={8}>
+            <form onSubmit={(e) => void handleProvisionResource(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
                 <AppTextInput clearable label="Google Service Account email" description="Cloud Identity and Access Management service account email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Kubernetes Service Account name" description="In-cluster service account impersonating the cloud account" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
                   <RefInput label="Namespace" description="Namespace owning the Kubernetes Service Account" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Workload ID" description="Workload linked to this identity binding" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Owner" description="Team or engineer responsible for this cloud resource" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
                   <AppTextInput clearable label="Cost center" description="Billing cost center attributed to this resource" required value={costCenter} onChange={(e) => setCostCenter(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy}>Provision cloud resource</AppButton>
                 </Group>
               </Stack>

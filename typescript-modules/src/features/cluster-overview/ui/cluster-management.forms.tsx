@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Badge, Code, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
@@ -169,14 +169,14 @@ export function SaveDialog({ opened, title, hint, complete, submit, onClose, onD
     key.current = null; onDone(); onClose();
   };
   return (
-    <Modal opened={opened} onClose={onClose} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <Modal opened={opened} onClose={onClose} centered title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void run(); }}>
-        <Stack gap={8}>
+        <Stack gap={16}>
           {children}
           {problem && <NoticeAlert notice={problem} />}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={onClose}>{T.cancel}</AppButton>
-            <AppButton compact type="submit" loading={busy} disabled={!complete}>{submitLabel ?? T.save}</AppButton>
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={onClose}>{T.cancel}</AppButton>
+            <AppButton type="submit" loading={busy} disabled={!complete}>{submitLabel ?? T.save}</AppButton>
           </Group>
         </Stack>
       </form>
@@ -501,12 +501,14 @@ export function ViewerDialog({ view, onClose }: { view: ViewerSpec | null; onClo
     return () => { live = false; };
   }, [view]);
   return (
-    <Modal opened={view !== null} onClose={onClose} size="lg" title={view ? <LabelWithHint label={view.title} hint={view.hint} /> : ""} trapFocus closeOnEscape returnFocus>
-      <Stack gap={8}>
+    <Modal opened={view !== null} onClose={onClose} centered size="lg" title={view ? <LabelWithHint label={view.title} hint={view.hint} /> : ""} trapFocus closeOnEscape returnFocus>
+      <Stack gap={16}>
         {!data && !problem && <TableSkeleton rows={3} columns={2} />}
         {problem && <NoticeAlert notice={problem} />}
         {data !== null && <StructuredDataView data={data} />}
-        <Group justify="flex-end"><AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton></Group>
+        <Group justify="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
+        </Group>
       </Stack>
     </Modal>
   );
@@ -537,21 +539,27 @@ export function LogsDialog({ api, pod, onClose }: { api: ClusterManagementHttpAd
     setLogs(res.data);
   };
   return (
-    <Modal opened={pod !== null} onClose={onClose} size="xl" title={<LabelWithHint label={`${T.logs}: ${pod?.podName ?? ""}`} hint={DESCRIPTIONS.logs} />} trapFocus closeOnEscape returnFocus>
-      <Stack gap={8}>
-        <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
-        <Group gap={8} align="flex-end" wrap="wrap">
+    <Modal opened={pod !== null} onClose={onClose} centered size="xl" title={<LabelWithHint label={`${T.logs}: ${pod?.podName ?? ""}`} hint={DESCRIPTIONS.logs} />} trapFocus closeOnEscape returnFocus>
+      <Stack gap={16}>
+        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
+          <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
           <AppNumberInput label={T.fieldTailLines} min={1} max={LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
           <AppNumberInput label={T.fieldSinceSeconds} min={1} allowDecimal={false} value={since} onChange={setSince} />
-          <AppSwitch label={T.fieldTimestamps} checked={timestamps} onChange={(e) => setTimestamps(e.currentTarget.checked)} />
-          <AppSwitch label={T.fieldPrevious} checked={previous} onChange={(e) => setPrevious(e.currentTarget.checked)} />
+        </SimpleGrid>
+        <Group justify="space-between" align="center" wrap="wrap" gap={16}>
+          <Group gap={16} wrap="wrap">
+            <AppSwitch label={T.fieldTimestamps} checked={timestamps} onChange={(e) => setTimestamps(e.currentTarget.checked)} />
+            <AppSwitch label={T.fieldPrevious} checked={previous} onChange={(e) => setPrevious(e.currentTarget.checked)} />
+          </Group>
           <AppButton compact loading={busy} onClick={() => void load()}>{T.loadLogs}</AppButton>
         </Group>
         {problem && <NoticeAlert notice={problem} />}
         {busy && logs === null && <TableSkeleton rows={3} columns={1} />}
-        {logs?.truncated && <Alert p={8} color="yellow">{T.logsTruncated}</Alert>}
-        {logs !== null && (logs.lines.length ? <Code block className="tabular-nums">{logs.lines.join("\n")}</Code> : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
-        <Group justify="flex-end"><AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton></Group>
+        {logs?.truncated && <Alert p={16} color="yellow">{T.logsTruncated}</Alert>}
+        {logs !== null && (logs.lines.length ? <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: 16 }}>{logs.lines.join("\n")}</Code> : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
+        <Group justify="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
+        </Group>
       </Stack>
     </Modal>
   );
@@ -600,15 +608,15 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
     setProblem(null); setResult(res.data); onDone();
   };
   return (
-    <Modal opened={opened} onClose={onClose} size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <Modal opened={opened} onClose={onClose} centered size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void run(); }}>
-        <Stack gap={8}>
+        <Stack gap={16}>
           {children}
           {problem && <NoticeAlert notice={problem} />}
           {result !== null && <StructuredDataView data={result} />}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton>
-            <AppButton compact type="submit" loading={busy} disabled={!complete}>{label}</AppButton>
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
+            <AppButton type="submit" loading={busy} disabled={!complete}>{label}</AppButton>
           </Group>
         </Stack>
       </form>

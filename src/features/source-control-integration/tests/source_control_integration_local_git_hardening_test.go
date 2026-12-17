@@ -232,7 +232,7 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	})
 	sw := &subjectSwitchAuthz{tenantID: tenant, userID: "user-1", allowExec: true, allowWr: true}
 	rbacMW := middleware.NewRBACMiddleware(sw)
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
+	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 
@@ -270,7 +270,7 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 		if gErr != nil {
 			return gErr
 		}
-		r.WebhookSecretRef = whRef
+		r.WebhookSecretRef, r.Version = whRef, r.Version+1
 		if err := repo.UpdateRepository(ctx, r); err != nil {
 			return err
 		}

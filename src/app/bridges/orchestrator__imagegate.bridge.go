@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR BUILD IMAGE GATE BRIDGE (X-03, 
     - Adapts the image-security admission assessment (by repository and digest) to the deployment-orchestrator build image gate stage.
  2. Invariants:
     - Fail-closed: a nil security bridge, provider error or kill switch yields not admitted; the orchestrator also refuses to build when no gate is wired.
-    - The build stage has no target namespace, so the assessment runs with an empty namespace; the deploy pipeline re-assesses with the real namespace.
+    - The assessment runs against the run's target namespace, which the image security admission requires; the deploy pipeline re-assesses before rollout.
     - Zero inline comments below this header.
 */
 package bridges
@@ -27,12 +27,23 @@ func NewOrchestratorImageGate(security *OrchestratorImageSecurityBridge) *Orches
 	return &OrchestratorImageGate{Security: security}
 }
 
-func (g *OrchestratorImageGate) Assess(ctx context.Context, tenantID string, img deploymentorchestrator.BuiltImage) (bool, string, error) {
+func (g *OrchestratorImageGate) Assess(ctx context.Context, tenantID, namespace string, img deploymentorchestrator.BuiltImage) (deploymentorchestrator.GateAssessment, error) {
 	if g == nil || g.Security == nil {
-		return false, "", errImageGateUnavailable
+		return deploymentorchestrator.GateAssessment{}, errImageGateUnavailable
 	}
 	res, err := g.Security.AssessWorkloadImage(ctx, deploymentorchestrator.SecurityGateRequest{
-		TenantID: tenantID, ImageRepository: img.Repository, ImageDigest: img.Digest,
+		TenantID: tenantID, Namespace: namespace, ImageRepository: img.Repository, ImageDigest: img.Digest,
 	})
-	return res.Admitted && err == nil, res.ScanStatus, err
+	return deploymentorchestrator.GateAssessment{
+		Admitted: res.Admitted && err == nil, Status: res.ScanStatus, BlockReason: res.BlockReason,
+		Violations: res.Violations, Findings: gateFindings(res.Findings),
+	}, err
+}
+
+func gateFindings(in []deploymentorchestrator.SecurityGateFinding) []deploymentorchestrator.GateFinding {
+	out := make([]deploymentorchestrator.GateFinding, 0, len(in))
+	for _, f := range in {
+		out = append(out, deploymentorchestrator.GateFinding(f))
+	}
+	return out
 }

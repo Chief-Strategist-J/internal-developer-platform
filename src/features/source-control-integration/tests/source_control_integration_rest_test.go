@@ -72,7 +72,7 @@ func newRESTFixture(t *testing.T, rejectUpstream bool) restFixture {
 	})
 	_ = host
 	rbacMW := middleware.NewRBACMiddleware(allowAllAuthz{tenantID: tenant})
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
+	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 	return restFixture{mux: mux, secrets: secrets, baseURL: srv.URL}

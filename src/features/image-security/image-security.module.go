@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY MODULE (V.3 role 15, X-05, G-
 
  1. Role:
     - Assembles ImageSecurityService with Postgres stores, HTTP scanner,
-      REST router, and X-03 bridge provider, satisfying kernel.Module.
+    REST router, and X-03 bridge provider, satisfying kernel.Module.
  2. Invariants:
     - Zero goroutines or tickers in constructors (G-11).
     - Zero inline comments below this header.
@@ -248,5 +248,15 @@ func (p *imageSecurityBridgeProvider) AssessWorkloadImage(ctx context.Context, r
 		Admitted:    verdict.Admitted,
 		ScanStatus:  string(verdict.ScanStatus),
 		BlockReason: verdict.BlockReason,
+		Violations:  verdict.SlotViolations,
+		Findings:    toAdmissionFindings(verdict.Findings),
 	}, err
+}
+
+func toAdmissionFindings(in []contracts.AdmissionFinding) []AdmissionFinding {
+	out := make([]AdmissionFinding, 0, len(in))
+	for _, f := range in {
+		out = append(out, AdmissionFinding{ID: f.ID, Package: f.Package, InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion, Severity: f.Severity, HasFix: f.HasFix})
+	}
+	return out
 }

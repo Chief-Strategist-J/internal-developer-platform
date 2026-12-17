@@ -11,6 +11,8 @@ import { ConnectInfra } from "../../app/connect-infra";
 import { computeFeatureBadge, FeatureStatusBadge } from "../../app/feature-status";
 import { AuditScanReportPanel } from "../../features/policy-as-code/ui/policy-as-code.view";
 import { theme } from "../theme/theme";
+import { AddRecord } from "../ui/add-record";
+import { SectionHeader } from "../ui/section-header";
 import { StatusTimeline } from "../ui/status-timeline";
 import { cell } from "../utils.live";
 
@@ -179,4 +181,26 @@ test("AuditScanReportPanel renders findings table without raw JSON and handles e
   assert.match(populatedHtml, /CEL/);
   assert.match(populatedHtml, /Privileged containers are prohibited/);
   assert.ok(!populatedHtml.includes('"policyId"'));
+});
+
+test("AddRecord separates boolean checkboxes from SimpleGrid without inline style nodes and SectionHeader renders highlighted bar", () => {
+  const formHtml = renderWithTheme(
+    React.createElement(AddRecord, {
+      path: "/api/v1/deployments",
+      token: "tok",
+      open: true
+    })
+  );
+  assert.match(formHtml, /Optional settings/);
+  assert.match(formHtml, /Wait/);
+  assert.ok(!formHtml.includes("padding-top:calc(0.5rem"));
+
+  const headerHtml = renderWithTheme(
+    React.createElement(SectionHeader, {
+      title: "Recent runs",
+      count: 3
+    })
+  );
+  assert.match(headerHtml, /--bg-surface-elevated/);
+  assert.match(headerHtml, /var\(--color-primary\)/);
 });

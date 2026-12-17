@@ -444,6 +444,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={registerOpen}
         onClose={() => setRegisterOpen(false)}
         title="Register repository"
+        centered
         size="lg"
         trapFocus
         closeOnEscape
@@ -460,7 +461,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             }
           }}
         >
-          <Stack gap={8}>
+          <Stack gap={16}>
             <AppSelect
               searchable
               label="Connection"
@@ -470,7 +471,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               value={regDraft.connectionId || null}
               onChange={(v) => pickRegConn(v ?? "")}
             />
-            <Grid gutter={8} align="flex-start">
+            <Grid gutter={16} align="flex-start">
               <Grid.Col span={{ base: 12, sm: 6 }}>
                 <AppAutocomplete
                   label="Owner or organization"
@@ -530,10 +531,9 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             >
               <Group mt={8} gap={16}>{(activeConn?.scopes ?? []).map((c) => <AppCheckbox key={c} value={c} label={c} />)}</Group>
             </AppCheckboxGroup>
-            <Group justify="flex-end" gap={8}>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton
                 type="button"
-                compact
                 intent="subtle"
                 disabled={!regDraft.connectionId}
                 loading={p.loadingRemote}
@@ -542,7 +542,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               >
                 Rescan remote
               </AppButton>
-              <AppButton type="submit" compact loading={p.busy}>Register</AppButton>
+              <AppButton type="submit" loading={p.busy}>Register</AppButton>
             </Group>
           </Stack>
         </form>
@@ -557,7 +557,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         trapFocus
         closeOnEscape
       >
-        <Stack gap={8}>
+        <Stack gap={16}>
           <AppSelect
             searchable
             label="Connection"
@@ -573,7 +573,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               }
             }}
           />
-          <Grid gutter={8} align="flex-start">
+          <Grid gutter={16} align="flex-start">
             <Grid.Col span={{ base: 12, sm: 6 }}>
               <AppSelect
                 label="Organization (optional)"
@@ -638,12 +638,11 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               Load more remote repositories
             </AppButton>
           )}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={() => setSyncOpen(false)}>
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={() => setSyncOpen(false)}>
               Cancel
             </AppButton>
             <AppButton
-              compact
               disabled={!syncConnId}
               loading={p.busy}
               onClick={() => {
@@ -662,6 +661,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={confirmRotate !== null}
         onClose={() => setConfirmRotate(null)}
         title={confirmRotate ? `Rotate webhook secret for ${confirmRotate.owner}/${confirmRotate.name}?` : ""}
+        centered
         trapFocus
         closeOnEscape
       >
@@ -670,10 +670,9 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             <Text size="sm">
               Generates a new webhook secret in Secrets, updates the provider webhook, and retains the previous secret during the configured overlap window.
             </Text>
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" data-autofocus onClick={() => setConfirmRotate(null)}>Cancel</AppButton>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" data-autofocus onClick={() => setConfirmRotate(null)}>Cancel</AppButton>
               <AppButton
-                compact
                 loading={p.busy}
                 onClick={() => {
                   const target = confirmRotate;
@@ -692,6 +691,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         title={confirmDelete ? `Remove ${confirmDelete.owner}/${confirmDelete.name}?` : ""}
+        centered
         trapFocus
         closeOnEscape
       >
@@ -700,11 +700,10 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             <Text size="sm">
               Soft-deletes this repository registration (If-Match v{confirmDelete.version}) and attempts to remove its upstream webhook.
             </Text>
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" data-autofocus onClick={() => setConfirmDelete(null)}>Cancel</AppButton>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" data-autofocus onClick={() => setConfirmDelete(null)}>Cancel</AppButton>
               <AppButton
-                compact
-                color="red"
+                intent="danger"
                 loading={p.busy}
                 onClick={() => {
                   const target = confirmDelete;

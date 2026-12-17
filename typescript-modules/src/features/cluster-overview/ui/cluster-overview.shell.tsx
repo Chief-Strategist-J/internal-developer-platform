@@ -96,7 +96,7 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
         <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
           <Group justify="space-between" align="center" wrap="wrap" gap={12}>
             <Stack gap={8}>
-              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? "olive" : "blue"} w="fit-content">
+              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? "olive" : "teal"} w="fit-content">
                 {runtime === "kubernetes" ? TEXT.breadcrumbKubernetes : TEXT.breadcrumbDocker}
               </Badge>
               <AppSegmentedControl
@@ -142,7 +142,7 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
               <SectionHeader
                 title={TEXT.dockerRuntimeTitle}
                 subtitle={TEXT.dockerRuntimeSubtitle}
-                badge={<Badge size="sm" radius="md" variant="light" color="blue">{TEXT.dockerRuntimeBadge}</Badge>}
+                badge={<Badge size="sm" radius="md" variant="light" color="teal">{TEXT.dockerRuntimeBadge}</Badge>}
               />
             </Paper>
             <DockerHostTab baseUrl={baseUrl} token={token} />

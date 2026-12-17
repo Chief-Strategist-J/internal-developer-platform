@@ -196,7 +196,7 @@ export const DOCKER_SETTING_HINTS: Record<DockerSettingKey, string> = {
   deploymentIdLabelKey: "Container label that carries the deployment run id. Lowercase, reverse-DNS style, different from the app id label."
 };
 export const DOCKER_SOURCE_LABELS: Record<DockerSettingSource, string> = { default: "Default", tenant: "Tenant" };
-export const DOCKER_SOURCE_TONES: Record<DockerSettingSource, Tone> = { default: "gray", tenant: "blue" };
+export const DOCKER_SOURCE_TONES: Record<DockerSettingSource, Tone> = { default: "gray", tenant: "green" };
 export const DOCKER_SETTINGS_TEXT = {
   title: "Docker settings",
   loading: "Loading settings…",

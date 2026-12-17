@@ -9,6 +9,7 @@ DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-postgres}"
 DB_NAME="${DB_NAME:-idp_db}"
 export PGPASSWORD="${DB_PASSWORD:-postgres_dev_password_123}"
+export PGCONNECT_TIMEOUT="${DB_CONNECT_TIMEOUT:-10}"
 
 echo -e "\033[1;34m[INFO]\033[0m Applying PostgreSQL roles from database/roles.sql..."
 psql -v ON_ERROR_STOP=1 -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -f "${REPO_ROOT}/database/roles.sql" > /dev/null

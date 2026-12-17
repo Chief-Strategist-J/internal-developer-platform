@@ -1,13 +1,16 @@
 import { ok, err, Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
-import { DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 
 export interface DeploymentOrchestratorApiPort {
   triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
   listDeployments(tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel[], Error>>;
   getDeploymentById(id: string, tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>>;
   rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
+  getBuildOptions(token: string): Promise<Result<BuildOptionsWire, Error>>;
+  getBuildSettings(token: string): Promise<Result<BuildSettingsWire, Error>>;
+  saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
 }
 
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort {
@@ -50,6 +53,44 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       const envelope = await response.json().catch(() => ({})) as { data?: DeploymentRunModel; detail?: string; title?: string; errors?: { rule?: string }[] };
       if (!response.ok || !envelope.data) {
         return err(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.title ?? `Rollback failed: HTTP ${response.status}`));
+      }
+      return ok(envelope.data);
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  public async getBuildOptions(token: string): Promise<Result<BuildOptionsWire, Error>> {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/v1/deployments/build-options`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
+      if (!response.ok) {
+        return err(new Error(`Failed to read build options: HTTP ${response.status}`));
+      }
+      const envelope = await response.json() as { data?: BuildOptionsWire };
+      return envelope.data ? ok(envelope.data) : err(new Error("Build options response was empty"));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  public async getBuildSettings(token: string): Promise<Result<BuildSettingsWire, Error>> {
+    return this.settingsCall("GET", token);
+  }
+
+  public async saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>> {
+    return this.settingsCall("PUT", token, { image_repository_prefix: imageRepositoryPrefix, version });
+  }
+
+  private async settingsCall(method: "GET" | "PUT", token: string, body?: object): Promise<Result<BuildSettingsWire, Error>> {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/v1/deployments/settings`, {
+        method,
+        headers: { "Authorization": `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const envelope = await response.json().catch(() => ({})) as { data?: BuildSettingsWire; detail?: string; error?: string; title?: string };
+      if (!response.ok || !envelope.data) {
+        return err(new Error(envelope.detail ?? envelope.error ?? envelope.title ?? `Build settings request failed: HTTP ${response.status}`));
       }
       return ok(envelope.data);
     } catch (e) {

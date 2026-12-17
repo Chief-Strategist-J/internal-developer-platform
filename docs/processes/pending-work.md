@@ -290,3 +290,9 @@ Still open or new:
 1. Lift the no-build rule once and run the first pass (section 10.3); everything above sits on uncompiled code.
 2. Check what the settings agent wrote, then commit and push the CodeQL fix and settings work (PR needs CI, CodeQL, Code Quality, approvals).
 3. Decide KMS, the Docker allow-lists and approvals, then Docker CLI and async pull; Terraform program after the first build passes.
+
+## Editable settings, requirements and failure guidance
+
+Done for deploy and build: `GET/PUT /api/v1/deployments/settings` lists each requirement with level (critical, recommended, optional), met state, why and how to fix, saves the per-tenant image prefix (`deployment_orchestrator.build_settings`), and returns the failure guides the portal shows under a failed run.
+
+Still to move to the same pattern (an items list with level, why, fix, and an edit path for what a tenant may change): Docker host settings, source control (public webhook URL, connection), image security policy, observability links, cluster and environment limits, and failure guides for the other features' failed runs.

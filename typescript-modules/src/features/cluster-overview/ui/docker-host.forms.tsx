@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Alert, Code, Group, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Code, Grid, Group, Modal, Stack, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -204,21 +204,31 @@ export function ContainerLogsDialog({ api, hostId, container, onClose }: { api: 
     setLogs({ items: cursor && logs ? [...logs.items, ...page.items] : page.items, truncated: page.truncated, hasMore: page.hasMore === true, nextCursor: page.nextCursor });
   };
   return (
-    <Modal opened={container !== null} onClose={onClose} size="xl" title={<LabelWithHint label={`${T.logs}: ${container ?? ""}`} hint={DESCRIPTIONS.dockerContainerLogs} />} trapFocus closeOnEscape returnFocus>
-      <Stack gap={8}>
+    <Modal opened={container !== null} onClose={onClose} centered size="xl" title={<LabelWithHint label={`${T.logs}: ${container ?? ""}`} hint={DESCRIPTIONS.dockerContainerLogs} />} trapFocus closeOnEscape returnFocus>
+      <Stack gap={16}>
         <Text size="xs" c="dimmed">{T.logsNoFollow}</Text>
-        <Group gap={8} align="flex-end" wrap="wrap">
-          <AppNumberInput label={T.fieldTail} min={0} max={DOCKER_LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
-          <AppTextInput label={T.fieldSince} value={since} onChange={(e) => setSince(e.currentTarget.value)} />
-          <AppSelect label={T.fieldStream} clearable data={[...LOG_STREAMS]} value={stream} onChange={setStream} />
-          <AppButton compact loading={busy} onClick={() => void load()}>{T.loadLogs}</AppButton>
-        </Group>
+        <Grid gutter={16} align="flex-end">
+          <Grid.Col span={{ base: 12, sm: 3 }}>
+            <AppNumberInput label={T.fieldTail} min={0} max={DOCKER_LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 3 }}>
+            <AppTextInput label={T.fieldSince} value={since} onChange={(e) => setSince(e.currentTarget.value)} />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 3 }}>
+            <AppSelect label={T.fieldStream} clearable data={[...LOG_STREAMS]} value={stream} onChange={setStream} />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 3 }}>
+            <AppButton fullWidth loading={busy} onClick={() => void load()}>{T.loadLogs}</AppButton>
+          </Grid.Col>
+        </Grid>
         {problem && <NoticeAlert notice={problem} />}
         {busy && logs === null && <TableSkeleton rows={3} columns={1} />}
-        {logs?.truncated && <Alert p={8} color="yellow">{T.logsTruncated}</Alert>}
-        {logs !== null && (logs.items.length ? <Code block className="tabular-nums">{logs.items.map(logText).join("\n")}</Code> : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
+        {logs?.truncated && <Alert p={16} color="yellow">{T.logsTruncated}</Alert>}
+        {logs !== null && (logs.items.length ? <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: 16 }}>{logs.items.map(logText).join("\n")}</Code> : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
         {logs?.hasMore && logs.nextCursor && <Group justify="flex-end"><AppButton compact intent="secondary" loading={busy} onClick={() => void load(logs.nextCursor)}>{T.loadMore}</AppButton></Group>}
-        <Group justify="flex-end"><AppButton compact intent="secondary" onClick={onClose}>{T.close}</AppButton></Group>
+        <Group justify="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
+        </Group>
       </Stack>
     </Modal>
   );

@@ -54,6 +54,17 @@ func (b *OrchestratorImageSecurityBridge) AssessWorkloadImage(ctx context.Contex
 			TenantID: req.TenantID, Namespace: req.Namespace, ImageRepository: req.ImageRepository,
 			ImageDigest: req.ImageDigest, Exposure: req.Exposure,
 		})
-		return deploymentorchestrator.SecurityGateResult{Admitted: res.Admitted, ScanStatus: res.ScanStatus, BlockReason: res.BlockReason}, callErr
+		return deploymentorchestrator.SecurityGateResult{
+			Admitted: res.Admitted, ScanStatus: res.ScanStatus, BlockReason: res.BlockReason,
+			Violations: res.Violations, Findings: securityGateFindings(res.Findings),
+		}, callErr
 	})
+}
+
+func securityGateFindings(in []imagesecurity.AdmissionFinding) []deploymentorchestrator.SecurityGateFinding {
+	out := make([]deploymentorchestrator.SecurityGateFinding, 0, len(in))
+	for _, f := range in {
+		out = append(out, deploymentorchestrator.SecurityGateFinding{ID: f.ID, Package: f.Package, InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion, Severity: f.Severity, HasFix: f.HasFix})
+	}
+	return out
 }

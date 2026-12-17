@@ -165,7 +165,7 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	require.NoError(t, err)
 	require.Equal(t, contracts.AccessGrantStatePendingApproval, grant.State)
 
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 
@@ -185,7 +185,8 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	reqPeer.Header.Set("X-Tenant-Id", prdEnv.TenantRef)
 	reqPeer.Header.Set(middlewaretest.HeaderPrincipal, "sec-lead@ex.com")
 	reqPeer = reqPeer.WithContext(infradb.WithTenantScope(reqPeer.Context(), prdEnv.TenantRef))
-	require.Equal(t, http.StatusOK, doMuxReq(mux, reqPeer).Code)
+	peerRec := doMuxReq(mux, reqPeer)
+	require.Equal(t, http.StatusOK, peerRec.Code, peerRec.Body.String())
 	require.Equal(t, int64(600), cp.PAMGrants[prdEnv.EnvUID+":alice@ex.com"])
 
 	_, err = svc.RetireEnvironment(ctx, prdEnv.EnvUID)

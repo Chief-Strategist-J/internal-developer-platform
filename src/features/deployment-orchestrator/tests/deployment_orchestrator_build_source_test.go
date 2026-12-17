@@ -229,7 +229,7 @@ func TestDOBuildSourceIdempotencyBodyChangeIsReusedKeyIDEMPOTENCY_KEY_REUSED(t *
 		KubeClient:            k8sclient.NewKubernetesClient(k8sfake.NewSimpleClientset(), resilience.DefaultResilienceConfig()),
 		SecurityGate:          stubSecurityGate{admitted: true},
 		PolicyGate:            stubPolicyGate{allowed: true},
-		IdempotencyMiddleware: middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)

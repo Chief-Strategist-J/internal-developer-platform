@@ -13,13 +13,24 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"internal-developer-platform/src/infra/config"
+)
+
+const (
+	depsLocal            = "local"
+	depsCloud            = "cloud"
+	localDepsPrompt      = "Use local or cloud dependencies? [1] local (default)  [2] cloud: "
+	probePostgres        = "\x00\x00\x00\x08\x04\xd2\x16\x2f"
+	probeRedis           = "PING\r\n"
+	probeHTTP            = "GET / HTTP/1.0\r\n\r\n"
+	probeDialTimeout     = time.Second
+	probeResponseTimeout = 3 * time.Second
 )
 
 type localDepSpec struct {
@@ -28,8 +39,7 @@ type localDepSpec struct {
 	service    string
 	localPort  string
 	remotePort string
-	required   bool
-	installCmd string
+	probe      string
 }
 
 type localDepOverrides struct {
@@ -40,103 +50,97 @@ type localDepOverrides struct {
 	otelEndpoint  string
 }
 
+func parseDepsChoice(answer string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "", "1", depsLocal:
+		return depsLocal, nil
+	case "2", depsCloud:
+		return depsCloud, nil
+	}
+	return "", fmt.Errorf("unknown choice %q (expected: 1 or 2)", answer)
+}
+
 func resolveLocalDependencies(target string, settings config.CLISettings, repoRoot string) (localDepOverrides, error) {
 	var out localDepOverrides
 	if target != localRoleAPI && target != localRoleAll {
 		return out, nil
 	}
 	reader := bufio.NewReader(os.Stdin)
-	if err := resolveDBAndRedis(reader, settings.LocalNamespace, repoRoot, &out); err != nil {
-		return out, err
+	mode := depsLocal
+	if isInteractiveStdin() {
+		var err error
+		if mode, err = parseDepsChoice(promptLine(reader, localDepsPrompt)); err != nil {
+			return out, err
+		}
 	}
-	if err := resolveArgoCD(reader, &out); err != nil {
-		return out, err
+	if mode == depsCloud {
+		return resolveCloudDependencies(reader)
 	}
-	resolveOTel(reader, settings.LocalNamespace, repoRoot, &out)
+	return resolveClusterDependencies(settings.LocalNamespace)
+}
+
+func resolveClusterDependencies(ns string) (localDepOverrides, error) {
+	var out localDepOverrides
+	required := []localDepSpec{
+		{name: "PostgreSQL", namespace: ns, service: "postgres", localPort: "5432", remotePort: "5432", probe: probePostgres},
+		{name: "Redis", namespace: ns, service: "redis", localPort: "6379", remotePort: "6379", probe: probeRedis},
+	}
+	for _, spec := range required {
+		if err := ensureClusterDep(spec); err != nil {
+			return out, err
+		}
+	}
+	argo := localDepSpec{name: "ArgoCD", namespace: "argocd", service: "argocd-server", localPort: "8082", remotePort: "80", probe: probeHTTP}
+	if ensureClusterDep(argo) == nil {
+		out.argoServerURL = "http://127.0.0.1:" + argo.localPort
+	}
+	otel := localDepSpec{name: "OTel Collector", namespace: ns, service: "otel-collector", localPort: "4318", remotePort: "4318", probe: probeHTTP}
+	if ensureClusterDep(otel) == nil {
+		out.otelEndpoint = "http://127.0.0.1:" + otel.localPort
+	}
 	return out, nil
 }
 
-func resolveDBAndRedis(reader *bufio.Reader, ns string, repoRoot string, out *localDepOverrides) error {
-	storageCmd := "kubectl apply -k " + filepath.Join(repoRoot, "deploy", "k8s", "base", "storage")
-	pg := localDepSpec{name: "PostgreSQL", namespace: ns, service: "postgres", localPort: "5432", remotePort: "5432", required: true, installCmd: storageCmd}
-	if err := ensureInteractiveDep(reader, pg); err != nil {
-		return err
+func portResponds(port, probe string) bool {
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, probeDialTimeout)
+	if err != nil {
+		return false
 	}
-	if !portOpen("5432") && isInteractiveStdin() {
-		out.databaseURL = promptLine(reader, "Enter external DATABASE_URL (postgres://...): ")
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(probeResponseTimeout))
+	if _, err := conn.Write([]byte(probe)); err != nil {
+		return false
 	}
-	rd := localDepSpec{name: "Redis", namespace: ns, service: "redis", localPort: "6379", remotePort: "6379", required: true, installCmd: storageCmd}
-	if err := ensureInteractiveDep(reader, rd); err != nil {
-		return err
-	}
-	if !portOpen("6379") && isInteractiveStdin() {
-		out.redisAddr = promptLine(reader, "Enter external REDIS_ADDR (host:port): ")
-	}
-	return nil
+	_, err = conn.Read(make([]byte, 1))
+	return err == nil
 }
 
-func resolveArgoCD(reader *bufio.Reader, out *localDepOverrides) error {
-	argoInstall := "kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - && kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml"
-	argo := localDepSpec{name: "ArgoCD", namespace: "argocd", service: "argocd-server", localPort: "8082", remotePort: "80", required: true, installCmd: argoInstall}
-	if err := ensureInteractiveDep(reader, argo); err != nil {
-		return err
-	}
-	if portOpen("8082") {
-		out.argoServerURL = "http://127.0.0.1:8082"
-	} else if isInteractiveStdin() {
-		out.argoServerURL = promptLine(reader, "Enter external ARGOCD_SERVER_URL (https://...): ")
-	}
-	if out.argoServerURL != "" && isInteractiveStdin() {
-		out.argoToken = promptLine(reader, "Enter ARGOCD_TOKEN (leave blank to run ArgoCD unconfigured): ")
-	}
-	return nil
-}
-
-func resolveOTel(reader *bufio.Reader, ns string, repoRoot string, out *localDepOverrides) {
-	obsCmd := "kubectl apply -k " + filepath.Join(repoRoot, "deploy", "k8s", "base", "observability")
-	otel := localDepSpec{name: "OTel Collector", namespace: ns, service: "otel-collector", localPort: "4318", remotePort: "4318", required: false, installCmd: obsCmd}
-	_ = ensureInteractiveDep(reader, otel)
-	if portOpen("4318") {
-		out.otelEndpoint = "http://127.0.0.1:4318"
-	}
-}
-
-func ensureInteractiveDep(reader *bufio.Reader, spec localDepSpec) error {
+func ensureClusterDep(spec localDepSpec) error {
 	if portOpen(spec.localPort) {
-		return nil
-	}
-	if serviceExistsInNS(spec.namespace, spec.service) {
-		msg := fmt.Sprintf("%s (%s/svc/%s) is in your cluster. Start/port-forward %s to 127.0.0.1:%s now? [y/N]: ", spec.name, spec.namespace, spec.service, spec.name, spec.localPort)
-		if askTerminalYesNo(reader, msg) {
-			return forwardServiceDetached(spec)
+		if portResponds(spec.localPort, spec.probe) {
+			return nil
 		}
+		return fmt.Errorf("%s: 127.0.0.1:%s accepts connections but does not answer (a stale or suspended port-forward); stop it with `pkill -f \"port-forward.*%s:\"` and retry", spec.name, spec.localPort, spec.localPort)
 	}
-	return promptInstallOrExternal(reader, spec)
+	if !serviceExistsInNS(spec.namespace, spec.service) {
+		return fmt.Errorf("%s is not available locally (no %s/svc/%s in the cluster and nothing on 127.0.0.1:%s); start it with `idp start` or choose cloud", spec.name, spec.namespace, spec.service, spec.localPort)
+	}
+	return forwardServiceDetached(spec)
 }
 
-func promptInstallOrExternal(reader *bufio.Reader, spec localDepSpec) error {
-	if !isInteractiveStdin() {
-		if spec.required {
-			return fmt.Errorf("%s is required and not available on 127.0.0.1:%s", spec.name, spec.localPort)
-		}
-		return nil
+func resolveCloudDependencies(reader *bufio.Reader) (localDepOverrides, error) {
+	var out localDepOverrides
+	out.databaseURL = promptLine(reader, "Enter DATABASE_URL (postgres://...): ")
+	out.redisAddr = promptLine(reader, "Enter REDIS_ADDR (host:port): ")
+	if out.databaseURL == "" || out.redisAddr == "" {
+		return out, fmt.Errorf("DATABASE_URL and REDIS_ADDR are required for cloud dependencies")
 	}
-	choice := strings.ToLower(promptLine(reader, fmt.Sprintf("%s is not running or installed in %s. Choose [install / external / skip]: ", spec.name, spec.namespace)))
-	switch choice {
-	case "install":
-		fmt.Printf("[INFO] Install command for %s: %s\n", spec.name, spec.installCmd)
-		if !askTerminalYesNo(reader, "Run install command now? [y/N]: ") {
-			return fmt.Errorf("please install %s and re-run", spec.name)
-		}
-		return runShellCommand(spec.installCmd)
-	case "external":
-		return nil
-	default:
-		if spec.required {
-			return fmt.Errorf("%s is required to run the platform", spec.name)
-		}
-		return nil
+	out.argoServerURL = promptLine(reader, "Enter ARGOCD_SERVER_URL (https://..., blank to skip ArgoCD): ")
+	if out.argoServerURL != "" {
+		out.argoToken = promptLine(reader, "Enter ARGOCD_TOKEN (blank to run ArgoCD unconfigured): ")
 	}
+	out.otelEndpoint = promptLine(reader, "Enter OTEL_EXPORTER_OTLP_ENDPOINT (blank to skip): ")
+	return out, nil
 }
 
 func serviceExistsInNS(ns, svc string) bool {
@@ -157,23 +161,9 @@ func forwardServiceDetached(spec localDepSpec) error {
 	return fmt.Errorf("timed out waiting for %s port-forward on 127.0.0.1:%s", spec.name, spec.localPort)
 }
 
-func runShellCommand(raw string) error {
-	cmd := exec.Command("bash", "-c", raw)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
-}
-
 func isInteractiveStdin() bool {
 	info, err := os.Stdin.Stat()
 	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
-}
-
-func askTerminalYesNo(reader *bufio.Reader, prompt string) bool {
-	if !isInteractiveStdin() {
-		return false
-	}
-	ans := strings.ToLower(promptLine(reader, prompt))
-	return ans == "y" || ans == "yes"
 }
 
 func promptLine(reader *bufio.Reader, prompt string) string {

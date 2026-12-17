@@ -712,6 +712,7 @@ export const PROBLEM_TEXT: Readonly<Record<string, string>> = {
   SCI_REPOSITORY_NOT_REGISTERED: "Register the repository first.",
   SCI_PIPELINE_NOT_FOUND: "The provider has no such pipeline or workflow.",
   SCI_KILL_SWITCH: "Calls to providers are switched off right now.",
+  SCI_PUBLIC_URL_NOT_CONFIGURED: "Webhooks need a public platform URL, which an administrator sets (source_control.public_base_url). Register without the webhook purpose, or ask your administrator to configure it.",
   SCI_OUTCOME_UNKNOWN: "The provider may have accepted the request. Check before retrying.",
   SCI_VERSION_CONFLICT: "Someone else changed this. Reload and try again.",
   SCI_ILLEGAL_TRANSITION: "That action is not allowed in the current state.",

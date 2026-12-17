@@ -120,6 +120,6 @@ func newPagingMux(svc *service.SourceControlService, cfg contracts.Config, tenan
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	mux := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: true}), middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)).RegisterRoutes(mux)
+	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: true}), middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)).RegisterRoutes(mux)
 	return mux
 }

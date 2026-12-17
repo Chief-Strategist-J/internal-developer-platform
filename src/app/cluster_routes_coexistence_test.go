@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func TestClusterRoutes_ServeMuxCoexistenceAndBridge(t *testing.T) {
 		},
 	}
 	rbacMW := middleware.NewRBACMiddleware(&coexistenceAuthz{})
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
+	idempMW := middlewaretest.NewIdempotencyMiddleware()
 	resCfg := resilience.DefaultResilienceConfig()
 
 	db := openCoexistenceDB(t)
@@ -91,27 +92,27 @@ func TestClusterRoutes_ServeMuxCoexistenceAndBridge(t *testing.T) {
 		wkMod.RegisterRoutes(mux)
 	})
 
-	body, _ := json.Marshal(map[string]any{"clusterId": "coex-gke-1", "projectId": "tenant-coex", "location": "us-central1"})
+	body, _ := json.Marshal(map[string]any{"clusterId": coexClusterID, "projectId": "tenant-coex", "location": "us-central1"})
 	reqCreate := httptest.NewRequest(http.MethodPost, constants.EndpointClusters, bytes.NewReader(body))
 	reqCreate.Header.Set("Content-Type", "application/json")
 	reqCreate.Header.Set("Authorization", "Bearer tok")
-	reqCreate.Header.Set("Idempotency-Key", "k-coex-1")
+	reqCreate.Header.Set("Idempotency-Key", "k-"+coexClusterID)
 	recCreate := httptest.NewRecorder()
 	mux.ServeHTTP(recCreate, reqCreate)
-	require.Equal(t, http.StatusCreated, recCreate.Code)
+	require.Equal(t, http.StatusCreated, recCreate.Code, recCreate.Body.String())
 
-	reqPosture := httptest.NewRequest(http.MethodGet, constants.EndpointClustersPosture+"?clusterId=coex-gke-1", nil)
+	reqPosture := httptest.NewRequest(http.MethodGet, constants.EndpointClustersPosture+"?clusterId="+coexClusterID, nil)
 	reqPosture.Header.Set("Authorization", "Bearer tok")
 	recPosture := httptest.NewRecorder()
 	mux.ServeHTTP(recPosture, reqPosture)
 	require.Equal(t, http.StatusOK, recPosture.Code)
 
-	reqDetail := httptest.NewRequest(http.MethodGet, "/api/v1/clusters/coex-gke-1", nil)
+	reqDetail := httptest.NewRequest(http.MethodGet, "/api/v1/clusters/"+coexClusterID, nil)
 	reqDetail.Header.Set("Authorization", "Bearer tok")
 	recDetail := httptest.NewRecorder()
 	mux.ServeHTTP(recDetail, reqDetail)
 	require.Equal(t, http.StatusOK, recDetail.Code)
-	require.Contains(t, recDetail.Body.String(), "coex-gke-1")
+	require.Contains(t, recDetail.Body.String(), coexClusterID)
 }
 
 func coexistenceEnv(key, fallback string) string {
@@ -120,6 +121,8 @@ func coexistenceEnv(key, fallback string) string {
 	}
 	return fallback
 }
+
+var coexClusterID = "coex-gke-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
 func openCoexistenceDB(t *testing.T) *sql.DB {
 	t.Helper()
@@ -136,8 +139,8 @@ func openCoexistenceDB(t *testing.T) *sql.DB {
 		t.Skipf("skipping cluster coexistence test: database not reachable: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec("DELETE FROM self_service_provisioning.registered_clusters WHERE cluster_id = 'coex-gke-1'")
-		_, _ = db.Exec("DELETE FROM self_service_provisioning.outbox WHERE aggregate_id = 'coex-gke-1'")
+		_, _ = db.Exec("DELETE FROM self_service_provisioning.registered_clusters WHERE cluster_id = $1", coexClusterID)
+		_, _ = db.Exec("DELETE FROM self_service_provisioning.outbox WHERE aggregate_id = $1", coexClusterID)
 		_ = db.Close()
 	})
 	return db

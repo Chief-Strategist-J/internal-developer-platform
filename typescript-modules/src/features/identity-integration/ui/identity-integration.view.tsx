@@ -159,11 +159,11 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         <Tabs.Panel value="issuers">
           <Stack gap={16}>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
-              <Paper withBorder w="100%" p={16}>
-                <Stack gap={16}>
+              <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+                <Stack gap={16} style={{ flex: 1 }}>
                   <SectionHeader title="Register OpenID Connect issuer" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
-                  <form onSubmit={(e) => void handleRegisterIssuer(e)}>
-                    <Stack gap={8}>
+                  <form onSubmit={(e) => void handleRegisterIssuer(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                    <Stack gap={16} style={{ flex: 1 }}>
                       <AppTextInput clearable label="Issuer URL" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
                       <AppTextInput clearable label="Client ID" description="OAuth client identifier registered with the provider" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
                       <AppTextInput clearable label="JSON Web Key Set URI" description="Optional key set endpoint used to verify token signatures" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
@@ -171,23 +171,23 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                         <AppSwitch compact label="Multi-factor authentication required in production" description="Require strong authentication claims for production access" checked={mfaRequiredProd} onChange={(e) => setMfaRequiredProd(e.currentTarget.checked)} />
                         <AppSwitch compact label="External party" description="Mark issuer as external to the primary enterprise directory" checked={externalParty} onChange={(e) => setExternalParty(e.currentTarget.checked)} />
                       </Group>
-                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Register issuer</AppButton></Group>
+                      <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Register issuer</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>
               </Paper>
 
-              <Paper withBorder w="100%" p={16}>
-                <Stack gap={16}>
+              <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+                <Stack gap={16} style={{ flex: 1 }}>
                   <SectionHeader title="Create group-to-role mapping" icon={<IconUsers size={15} aria-hidden="true" />} />
-                  <form onSubmit={(e) => void handleCreateMapping(e)}>
-                    <Stack gap={8}>
+                  <form onSubmit={(e) => void handleCreateMapping(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                    <Stack gap={16} style={{ flex: 1 }}>
                       <AppTextInput clearable label="Group ID" description="Directory group identifier matched from identity claims" required value={groupId} onChange={(e) => setGroupId(e.currentTarget.value)} />
-                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                         <AppTextInput clearable label="Role name" description="Platform role granted to group members" required value={roleName} onChange={(e) => setRoleName(e.currentTarget.value)} />
                         <AppTextInput clearable label="Scope" description="Tenant or namespace boundary for the role grant" required value={scope} onChange={(e) => setScope(e.currentTarget.value)} />
                       </SimpleGrid>
-                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create mapping</AppButton></Group>
+                      <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Create mapping</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>

@@ -729,12 +729,16 @@ func renderClusterBody(spec clusterCommand, raw []byte, asJSON bool) []byte {
 	if out, ok := plainText(doc, asJSON); ok {
 		return out
 	}
+	return indentJSON(doc, raw)
+}
+
+func indentJSON(doc any, fallback []byte) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(doc); err != nil {
-		return raw
+		return fallback
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n")
 }

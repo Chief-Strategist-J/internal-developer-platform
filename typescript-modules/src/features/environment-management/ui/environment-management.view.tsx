@@ -226,12 +226,12 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <PreviewEdgeSettingsForm api={api} token={token} />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Plan or create environment" />
-            <form onSubmit={(e) => void handleCreateEnv(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleCreateEnv(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
                   <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
                   <AppSelect
@@ -292,7 +292,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     setRegionError(undefined);
                   }}
                 />
-                <Group wrap="wrap" gap={8} justify="flex-end">
+                <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create environment</AppButton>
                 </Group>
@@ -300,12 +300,12 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Onboard Google Cloud project" />
-            <form onSubmit={(e) => void handleInitProject(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleInitProject(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Google Cloud project ID" description="Cloud project identifier bound to this tenant" required value={gcpProjectId} onChange={(e) => setGcpProjectId(e.currentTarget.value)} />
                   <AppSelect
                     searchable
@@ -319,7 +319,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     ]}
                   />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy}>Initialize project</AppButton>
                 </Group>
               </Stack>

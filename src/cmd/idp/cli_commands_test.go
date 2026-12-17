@@ -149,3 +149,15 @@ func TestParseLocalChoice(t *testing.T) {
 		t.Fatal("expected error for an unknown choice")
 	}
 }
+
+func TestParseDepsChoice(t *testing.T) {
+	for answer, want := range map[string]string{"": "local", "1": "local", "Local": "local", "2": "cloud", "cloud": "cloud"} {
+		got, err := parseDepsChoice(answer)
+		if err != nil || got != want {
+			t.Fatalf("parseDepsChoice(%q) = (%q, %v), want (%q, nil)", answer, got, err, want)
+		}
+	}
+	if _, err := parseDepsChoice("3"); err == nil {
+		t.Fatal("expected error for an unknown choice")
+	}
+}

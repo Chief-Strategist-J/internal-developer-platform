@@ -1,64 +1,117 @@
 "use client";
 
 import React from "react";
-import { Alert, Anchor, Badge, Code, Group, Paper, SimpleGrid, Stack, Text, VisuallyHidden } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Code, Group, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
+import { IconAlertTriangle, IconCircleCheck, IconCircleDashed, IconClock, IconExternalLink, IconGitBranch, IconPlayerPlay } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { InfoHint } from "../../../shared/ui/info-hint";
-import { SectionHeader } from "../../../shared/ui/section-header";
 import { show, tone, word } from "../../../shared/utils.plain";
 import { safeHttpUrl } from "../../../shared/utils.url";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_PIPELINE } from "../models/deployment-orchestrator.descriptions";
-import { buildPipelineStages, formatDurationMs, type DeploymentRunModel, type PipelineStageStatus, type PipelineStageView } from "../models/deployment-orchestrator.model";
+import { buildPipelineStages, formatDurationMs, stageSummary, type DeploymentRunModel, type PipelineStageStatus, type PipelineStageView } from "../models/deployment-orchestrator.model";
+import { OrchestratorSectionCard } from "./orchestrator-panel";
+
+const STAGE_LABEL_WIDTH = 64;
+const STAGE_HEADER_MIN_HEIGHT = 40;
+const PROGRESS_FULL = 100;
 
 function stageBadgeColor(status: PipelineStageStatus): string {
-  if (status === "RUNNING") return "blue";
-  if (status === "SKIPPED" || status === "QUEUED") return "yellow";
+  if (status === "RUNNING") return THEME_STATUS_COLOR.active;
+  if (status === "QUEUED") return THEME_STATUS_COLOR.pending;
+  if (status === "SKIPPED") return THEME_STATUS_COLOR.neutral;
   return tone(status);
+}
+
+function StageStatusIcon({ status }: { status: PipelineStageStatus }) {
+  if (status === "PASSED") return <IconCircleCheck size={14} aria-hidden="true" />;
+  if (status === "RUNNING") return <IconPlayerPlay size={14} aria-hidden="true" />;
+  if (status === "FAILED") return <IconAlertTriangle size={14} aria-hidden="true" />;
+  if (status === "QUEUED") return <IconClock size={14} aria-hidden="true" />;
+  return <IconCircleDashed size={14} aria-hidden="true" />;
+}
+
+function StageMetaRow({ label, value }: { label: string; value: string }) {
+  return (
+    <Group gap={UI_SPACE.sm} wrap="nowrap" align="baseline">
+      <Text size="xs" c="dimmed" w={STAGE_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
+      <Text size="xs" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{value}</Text>
+    </Group>
+  );
 }
 
 function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRunModel }) {
   const color = stageBadgeColor(stage.status);
   const ciHref = stage.id === "build" && run.ci_run_url ? safeHttpUrl(run.ci_run_url) : null;
+  const commandLabel = run.build_mode === "ci" ? "CI dispatch" : run.build_mode === "local" ? "CLI command" : "Build target";
+  const hasMeta = Boolean(stage.provider || stage.startedAt || stage.finishedAt || stage.durationMs !== undefined);
 
   return (
-    <Paper withBorder p={12} radius="sm" component="section" aria-label={stage.title}>
-      <Stack gap={6}>
-        <Group justify="space-between" align="flex-start" gap={6} wrap="nowrap">
-          <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>{stage.title}</Text>
+    <Paper
+      withBorder
+      p={0}
+      radius="lg"
+      bg={stage.status === "RUNNING" ? "var(--bg-surface-elevated)" : "var(--bg-surface)"}
+      component="section"
+      aria-label={stage.title}
+      style={{
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        height: "100%"
+      }}
+    >
+      <Box h={3} bg={`var(--mantine-color-${color}-6)`} style={{ flexShrink: 0 }} />
+      <Stack gap={UI_SPACE.sm} p={UI_SPACE.lg} style={{ flex: 1 }}>
+        <Group justify="space-between" align="flex-start" gap={UI_SPACE.sm} wrap="nowrap" mih={STAGE_HEADER_MIN_HEIGHT}>
+          <Group gap={UI_SPACE.sm} align="flex-start" wrap="nowrap" miw={0}>
+            <ThemeIcon size={24} radius="xl" variant="light" color={color} style={{ flexShrink: 0, marginTop: 1 }}>
+              <StageStatusIcon status={stage.status} />
+            </ThemeIcon>
+            <Text fw={600} size="sm" lh={1.35} style={{ overflowWrap: "anywhere" }}>{stage.title}</Text>
+          </Group>
           <Badge size="xs" variant="light" color={color} style={{ flexShrink: 0 }}>{word(stage.status)}</Badge>
         </Group>
+
         <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{stage.subtitle}</Text>
-        {stage.provider && (
-          <Text size="xs"><Text span c="dimmed">Provider: </Text>{word(stage.provider)}</Text>
-        )}
+
         {stage.commandOrDispatch && (
-          <Stack gap={2}>
-            <Text size="xs" c="dimmed">{run.build_mode === "ci" ? "CI dispatch" : run.build_mode === "local" ? "CLI command" : "Build target"}</Text>
-            {ciHref ? (
-              <Anchor size="xs" href={ciHref} target="_blank" rel="noreferrer">
-                {stage.commandOrDispatch}
-                <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
-              </Anchor>
-            ) : (
-              <Code style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{stage.commandOrDispatch}</Code>
-            )}
+          <Box p={UI_SPACE.sm} bg="var(--bg-surface-elevated)" style={{ borderRadius: "var(--mantine-radius-sm)", border: "1px solid var(--border-subtle)" }}>
+            <Stack gap={4}>
+              <Text fz={11} fw={600} tt="uppercase" lts="0.04em" c="dimmed">{commandLabel}</Text>
+              {ciHref ? (
+                <Anchor size="xs" href={ciHref} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  {stage.commandOrDispatch}
+                  <IconExternalLink size={12} aria-hidden="true" />
+                  <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+                </Anchor>
+              ) : (
+                <Code style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap", padding: 0, background: "transparent" }}>{stage.commandOrDispatch}</Code>
+              )}
+            </Stack>
+          </Box>
+        )}
+
+        {hasMeta && (
+          <Stack gap={4} mt="auto" pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            {stage.provider && <StageMetaRow label="Provider" value={word(stage.provider)} />}
+            {stage.durationMs !== undefined && <StageMetaRow label="Duration" value={formatDurationMs(stage.durationMs)} />}
+            {stage.startedAt && <StageMetaRow label="Started" value={show(stage.startedAt, "started_at")} />}
+            {stage.finishedAt && <StageMetaRow label="Finished" value={show(stage.finishedAt, "finished_at")} />}
           </Stack>
         )}
-        {(stage.startedAt || stage.finishedAt || stage.durationMs !== undefined) && (
-          <Stack gap={2}>
-            {stage.durationMs !== undefined && (
-              <Text size="xs" className="tabular-nums"><Text span c="dimmed">Duration: </Text>{formatDurationMs(stage.durationMs)}</Text>
-            )}
-            {stage.startedAt && (
-              <Text size="xs" className="tabular-nums"><Text span c="dimmed">Started: </Text>{show(stage.startedAt, "started_at")}</Text>
-            )}
-            {stage.finishedAt && (
-              <Text size="xs" className="tabular-nums"><Text span c="dimmed">Finished: </Text>{show(stage.finishedAt, "finished_at")}</Text>
-            )}
-          </Stack>
-        )}
+
         {stage.reason && (
-          <Alert p={6} color={stage.status === "SKIPPED" ? "yellow" : "red"} role={stage.status === "SKIPPED" ? "note" : "alert"}>
-            <Text size="xs" style={{ overflowWrap: "anywhere" }}>{stage.reason}</Text>
+          <Alert
+            p={UI_SPACE.sm}
+            mt={hasMeta ? 0 : "auto"}
+            color={stage.status === "SKIPPED" ? THEME_STATUS_COLOR.pending : THEME_STATUS_COLOR.danger}
+            icon={<IconAlertTriangle size={14} aria-hidden="true" />}
+            role={stage.status === "SKIPPED" ? "note" : "alert"}
+          >
+            <Stack gap={4}>
+              <Text size="xs" style={{ overflowWrap: "anywhere" }}>{stageSummary(stage.reason)}</Text>
+              {stage.reason.includes("\n") && <Text size="xs" c="dimmed">Full output is under Build logs in Run details.</Text>}
+            </Stack>
           </Alert>
         )}
       </Stack>
@@ -68,23 +121,28 @@ function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRu
 
 export function BuildProcessPipeline({ run }: { run: DeploymentRunModel }) {
   const stages = buildPipelineStages(run);
+  const completedCount = stages.filter((s) => s.status === "PASSED" || s.status === "SKIPPED").length;
+  const hasFailed = stages.some((s) => s.status === "FAILED");
+  const progressValue = stages.length > 0 ? (completedCount / stages.length) * PROGRESS_FULL : 0;
+  const progressColor = hasFailed ? THEME_STATUS_COLOR.danger : completedCount === stages.length ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.active;
 
   return (
-    <Stack gap={8} component="section" aria-label={DEPLOYMENT_PIPELINE.title}>
-      <SectionHeader
-        title={DEPLOYMENT_PIPELINE.title}
-        badge={
-          <>
-            <Badge size="xs" variant="light" color={tone(run.status)}>{word(run.status)}</Badge>
-            <InfoHint subject={DEPLOYMENT_PIPELINE.title} text={DEPLOYMENT_HINTS.buildProcess} />
-          </>
-        }
-      />
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+    <OrchestratorSectionCard
+      title={DEPLOYMENT_PIPELINE.title}
+      icon={<IconGitBranch size={14} aria-hidden="true" />}
+      badge={
+        <>
+          <Badge size="xs" variant="light" color={progressColor} className="tabular-nums">{completedCount}/{stages.length} stages</Badge>
+          <InfoHint subject={DEPLOYMENT_PIPELINE.title} text={DEPLOYMENT_HINTS.buildProcess} />
+        </>
+      }
+    >
+      <Progress value={progressValue} color={progressColor} size="sm" radius="xl" aria-label="Pipeline stage progress" />
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
         {stages.map((stage) => (
           <StageCard key={stage.id} stage={stage} run={run} />
         ))}
       </SimpleGrid>
-    </Stack>
+    </OrchestratorSectionCard>
   );
 }

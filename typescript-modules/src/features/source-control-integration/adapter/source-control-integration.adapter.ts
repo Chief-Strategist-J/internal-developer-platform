@@ -166,7 +166,10 @@ export function parseScmError(
   const kind = KIND_BY_STATUS[status] ?? (status >= 500 ? "server" : "invalid");
   const code = problem?.code ?? "";
   const wait = parseRetryAfter(retryAfter, now);
-  let message = PROBLEM_TEXT[code] ?? problem?.detail ?? problem?.title ?? `Request failed: HTTP ${status}`;
+  const generic = PROBLEM_TEXT[code];
+  const detail = problem?.detail?.trim() ?? "";
+  const specific = detail !== "" && detail !== generic;
+  let message = specific ? (generic ? `${detail} (${generic})` : detail) : (generic ?? problem?.title ?? `Request failed: HTTP ${status}`);
   if (wait !== null) message += ` Retry in ${wait}s.`;
   if (problem?.traceId) message += ` (trace ${problem.traceId})`;
   const retryable = problem?.retryable ?? (status === 429 || status === 503);

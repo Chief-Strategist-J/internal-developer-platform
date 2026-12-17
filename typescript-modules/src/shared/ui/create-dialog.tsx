@@ -93,16 +93,16 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
     />
   );
   return (
-    <Modal opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
+    <Modal opened={opened} onClose={close} title={title} centered radius="lg" trapFocus closeOnEscape>
       <form onSubmit={(e) => void submit(e)} noValidate>
-        <Stack gap={8}>
+        <Stack gap={16}>
           {field("code", labels.code, "Unique machine identifier code for this rollback reason.", true)}
           {field("label", labels.label, "Human-readable name displayed in rollback pickers.")}
           {field("category", labels.category, "Classification group for categorizing rollback reasons.")}
-          {error && <ProblemAlert p={8} problem={{ ...error, title: error.title ?? "Request failed" }} />}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={close}>{labels.cancel}</AppButton>
-            <AppButton compact type="submit" loading={busy}>{labels.submit}</AppButton>
+          {error && <ProblemAlert p={16} problem={{ ...error, title: error.title ?? "Request failed" }} />}
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={close}>{labels.cancel}</AppButton>
+            <AppButton type="submit" loading={busy}>{labels.submit}</AppButton>
           </Group>
         </Stack>
       </form>

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES REST API HANDLER TESTS
 
  1. Role:
     - Verifies HTTP endpoints via http.ServeMux + ServiceTemplatesRouter:
-      Publish, List, Get, Lifecycle, Instantiate, ObserveWorkloadStatus, Lineage, FleetUpgrade.
+    Publish, List, Get, Lifecycle, Instantiate, ObserveWorkloadStatus, Lineage, FleetUpgrade.
     - Asserts strict JSON decoding, ProblemDetails on 4xx, ApiResponse envelopes, and ETag headers.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
@@ -195,7 +195,7 @@ func newProtectedTestMux(t *testing.T, auth *stubAuthorizer) *http.ServeMux {
 	h := newTestHarness(t)
 	handler := restv1.NewServiceTemplatesHandler(h.svc)
 	rbacMW := middleware.NewRBACMiddleware(auth)
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
+	idempMW := middlewaretest.NewIdempotencyMiddleware()
 	mux := http.NewServeMux()
 	restv1.NewServiceTemplatesRouter(handler, rbacMW, idempMW).RegisterRoutes(mux)
 	return mux

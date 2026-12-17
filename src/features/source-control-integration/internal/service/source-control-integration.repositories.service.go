@@ -45,7 +45,7 @@ func (s *SourceControlService) generateSecret() (contracts.Credential, error) {
 
 func (s *SourceControlService) webhookURL(conn contracts.Connection) (string, error) {
 	if s.cfg.PublicBaseURL == "" {
-		return "", fmt.Errorf("%w: public_base_url is not configured", contracts.ErrInvalid)
+		return "", contracts.ErrPublicURLMissing
 	}
 	path := constants.EndpointSourceControlGitHubWebhook
 	if conn.Provider != "github" {

@@ -127,6 +127,122 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployments/build-options:
+    get:
+      summary: Which build modes work on this platform now
+      operationId: getDeploymentBuildOptions
+      description: Read-only. Each mode says whether it is available and, when it is not, the exact reason and fix. defaultMode is the first available mode.
+      responses:
+        "200":
+          description: Build modes with availability.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      defaultMode: { type: string }
+                      options:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            mode: { type: string, enum: [server, ci] }
+                            available: { type: boolean }
+                            target: { type: string, enum: [local-host, platform] }
+                            reason: { type: string }
+        "403":
+          description: Caller lacks infrastructure read permission.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/deployments/settings:
+    get:
+      summary: What a deploy needs, and the build settings you can edit
+      operationId: getDeploymentSettings
+      description: Lists each requirement with its level (critical, recommended, optional), whether it is met, why it is required, how to fix it and whether it can be edited, plus the failure guide used to explain failed runs. version is the token to send back when saving.
+      responses:
+        "200":
+          description: Requirement items and failure guides.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      version: { type: integer }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: { type: string }
+                            title: { type: string }
+                            group: { type: string }
+                            level: { type: string, enum: [critical, recommended, optional] }
+                            met: { type: boolean }
+                            value: { type: string }
+                            source: { type: string, enum: [tenant, platform, unset] }
+                            editable: { type: boolean }
+                            why: { type: string }
+                            fix: { type: string }
+                            readOnlyReason: { type: string }
+                      guides:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            match: { type: string }
+                            stage: { type: string }
+                            title: { type: string }
+                            why: { type: string }
+                            fix: { type: string }
+        "403":
+          description: Caller lacks infrastructure read permission.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      summary: Save the editable build settings
+      operationId: putDeploymentSettings
+      description: Saves the image repository prefix for the caller's tenant. Send the version from the last read; 0 when nothing was saved yet. A stale version returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image_repository_prefix, version]
+              properties:
+                image_repository_prefix: { type: string, maxLength: 255 }
+                version: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Saved; the refreshed requirement items.
+        "400":
+          description: The prefix is empty or has characters a repository name cannot contain.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "403":
+          description: Caller lacks infrastructure write permission.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "409":
+          description: The settings changed since they were read.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}/rollback:
     post:
       summary: Roll a deployment back to the previous good run
@@ -7453,8 +7569,36 @@ components:
         message:
           type: string
           x-untrusted-content: true
+        reasons:
+          type: array
+          description: Every reason this stage failed, most severe first, so all of them can be fixed before the next attempt. Bounded to 500 entries.
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/DeploymentFailureReason'
         duration_ms:
           type: integer
+    DeploymentFailureReason:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - severity
+      - title
+      properties:
+        code:
+          type: string
+          description: Finding id such as a CVE id, or IMAGE-POLICY for a policy refusal.
+        severity:
+          type: string
+          enum: [critical, high, medium, low, unknown]
+        title:
+          type: string
+          x-untrusted-content: true
+        detail:
+          type: string
+          x-untrusted-content: true
+        fix:
+          type: string
     DeploymentRunState:
       type: object
       required:

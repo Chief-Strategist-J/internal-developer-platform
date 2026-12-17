@@ -1,0 +1,20 @@
+-- migration:      20261217130000
+-- description:    let the relay role see a webhook_inbox row after it is marked processed or dead-lettered, so the relay UPDATE passes the SELECT policy check on the new row
+-- author:         platform-core
+-- date:           2026-12-17T13:00:00Z
+-- reversible:     YES
+-- lock_impact:    LOW (policy replacement only)
+-- replica_impact: NONE (catalog change only)
+-- compatibility:  BACKWARD_COMPATIBLE (n_minus_1 safe)
+-- contract_rev:   2.0
+-- lock_timeout:   3s
+-- statement_timeout: 10s
+-- recipe:         POLICY | FORCE RLS
+
+ALTER TABLE source_control_integration.webhook_inbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE source_control_integration.webhook_inbox FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS sci_webhook_inbox_relay_select ON source_control_integration.webhook_inbox;
+CREATE POLICY sci_webhook_inbox_relay_select ON source_control_integration.webhook_inbox
+    FOR SELECT TO svc_source_control_integration_relay
+    USING (deleted_at IS NULL);

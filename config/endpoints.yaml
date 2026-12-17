@@ -158,6 +158,8 @@ routes:
     deployments: "/api/v1/deployments"
     deployment_run: "/api/v1/deployments/{id}"
     deployment_rollback: "/api/v1/deployments/{id}/rollback"
+    deployment_build_options: "/api/v1/deployments/build-options"
+    deployment_settings: "/api/v1/deployments/settings"
   deployment_strategies:
     catalog: "/api/v1/deployment-strategies/catalog"
   automated_rollback:

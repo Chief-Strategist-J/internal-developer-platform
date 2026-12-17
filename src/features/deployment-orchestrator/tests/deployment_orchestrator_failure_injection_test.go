@@ -53,7 +53,7 @@ func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) 
 			nil,
 		},
 	}
-	chain := middleware.NewStepChain(infraorch.NewLeaseManager(), repo)
+	chain := middleware.NewStepChain(infraorch.NewPostgresLeaseStore(repo.db, time.Minute), repo)
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{Repo: repo, Durability: repo, Rollout: faultRollout})
 	prov := handler.StepBindings(chain)[4].Handler
 	rawReq, _ := json.Marshal(contracts.DeployRequest{
@@ -120,7 +120,7 @@ func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T)
 
 func TestFailureInjection_NilKubernetesFailsClosedAndPostPivotNoComp(t *testing.T) {
 	repo := newEnv(t).repo
-	chain := middleware.NewStepChain(infraorch.NewLeaseManager(), repo)
+	chain := middleware.NewStepChain(infraorch.NewPostgresLeaseStore(repo.db, time.Minute), repo)
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{Repo: repo, Durability: repo})
 	prov := handler.StepBindings(chain)[4].Handler
 	rawReq, _ := json.Marshal(contracts.DeployRequest{TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging", ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Port: 8080, Replicas: 1})

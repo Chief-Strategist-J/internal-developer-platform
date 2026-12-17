@@ -25,6 +25,9 @@ type (
 	BuiltImage  = contracts.BuiltImage
 	CIRunRef    = contracts.CIRunRef
 	BuildOutput = contracts.BuiltImage
+
+	GateAssessment = contracts.GateAssessment
+	GateFinding    = contracts.GateFinding
 )
 
 const (
@@ -51,5 +54,5 @@ type BuildEntitlementBridge interface {
 }
 
 type ImageGateBridge interface {
-	Assess(ctx context.Context, tenantID string, img BuiltImage) (bool, string, error)
+	Assess(ctx context.Context, tenantID, namespace string, img BuiltImage) (GateAssessment, error)
 }

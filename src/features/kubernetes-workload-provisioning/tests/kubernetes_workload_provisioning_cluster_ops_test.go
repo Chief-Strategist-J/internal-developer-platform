@@ -137,7 +137,7 @@ func setupOpsMux(t *testing.T, objs ...runtime.Object) (*http.ServeMux, *fake.Cl
 	}
 
 	rbacMW := middleware.NewRBACMiddleware(&stubAuthorizer{})
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
+	idempMW := middlewaretest.NewIdempotencyMiddleware()
 	ciRouter := restv1.NewClusterInfoRouter(restv1.NewClusterInfoHandler(svc), rbacMW, idempMW)
 
 	mux := http.NewServeMux()
@@ -207,14 +207,14 @@ func TestClusterOps_Section3_ClusterLifecycleDiscoveryAndServeMuxCoexistence(t *
 	require.Equal(t, http.StatusNotFound, doOpsReq(mux, http.MethodGet, "/api/v1/clusters/unknown-id", "admin-a", "", nil).Code)
 	require.Equal(t, http.StatusMethodNotAllowed, doOpsReq(mux, http.MethodPut, "/api/v1/clusters/default", "admin-a", "", nil).Code)
 
-	noIfMatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "writer-a", "k-patch-1", map[string]any{"displayName": "Main"})
+	noIfMatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "admin-a", "k-patch-1", map[string]any{"displayName": "Main"})
 	require.Equal(t, http.StatusPreconditionRequired, noIfMatch.Code)
 
-	staleIfMatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "writer-a", "k-patch-2", map[string]any{"displayName": "Main"}, [2]string{"If-Match", `"99"`})
+	staleIfMatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "admin-a", "k-patch-2", map[string]any{"displayName": "Main"}, [2]string{"If-Match", `"99"`})
 	require.Equal(t, http.StatusPreconditionFailed, staleIfMatch.Code)
 
-	okPatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "writer-a", "k-patch-3", map[string]any{"displayName": "Prod Primary", "labels": map[string]string{"env": "prod"}}, [2]string{"If-Match", `"1"`})
-	require.Equal(t, http.StatusOK, okPatch.Code)
+	okPatch := doOpsReq(mux, http.MethodPatch, "/api/v1/clusters/default", "admin-a", "k-patch-3", map[string]any{"displayName": "Prod Primary", "labels": map[string]string{"env": "prod"}}, [2]string{"If-Match", `"1"`})
+	require.Equal(t, http.StatusOK, okPatch.Code, okPatch.Body.String())
 	require.Equal(t, `"2"`, okPatch.Header().Get("ETag"))
 	require.Contains(t, okPatch.Body.String(), "Prod Primary")
 	var updatedEvents int

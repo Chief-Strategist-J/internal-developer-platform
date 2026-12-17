@@ -261,12 +261,12 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         onRegister={handleRegisterIaCRepo}
       />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Plan & request infrastructure run" />
-            <form onSubmit={(e) => void handleCreateRun(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleCreateRun(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={16} verticalSpacing={16}>
                   <AppSelect searchable label="Cloud" description="Target cloud provider for the infrastructure module" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
                   <RefInput label="Environment" description="Target environment receiving the provisioned resources" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
                   <AppSelect
@@ -287,7 +287,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                   <AppTextInput clearable label="Size class" description="Capacity sizing preset passed to module inputs" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
                   <AppTextInput clearable label="Region" description="Cloud region where resources will be created" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group wrap="wrap" gap={8} justify="flex-end">
+                <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create run</AppButton>
                 </Group>
@@ -295,16 +295,16 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Budget & approval threshold settings" />
-            <form onSubmit={(e) => void handleSaveSettings(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleSaveSettings(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppNumberInput showStepper label="Monthly budget (United States Dollars)" description="Soft monthly spend ceiling triggering cost alerts" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
                   <AppNumberInput showStepper label="Approval threshold (United States Dollars)" description="Monthly cost delta above which operator approval is required" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy} disabled={!settings}>Save settings</AppButton>
                 </Group>
               </Stack>

@@ -299,7 +299,7 @@ func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 
 func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 	handler := newTestHandler(t)
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
+	idempMW := middlewaretest.NewIdempotencyMiddleware()
 	router := restv1.NewSelfServiceProvisioningRouter(handler, nil, idempMW)
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)

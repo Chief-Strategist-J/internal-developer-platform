@@ -423,7 +423,7 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 		Provisioner:           newProjectProvisionerDouble(),
 		ControlPlane:          newControlPlaneDouble(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
-		IdempotencyMiddleware: middlewaretest.NewMemoryIdempotencyMiddleware(),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
@@ -514,7 +514,7 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 		Provisioner:           newProjectProvisionerDouble(),
 		ControlPlane:          newControlPlaneDouble(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
-		IdempotencyMiddleware: middlewaretest.NewMemoryIdempotencyMiddleware(),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
@@ -642,7 +642,7 @@ func TestDownloadConfigBundle_JSONAndZip_ReadAuthz_AndOrphanReaper(t *testing.T)
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
 		Config: cfg, ProjectRepo: newPostgresProjectRepo(t), RegistryRepo: regRepo,
 		Provisioner: newProjectProvisionerDouble(), ControlPlane: newControlPlaneDouble(),
-		RBACMiddleware: middleware.NewRBACMiddleware(stub), IdempotencyMiddleware: middlewaretest.NewMemoryIdempotencyMiddleware(),
+		RBACMiddleware: middleware.NewRBACMiddleware(stub), IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)

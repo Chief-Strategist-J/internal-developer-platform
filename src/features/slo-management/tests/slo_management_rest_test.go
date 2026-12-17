@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT REST API & MIDDLEWARE TESTS
 
  1. Role:
     - Verifies HTTP endpoints via http.ServeMux + SLOManagementRouter + RBACMiddleware + IdempotencyMiddleware:
-      SLO CRUD/lifecycle/evaluate/CRD, split GET /budget-gate vs POST /budget-gate:enforce,
-      VP/Director overrides (SubjectContext only), and monthly scorecards.
+    SLO CRUD/lifecycle/evaluate/CRD, split GET /budget-gate vs POST /budget-gate:enforce,
+    VP/Director overrides (SubjectContext only), and monthly scorecards.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
 */
@@ -72,7 +72,7 @@ func newSLOTestMux(t *testing.T, auth *stubSLOAuthorizer) (*http.ServeMux, *sloT
 	var idempMW *middleware.IdempotencyMiddleware
 	if auth != nil {
 		rbacMW = middleware.NewRBACMiddleware(auth)
-		idempMW = middlewaretest.NewMemoryIdempotencyMiddleware()
+		idempMW = middlewaretest.NewIdempotencyMiddleware()
 	}
 	mux := http.NewServeMux()
 	restv1.NewSLOManagementRouter(handler, rbacMW, idempMW).RegisterRoutes(mux)

@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261217120000",
+    "last_migration": "20261217160000",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -75,6 +75,10 @@
         "deployment-orchestrator/20261215137000_add_deployment_runs_rollback_once_unique.down.sql": "c8216cfe5c6bb6d930bc826dfaf50c165334fbd1914774691b31681002567bbc",
         "deployment-orchestrator/20261215137000_add_deployment_runs_rollback_once_unique.meta.yaml": "77b573a8cee0a4bcfba9f482f9684fa2cbb5b8a6aebeb60817cc056e45e446ea",
         "deployment-orchestrator/20261215137000_add_deployment_runs_rollback_once_unique.up.sql": "dc237d89b61911f7ae112dbb5fe1f151b5d44cecb1a1f982efb196a274d6b897",
+        "deployment-orchestrator/20261217150000_create_build_settings.check.sql": "1f15dd2a2da88a717142f9be66f9c9c25f2f67bf919a197a9667356b13cf37f5",
+        "deployment-orchestrator/20261217150000_create_build_settings.down.sql": "43cb43e973a6835f1d282c707dd80fae8c8c1e48c09db6d7609cd21252ba5a95",
+        "deployment-orchestrator/20261217150000_create_build_settings.meta.yaml": "6a8f5aa2654ebdd34f137f5926f1e3908475cddfe6bb1511a272441f6d21133e",
+        "deployment-orchestrator/20261217150000_create_build_settings.up.sql": "555b922936b557047d6fa65c5e8ea219bf29f82b9fec256471d5ed4010ba2ac8",
         "deployment-strategies/20261128160000_create_deployment_strategies_schema.down.sql": "895ef9774e260df7e5fa7ca6ec2c80e09deebc4d5781cf3c32b88c1c62a22e17",
         "deployment-strategies/20261128160000_create_deployment_strategies_schema.up.sql": "490eb1b8696563c781e21c953ccf12d68eeda32f0bc344e09d3b918e1bf9905e",
         "deployment-strategies/20261215131000_add_rollout_executions_deploy_run_link.check.sql": "fac4bfe655ef58bafd51f1b2408ab3e7400ce13db8f44e7d16399367a98f4f73",
@@ -153,6 +157,10 @@
         "identity-integration/20261202160000_create_identity_integration_schema.up.sql": "3c51dc47432165ffb0636efff17ced21d47ee7df92d76e72abd7d4a9be371830",
         "identity-integration/20261202180000_add_revocation_markers_pkce_state_and_tf_stacks.down.sql": "f514aa80ded3f1e5f37c78e41e666be43227c8f2d8b9a89587d9c50209dbfbba",
         "identity-integration/20261202180000_add_revocation_markers_pkce_state_and_tf_stacks.up.sql": "aff1ad3962d88bf78b256a0bf38d0291723b073277b225e54dc26105394731ac",
+        "identity-integration/20261217160000_add_issuer_jwks_uri.check.sql": "fc44c7683e6a9bd622cf1205325f6353f19dd5b1213ef0272b7f8cf6eda209ea",
+        "identity-integration/20261217160000_add_issuer_jwks_uri.down.sql": "33e4f965b54dfc772850f331fa9cf62d7a9094c96daa6363e213f32f45499dee",
+        "identity-integration/20261217160000_add_issuer_jwks_uri.meta.yaml": "1534ff0d1fd9c742e496023f64a83ed22a743bad1215c2e3d16bfb824df06bc2",
+        "identity-integration/20261217160000_add_issuer_jwks_uri.up.sql": "b98bc7105f0c885c28b683c8be497d936de193e0386f36e74f4d63c9ecaced79",
         "image-security/20261130113000_create_image_security_schema.down.sql": "63f03255d07335d3d465e68b6dfe0d4713bdf16d909f6456d681ca271d84d314",
         "image-security/20261130113000_create_image_security_schema.up.sql": "d56e5e990046eae7613891d8af5bf8b8974e3a407a3b6cff8c4f13526f25dd04",
         "image-security/20261130163000_upgrade_image_security_v2.down.sql": "4bc53fe794d401034f6302d9b0cabe394a2c58f6f22621dc9bdd64877d29bbb5",
@@ -316,6 +324,14 @@
         "source-control-integration/20261214140000_add_local_git_execution_tables.check.sql": "335cfda27fc3913ed1b8a21378b08924076227b4099e40e8304429a7c9ebd787",
         "source-control-integration/20261214140000_add_local_git_execution_tables.down.sql": "d4b10012401eff7b23ac11db618f24984dc80c829aed7febcc4f1b8184c12200",
         "source-control-integration/20261214140000_add_local_git_execution_tables.meta.yaml": "9f3b92c433037e1f4c9bccaeccab915c149a46f0deed50fdde39ffc9c71d1083",
-        "source-control-integration/20261214140000_add_local_git_execution_tables.up.sql": "295cb3cd1e0d2bf7225131829433ed23ee97934eaab12c7471eb4f84a5896836"
+        "source-control-integration/20261214140000_add_local_git_execution_tables.up.sql": "295cb3cd1e0d2bf7225131829433ed23ee97934eaab12c7471eb4f84a5896836",
+        "source-control-integration/20261217130000_relax_sci_webhook_inbox_relay_select.check.sql": "c66f8d2d2e9caf3440b1193af7d9079570857c40387560aa984bad0a65fd9370",
+        "source-control-integration/20261217130000_relax_sci_webhook_inbox_relay_select.down.sql": "bcb8d3c04443f9a8dd257a2746024af2b91c637847c5ad1897e1daad1733644e",
+        "source-control-integration/20261217130000_relax_sci_webhook_inbox_relay_select.meta.yaml": "501edea22c48f279a73ad2a7a0a89dc35ffb090c03358dd82226d2eb4e13bc28",
+        "source-control-integration/20261217130000_relax_sci_webhook_inbox_relay_select.up.sql": "65e0e6c5066a998f1aca91b46ff88a1d3c42c7f6aa6463b8f1a66459e2692e4e",
+        "source-control-integration/20261217140000_widen_sci_operation_ledger_state.check.sql": "1db1e6ff7a3d4e9a90f3ab186df554c9e138fc3806615b385d1129857d54bc96",
+        "source-control-integration/20261217140000_widen_sci_operation_ledger_state.down.sql": "7dc26b2f2b932e2544b03efed9ab0d0dcd44de38b72bad02f9a0329f3449f12d",
+        "source-control-integration/20261217140000_widen_sci_operation_ledger_state.meta.yaml": "de3c5be524219ce88877e6c2c0cf20d79221e54535c0b880ad1cd2d878c38b4e",
+        "source-control-integration/20261217140000_widen_sci_operation_ledger_state.up.sql": "ed69754768aad239a8c8653ffc938111f79d6cb40b63f1f784043d459e73c47e"
     }
 }

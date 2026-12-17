@@ -49,7 +49,7 @@ const (
 	EventBuildCompleted        = "deployment.build.completed"
 	EventBuildSchemaVersion    = "v1"
 	EventVisibilityInternal    = "internal"
-	MaxStageMessageLen         = 512
+	MaxStageMessageLen         = 16384
 	FullCommitSHALen           = 40
 	MaxBuildNameLen            = 64
 	ScanSkippedByPolicy        = "scan_skipped_by_policy"
@@ -119,7 +119,7 @@ const (
 
 	MsgBuildModePremium = "ci build mode is a premium feature and is not available yet"
 	MsgBuildModeUnknown = "build_mode must be one of: local, server, ci"
-	MsgBuildServerOff   = "server build mode is disabled on this platform"
+	MsgBuildServerOff   = "server build mode is disabled on this platform: building your Dockerfile on the platform needs an administrator to enable build.server_enabled with a build.server_executor and build.image_repository_prefix; until then deploy with build_mode ci (a CI workflow builds the image) or deploy an image that is already built"
 	MsgBuildSource      = "server and ci builds require repository_id, a full 40-hex commit_sha, dockerfile_path and context_dir"
 	MsgBuildName        = "build_target, compose_file and compose_service must be short single-line names"
 	MsgBuildPathInvalid = "dockerfile_path and context_dir must be relative paths inside the repository"
@@ -197,12 +197,13 @@ type WorkloadInventory struct {
 }
 
 type StageResult struct {
-	Stage      string      `json:"stage"`
-	Status     StageStatus `json:"status"`
-	Message    string      `json:"message,omitempty"`
-	DurationMs int64       `json:"duration_ms"`
-	StartedAt  time.Time   `json:"started_at,omitzero"`
-	FinishedAt time.Time   `json:"finished_at,omitzero"`
+	Stage      string          `json:"stage"`
+	Status     StageStatus     `json:"status"`
+	Message    string          `json:"message,omitempty"`
+	Reasons    []FailureReason `json:"reasons,omitempty"`
+	DurationMs int64           `json:"duration_ms"`
+	StartedAt  time.Time       `json:"started_at,omitzero"`
+	FinishedAt time.Time       `json:"finished_at,omitzero"`
 }
 
 type BuildMeteringPayload struct {
@@ -224,6 +225,7 @@ type BuildInput struct {
 	Dockerfile   string
 	ContextDir   string
 	Target       string
+	ImagePrefix  string
 }
 
 type BuiltImage struct {

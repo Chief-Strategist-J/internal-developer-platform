@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MantineProvider } from "@mantine/core";
+import { theme } from "../../../shared/theme/theme";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import type { DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
@@ -87,7 +88,10 @@ test("DeploymentOrchestratorViewComponent renders Deploy, Build & Run Process, a
     triggerDeployment: async () => ({ success: true, data: active }),
     getDeploymentById: async () => ({ success: true, data: active }),
     rollbackDeployment: async () => ({ success: true, data: active }),
-    listDeployments: async () => ({ success: true, data: [active] })
+    listDeployments: async () => ({ success: true, data: [active] }),
+    getBuildSettings: async () => ({ success: true, data: { version: 0, items: [], guides: [] } }),
+    saveBuildSettings: async () => ({ success: true, data: { version: 1, items: [], guides: [] } }),
+    getBuildOptions: async () => ({ success: true, data: { defaultMode: "server", options: [{ mode: "server", available: true, target: "local-host" }] } })
   });
   const html = renderToStaticMarkup(
     <MantineProvider>
@@ -99,4 +103,36 @@ test("DeploymentOrchestratorViewComponent renders Deploy, Build & Run Process, a
   assert.ok(html.includes("Run History"));
   assert.ok(html.includes("View process &amp; details"));
   assert.ok(html.includes("run-active"));
+  assert.ok(html.includes("Build &amp; Artifact"));
+  assert.ok(html.includes("Target &amp; Rollout"));
+});
+
+test("BuildProcessPipeline uses theme olive color for RUNNING stage and RunDetails renders terminal log surface", () => {
+  const html = renderToStaticMarkup(
+    <MantineProvider theme={theme}>
+      <BuildProcessPipeline
+        run={sampleRun({
+          build_mode: "server",
+          status: "BUILDING",
+          stages: [{ stage: "build", status: "RUNNING", started_at: "2026-01-01T00:00:02Z", duration_ms: 0 }]
+        })}
+      />
+    </MantineProvider>
+  );
+  assert.ok(html.includes("var(--mantine-color-olive-6)"));
+  assert.ok(!html.includes("--badge-color:var(--mantine-color-blue-"));
+
+  const detailsHtml = renderToStaticMarkup(
+    <MantineProvider theme={theme}>
+      <RunDetails
+        run={sampleRun({
+          stages: [{ stage: "build", status: "PASSED", message: "step 1: building image", duration_ms: 4200 }]
+        })}
+      />
+    </MantineProvider>
+  );
+  assert.ok(detailsHtml.includes("--bg-terminal"));
+  assert.ok(detailsHtml.includes("step 1: building image"));
+  assert.ok(detailsHtml.includes("<table"));
+  assert.ok(!detailsHtml.includes('aria-label="Status"'));
 });

@@ -562,9 +562,12 @@ func (k *KubernetesClientAdapter) GetNamespaceQuota(ctx context.Context, namespa
 	if err := k.requireClient(); err != nil {
 		return nil, err
 	}
-	quota, err := k.client.GetResourceQuota(ctx, namespace, "compute-quota")
-	if err != nil || quota == nil {
-		return nil, errors.NewNotFoundError("namespace quota not found")
+	quota, err := k.client.GetResourceQuota(ctx, namespace, constants.ComputeQuotaName)
+	if errors.IsNotFoundError(err) || (err == nil && quota == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	return &contracts.ResourceQuotaSpec{
 		HardCPU:    quota.Status.Hard.Cpu().String(),

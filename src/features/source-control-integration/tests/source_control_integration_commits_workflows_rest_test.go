@@ -326,7 +326,7 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
 	rbacMW := middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: allowExec})
-	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
+	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 

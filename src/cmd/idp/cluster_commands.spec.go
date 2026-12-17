@@ -122,8 +122,6 @@ const (
 	actIngresses        = "ingresses"
 	actNetworkPolicies  = "network-policies"
 	actClaims           = "claims"
-	actCreateNamespace  = "create-namespace"
-	actCreateClaim      = "create-claim"
 	actCreateClaim      = "create-claim"
 	actPersistentVolume = "persistent-volumes"
 	actStorageClasses   = "storage-classes"

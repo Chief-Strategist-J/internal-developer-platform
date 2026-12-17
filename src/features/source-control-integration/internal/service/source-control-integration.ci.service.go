@@ -416,15 +416,17 @@ func (s *SourceControlService) applyRunStateTx(ctx context.Context, key contract
 	if err != nil || machines.RunTerminal(run.State) || run.State == state {
 		return run, err
 	}
-	from := run.State
-	for _, step := range machines.RunPath(from, state) {
+	var out contracts.CIRun
+	for _, step := range machines.RunPath(run.State, state) {
+		from := run.State
 		if run.State, err = machines.TransitionRun(run.State, step); err != nil {
 			return run, err
 		}
+		if err = s.saveRun(ctx, &run, from, result, &out); err != nil {
+			return out, err
+		}
 	}
-	var out contracts.CIRun
-	err = s.saveRun(ctx, &run, from, result, &out)
-	return out, err
+	return out, nil
 }
 
 func (s *SourceControlService) saveRun(ctx context.Context, run *contracts.CIRun, from string, result contracts.RunResult, out *contracts.CIRun) error {

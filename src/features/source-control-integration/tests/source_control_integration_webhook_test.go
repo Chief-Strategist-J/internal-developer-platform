@@ -242,7 +242,7 @@ func TestWebhook_ServiceThrottleAfterHMACAndInactiveEntitySkipsNotify(t *testing
 		if getErr != nil {
 			return getErr
 		}
-		conn.State = contracts.ConnectionRevoked
+		conn.State, conn.Version = contracts.ConnectionRevoked, conn.Version+1
 		return f.repo.UpdateConnection(ctx, conn)
 	})
 	if err != nil {

@@ -52,7 +52,7 @@ test("service helpers: key, summary lines, selection fields, compose problems, c
   const s = svc({ dependsOn: ["db"], warnings: ["also defined in other.yaml"] });
   assert.equal(serviceKey(s), "compose.yaml|api/Dockerfile|api");
   const lines = serviceSummaryLines(s);
-  assert.deepEqual(lines.find(([l]) => l === "Dockerfile"), ["Dockerfile", "api/Dockerfile (Dockerfile)"]);
+  assert.deepEqual(lines.find(([l]) => l === "Dockerfile"), ["Dockerfile", "api/Dockerfile"]);
   assert.deepEqual(lines.find(([l]) => l === "Depends on"), ["Depends on", "db"]);
   assert.ok(!lines.some(([l]) => l === "Image"));
   assert.deepEqual(sourceFieldsFromService(s), { dockerfilePath: "api/Dockerfile", dockerfileName: "Dockerfile", suggestedServiceName: "api", detectedPorts: [8080], contextDir: "api", buildTarget: "", composeFile: "compose.yaml", composeService: "api" });

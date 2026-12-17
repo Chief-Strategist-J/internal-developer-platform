@@ -2,12 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Group, Modal, Stack } from "@mantine/core";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";
 import type { StrategySelection } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import {
   DeploymentStrategiesHttpAdapter, EMPTY_PLAN_FORM, PlanFormFields, STRATEGY_CREATE_LABELS, STRATEGY_TYPE_LABELS, buildPlanInput, planFormError,
   type PlanFormValues, type RolloutPlanModel
 } from "../features/deployment-strategies/index";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../shared/theme/theme";
 import { AppButton } from "../shared/ui/action-button";
 import { LabelWithHint } from "../shared/ui/info-hint";
 import { AppSelect } from "../shared/ui/inputs";
@@ -75,14 +77,14 @@ export function StrategyPicker({ token, baseUrl, value, onChange }: { token: str
           onChange({ id: v ?? "", ...(plan?.replicas !== undefined ? { replicas: plan.replicas } : {}) });
         }}
       />
-      <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} size="lg" trapFocus closeOnEscape>
+      <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
         <form onSubmit={(e) => void create(e)} noValidate>
-          <Stack gap={8}>
+          <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
-            {error && <Alert p={8} color="red" role="alert">{error}</Alert>}
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" onClick={close}>Cancel</AppButton>
-              <AppButton compact type="submit" loading={busy}>Create plan</AppButton>
+            {error && <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">{error}</Alert>}
+            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" onClick={close}>Cancel</AppButton>
+              <AppButton type="submit" loading={busy}>Create plan</AppButton>
             </Group>
           </Stack>
         </form>

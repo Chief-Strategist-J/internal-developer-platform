@@ -213,6 +213,9 @@ func pgCount(ctx context.Context, name, query string, args ...any) (int, error) 
 }
 
 func pgMarshalMap(v map[string]string) (string, error) {
+	if v == nil {
+		v = map[string]string{}
+	}
 	raw, err := json.Marshal(v)
 	return string(raw), err
 }

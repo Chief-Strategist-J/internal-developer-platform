@@ -256,6 +256,11 @@ func assembleAPIEnvSlice(settings config.CLISettings, sec localAPISecrets, deps 
 		"ADMIN_PORT="+settings.LocalAdminPort,
 		"METRICS_PORT="+settings.LocalMetricsPort,
 	)
+	return append(env, argoEnv(deps)...)
+}
+
+func argoEnv(deps localDepOverrides) []string {
+	var env []string
 	if deps.argoServerURL != "" {
 		env = append(env, "ARGOCD_SERVER_URL="+deps.argoServerURL)
 	}

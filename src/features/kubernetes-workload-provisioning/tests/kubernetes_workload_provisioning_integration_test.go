@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/shared/constants"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -260,8 +261,8 @@ func TestWorkloadProvisioningServiceExecution(t *testing.T) {
 		t.Fatalf("unexpected error provisioning workload: %v", err)
 	}
 
-	if result.Provision.Status != contracts.StatusObservedReady && result.Provision.Status != contracts.StatusActive {
-		t.Errorf("expected status OBSERVED_READY or ACTIVE, got %s", result.Provision.Status)
+	if result.Provision.Status != contracts.StatusProvisioning {
+		t.Errorf("expected synchronous status PROVISIONING until readiness is observed, got %s", result.Provision.Status)
 	}
 	if result.Provision.CPURequest != "250m" {
 		t.Errorf("expected default injected CPURequest 250m, got %s", result.Provision.CPURequest)
@@ -304,7 +305,14 @@ func TestWorkloadProvisioningServiceExecution(t *testing.T) {
 func TestWorkloadProvisioningQuotaExceeded(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
+	clientset := fake.NewSimpleClientset(&corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: constants.ComputeQuotaName, Namespace: "default"},
+		Status: corev1.ResourceQuotaStatus{
+			Hard: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10"), corev1.ResourceMemory: resource.MustParse("20Gi")},
+			Used: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi")},
+		},
+	})
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(clientset, resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{

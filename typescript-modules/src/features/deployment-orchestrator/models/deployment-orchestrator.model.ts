@@ -23,10 +23,19 @@ export interface DeployRunRequestModel {
   build_mode?: BuildMode;
 }
 
+export interface FailureReasonWire {
+  readonly code: string;
+  readonly severity: "critical" | "high" | "medium" | "low" | "unknown";
+  readonly title: string;
+  readonly detail?: string;
+  readonly fix?: string;
+}
+
 export interface DeploymentStageResultModel {
   stage: string;
   status: string;
   message?: string;
+  reasons?: FailureReasonWire[];
   started_at?: string;
   finished_at?: string;
   duration_ms: number;
@@ -192,6 +201,36 @@ export const BUILD_MODE_NOTES: Readonly<Record<BuildMode, string>> = {
   ci: "CI builds are a paid option billed later.",
   local: "Run idp deploy from your machine."
 };
+export interface BuildOptionWire { mode: BuildMode; available: boolean; target?: string; reason?: string }
+export interface BuildOptionsWire { defaultMode: string; options: readonly BuildOptionWire[] }
+export const LOCAL_HOST_TARGET = "local-host";
+export const LOCAL_BUILD_LABEL = "Local build (this machine, then your cluster)";
+export const BUILD_UNAVAILABLE_SUFFIX = "not available";
+
+export function buildModeChoices(wire: BuildOptionsWire | null): { value: BuildMode; label: string; disabled: boolean }[] {
+  return BUILD_MODE_OPTIONS.map((o) => {
+    const w = wire?.options.find((x) => x.mode === o.value);
+    if (!w) return { ...o };
+    const label = o.value === "server" && w.target === LOCAL_HOST_TARGET ? LOCAL_BUILD_LABEL : o.label;
+    return { value: o.value, label: w.available ? label : `${label} - ${BUILD_UNAVAILABLE_SUFFIX}`, disabled: !w.available };
+  });
+}
+
+export const buildModeUnavailableReason = (wire: BuildOptionsWire | null, mode: BuildMode): string =>
+  wire?.options.find((o) => o.mode === mode && !o.available)?.reason ?? "";
+
+export function initialBuildMode(wire: BuildOptionsWire | null): BuildMode {
+  const d = wire?.defaultMode;
+  return d === "server" || d === "ci" ? d : DEFAULT_BUILD_MODE;
+}
+
+export const STAGE_SUMMARY_MAX = 160;
+export function stageSummary(message: string): string {
+  const lines = message.split("\n").map((l) => l.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? "";
+  return last.length > STAGE_SUMMARY_MAX ? `${last.slice(0, STAGE_SUMMARY_MAX)}...` : last;
+}
+
 export const PREMIUM_BADGE_LABEL = "Premium";
 export const BUILD_WORKFLOW_MISSING_CODE = "BUILD_WORKFLOW_MISSING";
 
@@ -349,7 +388,7 @@ export function sourceFieldsFromService(s: ServiceInput): SelectedService {
 export function serviceSummaryLines(s: ServiceInput): readonly (readonly [label: string, value: string])[] {
   const entries: readonly (readonly [string, string | undefined])[] = [
     ["Compose file", s.composeFile],
-    ["Dockerfile", s.dockerfilePath && `${s.dockerfilePath} (${baseName(s.dockerfilePath)})`],
+    ["Dockerfile", s.dockerfilePath],
     ["Folder", s.dockerfilePath ? dockerfileFolderLabel(s.contextDir) : undefined],
     ["Build target", s.buildTarget],
     ["Image", s.image],
@@ -549,4 +588,62 @@ export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineS
       stages: deployStages
     }
   ];
+}
+
+export type SettingLevel = "critical" | "recommended" | "optional";
+
+export interface SettingItemWire {
+  readonly key: string;
+  readonly title: string;
+  readonly group: string;
+  readonly level: SettingLevel;
+  readonly met: boolean;
+  readonly value: string;
+  readonly source: "tenant" | "platform" | "unset";
+  readonly editable: boolean;
+  readonly why: string;
+  readonly fix: string;
+  readonly readOnlyReason?: string;
+  readonly options?: readonly { readonly value: string; readonly label: string }[];
+}
+
+export interface FailureGuideWire {
+  readonly match: string;
+  readonly stage?: string;
+  readonly title: string;
+  readonly why: string;
+  readonly fix: string;
+}
+
+export interface BuildSettingsWire {
+  readonly version: number;
+  readonly items: readonly SettingItemWire[];
+  readonly guides: readonly FailureGuideWire[];
+}
+
+export const SETTING_LEVEL_ORDER: readonly SettingLevel[] = ["critical", "recommended", "optional"];
+export const SETTING_LEVEL_LABEL: Readonly<Record<SettingLevel, string>> = { critical: "Critical", recommended: "Recommended", optional: "Optional" };
+export const SETTING_LEVEL_COLOR: Readonly<Record<SettingLevel, string>> = { critical: "red", recommended: "yellow", optional: "gray" };
+
+export function unmetCriticalCount(settings: BuildSettingsWire | null): number {
+  return settings ? settings.items.filter((i) => i.level === "critical" && !i.met).length : 0;
+}
+
+/** First guide whose match text appears in the failure text; a guide with a stage only applies to that stage. */
+export function guideForFailure(guides: readonly FailureGuideWire[], stage: string, text: string): FailureGuideWire | null {
+  const haystack = text.toLowerCase();
+  return guides.find((g) => (!g.stage || g.stage === stage) && haystack.includes(g.match.toLowerCase())) ?? null;
+}
+
+export const REASON_SEVERITY_COLOR: Readonly<Record<FailureReasonWire["severity"], string>> = {
+  critical: "red", high: "orange", medium: "yellow", low: "gray", unknown: "gray"
+};
+
+export function reasonCounts(reasons: readonly FailureReasonWire[]): Readonly<Record<string, number>> {
+  return reasons.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.severity]: (acc[r.severity] ?? 0) + 1 }), {});
+}
+
+/** Every reason from the failed stages of a run, in the order the server sent them (most severe first per stage). */
+export function runFailureReasons(run: DeploymentRunModel): FailureReasonWire[] {
+  return (run.stages ?? []).flatMap((s) => (s.status === "FAILED" || s.status === "BLOCKED" ? s.reasons ?? [] : []));
 }

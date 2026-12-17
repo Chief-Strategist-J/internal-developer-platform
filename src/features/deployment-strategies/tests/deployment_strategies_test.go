@@ -427,7 +427,9 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 		Version:          1,
 		Steps:            []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10, PauseDuration: time.Second}},
 	}
-	_ = repo.CreatePlan(ctx, plan)
+	if err := repo.CreatePlan(ctx, plan); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
 
 	analysis.SetMetricSamples(tenantID, "svc-drain", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.1, 0.1})
 	analysis.SetMetricSamples(tenantID, "svc-drain", workflows.CanaryDrainRPSQuery, []float64{12.5})
@@ -448,7 +450,9 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 		Status:     contracts.RolloutStatusInitializing,
 		Version:    1,
 	}
-	_ = repo.CreateExecution(ctx, exec)
+	if err := repo.CreateExecution(ctx, exec); err != nil {
+		t.Fatalf("create execution: %v", err)
+	}
 
 	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID)
 	if err == nil {

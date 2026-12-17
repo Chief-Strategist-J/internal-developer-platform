@@ -354,7 +354,7 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 	require.Contains(t, blockedEnv.AuditFindings, "terraform:existing_state_conflict")
 
 	cp.AuditOverride = nil
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 
@@ -540,7 +540,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 		BearerToken: "adc-admin-tok", BootstrapProfiles: bootProfiles, Endpoints: loadTestExternalEndpoints(t),
 	})
 	svc := service.NewEnvironmentRegistryServiceWithDeps(newPostgresRegistry(t), httpCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 

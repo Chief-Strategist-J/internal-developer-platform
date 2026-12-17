@@ -563,7 +563,7 @@ func scanAccessRequest(s rowScanner) (contracts.AccessRequest, error) {
 	var state string
 	var approvedAt sql.NullTime
 	err := s.Scan(
-		&a.ID, &a.EnvUID, &a.Requester, &a.Approver, &approvedAt, &a.Role,
+		&a.ID, &a.EnvUID, &a.TenantRef, &a.Requester, &a.Approver, &approvedAt, &a.Role,
 		&a.Justification, &a.TicketRef, &a.DurationSeconds, &state, &a.ExpiresAt, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

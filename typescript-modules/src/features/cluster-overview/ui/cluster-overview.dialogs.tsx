@@ -39,21 +39,21 @@ export function DryRunDialog<V>({ opened, title, hint, values, complete, check, 
     if (apply) { createKey.current = null; onCreated(); onClose(); } else setResult(res.data);
   };
   return (
-    <Modal opened={opened} onClose={onClose} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <Modal opened={opened} onClose={onClose} centered title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void run(false); }}>
-        <Stack gap={8}>
+        <Stack gap={16}>
           {children}
           {problem && <NoticeAlert notice={problem} />}
           {result && (
-            <Alert p={8} color="green" role="status">
+            <Alert p={16} color="green" role="status">
               <Text size="sm" fw={600}>{TEXT.checkOk}</Text>
               <Text size="sm">{result.kind} {result.namespace ? `${result.namespace}/` : ""}{result.name} {TEXT.accepted}.</Text>
             </Alert>
           )}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={onClose}>{TEXT.cancel}</AppButton>
-            <AppButton compact intent="secondary" type="submit" loading={busy} disabled={!complete}>{TEXT.check}</AppButton>
-            <AppButton compact loading={busy} disabled={!complete || !result} onClick={() => void run(true)}>{TEXT.create}</AppButton>
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={onClose}>{TEXT.cancel}</AppButton>
+            <AppButton intent="secondary" type="submit" loading={busy} disabled={!complete}>{TEXT.check}</AppButton>
+            <AppButton loading={busy} disabled={!complete || !result} onClick={() => void run(true)}>{TEXT.create}</AppButton>
           </Group>
         </Stack>
       </form>

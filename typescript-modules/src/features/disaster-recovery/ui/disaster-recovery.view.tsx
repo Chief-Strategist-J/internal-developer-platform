@@ -208,12 +208,12 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
         No cloud provider is connected for disaster recovery. Readiness, live Recovery Point Objective, drills and failover are simulated and do not show the state of real clusters or databases.
       </Alert>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Create Disaster Recovery plan" />
-            <form onSubmit={(e) => void handleCreatePlan(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleCreatePlan(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Plan name" description="Unique name for this failover and backup plan" required value={planName} onChange={(e) => setPlanName(e.currentTarget.value)} />
                   <AppSelect searchable label="Incident tier" description="Criticality tier governing recovery objectives" value={incidentTier} onChange={(v) => setIncidentTier((v as "TIER_0" | "TIER_1" | "TIER_2") || "TIER_1")} data={["TIER_0", "TIER_1", "TIER_2"]} />
                   <AppAutocomplete clearable label="Primary region" description="Region serving normal production traffic" required data={regions} value={primaryRegion} onChange={setPrimaryRegion} />
@@ -221,28 +221,28 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                   <RefInput label="Primary cluster" description="Active Kubernetes cluster in the primary region" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
                   <RefInput label="Disaster Recovery cluster" description="Standby Kubernetes cluster in the recovery region" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <AppSelect searchable label="Topology" description="Replication and standby capacity model" value={topology} onChange={(v) => setTopology((v as DRTopology) || "WARM_STANDBY")} data={["ACTIVE_ACTIVE", "WARM_STANDBY", "PILOT_LIGHT", "RESTORE_TO_NEW"]} />
                   <AppSelect searchable label="Data store" description="Managed database engine protected by this plan" value={dataStoreType} onChange={(v) => setDataStoreType((v as DRDataStoreType) || "CLOUD_SQL")} data={["CLOUD_SQL", "ALLOYDB", "SPANNER", "SELF_MANAGED"]} />
                   <AppSelect searchable label="Secrets sync" description="Source keeping standby secrets synchronized" value={secretSyncSource} onChange={(v) => setSecretSyncSource((v as DRSecretSyncSource) || "GOOGLE_SECRET_MANAGER")} data={["GOOGLE_SECRET_MANAGER", "VAULT_REPLICATED"]} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppNumberInput showStepper label="Target Recovery Time Objective (seconds)" description="Maximum acceptable recovery duration after declaration" min={0} value={targetRtoSeconds} onChange={(v) => setTargetRtoSeconds(Number(v) || 0)} />
                   <AppNumberInput showStepper label="Target Recovery Point Objective (seconds)" description="Maximum acceptable data replication lag window" min={0} value={targetRpoSeconds} onChange={(v) => setTargetRpoSeconds(Number(v) || 0)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" loading={busy}>Create Disaster Recovery plan</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Incident declaration & failover" />
             <form onSubmit={(e) => void handleDeclareIncident(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+              <Stack gap={16}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppSelect label="Plan" description="Disaster Recovery plan invoked for this incident" required searchable clearable data={plans.map((p) => ({ value: p.id || p.publicId, label: `${p.planName} (${p.primaryRegion} → ${p.drRegion})` }))} emptyMessage="Create a Disaster Recovery plan first" value={opPlanId || null} onChange={(v) => setOpPlanId(v ?? "")} />
                   <AppSelect searchable label="Scope" description="Blast radius of the service disruption" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "TRUST_ANCHOR_COMPROMISE"]} />
                   <AppTextInput clearable label="Declarer" description="Operator authorizing the incident declaration" required value={declarer} onChange={(e) => setDeclarer(e.currentTarget.value)} />
@@ -253,8 +253,8 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                 </Group>
               </Stack>
             </form>
-            <form onSubmit={(e) => void handleInitiateFailover(e)}>
-              <Grid align="flex-end" gutter={8}>
+            <form onSubmit={(e) => void handleInitiateFailover(e)} style={{ marginTop: "auto", paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
+              <Grid align="flex-end" gutter={16}>
                 <Grid.Col span={{ base: 12, sm: 5 }}>
                   <AppTextInput clearable label="Incident ID" description="Declared incident identifier authorizing failover" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
                 </Grid.Col>

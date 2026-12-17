@@ -436,6 +436,8 @@ const (
 	EndpointDeployments                  = "/api/v1/deployments"
 	EndpointDeploymentsPrefix            = "/api/v1/deployments/"
 	EndpointDeploymentWorkloads          = "/api/v1/deployments/workloads"
+	EndpointDeploymentBuildOptions       = "/api/v1/deployments/build-options"
+	EndpointDeploymentSettings           = "/api/v1/deployments/settings"
 	EndpointDeploymentRollbackSuffix     = "/rollback"
 	EndpointPreviewEdgeSettings          = "/v1/preview-edge-settings"
 	EndpointDeploymentStrategiesPlans    = "/api/v1/deployment-strategies/plans"
@@ -536,6 +538,7 @@ const (
 	DefaultMeshRevision      = "asm-managed"
 	DefaultCapabilityDropAll = "ALL"
 	DefaultPDBNameSuffix     = "-pdb"
+	ComputeQuotaName         = "compute-quota"
 
 	DefaultCloudSQLAdminBaseURL = "https://sqladmin.googleapis.com/sql/v1beta4"
 	DefaultCloudDNSBaseURL      = "https://dns.googleapis.com/dns/v1"
