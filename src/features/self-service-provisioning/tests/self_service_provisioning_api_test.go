@@ -68,16 +68,16 @@ func createTestClusterSpec(id string) cluster.GKEClusterSpec {
 	}
 }
 
-func newTestHandler() *restv1.SelfServiceProvisioningHandler {
+func newTestHandler(t *testing.T) *restv1.SelfServiceProvisioningHandler {
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	return restv1.NewSelfServiceProvisioningHandler(svc)
 }
 
 func TestSelfServiceCluster_ProvisionAndValidatePosture(t *testing.T) {
-	handler := newTestHandler()
+	handler := newTestHandler(t)
 	spec := createTestClusterSpec("cluster-test-01")
 	body, _ := json.Marshal(spec)
 
@@ -107,7 +107,7 @@ func TestSelfServiceCluster_ProvisionAndValidatePosture(t *testing.T) {
 }
 
 func TestSelfServiceCloudResource_ReconcileLedger(t *testing.T) {
-	handler := newTestHandler()
+	handler := newTestHandler(t)
 	spec := cloudresource.WorkloadIdentityBindingSpec{
 		GSAEmail:     "app@gov-cloud.iam.gserviceaccount.com",
 		KSAName:      "app-sa",
@@ -163,7 +163,7 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 	}()
 
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	ledger := adapters.NewPostgresProvisioningLedgerAdapter(openDatabase(t))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
@@ -255,7 +255,7 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 
 func TestSelfService_INV01_IntentFailureAbortsBeforeEffect(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(closedDatabase(t)))
@@ -297,7 +297,7 @@ func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 }
 
 func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
-	handler := newTestHandler()
+	handler := newTestHandler(t)
 	idempMW := middleware.NewIdempotencyMiddleware()
 	router := restv1.NewSelfServiceProvisioningRouter(handler, nil, idempMW)
 	mux := http.NewServeMux()
@@ -344,7 +344,7 @@ func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 
 func TestSelfService_EC03_NameRaceReturns409Conflict(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(openDatabase(t)))
@@ -386,7 +386,7 @@ func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
 	}
 
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetReservationPort(resAdapter)
@@ -485,7 +485,7 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 	}
 
 	resCfg := resilience.DefaultResilienceConfig()
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(resCfg))
+	clAdapter := newGKEAdapter(t, resCfg)
 	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetApprovalPort(appAdapter)

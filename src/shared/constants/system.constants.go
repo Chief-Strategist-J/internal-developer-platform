@@ -143,6 +143,7 @@ const (
 	EndpointClusters                    = "/api/v1/clusters"
 	EndpointClustersPrefix              = "/api/v1/clusters/"
 	EndpointClustersPosture             = "/api/v1/clusters/posture"
+	EndpointClustersGCPConnection       = "/api/v1/clusters/gcp-connection"
 	EndpointClusterByID                 = "/api/v1/clusters/{clusterId}"
 	EndpointClusterByIDConnect          = "/api/v1/clusters/{clusterId}/connect"
 	EndpointClusterByIDHealth           = "/api/v1/clusters/{clusterId}/health"

@@ -1,0 +1,67 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SELF-SERVICE PROVISIONING GCP CONNECTION SERVICE (V.3 role 06)
+
+ 1. Role:
+    - Registers and reads the tenant's GCP connection; the credential goes to secrets-management and only its reference is stored.
+ 2. Invariants:
+    - The credential is stored before the connection row and is never returned or logged.
+    - Zero inline comments below this header.
+*/
+package service
+
+import (
+	"context"
+	"net/url"
+	"strings"
+
+	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
+	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/shared/errors"
+)
+
+const gcpCredentialSecretName = "self-service-provisioning/gcp-connection"
+
+func (s *SelfServiceProvisioningService) SetGCPConnectionPorts(connections ports.GCPConnectionPort, credentials ports.GCPCredentialPort) {
+	s.gcpConnections = connections
+	s.gcpCredentials = credentials
+}
+
+func validateGCPConnection(req *contracts.GCPConnectionRequest) error {
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	req.APIBaseURL = strings.TrimSpace(req.APIBaseURL)
+	if req.ProjectID == "" || req.Credential == "" || req.PollIntervalSeconds <= 0 || req.OperationTimeoutSeconds <= 0 {
+		return errors.NewValidationError("projectId, credential, pollIntervalSeconds and operationTimeoutSeconds are required")
+	}
+	u, err := url.Parse(req.APIBaseURL)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.NewValidationError("apiBaseUrl must be an http(s) URL")
+	}
+	return nil
+}
+
+func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest) (*contracts.GCPConnection, error) {
+	if s.gcpConnections == nil || s.gcpCredentials == nil {
+		return nil, errors.NewDownstreamUnavailableError("gcp connection store is not configured")
+	}
+	if tenantID == "" {
+		return nil, errors.NewUnauthorizedError("tenant scope is required")
+	}
+	if err := validateGCPConnection(&req); err != nil {
+		return nil, err
+	}
+	ref, err := s.gcpCredentials.Store(ctx, tenantID, gcpCredentialSecretName, req.Credential)
+	if err != nil {
+		return nil, errors.NewDownstreamUnavailableError("gcp credential could not be stored")
+	}
+	return s.gcpConnections.SaveConnection(ctx, contracts.GCPConnection{
+		TenantID: tenantID, ProjectID: req.ProjectID, APIBaseURL: req.APIBaseURL, CredentialRef: ref,
+		PollIntervalSeconds: req.PollIntervalSeconds, OperationTimeoutSeconds: req.OperationTimeoutSeconds,
+	})
+}
+
+func (s *SelfServiceProvisioningService) GetGCPConnection(ctx context.Context, tenantID string) (*contracts.GCPConnection, error) {
+	if s.gcpConnections == nil {
+		return nil, errors.NewDownstreamUnavailableError("gcp connection store is not configured")
+	}
+	return s.gcpConnections.GetConnection(ctx, tenantID)
+}

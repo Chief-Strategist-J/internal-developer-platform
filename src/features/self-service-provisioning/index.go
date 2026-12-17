@@ -28,6 +28,11 @@ type ClusterCatalogBridgeProvider interface {
 	UnregisterCluster(ctx context.Context, clusterID string) error
 }
 
+type GCPCredentialStore interface {
+	Store(ctx context.Context, tenantID, name, value string) (string, error)
+	Resolve(ctx context.Context, tenantID, ref string) (string, error)
+}
+
 type ProvisioningBridgeProvider interface {
 	CountTenantClusters(ctx context.Context, tenantID string) (int, error)
 }

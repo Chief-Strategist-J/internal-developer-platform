@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE SCM ADAPTER TESTS (V.3 role 14)
 
 1. Purpose:
-   - Proves the GitHub and GitLab SCM adapters create, update and de-duplicate commits against httptest servers standing in for the external APIs.
+   - Proves the GitHub and GitLab SCM adapters create, update and de-duplicate commits against httptest servers standing in for the external APIs, and that the per-tenant adapter commits to exactly the targets the tenant's connections resolve to (none = typed unavailable).
 2. Invariants:
    - Zero inline comments below this header.
 */
@@ -12,16 +12,17 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
@@ -34,8 +35,20 @@ func scmRun() contracts.Run {
 	return contracts.Run{PublicID: "run-1", TenantID: tenantA, StackKey: "stack-1", Operation: "create"}
 }
 
-func scmTarget(url string) adapters.SCMTarget {
-	return adapters.SCMTarget{BaseURL: url, Repository: scmRepo, Branch: "trunk", Token: "tok", RootPath: "stacks", FileName: scmFile}
+var scmLayout = adapters.SCMLayout{RootPath: "stacks", FileName: scmFile}
+
+func scmTarget(provider, url string) contracts.SCMTarget {
+	return contracts.SCMTarget{Provider: provider, BaseURL: url, Repository: scmRepo, Branch: "trunk", Token: "tok"}
+}
+
+func scmExec() *resilience.ResilienceExecutor {
+	return resilience.NewResilienceExecutor(resilience.DefaultResilienceConfig())
+}
+
+type stubSCMTargets map[string][]contracts.SCMTarget
+
+func (s stubSCMTargets) Targets(_ context.Context, tenantID string) ([]contracts.SCMTarget, error) {
+	return s[tenantID], nil
 }
 
 func TestGitHubSCMCreatesThenDeduplicates(t *testing.T) {
@@ -66,7 +79,7 @@ func TestGitHubSCMCreatesThenDeduplicates(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	a := adapters.NewGitHubSCMAdapter(scmTarget(srv.URL), time.Second, resilience.DefaultResilienceConfig())
+	a := adapters.NewGitHubSCMAdapter(scmTarget(contracts.SCMProviderGitHub, srv.URL), scmLayout, scmExec())
 	for i := 0; i < 2; i++ {
 		ref, err := a.CommitConfig(context.Background(), scmRun(), "{}", scmKey)
 		if err != nil || ref != "abc" {
@@ -100,14 +113,14 @@ func TestGitLabSCMUpdatesExistingFile(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	a := adapters.NewGitLabSCMAdapter(scmTarget(srv.URL), time.Second, resilience.DefaultResilienceConfig())
+	a := adapters.NewGitLabSCMAdapter(scmTarget(contracts.SCMProviderGitLab, srv.URL), scmLayout, scmExec())
 	ref, err := a.CommitConfig(context.Background(), scmRun(), "{}", scmKey)
 	if err != nil || ref != "def" || action.Load() != "update" {
 		t.Fatalf("ref=%q err=%v action=%v", ref, err, action.Load())
 	}
 }
 
-func TestMultiSCMCommitsToEveryProvider(t *testing.T) {
+func TestTenantSCMCommitsToResolvedTargetsOnly(t *testing.T) {
 	var hits atomic.Int32
 	mk := func(sha string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,10 +138,25 @@ func TestMultiSCMCommitsToEveryProvider(t *testing.T) {
 	gh, gl := mk("gh1"), mk("gl1")
 	defer gh.Close()
 	defer gl.Close()
-	cfg := resilience.DefaultResilienceConfig()
-	m := adapters.NewMultiSCMAdapter(adapters.NewGitHubSCMAdapter(scmTarget(gh.URL), time.Second, cfg), adapters.NewGitLabSCMAdapter(scmTarget(gl.URL), time.Second, cfg))
-	ref, err := m.CommitConfig(context.Background(), scmRun(), "{}", scmKey)
+	targets := stubSCMTargets{tenantA: {scmTarget(contracts.SCMProviderGitHub, gh.URL), scmTarget(contracts.SCMProviderGitLab, gl.URL)}, "tenant-gh": {scmTarget(contracts.SCMProviderGitHub, gh.URL)}}
+	a := adapters.NewTenantSCMAdapter(targets, scmLayout, resilience.DefaultResilienceConfig())
+	ref, err := a.CommitConfig(context.Background(), scmRun(), "{}", scmKey)
 	if err != nil || ref != "gh1" || hits.Load() != 2 {
-		t.Fatalf("ref=%q err=%v hits=%d", ref, err, hits.Load())
+		t.Fatalf("both: ref=%q err=%v hits=%d", ref, err, hits.Load())
+	}
+	hits.Store(0)
+	run := scmRun()
+	run.TenantID = "tenant-gh"
+	if ref, err = a.CommitConfig(context.Background(), run, "{}", scmKey); err != nil || ref != "gh1" || hits.Load() != 1 {
+		t.Fatalf("github only: ref=%q err=%v hits=%d", ref, err, hits.Load())
+	}
+}
+
+func TestTenantSCMWithoutConnectionIsUnavailable(t *testing.T) {
+	a := adapters.NewTenantSCMAdapter(stubSCMTargets{}, scmLayout, resilience.DefaultResilienceConfig())
+	_, err := a.CommitConfig(context.Background(), scmRun(), "{}", scmKey)
+	var perr *kernel.PortError
+	if !errors.As(err, &perr) || perr.Kind != kernel.PortErrorUnavailable || !errors.Is(err, contracts.ErrNotConfigured) {
+		t.Fatalf("expected typed unavailable, got %v", err)
 	}
 }

@@ -190,4 +190,54 @@ Branch `feat/portal-ui-consistency-and-e2e`. All work below was written **static
 Owner order: delete every fake and in-memory adapter; tests use real Postgres only; no build until all implementation is done. Rule added to AGENTS.md, CLAUDE.md, GEMINI.md.
 - Deleted 42 files (all `*fake*`, `*memory*`, `*stub*` adapters) plus the memory sections of the gitops outbox and RBAC audit adapters. Module fallbacks now use Postgres (compose already refuses a nil database) or the existing fail-closed adapters.
 - Now fail closed with no real adapter yet: infrastructure-as-code SCM and state; deployment-strategies traffic, orchestrator and analysis when Kubernetes or Prometheus is not configured; automated-rollback control plane when canary rollouts are off; cost-allocation billing export.
-- Still open: about 65 test files in 21 features call the deleted constructors and do not compile; they must move to real Postgres (`DATABASE_URL`). `health-checks` still has a database ping that reports healthy when no database is set, and a cache probe that always reports healthy (a fake). Curl scripts for all existing feature APIs not written. Docker and Terraform backends not started.
+- Superseded by section 10 below (tests, health checks and curl scripts are now in progress or done there).
+
+## 10. In progress, 2026-12-17 (nothing below is built or run)
+
+Owner rules in force: no build until all development is complete, then one heavy process at a time; tests use real Postgres only; provider values (GCP, GitHub, GitLab) come from the frontend per tenant, never from server config; no hardcoded values; contract order integration > data > api > domain, harmonization breaks conflicts.
+
+Pushed: commit `e9b18de` on `feat/portal-ui-consistency-and-e2e` (fakes deleted, tests moved to Postgres, health probes, workflow permissions, semver 7.8.6, rules in AGENTS.md/CLAUDE.md/GEMINI.md). Pre-commit and pre-push hooks were skipped on the owner's instruction.
+
+### 10.1 Written but not committed (all unverified, never compiled)
+- Self-service-provisioning: per-tenant GCP connection (`PUT/GET /api/v1/clusters/gcp-connection`, migration `20261217100000_create_gcp_connections`, secrets bridge), real GKE REST client replacing the in-memory one, `mapProvisionError` maps unavailable to 503.
+- Infrastructure-as-code: SCM resolved per tenant from source-control-integration connections (`iac__source_control.bridge.go`, `TenantSCMAdapter`), server-level `IAC_SCM_*` config removed, `context.yml` fake entries replaced.
+- Test fixes: policy-as-code illegal-transition assertion, source-control tenant-scoped repo wrapper (no global queue draining).
+
+### 10.2 Agents still running when this was written
+- Curl scripts for all existing feature APIs (`scripts/test/features/`, coverage matrix `docs/processes/curl-coverage.md`).
+- Production fakes audit: finished, see 10.6.
+
+### 10.3 Not started
+- Build phase: one `go vet` and test pass at a time against the dev Postgres (port-forward `kubectl -n dev port-forward pod/postgres-0 55432:5432`, `DATABASE_URL` as in `scripts/test/test.db.sh` with port 55432), fix compile errors in the 200+ changed files, run `scripts/check/check-all-contracts.sh`, regenerate `contracts/openapi/v1.yaml` (`scripts/generate/generate.contracts.sh`) and `database/schema.lock`.
+- Docker deployment backend, CLI and portal (100 operations); Terraform backend, CLI and portal (about 130 endpoints). No curl scripts for them until a backend exists.
+- IaC state backend (terraform state inspect/restore): no backend chosen, stays fail-closed.
+- Cost-allocation billing export, deployment-strategies traffic/orchestrator/analysis and automated-rollback control plane: fail closed until configured; real adapters exist for the configured case.
+- Portal screens for the new per-tenant connections: GCP connection form, IaC repository registration with service ref `infrastructure-as-code`, GitHub and GitLab connections.
+- Bridge unit test for `iac__source_control.bridge.go`.
+
+### 10.4 Owner decisions open
+1. GKE: cluster shape (Autopilot is the agent's pick), credential type (static OAuth bearer only; service-account key exchange not implemented), poll interval and operation timeout (sent by the frontend, no defaults), secrets-bridge timeout (reuses `cfg.SourceControl.VerifyTimeoutSeconds`).
+2. IaC SCM: repository marker is service ref `infrastructure-as-code`; `iac.stack_file_name` (empty, so SCM stays fail-closed) and `iac.stack_root_path`; commits go to the default branch directly (no protected-branch or pull-request flow); GitHub App auth connections are skipped (no token).
+3. Revoke the GitHub token that was pasted into the chat; remove it from `credential.helper store` if stored.
+
+### 10.5 Risks to check on the first build and test run
+- Possible duplicate declarations of `registrySchema`, `registryRole`, `pgInsufficientPrivilege` in self-service-provisioning adapters.
+- `src/app/compose_audit_test.go`, `contract_parity_test.go` and the contract gate may reject the new bridges or `context.yml` adapter names.
+- Policy-as-code: `TestExceptionReconcileExpiredExceptions_Integration` and the AdHoc admission test were checked against the schema but never run.
+- Shared dev database: tests use unique IDs, but gitops, environment-management and incident-management tests that touch cross-tenant queues can still pick up leftover rows; environment-management HTTP tests rely on `middlewaretest.As(mux)` for scope.
+- Posture read directly from GKE shows service mesh and data-access-log controls as failing (GKE does not expose them); production reads come from the registry.
+- Cleanup after the build phase: stop the Postgres port-forward started this session, remove scratch files in the session scratchpad.
+
+### 10.6 Production fakes audit (`docs/processes/production-fakes-audit.md`): 17 findings, 8 fixed, 9 unresolved
+Fixed (uncommitted, unbuilt): gitops Argo CD adapter (stub paths removed; live adapter or new fail-closed adapter; tests use an httptest Argo server); gitops secret adapter (Postgres only); disaster-recovery simulated cloud adapter moved to `tests/` as a double, module wires the Google adapter when `gcp.project_id` is set else fails closed; Google DR adapter no-op or always-healthy branches now fail closed; DR repository now persists incidents, failover and failback ops, drills, evidence, restore ops and break-glass grants (new migration `20261217000001_create-dr-failback-operations`); DR drills measure real time and checksums; orchestrator lease store with no database never grants a lease; billing-export port header corrected.
+Unresolved:
+- kubernetes-workload-provisioning `k8s.adapter.go`: nil-client memory mode with a canned quota; production already fails closed, about 27 test call sites still reach it. Needs a `_test.go` double, then delete the branches.
+- `src/infra/clients/cloudresource`: in-memory ledger, used by self-service-provisioning wiring.
+- `src/infra/clients/kms`: `mock_kms.go` and `dev_kms.go` (mock is in a non-test file used by other packages' tests; dev KMS is already blocked in production). Owner decision.
+- Idempotency middleware memory store: config validation rejects it outside development. Owner decision.
+- Orchestration `TriggerInbox`: in-memory, no production caller.
+- DR probe latencies 12/18/25 ms are invented.
+- service-templates `workload.http.adapter.go:129` returns Accepted with a fallback id (contract decision).
+- gitops Argo client timeout is hardcoded at 15s in `gitops-reconciliation.module.go`; needs a config key and a value.
+- No real GCP DR backend for cluster readiness, scaling, restore apply, secret sync, gitops health, certificate validity, replication lag or routing lock and read; they fail closed until designed.
+Risks from this pass: DR tests use non-UUID tenant ids and will fail on Postgres; the new DR migration has no `.meta.yaml` or `.check.sql`; orchestrator tests that build the module without a database no longer acquire leases; `RunDrill` errors when the replication-lag probe is unavailable; `Update*` methods now return not-found when no row matches; possible type mismatches in the new DR adapter code (for example `DisasterScope` and `FailoverMode` conversions).

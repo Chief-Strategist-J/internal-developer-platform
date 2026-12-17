@@ -155,7 +155,7 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 
 func resolveLeaseStore(db *sql.DB, leaseTTL time.Duration) infraorch.LeaseStore {
 	if db == nil {
-		return infraorch.NewLeaseManager()
+		return infraorch.NewUnconfiguredLeaseStore()
 	}
 	return infraorch.NewPostgresLeaseStore(db, leaseTTL)
 }

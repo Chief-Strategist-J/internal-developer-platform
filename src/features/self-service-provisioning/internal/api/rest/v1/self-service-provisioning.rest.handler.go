@@ -179,6 +179,9 @@ func mapProvisionError(err error) (int, string) {
 	if errors.IsConflictError(err) {
 		return http.StatusConflict, constants.ErrCodeConflict
 	}
+	if errors.IsDownstreamUnavailableError(err) {
+		return http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable
+	}
 	return http.StatusBadRequest, constants.ErrCodeValidationFailed
 }
 

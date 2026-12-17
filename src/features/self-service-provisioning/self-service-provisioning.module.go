@@ -25,7 +25,6 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/cloudresource"
-	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
@@ -36,6 +35,7 @@ type ModuleDeps struct {
 	DB                    *sql.DB
 	RedisAddr             string
 	ResilienceCfg         resilience.ResilienceConfig
+	GCPCredentials        GCPCredentialStore
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	Broker                *messaging.Publisher
@@ -50,7 +50,7 @@ type SelfServiceProvisioningModule struct {
 
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	svc := service.NewSelfServiceProvisioningService(buildClusterPort(deps), buildCloudResourcePort(deps))
-	wireProvisioningPorts(svc, deps.DB)
+	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials)
 	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &SelfServiceProvisioningModule{
 		svc:        svc,
@@ -63,7 +63,7 @@ func buildClusterPort(deps ModuleDeps) ports.ClusterProvisionerPort {
 	if deps.DB == nil {
 		return nil
 	}
-	inner := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(deps.ResilienceCfg))
+	inner := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(deps.DB), deps.GCPCredentials, deps.ResilienceCfg)
 	return adapters.NewPersistentClusterProvisionerAdapter(inner, adapters.NewPostgresClusterRegistryAdapter(deps.DB))
 }
 
@@ -74,10 +74,11 @@ func buildCloudResourcePort(deps ModuleDeps) ports.CloudResourceProvisionerPort 
 	return adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg))
 }
 
-func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB) {
+func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB, credentials GCPCredentialStore) {
 	if db == nil {
 		return
 	}
+	svc.SetGCPConnectionPorts(adapters.NewPostgresGCPConnectionAdapter(db), credentials)
 	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(db))
 	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(db))
 	svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(db))

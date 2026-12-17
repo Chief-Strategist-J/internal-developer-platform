@@ -121,7 +121,7 @@ main() [src/main.go]
            └─► SelfServiceProvisioningHandler (ProvisionCluster / GetCluster / ValidatePosture / ProvisionResource / ReconcileLedger)
                 └─► SelfServiceProvisioningService [self-service-provisioning.service.go]
                      ├─► PostgresProvisioningReservationAdapter / GovernanceAdapter / LedgerAdapter
-                     ├─► GKEClusterClientAdapter (GKE control plane)
+                     ├─► PersistentClusterProvisionerAdapter -> TenantGKEClusterAdapter (tenant GCP connection + secrets-management credential -> GKE REST API; no connection = 503)
                      └─► CloudResourceClientAdapter (Config Connector / CNRM)
 
 [Worker] SelfServiceSweeperLifecycle (instrument.Launch, 24h sweep) -> SelfServiceProvisioningService

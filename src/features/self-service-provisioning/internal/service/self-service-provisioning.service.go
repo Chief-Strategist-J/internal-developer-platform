@@ -32,6 +32,8 @@ type SelfServiceProvisioningService struct {
 	reservationPort   ports.ProvisioningReservationPort
 	approvalPort      ports.ProvisioningApprovalPort
 	governancePort    ports.ProvisioningGovernancePort
+	gcpConnections    ports.GCPConnectionPort
+	gcpCredentials    ports.GCPCredentialPort
 }
 
 func NewSelfServiceProvisioningService(clusterPort ports.ClusterProvisionerPort, cloudResourcePort ports.CloudResourceProvisionerPort) *SelfServiceProvisioningService {

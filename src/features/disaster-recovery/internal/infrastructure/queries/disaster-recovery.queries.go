@@ -158,4 +158,24 @@ const (
 		SELECT id, public_id, tenant_id, requester, approver, role, expires_at, justification, active, created_at
 		FROM disaster_recovery.dr_breakglass_grants
 		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+
+	FlowUpdateFailoverOp = `
+		UPDATE disaster_recovery.dr_failover_operations
+		SET approver = $1, state = $2, projected_rpo_seconds = $3, measured_rto_seconds = $4, step_results = $5, updated_at = $6
+		WHERE tenant_id = $7 AND id = $8;`
+
+	FlowInsertFailbackOp = `
+		INSERT INTO disaster_recovery.dr_failback_operations (
+			id, public_id, tenant_id, plan_id, initiator, approver, state, step_results, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`
+
+	FlowSelectFailbackOpByID = `
+		SELECT id, public_id, tenant_id, plan_id, initiator, approver, state, step_results, created_at, updated_at
+		FROM disaster_recovery.dr_failback_operations
+		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+
+	FlowUpdateFailbackOp = `
+		UPDATE disaster_recovery.dr_failback_operations
+		SET state = $1, step_results = $2, updated_at = $3
+		WHERE tenant_id = $4 AND id = $5;`
 )

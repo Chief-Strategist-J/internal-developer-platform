@@ -55,11 +55,12 @@ Trigger: lock older than cfg.lock.max_age
 
 ## SCM configuration
 
-The generate stage commits the rendered stack config through the SCM port. GitHub and GitLab are real adapters driven only by configured data (`iac.scm.*`, env `IAC_SCM_GITHUB_*` and `IAC_SCM_GITLAB_*`):
+The generate stage commits the rendered stack config through the SCM port. GitHub and GitLab are real adapters driven by the tenant's own source-control data, entered in the frontend and stored by source-control-integration; no provider value is server configuration:
 
-- A provider is active only when its base URL, repository (GitHub `owner/name`, GitLab project id or path), branch and token are set and `iac.scm.file_name` is set.
-- One active provider receives the commit; two active providers both receive it, GitHub first, and the returned source ref is the first provider's. None active, or `iac.kill_switch.scm` set: the port answers 503 (dependency not configured).
-- File path is `<root_path>/<tenantId>/<stackKey>/<file_name>`; the commit message ends with an `Idempotency-Key: <key>` trailer. A retry finds that trailer in the file's branch history and returns the existing commit without writing.
+- A tenant registers a source-control connection (GitHub or GitLab, token credential held in secrets management) and a repository with service ref `infrastructure-as-code` and the `write-branch` purpose. The repository's default branch is the commit branch; the connection's base URL (or the provider default) is the host.
+- At call time the bridge `src/app/bridges/iac__source_control.bridge.go` resolves the calling tenant's usable connections and active repositories. A tenant with a GitHub repository commits to GitHub, with a GitLab repository to GitLab, with both to both (the returned source ref is the first target's). With none, or with `iac.kill_switch.scm` set, the port answers 503 (dependency not configured).
+- The only server settings are the repository layout `iac.stack_root_path` and `iac.stack_file_name`; the file path is `<stack_root_path>/<tenantId>/<stackKey>/<stack_file_name>` and an empty `stack_file_name` keeps the port fail-closed.
+- The commit message ends with an `Idempotency-Key: <key>` trailer. A retry finds that trailer in the file's branch history and returns the existing commit without writing. Call deadlines come from the caller's context (pipeline step timeout) and the shared resilience executor.
 
 ## Roadmap and go-live gates
 

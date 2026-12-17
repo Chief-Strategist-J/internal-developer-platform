@@ -9,7 +9,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -474,35 +477,60 @@ func (s *DisasterRecoveryService) RunDrill(ctx context.Context, cmd contracts.Ru
 		if err != nil {
 			return err
 		}
-		rec, evRec := buildDrillAndEvidence(cmd, plan)
+		start := time.Now()
+		lag, lagErr := s.dbPort.GetReplicationLag(spanCtx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+		if lagErr != nil {
+			return lagErr
+		}
+		core, _ := s.runCoreReadinessProbes(spanCtx, plan)
+		extended, _ := s.runExtendedReadinessProbes(spanCtx, plan)
+		rec, evRec := buildDrillAndEvidence(cmd, plan, append(core, extended...), int(time.Since(start).Seconds()), lag)
 		if err := s.storePort.SaveDrillRun(spanCtx, rec); err != nil {
 			return err
 		}
-		_ = s.storePort.SaveEvidenceBundle(spanCtx, evRec)
+		if err := s.storePort.SaveEvidenceBundle(spanCtx, evRec); err != nil {
+			return err
+		}
 		now := time.Now().UTC()
-		plan.LastDrillAt, plan.LastDrillResult = &now, "PASSED"
-		_ = s.storePort.UpdatePlan(spanCtx, *plan)
+		plan.LastDrillAt, plan.LastDrillResult = &now, drillResultLabel(rec.Passed)
+		if err := s.storePort.UpdatePlan(spanCtx, *plan); err != nil {
+			return err
+		}
 		drillRec = &rec
 		return nil
 	})
 	return drillRec, err
 }
 
-func buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
+func drillResultLabel(passed bool) string {
+	if passed {
+		return "PASSED"
+	}
+	return "FAILED"
+}
+
+func buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord, probes []contracts.DependencyProbeResult, rtoSecs, rpoSecs int) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
 	rawUUID := uuid.New().String()
 	now := time.Now().UTC()
 	evID := fmt.Sprintf("evd_%s", rawUUID[:26])
+	logs := make([]string, 0, len(probes))
+	passed := rtoSecs <= plan.TargetRTOSeconds && rpoSecs <= plan.TargetRPOSeconds
+	for _, pr := range probes {
+		logs = append(logs, fmt.Sprintf("%s=%v: %s", pr.DependencyName, pr.Status, pr.Message))
+		passed = passed && pr.Status == boolToStatus(true)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(logs, "\n")))
 	rec := contracts.DrillRunRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("drl_%s", rawUUID[:26]), TenantID: cmd.TenantID,
-		PlanID: plan.ID, Scope: cmd.Scope, MeasuredRTOSecs: 45,
+		PlanID: plan.ID, Scope: cmd.Scope, MeasuredRTOSecs: rtoSecs, MeasuredRPOSecs: rpoSecs,
 		TargetRTOSecs: plan.TargetRTOSeconds, TargetRPOSecs: plan.TargetRPOSeconds,
-		Passed: true, EvidenceBundleID: evID, ExecutedAt: now,
+		Passed: passed, EvidenceBundleID: evID, ExecutedAt: now,
 	}
 	evRec := contracts.EvidenceBundleRecord{
 		ID: evID, PublicID: evID, TenantID: cmd.TenantID, DrillRunID: rec.ID, PlanID: plan.ID,
-		ExecutedBy: cmd.Initiator, Scope: cmd.Scope, MeasuredRTOSecs: rec.MeasuredRTOSecs,
-		Passed: true, VerificationLogs: []string{"FENCING_VERIFIED", "REPLICATION_SWITCHED", "ROUTING_PROMOTED"},
-		AuditSinkRegion: plan.DRRegion, ChecksumSha256: fmt.Sprintf("sha256-%s", rawUUID[:16]), CreatedAt: now,
+		ExecutedBy: cmd.Initiator, Scope: cmd.Scope, MeasuredRTOSecs: rtoSecs, MeasuredRPOSecs: rpoSecs,
+		Passed: passed, VerificationLogs: logs,
+		AuditSinkRegion: plan.DRRegion, ChecksumSha256: hex.EncodeToString(sum[:]), CreatedAt: now,
 	}
 	return rec, evRec
 }

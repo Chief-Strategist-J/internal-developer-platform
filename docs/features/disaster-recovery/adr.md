@@ -143,7 +143,7 @@ DisasterRecoveryService [disaster-recovery.service.go]
  ├─► CreatePlan / CheckReadiness (runCoreReadinessProbes / runExtendedReadinessProbes)
  ├─► DeclareIncident -> ApproveIncident (dual-control Requester != Approver)
  ├─► InitiateFailover / ExecuteFailback -> disaster-recovery.machine.go & workflow
- ├─► GoogleCloudDRAdapter / CloudProviderDRAdapter (resilience.NewHTTPClient)
+ ├─► GoogleCloudDRAdapter (or UnconfiguredCloudDRAdapter, fail closed, when no GCP project is set) (resilience.NewHTTPClient)
  └─► PostgresDRRepositoryAdapter -> disaster_recovery tables (RLS)
 
 [Bridge] DeploymentStrategiesService -> src/app/bridges/deployment__dr.bridge.go -> DRBridgeProvider (fencing check)
