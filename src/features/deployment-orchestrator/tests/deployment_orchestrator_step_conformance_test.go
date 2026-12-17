@@ -83,7 +83,7 @@ func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 	}
 	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq}))
 	if err2 != nil || !replay.Succeeded || string(replay.Output) != string(out.Output) {
-		t.Fatalf("expected idempotent replay from step_results, got %+v", replay)
+		t.Fatalf("expected idempotent replay from step_results, first=%s replay=%s err=%v", out.Output, replay.Output, err2)
 	}
 	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "lookup-workload", stepsv1.ContractLookupWorkload, provKey + ":lookup", rawReq}))
 	if lkpErr != nil || !lkpOut.Succeeded {

@@ -70,5 +70,6 @@ jobs:
       - name: Run Contract Checks
         run: bash scripts/check/check-identity-integration.sh
 
-      - name: Run Full Identity & Orchestrator Tests
-        run: go test -v -race -timeout 180s ./src/features/identity-integration/... ./src/features/deployment-orchestrator/... ./src/features/kubernetes-workload-provisioning/... ./src/app/bridges/...
+      # The check script above already ran the identity and bridges tests on this database; their fixtures are not rerunnable.
+      - name: Run Orchestrator & Workload Provisioning Tests
+        run: go test -v -race -timeout 180s ./src/features/deployment-orchestrator/... ./src/features/kubernetes-workload-provisioning/...

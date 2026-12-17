@@ -129,18 +129,20 @@ const visualTheme = createTheme({
   ...theme,
   components: {
     ...theme.components,
-    Modal: Modal.extend({
+    Modal: {
+      ...theme.components?.Modal,
       defaultProps: {
         ...(theme.components?.Modal?.defaultProps ?? {}),
         withinPortal: false
       }
-    }),
-    Drawer: Drawer.extend({
+    },
+    Drawer: {
+      ...theme.components?.Drawer,
       defaultProps: {
         ...(theme.components?.Drawer?.defaultProps ?? {}),
         withinPortal: false
       }
-    })
+    }
   }
 });
 
@@ -549,10 +551,10 @@ test("Every portal feature screen component and FeaturePage wrapper renders clea
   const dialogNodes: ReadonlyArray<readonly [string, React.ReactElement]> = [
     ["CreateRecordDialog", React.createElement(CreateRecordDialog, { opened: true, onClose: () => undefined, title: "Create Service", path: "/api/v1/services", token: "tok", onCreated: () => undefined })],
     ["CreateReasonDialog", React.createElement(CreateReasonDialog, { opened: true, onClose: () => undefined, title: "Add Reason", labels: { code: "Code", label: "Label", category: "Category", submit: "Create", cancel: "Cancel" }, token: "tok", existingCodes: [], onCreated: () => undefined })],
-    ["DryRunDialog", React.createElement(DryRunDialog, { opened: true, title: "Dry Run", hint: "Verify changes", values: { name: "demo" }, complete: true, check: () => okResult({ kind: "Namespace", name: "demo", accepted: true, dryRun: true, warnings: [] }), create: () => okResult({ kind: "Namespace", name: "demo", accepted: true, dryRun: false, warnings: [] }), onClose: () => undefined, onCreated: () => undefined }, React.createElement(AppTextInput, { label: "Name", value: "demo", onChange: () => undefined }))],
+    ["DryRunDialog", React.createElement(DryRunDialog, { opened: true, title: "Dry Run", hint: "Verify changes", values: { name: "demo" }, complete: true, check: () => okResult({ kind: "Namespace", name: "demo", created: false, accepted: true, dryRun: true, warnings: [] }), create: () => okResult({ kind: "Namespace", name: "demo", created: true, accepted: true, dryRun: false, warnings: [] }), onClose: () => undefined, onCreated: () => undefined, children: React.createElement(AppTextInput, { label: "Name", value: "demo", onChange: () => undefined }) })],
     ["CreateOverviewNamespaceDialog", React.createElement(CreateOverviewNamespaceDialog, { api: overviewApi, opened: true, onClose: () => undefined, onCreated: () => undefined })],
     ["CreateClaimDialog", React.createElement(CreateClaimDialog, { api: overviewApi, namespaces: ["default", "prod"], defaultNamespace: "default", opened: true, onClose: () => undefined, onCreated: () => undefined })],
-    ["SaveDialog", React.createElement(SaveDialog, { opened: true, title: "Save Item", hint: "Hint", complete: true, submit: () => okResult({}), onClose: () => undefined, onDone: () => undefined }, React.createElement(AppTextInput, { label: "Field", value: "v", onChange: () => undefined }))],
+    ["SaveDialog", React.createElement(SaveDialog, { opened: true, title: "Save Item", hint: "Hint", complete: true, submit: () => okResult({}), onClose: () => undefined, onDone: () => undefined, children: React.createElement(AppTextInput, { label: "Field", value: "v", onChange: () => undefined }) })],
     ["EditClusterDialog", React.createElement(EditClusterDialog, { api: clusterApi, opened: true, onClose: () => undefined, onDone: () => undefined, current: sampleCluster, etag: "\"1\"" })],
     ["CreateManagedNamespaceDialog", React.createElement(CreateManagedNamespaceDialog, { api: clusterApi, opened: true, onClose: () => undefined, onDone: () => undefined })],
     ["EditNamespaceDialog", React.createElement(EditNamespaceDialog, { opened: true, title: "Edit Namespace", onClose: () => undefined, onDone: () => undefined, submit: () => okResult({}) })],

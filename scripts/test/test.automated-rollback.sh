@@ -21,8 +21,9 @@ export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 export DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable}"
 export OTEL_EXPORTER_OTLP_ENDPOINT="${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
 
+export RB_SERVER_LOG="${RB_SERVER_LOG:-/tmp/platform-rb-server.log}"
 go build -o /tmp/platform-rb-api ./src/main.go
-/tmp/platform-rb-api >/tmp/platform-rb-server.log 2>&1 &
+/tmp/platform-rb-api >"${RB_SERVER_LOG}" 2>&1 &
 SERVER_PID=$!
 
 cleanup() {

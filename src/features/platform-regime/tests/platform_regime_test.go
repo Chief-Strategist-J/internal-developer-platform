@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
@@ -48,8 +49,8 @@ func sampleValidRegimeCommand() contracts.CreateRegimePolicyCommand {
 	return contracts.CreateRegimePolicyCommand{
 		TenantID:             "tenant-alpha",
 		Source:               "api",
-		ExternalID:           "pol-ext-001",
-		CorrelationID:        "c-001",
+		ExternalID:           "pol-ext-" + uniqueSuffix(),
+		CorrelationID:        uuid.NewString(),
 		Jurisdiction:         "US_FEDRAMP_HIGH",
 		AuditRetentionDays:   365,
 		DataResidencyRegions: []string{"us-central1", "us-east4"},

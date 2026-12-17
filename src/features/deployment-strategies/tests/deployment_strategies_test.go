@@ -442,13 +442,14 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 	})
 	execID, execPublicID := newExecIDs()
 	exec := contracts.RolloutExecution{
-		ID:         execID,
-		PublicID:   execPublicID,
-		TenantID:   tenantID,
-		PlanID:     plan.ID,
-		WorkloadID: "svc-drain",
-		Status:     contracts.RolloutStatusInitializing,
-		Version:    1,
+		ID:          execID,
+		PublicID:    execPublicID,
+		TenantID:    tenantID,
+		PlanID:      plan.ID,
+		WorkloadID:  "svc-drain",
+		TargetImage: "gcr.io/svc-drain:v1",
+		Status:      contracts.RolloutStatusInitializing,
+		Version:     1,
 	}
 	if err := repo.CreateExecution(ctx, exec); err != nil {
 		t.Fatalf("create execution: %v", err)

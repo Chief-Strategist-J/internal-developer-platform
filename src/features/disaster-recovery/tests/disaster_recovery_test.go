@@ -8,6 +8,7 @@ package tests
 
 import (
 	"context"
+	"github.com/google/uuid"
 	"testing"
 	"time"
 
@@ -110,10 +111,10 @@ func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 	})
 
 	cmd := contracts.CreateDRPlanCommand{
-		TenantID:         unique("tenant-beta"),
+		TenantID:         uniqueTenant(),
 		Source:           "console",
 		ExternalID:       unique("ext-plan"),
-		CorrelationID:    "corr-1",
+		CorrelationID:    uuid.NewString(),
 		PlanName:         unique("ledger-service-dr"),
 		IncidentTier:     "TIER_0",
 		PrimaryRegion:    "us-central1",

@@ -248,7 +248,21 @@ func (c *GKEClusterClient) call(ctx context.Context, method, target string, in, 
 	return status, err
 }
 
+// sameOriginURL returns target only when it stays on the allowlisted base URL's scheme and host.
+func (c *GKEClusterClient) sameOriginURL(target string) (string, error) {
+	base, bErr := url.Parse(c.cfg.BaseURL)
+	parsed, tErr := url.Parse(target)
+	if bErr != nil || tErr != nil || parsed.Scheme != base.Scheme || parsed.Host != base.Host || parsed.User != nil {
+		return "", errors.NewPreconditionFailedError("gcp api base url is not in the allowed list")
+	}
+	return parsed.String(), nil
+}
+
 func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string, raw []byte, out any) (int, error) {
+	target, err := c.sameOriginURL(target)
+	if err != nil {
+		return 0, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(raw))
 	if err != nil {
 		return 0, errors.NewDownstreamUnavailableError("build gke request")
@@ -261,20 +275,27 @@ func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string,
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, gkeBodyLimit))
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return resp.StatusCode, errors.NewNotFoundError("gke resource not found")
-	case resp.StatusCode == http.StatusConflict:
-		return resp.StatusCode, errors.NewConflictError("cluster already exists")
-	case resp.StatusCode == http.StatusBadRequest:
-		return resp.StatusCode, errors.NewValidationError("gke rejected the cluster specification")
-	case resp.StatusCode >= http.StatusBadRequest:
-		return resp.StatusCode, errors.NewDownstreamUnavailableError("gke unavailable")
+	if sErr := statusError(resp.StatusCode); sErr != nil {
+		return resp.StatusCode, sErr
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return resp.StatusCode, errors.NewDownstreamUnavailableError("decode gke response")
 	}
 	return resp.StatusCode, nil
+}
+
+func statusError(status int) error {
+	switch {
+	case status == http.StatusNotFound:
+		return errors.NewNotFoundError("gke resource not found")
+	case status == http.StatusConflict:
+		return errors.NewConflictError("cluster already exists")
+	case status == http.StatusBadRequest:
+		return errors.NewValidationError("gke rejected the cluster specification")
+	case status >= http.StatusBadRequest:
+		return errors.NewDownstreamUnavailableError("gke unavailable")
+	}
+	return nil
 }
 
 func sprintPath(form string, segments ...string) string {

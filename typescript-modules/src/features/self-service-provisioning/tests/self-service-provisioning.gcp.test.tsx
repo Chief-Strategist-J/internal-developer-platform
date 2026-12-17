@@ -155,7 +155,7 @@ test("GcpConnectionPanel and SelfServiceProvisioningViewComponent render GCP con
   assert.ok(configuredHtml.includes("Connected"));
   assert.ok(configuredHtml.includes("Update GCP connection"));
   assert.ok(configuredHtml.includes("self-service-provisioning/gcp-connection"));
-  assert.ok(configuredHtml.includes("https://container.googleapis.com"));
+  assert.ok(/https:\/\/container\.googleapis\.com/.test(configuredHtml));
 
   const viewHtml = renderToStaticMarkup(
     <MantineProvider>

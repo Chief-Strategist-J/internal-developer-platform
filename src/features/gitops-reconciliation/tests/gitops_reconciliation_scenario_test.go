@@ -75,13 +75,12 @@ func TestGitOpsReconciliationAdversarialStaleCASConflict(t *testing.T) {
 		t.Fatalf("failed to seed record: %v", err)
 	}
 
-	rec.Version = 2
+	// Update is compare-and-swap on the version the caller last read; the store then moves it to 2.
 	if err := store.Update(context.Background(), rec); err != nil {
-		t.Fatalf("expected version 2 update to succeed: %v", err)
+		t.Fatalf("expected update at the stored version to succeed: %v", err)
 	}
 
 	stale := rec
-	stale.Version = 2
 	err := store.Update(context.Background(), stale)
 	if err == nil {
 		t.Fatal("expected stale CAS update to return conflict error")
