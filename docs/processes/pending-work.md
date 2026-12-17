@@ -204,7 +204,7 @@ Pushed: commit `e9b18de` on `feat/portal-ui-consistency-and-e2e` (fakes deleted,
 - Test fixes: policy-as-code illegal-transition assertion, source-control tenant-scoped repo wrapper (no global queue draining).
 
 ### 10.2 Agents still running when this was written
-- Curl scripts for all existing feature APIs (`scripts/test/features/`, coverage matrix `docs/processes/curl-coverage.md`).
+- Curl scripts: finished, see 10.7. All agents are done.
 - Production fakes audit: finished, see 10.6.
 
 ### 10.3 Not started
@@ -241,3 +241,8 @@ Unresolved:
 - gitops Argo client timeout is hardcoded at 15s in `gitops-reconciliation.module.go`; needs a config key and a value.
 - No real GCP DR backend for cluster readiness, scaling, restore apply, secret sync, gitops health, certificate validity, replication lag or routing lock and read; they fail closed until designed.
 Risks from this pass: DR tests use non-UUID tenant ids and will fail on Postgres; the new DR migration has no `.meta.yaml` or `.check.sql`; orchestrator tests that build the module without a database no longer acquire leases; `RunDrill` errors when the replication-lag probe is unavailable; `Update*` methods now return not-found when no row matches; possible type mismatches in the new DR adapter code (for example `DisasterScope` and `FailoverMode` conversions).
+
+### 10.7 Curl scripts (`docs/processes/curl-coverage.md`, `scripts/test/features/`, `scripts/test/lib/contract_curl.sh`)
+586 operations in the matrix; every operation with a backend is covered; 211 marked "backend not implemented" (all Docker host and application APIs, all Terraform and cloud APIs, cluster register-from-infrastructure, reconnect, connection-status and infrastructure, Terraform policy-check). Scripts pass `bash -n` and have never been run. Needs `curl` and `jq`; env names follow `dev-api-smoke.sh` (`API_URL` or `API_BASE`, `RBAC_BOOTSTRAP_SECRET`, `TENANT_ID`, `INCIDENT_WEBHOOK_TOKEN`). Gating: source-control full flow needs `SCM_GITHUB_TOKEN`+`SCM_GITHUB_REPO` and/or `SCM_GITLAB_TOKEN`+`SCM_GITLAB_REPO` (writes to the real repository also need `SCM_ALLOW_REPO_WRITES=1`); node cordon and uncordon need `CLUSTER_ALLOW_NODE_MUTATION=1`; service-template publish needs the `TEMPLATE_*` signed-release variables. Unconfigured external systems assert the documented 503 or 424 and print a NOTE.
+Contract gaps found (fix contracts first): IaC per-feature spec covers only the unimplemented Terraform program, the implemented `/api/v1/iac/*` is only in `openapi/v1.yaml` with loose schemas and no 503/424; only 3 of about 28 cluster mutations declare `If-Match` and DELETE lacks `Idempotency-Key`; automated-rollback paths lack `/api/v1` and `/v1/preview-edge-settings` lacks `/api`; cost-allocation requires `x-client-id` and `x-idempotency-key` instead of `Idempotency-Key`; DR `:approve` requires `x-tenant-id`; slo-management and service-templates ProblemDetails require only `detail`; several operations list no 401 or 403; SCM `credentialRefs` and `authScheme` values and cluster `quotaPreset` values are not in the contract; `POST /deployments/{id}/rollback` may have no backend.
+Unchecked: response field names such as `.data.id` and `.data.state` are guesses in places (with `//` fallbacks); the older suites are matched by path only, so their coverage may be shallow; Developer-token 403 checks assume no broader default role.

@@ -208,6 +208,7 @@ if [[ "${READ}" == "200" ]]; then
   call 200 PATCH "${B}/services/${NS}/${APP}" '{"ports":[{"name":"http","port":8080,"targetPort":9898,"protocol":"TCP"}]}'
   call 200 GET "${B}/endpoints?namespace=${NS}&service=${APP}"
   call 200 GET "${B}/ingresses?namespace=${NS}"
+  call 404 GET "${B}/ingresses/${NS}/${APP}"
   call 200 GET "${B}/network-policies?namespace=${NS}"
   call 200 GET "/api/v1/cluster/network/services?namespace=${NS}"
 

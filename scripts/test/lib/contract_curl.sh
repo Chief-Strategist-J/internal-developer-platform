@@ -41,7 +41,7 @@ mint() {
   printf 'header = "Authorization: Bearer %s"\n' "${tok}" > "${WORK}/${file}"
 }
 
-# call <expected statuses> <method> <path> [json body] [If-Match] [auth: auth|developer|none] [Idempotency-Key|none] [extra header]
+# call <expected statuses> <method> <path> [json body] [If-Match] [auth: auth|developer|none] [Idempotency-Key|none] [extra headers, one per line]
 # Leaves the status in CODE, the response in ${WORK}/body and the headers in ${WORK}/hdr.
 call() {
   local expected="$1" method="$2" path="$3" body="${4:-}" match="${5:-}" auth="${6:-auth}" key="${7:-}" extra="${8:-}"
@@ -63,7 +63,10 @@ call() {
     [[ "${match}" == \"* || "${match}" == W/* ]] || match="\"${match}\""
     args+=(-H "If-Match: ${match}")
   fi
-  [[ -z "${extra}" ]] || args+=(-H "${extra}")
+  if [[ -n "${extra}" ]]; then
+    local h
+    while IFS= read -r h; do [[ -z "${h}" ]] || args+=(-H "${h}"); done <<< "${extra}"
+  fi
   CODE="$(curl "${args[@]}" "${CC_URL}${path}")" || CODE="curl-error"
   if [[ " ${expected} " == *" ${CODE} "* ]]; then
     ok "${CODE} ${method} ${path}"

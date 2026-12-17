@@ -153,6 +153,7 @@ provider_flow() {
   fi
   call 400 POST "${R}/workflows/${wf_id:-0}/dispatch" '{}'
   call 422 POST "${R}/workflow-runs/0/rerun"
+  call 422 POST "${R}/workflow-runs/0/cancel"
   call "400 422" POST "${R}/build-workflow/proposal" '{}'
 
   echo "-- local git workspace"
@@ -162,6 +163,8 @@ provider_flow() {
   call 422 POST "${R}/local/commit" "{\"branch\":\"${branch}\",\"message\":\"chore: bump orders-api to 2.14.3\",\"files\":[{\"path\":\"VERSION\",\"content\":\"2.14.3\\n\"}]}"
   expect_problem
   call 422 POST "${R}/local/push" "{\"branch\":\"${branch}\"}"
+  call 202 POST "${R}/local/pull" "{\"branch\":\"${branch}\"}"
+  call 202 POST "${R}/local/compare" "{\"baseBranch\":\"${branch}\",\"headBranch\":\"${branch}\"}"
   call 200 GET "${R}/local/status"
   call 200 GET "${R}/local/jobs?limit=5"
   call 404 GET "${SC}/local/jobs/scmjob_missing${RUN}"
