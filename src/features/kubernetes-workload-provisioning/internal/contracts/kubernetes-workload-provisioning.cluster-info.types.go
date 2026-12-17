@@ -116,6 +116,7 @@ type ClusterInfoParams struct {
 	AccessModes         []string
 	ProtectedPrefixes   []string
 	ProtectedNames      []string
+	PodExecEnabled      bool
 	QuotaPresets        map[string]ClusterQuotaPreset
 }
 
@@ -389,8 +390,10 @@ type ListQuery struct {
 }
 
 type CreateNamespaceRequest struct {
-	Name        string `json:"name"`
-	QuotaPreset string `json:"quotaPreset"`
+	Name        string            `json:"name"`
+	QuotaPreset string            `json:"quotaPreset"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 type CreateClaimRequest struct {
@@ -419,10 +422,11 @@ type ClusterAuditEntry struct {
 }
 
 type NamespaceCreateSpec struct {
-	Name      string
-	Labels    map[string]string
-	QuotaName string
-	Quota     *ClusterQuotaPreset
+	Name        string
+	Labels      map[string]string
+	Annotations map[string]string
+	QuotaName   string
+	Quota       *ClusterQuotaPreset
 }
 
 type ListPage[T any] struct {

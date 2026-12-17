@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL REST V1 INTEGRATION TESTS (AP
  1. Role:
     - Exercises RBAC fail-closed (503), Idempotency-Key enforcement, If-Match (428/412), strict JSON unknown field rejection, GitHub explorer REST flow, and H-31 vendor 401 -> 503 mapping.
  2. Invariants:
-    - Uses MemoryAdapter + httptest GitHub server + fake Authorizer; never calls external hosts. Zero inline comments below this header.
+    - Uses the Postgres adapter + httptest GitHub server + fake Authorizer; never calls external hosts. Zero inline comments below this header.
 */
 package tests
 
@@ -24,6 +24,7 @@ import (
 	githubclient "internal-developer-platform/src/infra/clients/github"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -56,22 +57,22 @@ type restFixture struct {
 func newRESTFixture(t *testing.T, rejectUpstream bool) restFixture {
 	t.Helper()
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	srv := newMockGitHubServer(t, rejectUpstream)
 	t.Cleanup(srv.Close)
-	cfg, host := testHostConfig(t, srv.URL)
+	tenant := sciUniqueTenant(t, "tenant-a")
+	cfg, host := testHostConfig(t, srv.URL, tenant)
 	secrets := newMemSecretStore()
-	_, _ = secrets.Store(context.Background(), "tenant-a", "gh-tok", contracts.NewCredential("valid-token"))
+	_, _ = secrets.Store(context.Background(), tenant, "gh-tok", contracts.NewCredential("valid-token"))
 	gh := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second}))
 	svc := service.NewSourceControlService(service.Deps{
-		Repo: adapters.NewMemoryAdapter(), Providers: adapters.NewRegistryAdapter(cfg, gh), Secrets: secrets,
+		Repo: adapters.NewPostgresAdapter(sciOpenReady(t)), Providers: adapters.NewRegistryAdapter(cfg, gh), Secrets: secrets,
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
 	_ = host
-	rbacMW := middleware.NewRBACMiddleware(allowAllAuthz{tenantID: "tenant-a"})
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
+	rbacMW := middleware.NewRBACMiddleware(allowAllAuthz{tenantID: tenant})
+	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 	return restFixture{mux: mux, secrets: secrets, baseURL: srv.URL}
@@ -98,7 +99,8 @@ func doAuthJSON(mux *http.ServeMux, method, path, idemp, ifMatch string, body an
 
 func TestREST_FailClosedWithoutRBACAndGuards(t *testing.T) {
 	cfg := fullValidConfig()
-	svc := service.NewSourceControlService(service.Deps{Repo: adapters.NewMemoryAdapter(), Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: newMemSecretStore(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg})
+	pool := sciOpenReady(t)
+	svc := service.NewSourceControlService(service.Deps{Repo: adapters.NewPostgresAdapter(pool), Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: newMemSecretStore(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg})
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), nil, nil).RegisterRoutes(mux)
 	rec := httptest.NewRecorder()
@@ -108,7 +110,7 @@ func TestREST_FailClosedWithoutRBACAndGuards(t *testing.T) {
 	}
 	f := newRESTFixture(t, false)
 	noIdempMux := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(service.NewSourceControlService(service.Deps{Repo: adapters.NewMemoryAdapter(), Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: newMemSecretStore(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg}), cfg), middleware.NewRBACMiddleware(allowAllAuthz{tenantID: "tenant-a"}), nil).RegisterRoutes(noIdempMux)
+	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(service.NewSourceControlService(service.Deps{Repo: adapters.NewPostgresAdapter(pool), Providers: adapters.NewRegistryAdapter(cfg, nil), Secrets: newMemSecretStore(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg}), cfg), middleware.NewRBACMiddleware(allowAllAuthz{tenantID: "tenant-a"}), nil).RegisterRoutes(noIdempMux)
 	if r := doAuthJSON(noIdempMux, http.MethodPost, constants.EndpointSourceControlConnections, "k-noidemp", "", map[string]string{"name": "x"}); r.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when idempotency middleware nil, got %d", r.Code)
 	}

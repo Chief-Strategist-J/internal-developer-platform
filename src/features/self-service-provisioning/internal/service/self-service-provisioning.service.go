@@ -22,15 +22,19 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/errors"
 )
 
 type SelfServiceProvisioningService struct {
-	clusterPort       ports.ClusterProvisionerPort
-	cloudResourcePort ports.CloudResourceProvisionerPort
-	ledgerPort        ports.ProvisioningLedgerPort
-	reservationPort   ports.ProvisioningReservationPort
-	approvalPort      ports.ProvisioningApprovalPort
-	governancePort    ports.ProvisioningGovernancePort
+	clusterPort           ports.ClusterProvisionerPort
+	cloudResourcePort     ports.CloudResourceProvisionerPort
+	ledgerPort            ports.ProvisioningLedgerPort
+	reservationPort       ports.ProvisioningReservationPort
+	approvalPort          ports.ProvisioningApprovalPort
+	governancePort        ports.ProvisioningGovernancePort
+	gcpConnections        ports.GCPConnectionPort
+	gcpAllowedAPIBaseURLs []string
+	gcpCredentials        ports.GCPCredentialPort
 }
 
 func NewSelfServiceProvisioningService(clusterPort ports.ClusterProvisionerPort, cloudResourcePort ports.CloudResourceProvisionerPort) *SelfServiceProvisioningService {
@@ -358,4 +362,19 @@ func (s *SelfServiceProvisioningService) RunSweeper(ctx context.Context) (*contr
 		}, nil
 	}
 	return s.governancePort.RunSweeper(ctx)
+}
+
+type clusterUnregisterer interface {
+	UnregisterCluster(ctx context.Context, clusterID string) error
+}
+
+func (s *SelfServiceProvisioningService) UnregisterCluster(ctx context.Context, clusterID string) error {
+	_, err := observability.RunTraced(ctx, "self_service.service.unregister_cluster", func(ctx context.Context) (struct{}, error) {
+		reg, ok := s.clusterPort.(clusterUnregisterer)
+		if !ok {
+			return struct{}{}, errors.NewDownstreamUnavailableError("cluster registry is not configured")
+		}
+		return struct{}{}, reg.UnregisterCluster(ctx, clusterID)
+	}, attribute.String("cluster.id", clusterID))
+	return err
 }

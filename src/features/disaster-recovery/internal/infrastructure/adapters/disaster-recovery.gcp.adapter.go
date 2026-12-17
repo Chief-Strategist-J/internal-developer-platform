@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
-	"internal-developer-platform/src/infra/clients/backup"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -65,12 +64,20 @@ func NewGoogleCloudDRAdapterWithConfig(cfg GoogleCloudDRConfig) *GoogleCloudDRAd
 		sqlAdminBaseURL:    strings.TrimRight(defaultStrDR(cfg.SQLAdminBaseURL, constants.DefaultCloudSQLAdminBaseURL), "/"),
 		dnsBaseURL:         strings.TrimRight(defaultStrDR(cfg.DNSBaseURL, constants.DefaultCloudDNSBaseURL), "/"),
 		oauthAccessToken:   cfg.OAuthAccessToken,
-		cloudDNSZone:       defaultStrDR(cfg.CloudDNSZone, "prod-dr-zone"),
-		cloudDNSRecordName: defaultStrDR(cfg.CloudDNSRecordName, "api.prod.domain.internal."),
-		standbyLBIP:        defaultStrDR(cfg.StandbyLBIP, "10.200.0.50"),
-		primaryLBIP:        defaultStrDR(cfg.PrimaryLBIP, "10.100.0.50"),
+		cloudDNSZone:       cfg.CloudDNSZone,
+		cloudDNSRecordName: cfg.CloudDNSRecordName,
+		standbyLBIP:        cfg.StandbyLBIP,
+		primaryLBIP:        cfg.PrimaryLBIP,
 		httpClient:         resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 30 * time.Second}),
 	}
+}
+
+func (g *GoogleCloudDRAdapter) errNoProject() error {
+	return errors.NewDownstreamUnavailableError(constants.ErrDRProjectNotConfigured)
+}
+
+func (g *GoogleCloudDRAdapter) errNoBackend(capability string) error {
+	return errors.NewDownstreamUnavailableError(constants.ErrDRCapabilityNoBackend + capability)
 }
 
 func (g *GoogleCloudDRAdapter) getAccessToken(ctx context.Context) (string, error) {
@@ -126,16 +133,7 @@ func buildGoogleAPIRequest(ctx context.Context, method, urlStr, token string, bo
 }
 
 func (g *GoogleCloudDRAdapter) GetReplicationLag(ctx context.Context, storeType contracts.DRDataStoreType, primaryRegion, drRegion, dbInstance string) (int, error) {
-	if g.projectID == "" {
-		return 0, nil
-	}
-
-	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s", g.sqlAdminBaseURL, g.projectID, dbInstance)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
-	if err != nil || statusCode != http.StatusOK {
-		return 0, nil
-	}
-	return 0, nil
+	return 0, g.errNoBackend("replication lag metric")
 }
 
 func (g *GoogleCloudDRAdapter) InitiateSwitchover(ctx context.Context, storeType contracts.DRDataStoreType, drRegion, dbInstance string) error {
@@ -178,7 +176,7 @@ func (g *GoogleCloudDRAdapter) InitiateFailbackSwitchover(ctx context.Context, s
 
 func (g *GoogleCloudDRAdapter) FenceOldPrimary(ctx context.Context, storeType contracts.DRDataStoreType, primaryRegion, dbInstance string) error {
 	if g.projectID == "" {
-		return nil
+		return g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s", g.sqlAdminBaseURL, g.projectID, dbInstance)
@@ -200,12 +198,15 @@ func (g *GoogleCloudDRAdapter) FenceOldPrimary(ctx context.Context, storeType co
 }
 
 func (g *GoogleCloudDRAdapter) GetRoutingPolicy(ctx context.Context, planName string) (string, error) {
-	return "STANDBY", nil
+	return "", g.errNoBackend("routing policy read")
 }
 
 func (g *GoogleCloudDRAdapter) SwitchTrafficToDR(ctx context.Context, planName string, drRegion string) error {
 	if g.projectID == "" {
-		return nil
+		return g.errNoProject()
+	}
+	if g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.standbyLBIP == "" {
+		return g.errNoBackend("cloud dns routing")
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/managedZones/%s/rrsets/%s/A", g.dnsBaseURL, g.projectID, g.cloudDNSZone, g.cloudDNSRecordName)
@@ -228,12 +229,15 @@ func (g *GoogleCloudDRAdapter) SwitchTrafficToDR(ctx context.Context, planName s
 }
 
 func (g *GoogleCloudDRAdapter) LockRoutingPolicy(ctx context.Context, planName string) error {
-	return nil
+	return g.errNoBackend("routing policy lock")
 }
 
 func (g *GoogleCloudDRAdapter) FailbackTrafficToPrimary(ctx context.Context, planName string, primaryRegion string) error {
 	if g.projectID == "" {
-		return nil
+		return g.errNoProject()
+	}
+	if g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.primaryLBIP == "" {
+		return g.errNoBackend("cloud dns routing")
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/managedZones/%s/rrsets/%s/A", g.dnsBaseURL, g.projectID, g.cloudDNSZone, g.cloudDNSRecordName)
@@ -256,51 +260,29 @@ func (g *GoogleCloudDRAdapter) FailbackTrafficToPrimary(ctx context.Context, pla
 }
 
 func (g *GoogleCloudDRAdapter) VerifyClusterReadiness(ctx context.Context, clusterID string) (bool, error) {
-	return true, nil
+	return false, g.errNoBackend("cluster readiness probe")
 }
 
 func (g *GoogleCloudDRAdapter) ScaleWorkloads(ctx context.Context, clusterID string, topology contracts.DRTopology) error {
-	return nil
+	return g.errNoBackend("workload scaling")
 }
 
 func (g *GoogleCloudDRAdapter) ExecuteRestorePlan(ctx context.Context, clusterID string, backupID string, namespace string) error {
-	if clusterID == "" || backupID == "" || namespace == "" {
-		return errors.NewValidationError("clusterID, backupID, and namespace must be provided")
-	}
-
-	cfg := backup.RestorePlanConfig{
-		Name:             fmt.Sprintf("dr-gke-restore-%s", namespace),
-		Namespace:        namespace,
-		SourceBackupPlan: backupID,
-		TargetCluster:    clusterID,
-		ConflictPolicy:   backup.ConflictPolicyFailOnConflict,
-	}
-
-	_, err := backup.GenerateRestorePlanYAML(cfg)
-	return err
+	return g.errNoBackend("restore plan apply")
 }
 
 func (g *GoogleCloudDRAdapter) VerifySecretParity(ctx context.Context, source contracts.DRSecretSyncSource, primaryRegion, drRegion string) (bool, error) {
-	if g.projectID == "" {
-		return true, nil
-	}
-
-	reqURL := fmt.Sprintf("https://secretmanager.googleapis.com/v1/projects/%s/secrets", g.projectID)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
-	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
-		return false, fmt.Errorf("Google Secret Manager verification probe failed: status %d", statusCode)
-	}
-	return true, nil
+	return false, g.errNoBackend("secret parity probe")
 }
 
 func (g *GoogleCloudDRAdapter) SyncSecretsToDR(ctx context.Context, source contracts.DRSecretSyncSource, primaryRegion, drRegion string) error {
-	return nil
+	return g.errNoBackend("secret replication")
 }
 
 func (g *GoogleCloudDRAdapter) CheckCapacityReservation(ctx context.Context, region, clusterID string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Compute Engine reservation simulated for %s", region), 5, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/zones/%s-a/reservations", g.projectID, region)
@@ -316,7 +298,7 @@ func (g *GoogleCloudDRAdapter) CheckCapacityReservation(ctx context.Context, reg
 func (g *GoogleCloudDRAdapter) CheckRegistryReachability(ctx context.Context, drRegion string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Artifact Registry simulated reachability from %s", drRegion), 6, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("https://artifactregistry.googleapis.com/v1/projects/%s/locations/%s/repositories", g.projectID, drRegion)
@@ -332,7 +314,7 @@ func (g *GoogleCloudDRAdapter) CheckRegistryReachability(ctx context.Context, dr
 func (g *GoogleCloudDRAdapter) CheckBinaryAuthorization(ctx context.Context, drRegion string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Binary Authorization policy active in %s", drRegion), 5, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("https://binaryauthorization.googleapis.com/v1/projects/%s/policy", g.projectID)
@@ -348,7 +330,7 @@ func (g *GoogleCloudDRAdapter) CheckBinaryAuthorization(ctx context.Context, drR
 func (g *GoogleCloudDRAdapter) CheckKMSKeyAvailability(ctx context.Context, drRegion string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Cloud KMS CMEK simulated key in %s", drRegion), 5, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("https://cloudkms.googleapis.com/v1/projects/%s/locations/%s/keyRings", g.projectID, drRegion)
@@ -362,13 +344,13 @@ func (g *GoogleCloudDRAdapter) CheckKMSKeyAvailability(ctx context.Context, drRe
 }
 
 func (g *GoogleCloudDRAdapter) CheckGitOpsHealth(ctx context.Context, drRegion string) (bool, string, int64, error) {
-	return true, fmt.Sprintf("Argo CD DR control plane verified in %s", drRegion), 8, nil
+	return false, "", 0, g.errNoBackend("gitops health probe")
 }
 
 func (g *GoogleCloudDRAdapter) CheckDNSRoutingPrecreated(ctx context.Context, planName string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Cloud DNS failover routing policy pre-created for %s", planName), 5, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/managedZones/%s", g.dnsBaseURL, g.projectID, g.cloudDNSZone)
@@ -382,13 +364,13 @@ func (g *GoogleCloudDRAdapter) CheckDNSRoutingPrecreated(ctx context.Context, pl
 }
 
 func (g *GoogleCloudDRAdapter) CheckCertificateValidity(ctx context.Context, planName, drRegion string) (bool, string, int64, error) {
-	return true, fmt.Sprintf("TLS certificate valid for DR hostnames in %s", drRegion), 7, nil
+	return false, "", 0, g.errNoBackend("certificate validity probe")
 }
 
 func (g *GoogleCloudDRAdapter) CheckObservabilitySink(ctx context.Context, drRegion string) (bool, string, int64, error) {
 	start := time.Now()
 	if g.projectID == "" {
-		return true, fmt.Sprintf("Cloud Logging sink writable in %s", drRegion), 5, nil
+		return false, "", 0, g.errNoProject()
 	}
 
 	reqURL := fmt.Sprintf("https://logging.googleapis.com/v2/projects/%s/sinks", g.projectID)

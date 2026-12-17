@@ -1,16 +1,40 @@
 package kubernetesworkloadprovisioning
 
 import (
+	"context"
 	"time"
 
 	restv1 "internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/api/rest/v1"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+type clusterCatalogPortAdapter struct {
+	bridge ClusterCatalogBridge
+}
+
+func (a *clusterCatalogPortAdapter) GetRegisteredCluster(ctx context.Context, clusterID string) (*ports.RegisteredClusterInfo, error) {
+	reg, err := a.bridge.GetRegisteredCluster(ctx, clusterID)
+	if err != nil || reg == nil {
+		return nil, err
+	}
+	return &ports.RegisteredClusterInfo{
+		ClusterID: reg.ClusterID, ProjectID: reg.ProjectID, Location: reg.Location,
+		Status: reg.Status, Version: reg.Version, CreatedAt: reg.CreatedAt, UpdatedAt: reg.UpdatedAt,
+	}, nil
+}
+
+func (a *clusterCatalogPortAdapter) UnregisterCluster(ctx context.Context, clusterID string) error {
+	return a.bridge.UnregisterCluster(ctx, clusterID)
+}
 
 func buildClusterInfoRouter(deps ModuleDeps) *restv1.ClusterInfoRouter {
 	if deps.Config == nil {
@@ -23,6 +47,13 @@ func buildClusterInfoRouter(deps ModuleDeps) *restv1.ClusterInfoRouter {
 	}
 	adapter := adapters.NewClusterInfoAdapter(client, params)
 	svc := service.NewClusterInfoService(adapter, adapter, adapters.NewLogClusterAuditAdapter(), params)
+	if deps.DB != nil {
+		store := adapters.NewPostgresClusterMetadataAdapter(deps.DB)
+		svc.WithMetadataPort(store).WithEventPort(store)
+	}
+	if deps.ClusterCatalog != nil {
+		svc.WithCatalogPort(&clusterCatalogPortAdapter{bridge: deps.ClusterCatalog})
+	}
 	return restv1.NewClusterInfoRouter(restv1.NewClusterInfoHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 }
 
@@ -75,4 +106,14 @@ func validPresets(in map[string]config.ClusterQuotaPreset) map[string]contracts.
 		}
 	}
 	return out
+}
+
+func clusterRelayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil || deps.Broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+		Source: contracts.ClusterEventSource, ReadScope: queries.ClusterRelayReadScope, Select: queries.ClusterRelaySelect,
+		ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark,
+	})}
 }

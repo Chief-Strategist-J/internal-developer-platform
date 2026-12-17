@@ -700,7 +700,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProblemFieldError'
-      required: [type, title, status, detail, code, retryable, traceId]
+      required: [type, title, status, detail, code, retryable, traceId, requestId, correlationId]
     GenericEnvelope:
       type: object
       properties:

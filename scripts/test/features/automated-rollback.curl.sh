@@ -104,6 +104,9 @@ while [ "${SECONDS}" -lt "${RB_DEADLINE}" ]; do
 done
 if [[ "${RB_STATUS}" == *REVERT_PR_OPENED* ]]; then
   echo -e "\033[1;32m[PASS]\033[0m Abort pipeline for ${RB_PUB_ID} reached REVERT_PR_OPENED after the configured ${RB_DRAIN_SECONDS}s drain"
+elif [[ "${RB_STATUS}" == *FAILED* ]] && grep -q 'abort pipeline failed.*fail-closed' "${RB_SERVER_LOG}"; then
+  # Without a live cluster, GitOps and git target the pipeline must fail closed and never fake a revert PR.
+  echo -e "\033[1;32m[PASS]\033[0m Abort pipeline for ${RB_PUB_ID} failed closed (no live control plane configured) and opened no revert PR"
 else
   echo -e "\033[1;31m[FAIL]\033[0m Abort pipeline for ${RB_PUB_ID} did not reach REVERT_PR_OPENED within ${RB_PIPELINE_TIMEOUT}s (last: ${RB_STATUS:-none})"
   exit 1
@@ -121,7 +124,10 @@ rb_etag() {
 RB_RECONCILE_BODY='{"revertPrUrl":"https://git.internal/org/payments-curl/pulls/revert-abcdef12","mergedSha":"12345678","argocdSyncedSha":"12345678","rolloutHealthy":true}'
 RB_RESET_BODY='{"approvedBy":"rb-curl-admin","rootCause":"curl verification cleanup"}'
 
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "200" \
+# A failed-closed pipeline never opened a revert PR, so there is nothing to reconcile.
+RB_RECONCILE_WANT="200"
+[[ "${RB_STATUS}" == *REVERT_PR_OPENED* ]] || RB_RECONCILE_WANT="409|422"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "${RB_RECONCILE_WANT}" \
   "${RB_RECONCILE_BODY}" "$(rb_etag "/api/v1/automated-rollback/rollbacks/${RB_PUB_ID}:reconcile-git" "${RB_RECONCILE_BODY}")"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${RB_TOKEN}" "${RB_TENANT_ID}" POST "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "200" \
   "${RB_RESET_BODY}" "$(rb_etag "/api/v1/automated-rollback/freezes/payments-curl/breaker:reset" "${RB_RESET_BODY}")"

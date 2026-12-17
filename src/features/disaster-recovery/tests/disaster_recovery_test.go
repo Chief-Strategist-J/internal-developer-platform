@@ -8,6 +8,7 @@ package tests
 
 import (
 	"context"
+	"github.com/google/uuid"
 	"testing"
 	"time"
 
@@ -102,19 +103,19 @@ func TestTwoPersonRuleEnforcement(t *testing.T) {
 
 func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryDRStoreAdapter()
-	cloud := adapters.NewCloudProviderDRAdapter()
+	store := adapters.NewPostgresDRRepositoryAdapter(openDatabase(t))
+	cloud := newDRCloudDouble()
 
 	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
 		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
 	})
 
 	cmd := contracts.CreateDRPlanCommand{
-		TenantID:         "tenant-beta",
+		TenantID:         uniqueTenant(),
 		Source:           "console",
-		ExternalID:       "ext-plan-1",
-		CorrelationID:    "corr-1",
-		PlanName:         "ledger-service-dr",
+		ExternalID:       unique("ext-plan"),
+		CorrelationID:    uuid.NewString(),
+		PlanName:         unique("ledger-service-dr"),
 		IncidentTier:     "TIER_0",
 		PrimaryRegion:    "us-central1",
 		DRRegion:         "us-east4",
@@ -125,7 +126,7 @@ func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 		SecretSyncSource: contracts.SecretSourceGoogleSecretManager,
 		PrimaryClusterID: "gke-primary",
 		DRClusterID:      "gke-dr",
-		IdempotencyKey:   "idem-ledger-dr",
+		IdempotencyKey:   unique("idem-ledger-dr"),
 	}
 
 	plan, err := svc.CreatePlan(ctx, cmd)

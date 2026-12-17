@@ -9,7 +9,7 @@ import {
   IconCloudDownload, IconGitBranch, IconGitCompare, IconKey, IconLock, IconPlus, IconRefresh, IconShieldCheck, IconTrash
 } from "@tabler/icons-react";
 import { AppButton } from "../../../../shared/ui/action-button";
-import { AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
+import { AppAutocomplete, AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
 import {
   hasProblems, validateCompare, validateRepository
@@ -344,19 +344,21 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     </Text>
                   )}
                   {p.protection ? (
-                    <Table withTableBorder withColumnBorders fz="sm">
-                      <Table.Tbody>
-                        <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Require code owner review</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.requireCodeOwnerReview ? "green" : "gray"}>{p.protection.requireCodeOwnerReview ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Allow force pushes</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowForcePushes ? "orange" : "green"}>{p.protection.allowForcePushes ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr><Table.Td>Allow deletions</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowDeletions ? "orange" : "green"}>{p.protection.allowDeletions ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
-                        <Table.Tr>
-                          <Table.Td>Required status checks</Table.Td>
-                          <Table.Td>{p.protection.requiredStatusChecks?.length ? p.protection.requiredStatusChecks.join(", ") : "None"}</Table.Td>
-                        </Table.Tr>
-                      </Table.Tbody>
-                    </Table>
+                    <Table.ScrollContainer minWidth={480}>
+                      <Table withTableBorder withColumnBorders fz="sm">
+                        <Table.Tbody>
+                          <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Require code owner review</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.requireCodeOwnerReview ? "green" : "gray"}>{p.protection.requireCodeOwnerReview ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Allow force pushes</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowForcePushes ? "orange" : "green"}>{p.protection.allowForcePushes ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr><Table.Td>Allow deletions</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowDeletions ? "orange" : "green"}>{p.protection.allowDeletions ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
+                          <Table.Tr>
+                            <Table.Td>Required status checks</Table.Td>
+                            <Table.Td>{p.protection.requiredStatusChecks?.length ? p.protection.requiredStatusChecks.join(", ") : "None"}</Table.Td>
+                          </Table.Tr>
+                        </Table.Tbody>
+                      </Table>
+                    </Table.ScrollContainer>
                   ) : (
                     <Alert p={8} role="status" variant="light" color="gray">
                       No protection rule configured for this branch.
@@ -442,6 +444,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={registerOpen}
         onClose={() => setRegisterOpen(false)}
         title="Register repository"
+        centered
         size="lg"
         trapFocus
         closeOnEscape
@@ -458,7 +461,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             }
           }}
         >
-          <Stack gap={8}>
+          <Stack gap={16}>
             <AppSelect
               searchable
               label="Connection"
@@ -468,37 +471,36 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               value={regDraft.connectionId || null}
               onChange={(v) => pickRegConn(v ?? "")}
             />
-            <Grid gutter={8} align="flex-start">
+            <Grid gutter={16} align="flex-start">
               <Grid.Col span={{ base: 12, sm: 6 }}>
-                <AppSelect
+                <AppAutocomplete
                   label="Owner or organization"
                   required
-                  searchable
                   error={regShown ? regProblems.owner : undefined}
                   disabled={p.loadingRemote}
                   loading={p.loadingRemote}
                   placeholder={p.loadingRemote ? "Loading..." : undefined}
                   data={remoteOwners}
-                  value={regDraft.owner || null}
-                  onChange={(v) => setRegDraft({ ...regDraft, owner: v ?? "", name: "" })}
+                  value={regDraft.owner}
+                  onChange={(v) => setRegDraft({ ...regDraft, owner: v })}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 6 }}>
-                <AppSelect
+                <AppAutocomplete
                   label="Repository name"
                   required
-                  searchable
                   error={regShown ? regProblems.name : undefined}
-                  disabled={!regDraft.owner}
+                  disabled={!regDraft.owner.trim()}
                   data={remoteNames}
-                  value={regDraft.name || null}
-                  onChange={(v) => setRegDraft({ ...regDraft, name: v ?? "" })}
+                  value={regDraft.name}
+                  onChange={(v) => setRegDraft({ ...regDraft, name: v })}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 6 }}>
                 <AppTextInput
                   clearable
                   label="Service ref (optional)"
+                  description="Optional service key such as infrastructure-as-code"
                   value={regDraft.serviceRef ?? ""}
                   onChange={(e) => setRegDraft({ ...regDraft, serviceRef: e.currentTarget.value })}
                 />
@@ -529,19 +531,18 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             >
               <Group mt={8} gap={16}>{(activeConn?.scopes ?? []).map((c) => <AppCheckbox key={c} value={c} label={c} />)}</Group>
             </AppCheckboxGroup>
-            <Group justify="flex-end" gap={8}>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton
                 type="button"
-                compact
                 intent="subtle"
                 disabled={!regDraft.connectionId}
                 loading={p.loadingRemote}
                 leftSection={<IconRefresh size={12} aria-hidden="true" />}
                 onClick={() => p.onLoadRemote(regDraft.connectionId, { hard: true })}
               >
-                Rescan GitHub
+                Rescan remote
               </AppButton>
-              <AppButton type="submit" compact loading={p.busy}>Register</AppButton>
+              <AppButton type="submit" loading={p.busy}>Register</AppButton>
             </Group>
           </Stack>
         </form>
@@ -556,7 +557,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         trapFocus
         closeOnEscape
       >
-        <Stack gap={8}>
+        <Stack gap={16}>
           <AppSelect
             searchable
             label="Connection"
@@ -572,7 +573,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               }
             }}
           />
-          <Grid gutter={8} align="flex-start">
+          <Grid gutter={16} align="flex-start">
             <Grid.Col span={{ base: 12, sm: 6 }}>
               <AppSelect
                 label="Organization (optional)"
@@ -637,12 +638,11 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               Load more remote repositories
             </AppButton>
           )}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={() => setSyncOpen(false)}>
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={() => setSyncOpen(false)}>
               Cancel
             </AppButton>
             <AppButton
-              compact
               disabled={!syncConnId}
               loading={p.busy}
               onClick={() => {
@@ -661,6 +661,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={confirmRotate !== null}
         onClose={() => setConfirmRotate(null)}
         title={confirmRotate ? `Rotate webhook secret for ${confirmRotate.owner}/${confirmRotate.name}?` : ""}
+        centered
         trapFocus
         closeOnEscape
       >
@@ -669,10 +670,9 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             <Text size="sm">
               Generates a new webhook secret in Secrets, updates the provider webhook, and retains the previous secret during the configured overlap window.
             </Text>
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" data-autofocus onClick={() => setConfirmRotate(null)}>Cancel</AppButton>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" data-autofocus onClick={() => setConfirmRotate(null)}>Cancel</AppButton>
               <AppButton
-                compact
                 loading={p.busy}
                 onClick={() => {
                   const target = confirmRotate;
@@ -691,6 +691,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         opened={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         title={confirmDelete ? `Remove ${confirmDelete.owner}/${confirmDelete.name}?` : ""}
+        centered
         trapFocus
         closeOnEscape
       >
@@ -699,11 +700,10 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             <Text size="sm">
               Soft-deletes this repository registration (If-Match v{confirmDelete.version}) and attempts to remove its upstream webhook.
             </Text>
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" data-autofocus onClick={() => setConfirmDelete(null)}>Cancel</AppButton>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" data-autofocus onClick={() => setConfirmDelete(null)}>Cancel</AppButton>
               <AppButton
-                compact
-                color="red"
+                intent="danger"
                 loading={p.busy}
                 onClick={() => {
                   const target = confirmDelete;

@@ -165,13 +165,14 @@ func patSeed(t *testing.T, b patBackend, tenant string, n int) []string {
 }
 
 func patListMux(t *testing.T, tenant string, rows int) (*http.ServeMux, []string) {
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	ids := patSeed(t, b, tenant, rows)
 	return patMux(patService(b), tenant), ids
 }
 
 func TestAP98_AuthorizationMatrixThroughRealMiddleware(t *testing.T) {
-	mux, _ := patListMux(t, "tenant-authz", 1)
+	tenantAuthz := patUnique("tenant-authz")
+	mux, _ := patListMux(t, tenantAuthz, 1)
 	cases := []struct {
 		name   string
 		token  string
@@ -189,13 +190,13 @@ func TestAP98_AuthorizationMatrixThroughRealMiddleware(t *testing.T) {
 			patExpectProblem(t, patCall(mux, tc.token, "", tc.hdr), tc.status, tc.code)
 		})
 	}
-	if rec := patCall(mux, patTokenReader, "", map[string]string{constants.HeaderXTenantID: "tenant-authz"}); rec.Code != http.StatusOK {
+	if rec := patCall(mux, patTokenReader, "", map[string]string{constants.HeaderXTenantID: tenantAuthz}); rec.Code != http.StatusOK {
 		t.Fatalf("audit read with matching tenant header: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestAP06_ClosedQuerySchema(t *testing.T) {
-	mux, _ := patListMux(t, "tenant-closed", 1)
+	mux, _ := patListMux(t, patUnique("tenant-closed"), 1)
 	cases := map[string]string{
 		"unknown param":   "?offset=3",
 		"unknown + valid": "?limit=2&tenant=other",
@@ -213,7 +214,7 @@ func TestAP06_ClosedQuerySchema(t *testing.T) {
 }
 
 func TestAPEC28_LimitIsValidatedNeverCapped(t *testing.T) {
-	mux, _ := patListMux(t, "tenant-limit", 3)
+	mux, _ := patListMux(t, patUnique("tenant-limit"), 3)
 	maxLimit := middleware.CurrentAPIConfig().Page.MaxLimit
 	for _, limit := range []string{"0", "-1", "abc", "1.5", strconv.Itoa(maxLimit + 1), strconv.Itoa(maxLimit * 10)} {
 		patExpectProblem(t, patCall(mux, patTokenReader, "?limit="+limit, nil), http.StatusBadRequest, constants.ErrCodeValidationFailed)
@@ -246,7 +247,7 @@ func patCursor(t *testing.T, tenant string) string {
 }
 
 func TestAPEC26_InvalidCursorsAreRejected(t *testing.T) {
-	const tenant = "tenant-cursor"
+	tenant := patUnique("tenant-cursor")
 	mux, _ := patListMux(t, tenant, 3)
 	valid := patPageOf(t, patCall(mux, patTokenReader, "?limit=1", nil)).Meta.Page.NextCursor
 	payload, sig, _ := strings.Cut(valid, ".")
@@ -259,7 +260,7 @@ func TestAPEC26_InvalidCursorsAreRejected(t *testing.T) {
 		"other tenant":      middleware.EncodeCursor("tenant-foreign", hash, contracts.ListSortKey, "x"),
 		"other sort order":  middleware.EncodeCursor(tenant, hash, "id", "x"),
 		"event not found":   middleware.EncodeCursor(tenant, hash, contracts.ListSortKey, "0194f3a0-0000-7000-8000-000000000000"),
-		"foreign tenant id": patCursor(t, "tenant-cursor-foreign"),
+		"foreign tenant id": patCursor(t, patUnique("tenant-cursor-foreign")),
 	}
 	for name, cursor := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -307,7 +308,7 @@ func TestAPEC12_RequestDeadlineIs504(t *testing.T) {
 }
 
 func TestAP50_SuccessEnvelope(t *testing.T) {
-	mux, ids := patListMux(t, "tenant-envelope", 3)
+	mux, ids := patListMux(t, patUnique("tenant-envelope"), 3)
 	rec := patCall(mux, patTokenReader, "?limit=2", nil)
 	page := patPageOf(t, rec)
 	if len(page.Data) != 2 || !page.Meta.Page.HasMore || page.Meta.Page.NextCursor == "" {
@@ -333,7 +334,7 @@ func TestAP50_SuccessEnvelope(t *testing.T) {
 }
 
 func TestAP50_ErrorResponsesCarryTraceHeaders(t *testing.T) {
-	mux, _ := patListMux(t, "tenant-trace", 1)
+	mux, _ := patListMux(t, patUnique("tenant-trace"), 1)
 	rec := patCall(mux, patTokenReader, "?limit=0", nil)
 	if len(rec.Header().Get(constants.HeaderXTraceID)) != len(patTraceID) || rec.Header().Get(constants.HeaderCacheControl) != constants.CacheControlNoStore {
 		t.Fatalf("error headers %v", rec.Header())
@@ -390,10 +391,6 @@ func patConformConcurrentInserts(t *testing.T, mk func() patBackend) {
 	}
 }
 
-func TestAPEC25_ConcurrentInsertsNeverDuplicateOrSkipMemory(t *testing.T) {
-	patConformConcurrentInserts(t, patMemoryBackend)
-}
-
 func TestAPEC25_ConcurrentInsertsNeverDuplicateOrSkipPostgres(t *testing.T) {
 	pool := patOpenDB(t)
 	patConformConcurrentInserts(t, func() patBackend { return patPostgresBackend(pool) })
@@ -414,16 +411,15 @@ func patConformCursorNotFound(t *testing.T, b patBackend) {
 	}
 }
 
-func TestAPEC26_CursorNotFoundMemory(t *testing.T) { patConformCursorNotFound(t, patMemoryBackend()) }
-
 func TestAPEC26_CursorNotFoundPostgres(t *testing.T) {
 	patConformCursorNotFound(t, patPostgresBackend(patOpenDB(t)))
 }
 
 func TestAPEC25_TiesOnTimeAreOrderedByID(t *testing.T) {
-	b := patMemoryBackend()
-	ids := patSeed(t, b, "tenant-ties", 4)
-	got, err := patService(b).ListByTenant(context.Background(), "tenant-ties", "", len(ids))
+	b := patDBBackend(t)
+	tenant := patUnique("tenant-ties")
+	ids := patSeed(t, b, tenant, 4)
+	got, err := patService(b).ListByTenant(context.Background(), tenant, "", len(ids))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +505,7 @@ func TestAG02_RouteMatchesOpenAPI(t *testing.T) {
 			t.Fatalf("status %s lacks Retry-After", status)
 		}
 	}
-	mux, _ := patListMux(t, "tenant-parity", 1)
+	mux, _ := patListMux(t, patUnique("tenant-parity"), 1)
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(method, constants.EndpointAuditEvents, nil))

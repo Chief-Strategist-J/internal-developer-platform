@@ -124,6 +124,7 @@ func WriteApplicationProblem(w http.ResponseWriter, r *http.Request, appErr *sha
 		instance = r.URL.Path
 	}
 	prob := appErr.ToProblemDetailsWithConfig(cfg.ProblemBaseURI, cfg.Errors.MaxItems, instance, meta.TraceID, meta.RequestID)
+	prob.CorrelationID = meta.CorrelationID
 	applyRetryAfterHeader(w, prob.Status, prob.Code, cfg)
 	w.WriteHeader(prob.Status)
 	_ = json.NewEncoder(w).Encode(prob)

@@ -122,6 +122,15 @@ func ValidBuiltDigest(digest string) bool {
 	return buildDigestOutput.MatchString(digest)
 }
 
+func ValidImagePrefix(prefix string) bool {
+	if prefix == "" || len(prefix) > contracts.SettingMaxPrefixLength || strings.HasPrefix(prefix, contracts.PathSeparator) || strings.HasSuffix(prefix, contracts.PathSeparator) || strings.Contains(prefix, contracts.ParentPathSegment) {
+		return false
+	}
+	return strings.IndexFunc(prefix, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' || r == '/' || r == ':')
+	}) < 0
+}
+
 func ValidImageRepository(repository string) bool {
 	if repository == "" || strings.Contains(repository, "@") || strings.Contains(repository, contracts.ParentPathSegment) {
 		return false

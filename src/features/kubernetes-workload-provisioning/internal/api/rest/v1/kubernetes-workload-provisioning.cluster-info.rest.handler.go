@@ -23,7 +23,6 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type ClusterInfoHandler struct {
@@ -102,16 +101,7 @@ func (h *ClusterInfoHandler) Overview(w http.ResponseWriter, r *http.Request) {
 }
 
 func isPlatformScope(r *http.Request) bool {
-	sub := middleware.GetSubjectFromContext(r.Context())
-	if sub == nil {
-		return false
-	}
-	for _, p := range sub.Permissions {
-		if p.Resource == authz.ResourceAll && p.Action == authz.ActionAll {
-			return true
-		}
-	}
-	return false
+	return middleware.IsPlatformPrincipal(r)
 }
 
 func (h *ClusterInfoHandler) Nodes(w http.ResponseWriter, r *http.Request) {

@@ -200,11 +200,11 @@ const (
 			approver=EXCLUDED.approver, approved_at=EXCLUDED.approved_at, state=EXCLUDED.state, updated_at=EXCLUDED.updated_at`
 
 	QueryGetAccessRequest = `
-		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
 		FROM environment_management.access_requests WHERE id = $1 AND ($2 = '' OR tenant_ref = $2)`
 
 	QueryListAccessRequestsByEnv = `
-		SELECT id, env_uid, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
 		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
 	QuerySaveOperation = `

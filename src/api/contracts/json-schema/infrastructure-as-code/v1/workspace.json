@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace",
+  "description": "A Terraform workspace: one template version, one environment, one state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "workspaceId",
+    "projectId",
+    "environmentId",
+    "name",
+    "templateId",
+    "templateVersion",
+    "connectionId",
+    "provider",
+    "region",
+    "status",
+    "configurationVersionId",
+    "stateVersion",
+    "reconcileRequired",
+    "driftDetection",
+    "terraformVersion",
+    "labels",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "environmentId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+    },
+    "templateId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "templateVersion": {
+      "$ref": "common.json#/$defs/SemVer"
+    },
+    "connectionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "provider": {
+      "$ref": "common.json#/$defs/CloudProvider"
+    },
+    "region": {
+      "$ref": "common.json#/$defs/Region"
+    },
+    "status": {
+      "$ref": "common.json#/$defs/WorkspaceStatus"
+    },
+    "activeRunId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "configurationVersionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "stateVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currentPlanId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "reconcileRequired": {
+      "type": "boolean",
+      "description": "True after a partial apply until a RECONCILE plan has been applied."
+    },
+    "driftDetection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "intervalHours"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "intervalHours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 168
+        }
+      }
+    },
+    "terraformVersion": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "labels": {
+      "$ref": "common.json#/$defs/TagList"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "archivedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

@@ -119,7 +119,7 @@ curl -s -X POST "http://127.0.0.1:8080/api/v1/dr/plans" \
 ## 4. Working Offline or Against Simulated Infrastructure
 If you do not have an active Google Cloud account or service keys:
 - Leave `GOOGLE_CLOUD_PROJECT` empty in your `.env`.
-- The platform automatically operates in **in-memory simulation mode** (`CloudProviderDRAdapter`), allowing you to test full end-to-end failovers, synthetic drills, dual-person break-glass approvals, and RFC-compliant response envelopes without connecting to external cloud infrastructure.
+- Without a configured GCP project (`GOOGLE_CLOUD_PROJECT`) the cloud-facing DR operations fail closed with 503 (`UnconfiguredCloudDRAdapter`); there is no simulation mode. Tests use a test double declared in `tests/`.
 - To point to local mock servers (e.g. `httptest.Server` or Prism), set:
   ```bash
   export CLOUD_SQL_ADMIN_BASE_URL="http://127.0.0.1:9099/sqladmin"

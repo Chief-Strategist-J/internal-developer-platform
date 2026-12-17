@@ -49,9 +49,18 @@ SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
        rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
 FROM policy_as_code.policies
-WHERE tenant_id = $1 AND id > $2 AND deleted_at IS NULL
+WHERE tenant_id = $1 AND id > COALESCE(NULLIF($2::text, '')::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND deleted_at IS NULL
 ORDER BY id ASC
 LIMIT $3
+`
+
+	FLOW_LIST_POLICIES = `
+SELECT id, public_id, tenant_id, source, external_id, correlation_id,
+       name, description, enforcement_point, severity, lifecycle_state,
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+FROM policy_as_code.policies
+WHERE tenant_id = $1 AND deleted_at IS NULL
+ORDER BY id ASC
 `
 
 	FLOW_LIST_ACTIVE_CEL_POLICIES = `

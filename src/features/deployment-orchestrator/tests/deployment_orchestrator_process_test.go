@@ -87,6 +87,25 @@ func makeWorkflowInput(runID string) []byte {
 	return raw
 }
 
+func seedWorkflowRun(t *testing.T) string {
+	t.Helper()
+	e := newEnv(t)
+	id := e.runID(1)
+	now := time.Now().UTC()
+	run := contracts.DeploymentRun{
+		ID: id, TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging",
+		ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Port: 8080, Replicas: 1, Strategy: "rolling", Status: contracts.RunStatusPending, BuildMode: contracts.BuildModeLocal, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := e.repo.SaveRun(context.Background(), run); err != nil {
+		t.Fatalf("seed workflow run: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = e.db.Exec(`UPDATE deployment_orchestrator.deployment_runs SET status = 'FAILED', failure_reason = 'test cleanup' WHERE tenant_id = 'default' AND id = $1 AND status = 'PENDING'`, id)
+	})
+	return id
+}
+
 func registerAllTestActivities(env *testsuite.TestWorkflowEnvironment, handler *stepsv1.DeploymentStepsHandler, chain *middleware.StepChain) {
 	for _, sb := range handler.StepBindings(chain) {
 		env.RegisterActivityWithOptions(sb.Handler, activity.RegisterOptions{Name: sb.Contract})
@@ -96,10 +115,10 @@ func registerAllTestActivities(env *testsuite.TestWorkflowEnvironment, handler *
 func TestDeployWorkloadProcess_TemporalHappyAndQuery(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
-	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput("drun_wf01"))
+	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput(seedWorkflowRun(t)))
 	if err := env.GetWorkflowError(); err != nil {
 		t.Fatalf("workflow failed: %v", err)
 	}
@@ -124,7 +143,7 @@ func TestDeployWorkloadProcess_TemporalHappyAndQuery(t *testing.T) {
 func TestDeployWorkloadProcess_UnknownLookupAndCompensation(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.OnActivity(stepsv1.ContractProvisionWorkload, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
@@ -133,7 +152,7 @@ func TestDeployWorkloadProcess_UnknownLookupAndCompensation(t *testing.T) {
 	env.OnActivity(stepsv1.ContractLookupWorkload, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
 		Succeeded: true, Output: []byte(`{"endpoint_url":"http://orders.staging.svc.cluster.local:8080"}`),
 	}, nil).Once()
-	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput("drun_wf02"))
+	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput(seedWorkflowRun(t)))
 	var rawOut []byte
 	_ = env.GetWorkflowResult(&rawOut)
 	var out contracts.DeployWorkflowOutput
@@ -148,13 +167,13 @@ func assertCompensationOnExhaustedFailure(t *testing.T) {
 	t.Helper()
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.OnActivity(stepsv1.ContractProvisionWorkload, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
 		Succeeded: false, Class: orchestration.ClassTransient, AttemptsExhausted: true, Reason: "k8s down",
 	}, nil).Times(2)
-	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput("drun_wf03"))
+	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput(seedWorkflowRun(t)))
 	var rawOut []byte
 	_ = env.GetWorkflowResult(&rawOut)
 	var out contracts.DeployWorkflowOutput
@@ -168,11 +187,11 @@ func assertCompensationOnExhaustedFailure(t *testing.T) {
 func TestDeployWorkloadProcess_CancelSignalBeforePivot(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.RegisterDelayedCallback(func() { env.SignalWorkflow("cancel", "operator abort") }, 0)
-	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput("drun_wf04"))
+	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput(seedWorkflowRun(t)))
 	var rawOut []byte
 	_ = env.GetWorkflowResult(&rawOut)
 	var out contracts.DeployWorkflowOutput

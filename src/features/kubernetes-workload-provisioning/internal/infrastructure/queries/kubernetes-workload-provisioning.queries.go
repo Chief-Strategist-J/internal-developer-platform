@@ -82,4 +82,37 @@ const (
 		ORDER BY created_at DESC
 		LIMIT $3 OFFSET $4
 	`
+
+	FLOW_SELECT_CLUSTER_METADATA = `
+		SELECT owner_id, cluster_id, display_name, description, environment, labels, annotations, version, deleted, updated_at
+		FROM kubernetes_workload_provisioning.cluster_metadata
+		WHERE owner_id = $1 AND cluster_id = $2
+	`
+
+	FLOW_UPSERT_CLUSTER_METADATA = `
+		INSERT INTO kubernetes_workload_provisioning.cluster_metadata AS cm (
+			owner_id, cluster_id, display_name, description, environment, labels, annotations, version, deleted, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)
+		ON CONFLICT (owner_id, cluster_id) DO UPDATE SET
+			display_name = EXCLUDED.display_name, description = EXCLUDED.description,
+			environment = EXCLUDED.environment, labels = EXCLUDED.labels, annotations = EXCLUDED.annotations,
+			version = EXCLUDED.version, deleted = EXCLUDED.deleted, updated_at = EXCLUDED.updated_at
+		WHERE cm.version = $11
+		RETURNING owner_id, cluster_id, display_name, description, environment, labels, annotations, version, deleted, updated_at
+	`
+
+	FLOW_INSERT_CLUSTER_OUTBOX_EVENT = `
+		INSERT INTO kubernetes_workload_provisioning.cluster_outbox_events (
+			tenant_id, id, aggregate_type, aggregate_id, event_type, payload_json, occurred_at
+		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+		ON CONFLICT (tenant_id, id) DO NOTHING
+	`
+
+	ClusterRelayReadScope   = `SET LOCAL ROLE cdc_kubernetes_workload_provisioning`
+	ClusterRelayResetScope  = `RESET ROLE`
+	ClusterRelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at
+	FROM kubernetes_workload_provisioning.cluster_outbox_events
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	ClusterRelayMark = `UPDATE kubernetes_workload_provisioning.cluster_outbox_events SET published_at = now() WHERE tenant_id = $1 AND id = $2`
 )

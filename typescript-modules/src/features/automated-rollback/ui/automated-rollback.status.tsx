@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Group, Modal, Stack, Text } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
 import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { StatusAction, StatusItem, StatusTimeline } from "../../../shared/ui/status-timeline";
@@ -100,7 +101,7 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
         headline={headline}
         items={items}
         header={
-          <Group justify="space-between" align="flex-end" wrap="wrap" gap={8}>
+          <Group justify="space-between" align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
             <AppSelect
               searchable
               w={{ base: "100%", sm: 320 }}
@@ -110,24 +111,31 @@ export function RollbackStatus({ api, token, events, reload, notify, goTo, onSig
               onChange={setPicked}
               data={newest.map((e) => ({ value: e.publicId, label: `${e.serviceName} · ${word(e.status)} · ${new Date(e.createdAt).toLocaleString()}` }))}
             />
-            <AppButton compact color="red" intent="subtle" onClick={() => goTo("console")}>New rollback</AppButton>
+            <AppButton compact intent="danger" onClick={() => goTo("console")}>New rollback</AppButton>
           </Group>
         }
       />
-      <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={dialog === "reconcile" ? "Confirm the revert is live" : dialog === "reset" ? `Reset breaker for ${r.serviceName}` : "Mark as not needed"}>
-        <Stack gap={8}>
+      <Modal
+        opened={dialog !== null}
+        onClose={() => setDialog(null)}
+        title={dialog === "reconcile" ? "Confirm the revert is live" : dialog === "reset" ? `Reset breaker for ${r.serviceName}` : "Mark as not needed"}
+        centered
+        trapFocus
+        closeOnEscape
+      >
+        <Stack gap={UI_SPACE.lg}>
           {dialog === "reconcile" ? (
             <>
-              <AppTextInput clearable label="Merged commit" description="The commit Argo CD has synced" ff="monospace" value={text} onChange={(e) => setText(e.currentTarget.value)} />
+              <AppTextInput clearable monospace label="Merged commit" description="The commit Argo CD has synced" value={text} onChange={(e) => setText(e.currentTarget.value)} />
               <AppSwitch label="The rollout is healthy" checked={healthy} onChange={(e) => setHealthy(e.currentTarget.checked)} />
             </>
           ) : (
             <AppTextarea clearable showCount label={dialog === "reset" ? "Root cause" : "Why was it not needed?"} autosize minRows={3} value={text} onChange={(e) => setText(e.currentTarget.value)} />
           )}
           {dialog === "reset" && <Text size="sm" c="dimmed">Recorded as approved by {subjectOf(token)}. New deploys will be allowed again.</Text>}
-          <Group justify="flex-end" wrap="wrap" gap={8}>
-            <AppButton compact intent="secondary" onClick={() => setDialog(null)}>Cancel</AppButton>
-            <AppButton compact lifecycle={submitLifecycle} disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</AppButton>
+          <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={() => setDialog(null)}>Cancel</AppButton>
+            <AppButton intent="primary" lifecycle={submitLifecycle} disabled={!text.trim() || (dialog === "reconcile" && !healthy)} onClick={() => void submit()}>Confirm</AppButton>
           </Group>
         </Stack>
       </Modal>

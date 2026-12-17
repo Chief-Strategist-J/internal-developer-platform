@@ -4,9 +4,10 @@ import React, { useState } from "react";
 import {
   Alert, Badge, Box, Code, Fieldset, Grid, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text
 } from "@mantine/core";
-import { IconAlertTriangle, IconGitBranch, IconLock, IconRefresh, IconTerminal2 } from "@tabler/icons-react";
+import { IconGitBranch, IconLock, IconRefresh, IconTerminal2 } from "@tabler/icons-react";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppCheckbox, AppSelect, AppTextarea, AppTextInput } from "../../../../shared/ui/inputs";
+import { ProblemAlert } from "../../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../../shared/ui/section-header";
 import {
   EMPTY_LOCAL_GIT_DRAFT, hasProblems, stripAnsiAndFormatLog, validateLocalGitDraft
@@ -336,9 +337,13 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
             />
 
             {p.selectedJob.job.errorMessage && (
-              <Alert p={8} role="alert" color="red" icon={<IconAlertTriangle size={14} aria-hidden="true" />}>
-                {p.selectedJob.job.errorCode ? `${p.selectedJob.job.errorCode}: ` : ""}{p.selectedJob.job.errorMessage}
-              </Alert>
+              <ProblemAlert
+                p={8}
+                problem={{
+                  detail: p.selectedJob.job.errorMessage,
+                  ...(p.selectedJob.job.errorCode ? { code: p.selectedJob.job.errorCode } : {})
+                }}
+              />
             )}
 
             {p.selectedJob.job.result?.patch && (

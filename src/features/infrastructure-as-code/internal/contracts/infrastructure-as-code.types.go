@@ -25,6 +25,10 @@ const (
 	InputBool = "bool"
 	InputInt  = "int"
 
+	SCMProviderGitHub = "github"
+	SCMProviderGitLab = "gitlab"
+	SCMServiceRef     = "infrastructure-as-code"
+
 	CloudAWS = "aws"
 	CloudGCP = "gcp"
 
@@ -489,4 +493,12 @@ type CostSummary struct {
 	Warning   bool               `json:"warning"`
 	PerCloud  map[string]float64 `json:"perCloud"`
 	Actual    *float64           `json:"actualMonthlyUsd"`
+}
+
+type SCMTarget struct {
+	Provider   string
+	BaseURL    string
+	Repository string
+	Branch     string
+	Token      string
 }

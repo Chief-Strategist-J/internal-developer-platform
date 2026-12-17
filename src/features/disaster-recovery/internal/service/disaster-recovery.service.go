@@ -9,7 +9,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -159,17 +162,20 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 }
 
 func (s *DisasterRecoveryService) runCoreReadinessProbes(ctx context.Context, plan *contracts.DRPlanRecord) ([]contracts.DependencyProbeResult, bool) {
+	clusterStart := time.Now()
 	clusterOk, err := s.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID)
 	clusterReady := clusterOk && err == nil
-	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", 12)
+	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", time.Since(clusterStart).Milliseconds())
+	secStart := time.Now()
 	secOk, sErr := s.secretPort.VerifySecretParity(ctx, plan.SecretSyncSource, plan.PrimaryRegion, plan.DRRegion)
 	secReady := secOk && sErr == nil
-	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", 18)
+	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", time.Since(secStart).Milliseconds())
+	dbStart := time.Now()
 	lag, lErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
 	dbOk := lErr == nil && lag <= plan.TargetRPOSeconds
 	dbRes := buildCoreProbe("DATA_STORE_REPLICATION", dbOk,
 		fmt.Sprintf("Database replication lag: %d seconds (target RPO: %d s)", lag, plan.TargetRPOSeconds),
-		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), 25)
+		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), time.Since(dbStart).Milliseconds())
 	return []contracts.DependencyProbeResult{clusterRes, secRes, dbRes}, clusterReady && secReady && dbOk
 }
 
@@ -470,39 +476,73 @@ func buildFailbackRecord(cmd contracts.ExecuteFailbackCommand, planID string) co
 func (s *DisasterRecoveryService) RunDrill(ctx context.Context, cmd contracts.RunDrillCommand) (*contracts.DrillRunRecord, error) {
 	var drillRec *contracts.DrillRunRecord
 	err := observability.WithSpan(ctx, "disaster_recovery.service.run_drill", func(spanCtx context.Context) error {
-		plan, err := s.storePort.GetPlanByID(spanCtx, cmd.TenantID, cmd.PlanID)
-		if err != nil {
-			return err
-		}
-		rec, evRec := buildDrillAndEvidence(cmd, plan)
-		if err := s.storePort.SaveDrillRun(spanCtx, rec); err != nil {
-			return err
-		}
-		_ = s.storePort.SaveEvidenceBundle(spanCtx, evRec)
-		now := time.Now().UTC()
-		plan.LastDrillAt, plan.LastDrillResult = &now, "PASSED"
-		_ = s.storePort.UpdatePlan(spanCtx, *plan)
-		drillRec = &rec
-		return nil
+		rec, err := s.executeDrill(spanCtx, cmd)
+		drillRec = rec
+		return err
 	})
 	return drillRec, err
 }
 
-func buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
+func (s *DisasterRecoveryService) executeDrill(ctx context.Context, cmd contracts.RunDrillCommand) (*contracts.DrillRunRecord, error) {
+	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, cmd.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	lag, lagErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	if lagErr != nil {
+		return nil, lagErr
+	}
+	core, _ := s.runCoreReadinessProbes(ctx, plan)
+	extended, _ := s.runExtendedReadinessProbes(ctx, plan)
+	rec, evRec := buildDrillAndEvidence(cmd, plan, append(core, extended...), int(time.Since(start).Seconds()), lag)
+	if err := s.persistDrillOutcome(ctx, plan, rec, evRec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func (s *DisasterRecoveryService) persistDrillOutcome(ctx context.Context, plan *contracts.DRPlanRecord, rec contracts.DrillRunRecord, evRec contracts.EvidenceBundleRecord) error {
+	if err := s.storePort.SaveDrillRun(ctx, rec); err != nil {
+		return err
+	}
+	if err := s.storePort.SaveEvidenceBundle(ctx, evRec); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	plan.LastDrillAt, plan.LastDrillResult = &now, drillResultLabel(rec.Passed)
+	return s.storePort.UpdatePlan(ctx, *plan)
+}
+
+func drillResultLabel(passed bool) string {
+	if passed {
+		return "PASSED"
+	}
+	return "FAILED"
+}
+
+func buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord, probes []contracts.DependencyProbeResult, rtoSecs, rpoSecs int) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
 	rawUUID := uuid.New().String()
 	now := time.Now().UTC()
 	evID := fmt.Sprintf("evd_%s", rawUUID[:26])
+	logs := make([]string, 0, len(probes))
+	passed := rtoSecs <= plan.TargetRTOSeconds && rpoSecs <= plan.TargetRPOSeconds
+	for _, pr := range probes {
+		logs = append(logs, fmt.Sprintf("%s=%v: %s", pr.DependencyName, pr.Status, pr.Message))
+		passed = passed && pr.Status == boolToStatus(true)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(logs, "\n")))
 	rec := contracts.DrillRunRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("drl_%s", rawUUID[:26]), TenantID: cmd.TenantID,
-		PlanID: plan.ID, Scope: cmd.Scope, MeasuredRTOSecs: 45,
+		PlanID: plan.ID, Scope: cmd.Scope, MeasuredRTOSecs: rtoSecs, MeasuredRPOSecs: rpoSecs,
 		TargetRTOSecs: plan.TargetRTOSeconds, TargetRPOSecs: plan.TargetRPOSeconds,
-		Passed: true, EvidenceBundleID: evID, ExecutedAt: now,
+		Passed: passed, EvidenceBundleID: evID, ExecutedAt: now,
 	}
 	evRec := contracts.EvidenceBundleRecord{
 		ID: evID, PublicID: evID, TenantID: cmd.TenantID, DrillRunID: rec.ID, PlanID: plan.ID,
-		ExecutedBy: cmd.Initiator, Scope: cmd.Scope, MeasuredRTOSecs: rec.MeasuredRTOSecs,
-		Passed: true, VerificationLogs: []string{"FENCING_VERIFIED", "REPLICATION_SWITCHED", "ROUTING_PROMOTED"},
-		AuditSinkRegion: plan.DRRegion, ChecksumSha256: fmt.Sprintf("sha256-%s", rawUUID[:16]), CreatedAt: now,
+		ExecutedBy: cmd.Initiator, Scope: cmd.Scope, MeasuredRTOSecs: rtoSecs, MeasuredRPOSecs: rpoSecs,
+		Passed: passed, VerificationLogs: logs,
+		AuditSinkRegion: plan.DRRegion, ChecksumSha256: hex.EncodeToString(sum[:]), CreatedAt: now,
 	}
 	return rec, evRec
 }

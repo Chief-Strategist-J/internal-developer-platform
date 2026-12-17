@@ -36,13 +36,13 @@ func setupE2ERBACService(t *testing.T) (*rbacService.RBACService, *tracetest.InM
 	))
 
 	verifier := adapters.NewJWTTokenVerifierAdapter("e2e-test-secret-key", "idp-e2e")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
-	bindingRepo := adapters.NewMemoryUserBindingAdapter()
-	auditOutbox := adapters.NewMemoryRBACAuditOutboxAdapter()
+	database := openDatabase(t)
+	revocation := newTestRevocationStore()
+	pgRepo := adapters.NewPostgresRBACAdapter(database)
+	auditOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(database)
 
-	svc := rbacService.NewRBACService(verifier, revocation, grantRepo)
-	svc.SetUserBindingRepository(bindingRepo)
+	svc := rbacService.NewRBACService(verifier, revocation, pgRepo)
+	svc.SetUserBindingRepository(pgRepo)
 	svc.SetAuditOutbox(auditOutbox)
 
 	cleanup := func() {
@@ -57,6 +57,11 @@ func TestRoleBasedAccessControlE2E_TraceHierarchyAndPropagation(t *testing.T) {
 	svc, exporter, cleanup := setupE2ERBACService(t)
 	defer cleanup()
 
+	tenantID := uniqueID("tenant-e2e")
+	userID := uniqueID("user-e2e")
+	grantID := uniqueID("grant-e2e")
+	idemKey := uniqueID("idem-e2e")
+
 	expectedTraceID := "4bf92f3577b34da6a3ce929d0e0e4736"
 	traceparent := "00-" + expectedTraceID + "-00f067aa0ba902b7-01"
 	headers := http.Header{}
@@ -64,8 +69,8 @@ func TestRoleBasedAccessControlE2E_TraceHierarchyAndPropagation(t *testing.T) {
 	ctx := otel.GetTextMapPropagator().Extract(context.Background(), propagation.HeaderCarrier(headers))
 
 	subject := rbacContracts.Subject{
-		ID:        "user-e2e-1",
-		TenantID:  "tenant-e2e",
+		ID:        userID,
+		TenantID:  tenantID,
 		Roles:     []rbacContracts.RoleName{rbacContracts.RoleDeveloper},
 		ExpiresAt: time.Now().Add(1 * time.Hour),
 		JTI:       "jti-e2e-1",
@@ -76,7 +81,7 @@ func TestRoleBasedAccessControlE2E_TraceHierarchyAndPropagation(t *testing.T) {
 		t.Fatalf("IssueToken failed: %v", err)
 	}
 
-	authed, err := svc.AuthenticateAndAuthorize(ctx, token, "tenant-e2e", rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead)
+	authed, err := svc.AuthenticateAndAuthorize(ctx, token, tenantID, rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead)
 	if err != nil {
 		t.Fatalf("AuthenticateAndAuthorize failed: %v", err)
 	}
@@ -85,26 +90,26 @@ func TestRoleBasedAccessControlE2E_TraceHierarchyAndPropagation(t *testing.T) {
 	}
 
 	grantReq := rbacContracts.AccessGrantRequest{
-		ID:              "grant-e2e-1",
-		TenantID:        "tenant-e2e",
-		SubjectID:       "user-e2e-1",
+		ID:              grantID,
+		TenantID:        tenantID,
+		SubjectID:       userID,
 		TargetNamespace: "prod-ns",
 		Role:            string(rbacContracts.RoleDeveloper),
 		Reason:          "e2e incident response",
 		DurationSeconds: 1800,
 		ApproverRole:    string(rbacContracts.RolePlatformAdmin),
-		IdempotencyKey:  "idem-e2e-1",
+		IdempotencyKey:  idemKey,
 	}
 	if _, err := svc.RequestJITAccess(ctx, grantReq); err != nil {
 		t.Fatalf("RequestJITAccess failed: %v", err)
 	}
 
-	grants, err := svc.ListActiveGrants(ctx, "tenant-e2e", "user-e2e-1")
+	grants, err := svc.ListActiveGrants(ctx, tenantID, userID)
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("ListActiveGrants failed: len=%d err=%v", len(grants), err)
 	}
 
-	if err := svc.RevokeJITAccess(ctx, "tenant-e2e", "grant-e2e-1"); err != nil {
+	if err := svc.RevokeJITAccess(ctx, tenantID, grantID); err != nil {
 		t.Fatalf("RevokeJITAccess failed: %v", err)
 	}
 
@@ -203,8 +208,8 @@ func TestRoleBasedAccessControlE2E_NewPhase3EndpointsAndTracing(t *testing.T) {
 	defer cleanup()
 
 	verifier := adapters.NewJWTTokenVerifierAdapter("e2e-test-secret-key", "idp-e2e")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
+	revocation := newTestRevocationStore()
+	grantRepo := adapters.NewPostgresRBACAdapter(openDatabase(t))
 	bootstrappedSvc := rbacService.NewRBACServiceWithDeps(rbacService.RBACServiceDeps{
 		TokenVerifier:   verifier,
 		RevocationStore: revocation,

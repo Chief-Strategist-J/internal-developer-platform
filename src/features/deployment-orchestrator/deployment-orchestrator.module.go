@@ -155,7 +155,7 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 
 func resolveLeaseStore(db *sql.DB, leaseTTL time.Duration) infraorch.LeaseStore {
 	if db == nil {
-		return infraorch.NewLeaseManager()
+		return infraorch.NewUnconfiguredLeaseStore()
 	}
 	return infraorch.NewPostgresLeaseStore(db, leaseTTL)
 }
@@ -194,10 +194,7 @@ func resolveEngineClient(existing ProcessEngine, cfg config.TemporalConfig) (Pro
 }
 
 func resolveOrchestratorRepo(deps ModuleDeps, cfg config.TemporalConfig) ports.OrchestratorRepositoryPort {
-	if deps.DB != nil {
-		return adapters.NewPostgresOrchestratorRepository(deps.DB).WithStepResultRetention(time.Duration(cfg.StepResultRetentionHours) * time.Hour)
-	}
-	return adapters.NewMemoryOrchestratorRepository()
+	return adapters.NewPostgresOrchestratorRepository(deps.DB).WithStepResultRetention(time.Duration(cfg.StepResultRetentionHours) * time.Hour)
 }
 
 func buildSecurityGateFn(gate SecurityGateBridge) adapters.SecurityCheckFunc {

@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -46,6 +47,10 @@ type ModuleDeps struct {
 	PolicyGuard           PolicyExceptionBridge
 	ImageSecGuard         ImageSecurityGuard
 	IdentityGuard         IdentityGuard
+	ClusterCatalog        ClusterCatalogBridge
+	DockerSecrets         DockerSecretsBridge
+	DockerVolumeApproval  DockerVolumeApprovalBridge
+	Broker                *messaging.Publisher
 }
 
 type asyncDriftPortAdapter struct {
@@ -107,10 +112,12 @@ func (a *policyGuardPortAdapter) GetActiveExceptionForWorkload(ctx context.Conte
 }
 
 type WorkloadModule struct {
-	svc     *service.WorkloadProvisioningService
-	handler *restv1.KubernetesWorkloadHandler
-	router  *restv1.KubernetesWorkloadRouter
-	cluster *restv1.ClusterInfoRouter
+	svc        *service.WorkloadProvisioningService
+	handler    *restv1.KubernetesWorkloadHandler
+	router     *restv1.KubernetesWorkloadRouter
+	cluster    *restv1.ClusterInfoRouter
+	docker     *restv1.DockerRouter
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *WorkloadModule {
@@ -120,14 +127,14 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	wireServiceGuards(svc, deps)
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps)}
+	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps), docker: buildDockerRouter(deps), lifecycles: clusterRelayLifecycles(deps)}
 }
 
 func wireK8sClientAdapter(deps ModuleDeps) ports.K8sClientPort {
 	if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, deps.ResilienceCfg); err == nil && realK8s != nil {
 		return adapters.NewLiveKubernetesClientAdapter(realK8s)
 	}
-	return adapters.NewKubernetesClientAdapter(deps.Config.Kubernetes.Endpoint)
+	return adapters.NewUnavailableK8sClientAdapter()
 }
 
 func wireServiceGuards(svc *service.WorkloadProvisioningService, deps ModuleDeps) {
@@ -151,7 +158,7 @@ func wireServiceGuards(svc *service.WorkloadProvisioningService, deps ModuleDeps
 func (m *WorkloadModule) Name() string                         { return "kubernetes-workload-provisioning" }
 func (m *WorkloadModule) Routes() []kernel.Route               { return nil }
 func (m *WorkloadModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *WorkloadModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *WorkloadModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *WorkloadModule) Provides() []string                   { return nil }
 
 func (m *WorkloadModule) RegisterRoutes(mux *http.ServeMux) {
@@ -160,6 +167,9 @@ func (m *WorkloadModule) RegisterRoutes(mux *http.ServeMux) {
 	}
 	if m.cluster != nil {
 		m.cluster.RegisterRoutes(mux)
+	}
+	if m.docker != nil {
+		m.docker.RegisterRoutes(mux)
 	}
 }
 

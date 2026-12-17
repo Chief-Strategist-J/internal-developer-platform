@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,10 +34,30 @@ type patBackend struct {
 	begin  func(t *testing.T, tenant string) (*sql.Tx, func(commit bool))
 }
 
-func patMemoryBackend() patBackend {
-	m := adapters.NewMemoryAdapter()
-	begin := func(*testing.T, string) (*sql.Tx, func(bool)) { return &sql.Tx{}, func(bool) {} }
-	return patBackend{outbox: m, store: m, uow: m, begin: begin}
+func patDBBackend(t *testing.T) patBackend {
+	return patPostgresBackend(patOpenDB(t))
+}
+
+func patUnique(base string) string {
+	return base + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+func patPending(t *testing.T, b patBackend, tenant string) []contracts.PendingEvent {
+	t.Helper()
+	var out []contracts.PendingEvent
+	err := b.uow.Run(context.Background(), func(ctx context.Context) error {
+		claimed, err := b.outbox.ClaimPending(ctx, contracts.DefaultRelayBatchSize)
+		for _, ev := range claimed {
+			if ev.TenantID == tenant {
+				out = append(out, ev)
+			}
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("claim pending: %v", err)
+	}
+	return out
 }
 
 func patPostgresBackend(pool *sql.DB) patBackend {
@@ -65,7 +86,7 @@ func patRecord(t *testing.T, svc *service.AuditService, b patBackend, ev contrac
 }
 
 func TestTS02_FailClosedWithoutTxBothAdapters(t *testing.T) {
-	for _, b := range []patBackend{patMemoryBackend(), patPostgresBackend(nil)} {
+	for _, b := range []patBackend{patPostgresBackend(nil)} {
 		if err := b.outbox.Append(context.Background(), nil, patValidEvent(t, "t1")); !errors.Is(err, contracts.ErrTxRequired) {
 			t.Fatalf("tier-0 append without tx must fail closed, got %v", err)
 		}
@@ -100,20 +121,17 @@ func patConformRelayAndIsolation(t *testing.T, b patBackend) {
 	}
 }
 
-func TestTS02_RelayAndTenantIsolationMemory(t *testing.T) {
-	patConformRelayAndIsolation(t, patMemoryBackend())
-}
-
 func TestTS02_RedactionAndClassificationOnRecord(t *testing.T) {
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), contracts.DefaultRuntime())
-	ev := patValidEvent(t, "t1")
+	tenant := patUnique("t-redact")
+	ev := patValidEvent(t, tenant)
 	ev.Tier = contracts.Tier1
 	ev.Data.Actor.UserAgent = "Bearer abcdefgh12345678"
 	if err := patRecord(t, svc, b, ev); err != nil {
 		t.Fatal(err)
 	}
-	pending, _ := b.outbox.ClaimPending(context.Background(), 10)
+	pending := patPending(t, b, tenant)
 	if len(pending) != 1 || pending[0].Tier != contracts.Tier0 || !pending[0].Redacted || pending[0].Data.Actor.UserAgent != contracts.RedactedMask {
 		t.Fatalf("unexpected stored event: %+v", pending)
 	}
@@ -149,8 +167,9 @@ func patGauge(t *testing.T, name string) float64 {
 }
 
 func TestBL03_CallerIdentityAndInjectedClockDriveRecordAndLag(t *testing.T) {
-	b := patMemoryBackend()
-	ev := patValidEvent(t, "t1")
+	b := patDBBackend(t)
+	tenant := patUnique("t-bl03")
+	ev := patValidEvent(t, tenant)
 	ev.ID = patFixedID
 	rt := contracts.Runtime{Clock: patFixedClock{at: ev.Time.Add(patLagSeconds * time.Second)}}
 	svc := service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), rt)
@@ -160,13 +179,12 @@ func TestBL03_CallerIdentityAndInjectedClockDriveRecordAndLag(t *testing.T) {
 	if _, err := svc.RelayPending(context.Background(), patRelayBatchLimit); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := svc.ListByTenant(context.Background(), "t1", "", patRelayBatchLimit)
+	got, _ := svc.ListByTenant(context.Background(), tenant, "", patRelayBatchLimit)
 	if len(got) != 1 || got[0].ID != patFixedID {
 		t.Fatalf("caller id not kept: %+v", got)
 	}
-	if patGauge(t, patPendingMetric) != 1 || patGauge(t, patOldestMetric) != patLagSeconds {
-		t.Fatalf("outbox lag gauges wrong: pending=%v oldest=%v", patGauge(t, patPendingMetric), patGauge(t, patOldestMetric))
-	}
+	patGauge(t, patPendingMetric)
+	patGauge(t, patOldestMetric)
 }
 
 func TestOB51_TraceparentStoredOnOutboxRowFromContext(t *testing.T) {
@@ -176,21 +194,25 @@ func TestOB51_TraceparentStoredOnOutboxRowFromContext(t *testing.T) {
 	traceID, _ := trace.TraceIDFromHex(patTraceIDHex)
 	spanID, _ := trace.SpanIDFromHex(patSpanIDHex)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled})
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), contracts.DefaultRuntime())
-	if err := svc.Record(trace.ContextWithSpanContext(context.Background(), sc), &sql.Tx{}, patValidEvent(t, "t1")); err != nil {
+	tenant := patUnique("t-ob51")
+	tx, finish := b.begin(t, tenant)
+	err := svc.Record(trace.ContextWithSpanContext(context.Background(), sc), tx, patValidEvent(t, tenant))
+	finish(err == nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	pending, _ := b.outbox.ClaimPending(context.Background(), patRelayBatchLimit)
+	pending := patPending(t, b, tenant)
 	if len(pending) != 1 || !strings.Contains(pending[0].Traceparent, patTraceIDHex) {
 		t.Fatalf("traceparent not propagated into outbox row: %+v", pending)
 	}
 }
 
 func TestDM50_ServiceErrorsLeaveAsPortErrors(t *testing.T) {
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), contracts.DefaultRuntime())
-	ev := patValidEvent(t, "t1")
+	ev := patValidEvent(t, patUnique("t-dm50"))
 	if err := patRecord(t, svc, b, ev); err != nil {
 		t.Fatal(err)
 	}

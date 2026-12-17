@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INFRA ORCHESTRATION TESTS (H-63, H-81, H-100, H-101, O-97)
 
  1. Role:
-    - Verifies H-81 key templates, monotonic fencing tokens in LeaseManager, TriggerInbox
+    - Verifies H-81 key templates, monotonic fencing tokens in PostgresLeaseStore, trigger dedupe keys
     deduplication, WorkerManager lifecycle, fail-closed production TemporalEngineClient,
     and Temporal workflow execution via testsuite strictly inside _test.go.
  2. Invariants:
@@ -12,12 +12,15 @@ package orchestration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
@@ -44,32 +47,46 @@ func TestIdempotencyKeysAndLeaseFencing(t *testing.T) {
 	if BuildFanoutItemKey(k, "item-1") != k+":i:item-1" || BuildLoopIterationKey(k, 2) != k+":n:2" {
 		t.Fatalf("unexpected fanout/loop keys")
 	}
-	now := time.Unix(1700000000, 0).UTC()
-	lm := NewLeaseManager().WithClock(func() time.Time { return now })
-	tok1, ok := lm.AcquireLease("lock-a", "owner-1", 10*time.Second)
-	if !ok || tok1 != 1 || lm.AcquireLeaseTokenCheck(lm, "lock-a", "owner-2") {
+	assertLeaseFencing(t, openLeaseStore(t), "lock-"+uuid.NewString())
+}
+
+func openLeaseStore(t *testing.T) *PostgresLeaseStore {
+	t.Helper()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err == nil {
+		err = db.Ping()
+	}
+	if err != nil {
+		t.Skipf("database unreachable: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return NewPostgresLeaseStore(db, 5*time.Second)
+}
+
+func assertLeaseFencing(t *testing.T, ls *PostgresLeaseStore, key string) {
+	t.Helper()
+	tok1, ok := ls.AcquireLease(key, "owner-1", 10*time.Second)
+	if !ok || tok1 != 1 {
 		t.Fatalf("expected exclusive lock with token 1, got tok=%d ok=%v", tok1, ok)
 	}
-	if !lm.RenewLease("lock-a", "owner-1", 10*time.Second) {
-		t.Fatalf("expected renew to succeed")
+	if _, other := ls.AcquireLease(key, "owner-2", 5*time.Second); other {
+		t.Fatalf("a second owner must not take a live lease")
 	}
-	lm.ReleaseLease("lock-a", "owner-1")
-	tok2, ok2 := lm.AcquireLease("lock-a", "owner-2", 10*time.Second)
-	if !ok2 || tok2 <= tok1 || lm.ValidateToken("lock-a", tok1) {
+	ls.ReleaseLease(key, "owner-1")
+	tok2, ok2 := ls.AcquireLease(key, "owner-2", 10*time.Second)
+	if !ok2 || tok2 <= tok1 || ls.ValidateToken(key, tok1) || !ls.ValidateToken(key, tok2) {
 		t.Fatalf("expected monotonic token > %d and stale token rejection, got tok2=%d", tok1, tok2)
 	}
 }
 
-func (m *LeaseManager) AcquireLeaseTokenCheck(lm *LeaseManager, key, owner string) bool {
-	_, ok := lm.AcquireLease(key, owner, 5*time.Second)
-	return ok
-}
-
-func TestTriggerInboxAndWorkerLifecycle(t *testing.T) {
-	inbox := NewTriggerInbox()
+func TestTriggerDedupeKeyAndWorkerLifecycle(t *testing.T) {
 	rec := TriggerRecord{TriggerID: "tr1", Kind: TriggerEvent, EventID: "ev-1", ProcessID: "p1", TenantID: "t1"}
-	if !inbox.RecordOrDedupe(rec) || inbox.RecordOrDedupe(rec) || !inbox.Has(TriggerEvent, "t1", "p1", "ev-1") {
-		t.Fatalf("expected trigger dedupe on duplicate event_id")
+	if buildTriggerDedupeKey(rec) != "event|t1|p1|ev-1" {
+		t.Fatalf("expected deterministic trigger dedupe key")
 	}
 	wm := NewWorkerManager(config.TemporalConfig{Enabled: true}, nil, nil)
 	if wm.QueueForPriority(kernelorch.PriorityCritical) != "idp-orchestration-critical" ||

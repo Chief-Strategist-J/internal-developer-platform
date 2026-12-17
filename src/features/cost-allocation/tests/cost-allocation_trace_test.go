@@ -53,7 +53,7 @@ func findSpan(t *testing.T, exporter *tracetest.InMemoryExporter, name string) t
 
 func TestTrace_ReconciledRunIsAnnotated(t *testing.T) {
 	exporter := setupTracing(t)
-	if _, err := newService().RunAllocation(context.Background(), compliantInput()); err != nil {
+	if _, err := newService(t).RunAllocation(context.Background(), uniqueInput()); err != nil {
 		t.Fatal(err)
 	}
 	span := findSpan(t, exporter, "cost_allocation.service.run_allocation")
@@ -64,9 +64,9 @@ func TestTrace_ReconciledRunIsAnnotated(t *testing.T) {
 
 func TestTrace_BlockedRunExplainsEachViolation(t *testing.T) {
 	exporter := setupTracing(t)
-	input := compliantInput()
+	input := uniqueInput()
 	input.Invoice.NetMinor = 1
-	if _, err := newService().RunAllocation(context.Background(), input); err != nil {
+	if _, err := newService(t).RunAllocation(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
 	span := findSpan(t, exporter, "cost_allocation.service.run_allocation")
@@ -80,9 +80,9 @@ func TestTrace_BlockedRunExplainsEachViolation(t *testing.T) {
 
 func TestTrace_RejectedInputRecordsReasonAndClientClass(t *testing.T) {
 	exporter := setupTracing(t)
-	input := compliantInput()
+	input := uniqueInput()
 	input.Lines[0].Currency = "EUR"
-	_, _ = newService().RunAllocation(context.Background(), input)
+	_, _ = newService(t).RunAllocation(context.Background(), input)
 	span := findSpan(t, exporter, "cost_allocation.service.run_allocation")
 	if span.Status.Code != codes.Error || !strings.Contains(attributeOf(span, "cost.validation.reason"), "invoice currency") ||
 		attributeOf(span, "app.error_class") != "client" {

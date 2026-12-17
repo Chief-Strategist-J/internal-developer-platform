@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { Anchor, CopyButton, Group, Loader, Popover, Stack, Text } from "@mantine/core";
+import { Anchor, CopyButton, Group, Popover, Stack, Text } from "@mantine/core";
 import { IconEye, IconEyeOff, IconTools } from "@tabler/icons-react";
 import { AppButton } from "./action-button";
+import { DetailBlockSkeleton } from "./shimmer";
 
 interface DevTool { name: string; url: string; username: string; password: string; note: string }
 type Load = { state: "idle" | "loading" | "unavailable" } | { state: "ready"; tools: DevTool[] };
@@ -46,10 +47,10 @@ export function DevTools() {
     }
   };
   return (
-    <Popover width={360} position="bottom-end" shadow="none" onChange={(opened) => void open(opened)}>
+    <Popover width="min(360px, calc(100vw - 24px))" position="bottom-end" shadow="none" onChange={(opened) => void open(opened)}>
       <Popover.Target><AppButton compact intent="secondary" leftSection={<IconTools size={14} />}>Dev tools</AppButton></Popover.Target>
       <Popover.Dropdown p={16}>
-        {load.state === "loading" && <Loader size="xs" />}
+        {load.state === "loading" && <DetailBlockSkeleton lines={3} />}
         {load.state === "unavailable" && <Text size="sm" c="dimmed">Tool logins are only shown by the local dev portal (scripts/run/portal-dev.sh).</Text>}
         {load.state === "ready" && (
           <Stack gap={16}>

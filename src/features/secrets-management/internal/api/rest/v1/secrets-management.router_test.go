@@ -2,12 +2,20 @@ package restv1
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
+	_ "github.com/lib/pq"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -15,12 +23,31 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/service"
-	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 const plainValue = "s3cr3t-value"
+
+var tenantID string
+
+func openDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	pool, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	var ready bool
+	if err = pool.QueryRow("SELECT to_regclass('secrets_management.secrets_outbox') IS NOT NULL").Scan(&ready); err != nil || !ready {
+		t.Skipf("secrets_management schema not available: %v", err)
+	}
+	return pool
+}
 
 type envelope struct {
 	Data json.RawMessage `json:"data"`
@@ -33,11 +60,51 @@ type envelope struct {
 	} `json:"meta"`
 }
 
+type testLocalKMS struct {
+	master []byte
+}
+
+func (k *testLocalKMS) Encrypt(_ context.Context, keyURI string, plaintext []byte) ([]byte, error) {
+	sum := sha256.Sum256(append(append([]byte{}, k.master...), []byte(keyURI)...))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plaintext, []byte(keyURI)), nil
+}
+
+func (k *testLocalKMS) Decrypt(_ context.Context, keyURI string, ciphertext []byte) ([]byte, error) {
+	sum := sha256.Sum256(append(append([]byte{}, k.master...), []byte(keyURI)...))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	ns := gcm.NonceSize()
+	return gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], []byte(keyURI))
+}
+
 func newHandler(t *testing.T) *SecretsHandler {
 	t.Helper()
-	dev := kms.NewDevKMSClient("test-master-key-material-0123456789")
+	dev := &testLocalKMS{master: []byte("test-master-key-material-0123456789")}
+	id, err := contracts.DefaultRuntime().IDs.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenantID = "tenant-" + id
 	return NewSecretsHandler(service.NewSecretsService(service.Deps{
-		Repo: adapters.NewMemoryAdapter(), Keys: adapters.NewKMSKeyWrap(dev), Runtime: contracts.DefaultRuntime(),
+		Repo: adapters.NewPostgresAdapter(openDatabase(t)), Keys: adapters.NewKMSKeyWrap(dev), Runtime: contracts.DefaultRuntime(),
 	}), 100)
 }
 
@@ -48,7 +115,7 @@ func call(t *testing.T, handler http.HandlerFunc, method, target, body, ifMatch 
 	if ifMatch != "" {
 		req.Header.Set("If-Match", ifMatch)
 	}
-	subject := &authz.SubjectContext{ID: "admin-1", TenantID: "tenant-a"}
+	subject := &authz.SubjectContext{ID: "admin-1", TenantID: tenantID}
 	req = req.WithContext(context.WithValue(req.Context(), middleware.SubjectContextKey, subject))
 	rec := httptest.NewRecorder()
 	handler(rec, req)
@@ -107,7 +174,7 @@ func checkSpans(t *testing.T, spans []sdktrace.ReadOnlySpan, handler, errType st
 
 func seed(t *testing.T, h *SecretsHandler) secretView {
 	t.Helper()
-	if rec, _ := post(t, h.HandleRegisterKey, `{"keyUri":"dev://tenant-a"}`, ""); rec.Code != http.StatusCreated {
+	if rec, _ := post(t, h.HandleRegisterKey, `{"keyUri":"dev://`+tenantID+`"}`, ""); rec.Code != http.StatusCreated {
 		t.Fatalf("register key: %d %s", rec.Code, rec.Body)
 	}
 	rec, out := post(t, h.HandleCreate, `{"path":"db/password","value":"`+plainValue+`"}`, "")

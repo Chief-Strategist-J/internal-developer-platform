@@ -167,10 +167,14 @@ func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contrac
 		if err != nil {
 			return err
 		}
+		purposes := cmd.Purposes
+		if s.cfg.PublicBaseURL == "" {
+			purposes = contracts.WithoutPurpose(purposes, contracts.PurposeWebhook)
+		}
 		for _, item := range remote {
 			repo, regErr := s.RegisterRepository(ctx, contracts.RegisterRepository{
 				TenantID: cmd.TenantID, Actor: cmd.Actor, ConnectionID: cmd.ConnectionID,
-				Owner: item.Owner, Name: item.Name, BranchPolicy: cmd.BranchPolicy, Purposes: cmd.Purposes,
+				Owner: item.Owner, Name: item.Name, BranchPolicy: cmd.BranchPolicy, Purposes: purposes,
 			})
 			if regErr == nil {
 				synced = append(synced, repo)

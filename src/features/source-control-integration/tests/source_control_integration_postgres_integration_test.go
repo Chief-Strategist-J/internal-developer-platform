@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,11 +105,31 @@ func sciOpenPostgres(t *testing.T) *sql.DB {
 	return pool
 }
 
+var sciSchemaOnce sync.Once
+
+func sciOpenReady(t *testing.T) *sql.DB {
+	t.Helper()
+	pool := sciOpenPostgres(t)
+	sciSchemaOnce.Do(func() { sciApplySchema(t, pool) })
+	return pool
+}
+
+func sciUniqueTenant(t *testing.T, prefix string) string {
+	t.Helper()
+	id, err := contracts.DefaultRuntime().IDs.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prefix + "-" + strings.ReplaceAll(id, "-", "")[:12]
+}
+
 func sciApplySchema(t *testing.T, pool *sql.DB) {
 	t.Helper()
 	bases := []string{
 		"20261214120000_create_source_control_integration_schema",
 		"20261214140000_add_local_git_execution_tables",
+		"20261217130000_relax_sci_webhook_inbox_relay_select",
+		"20261217140000_widen_sci_operation_ledger_state",
 	}
 	for _, base := range bases {
 		for _, suffix := range []string{"up", "check"} {

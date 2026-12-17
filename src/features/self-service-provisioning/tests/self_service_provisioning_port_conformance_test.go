@@ -20,14 +20,10 @@ func TestSelfServicePortConformance_AllAdaptersSatisfyPorts(t *testing.T) {
 	var _ ports.CloudResourceProvisionerPort = (*adapters.CloudResourceClientAdapter)(nil)
 
 	var _ ports.ProvisioningLedgerPort = (*adapters.PostgresProvisioningLedgerAdapter)(nil)
-	var _ ports.ProvisioningLedgerPort = (*adapters.MemoryProvisioningLedgerAdapter)(nil)
 
 	var _ ports.ProvisioningReservationPort = (*adapters.PostgresProvisioningReservationAdapter)(nil)
-	var _ ports.ProvisioningReservationPort = (*adapters.MemoryProvisioningReservationAdapter)(nil)
 
 	var _ ports.ProvisioningApprovalPort = (*adapters.PostgresProvisioningApprovalAdapter)(nil)
-	var _ ports.ProvisioningApprovalPort = (*adapters.MemoryProvisioningApprovalAdapter)(nil)
 
 	var _ ports.ProvisioningGovernancePort = (*adapters.PostgresProvisioningGovernanceAdapter)(nil)
-	var _ ports.ProvisioningGovernancePort = (*adapters.MemoryProvisioningGovernanceAdapter)(nil)
 }

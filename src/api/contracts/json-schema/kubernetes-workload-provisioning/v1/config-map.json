@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.config-map.v1",
+  "description": "ConfigMap metadata (ConfigMapInfo): key names only. ConfigMapDetail adds string data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "namespace",
+    "name",
+    "keys",
+    "binaryKeys",
+    "labels",
+    "resourceVersion",
+    "createdAt"
+  ],
+  "properties": {
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "binaryKeys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "resourceVersion": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "ConfigMapDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "name",
+        "keys",
+        "binaryKeys",
+        "labels",
+        "resourceVersion",
+        "createdAt",
+        "data"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "binaryKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "resourceVersion": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

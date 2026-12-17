@@ -55,8 +55,8 @@ func (r *SelfServiceProvisioningRouter) wrapIdemp(pattern string, next http.Hand
 }
 
 func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
-	readCluster := r.guard(authz.ActionRead, r.handler.GetCluster)
-	writeCluster := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointClusters, r.handler.ProvisionCluster))
+	readCluster := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.GetCluster))
+	writeCluster := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointClusters, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ProvisionCluster)))
 	mux.HandleFunc(constants.EndpointClusters, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
@@ -67,7 +67,19 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
-	mux.HandleFunc(constants.EndpointClustersPosture, r.guard(authz.ActionRead, methodOnlyHandler(http.MethodGet, r.handler.ValidatePosture)))
+	readGCP := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.GetGCPConnection))
+	writeGCP := r.guard(authz.ActionWrite, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.PutGCPConnection))
+	mux.HandleFunc(constants.EndpointClustersGCPConnection, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			readGCP(w, req)
+		case http.MethodPut:
+			writeGCP(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
+		}
+	})
+	mux.HandleFunc(constants.EndpointClustersPosture, r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, methodOnlyHandler(http.MethodGet, r.handler.ValidatePosture))))
 	mux.HandleFunc(constants.EndpointCloudResources, r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResources, methodOnlyHandler(http.MethodPost, r.handler.ProvisionResource))))
 	mux.HandleFunc(constants.EndpointCloudResourcesReconcile, r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourcesReconcile, methodOnlyHandler(http.MethodPost, r.handler.ReconcileLedger))))
 }

@@ -30,6 +30,7 @@ import (
 
 type BuildSettings struct {
 	ServerEnabled         bool
+	ServerExecutor        string
 	CIAllowed             bool
 	ImageRepositoryPrefix string
 	AllowedRegistries     []string
@@ -54,7 +55,8 @@ func (s *DeploymentOrchestratorService) WithBuild(builder ports.ImageBuilderPort
 }
 
 func (s *DeploymentOrchestratorService) buildPolicy(ctx context.Context, tenantID, mode string) rules.BuildPolicy {
-	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil}
+	prefix, _ := s.effectiveImagePrefix(ctx, tenantID)
+	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != ""}
 	if mode == contracts.BuildModeCI && s.build.ci != nil && s.build.entitle != nil {
 		allowed, err := s.build.entitle.Allow(ctx, tenantID, mode)
 		policy.CIAllowed = err == nil && allowed && s.build.settings.CIAllowed
@@ -84,7 +86,8 @@ func bound(msg string) string {
 	if utf8.RuneCountInString(msg) <= contracts.MaxStageMessageLen {
 		return msg
 	}
-	return string([]rune(msg)[:contracts.MaxStageMessageLen])
+	runes := []rune(msg)
+	return string(runes[len(runes)-contracts.MaxStageMessageLen:])
 }
 
 func putStage(run *contracts.DeploymentRun, res contracts.StageResult) {
@@ -148,8 +151,7 @@ func (s *DeploymentOrchestratorService) runStage(ctx context.Context, run *contr
 		msg, err := fn(sctx)
 		res := contracts.StageResult{Stage: stage, Status: contracts.StageStatusPassed, Message: bound(msg), StartedAt: started.StartedAt, FinishedAt: time.Now().UTC(), DurationMs: time.Since(begin).Milliseconds()}
 		if err != nil {
-			res.Status = contracts.StageStatusFailed
-			res.Message = bound(strings.TrimSpace(msg + " " + err.Error()))
+			failStage(&res, msg, err)
 		}
 		putStage(run, res)
 		run.UpdatedAt = res.FinishedAt
@@ -158,6 +160,15 @@ func (s *DeploymentOrchestratorService) runStage(ctx context.Context, run *contr
 		}
 		return err
 	})
+}
+
+func failStage(res *contracts.StageResult, msg string, err error) {
+	res.Status = contracts.StageStatusFailed
+	res.Message = bound(strings.TrimSpace(msg + " " + err.Error()))
+	var withReasons *contracts.ReasonsError
+	if errors.As(err, &withReasons) {
+		res.Reasons = withReasons.Reasons
+	}
 }
 
 func (s *DeploymentOrchestratorService) ClaimPendingBuilds(ctx context.Context, limit int) ([]contracts.DeploymentRun, error) {

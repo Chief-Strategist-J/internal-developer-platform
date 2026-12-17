@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run",
+  "description": "One Terraform execution. Exactly one run is active per workspace. Plans and applies are separate runs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "runId",
+    "workspaceId",
+    "projectId",
+    "type",
+    "status",
+    "configurationVersionId",
+    "trigger",
+    "initiatedBy",
+    "attempt",
+    "queuedAt",
+    "version"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "type": {
+      "$ref": "common.json#/$defs/RunType"
+    },
+    "status": {
+      "$ref": "common.json#/$defs/RunStatus"
+    },
+    "planId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "configurationVersionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "stateVersionBefore": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stateVersionAfter": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "trigger": {
+      "type": "string",
+      "enum": [
+        "USER",
+        "SCHEDULE",
+        "DRIFT_DETECTOR",
+        "RECONCILE"
+      ]
+    },
+    "initiatedBy": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "retryOfRunId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "failure": {
+      "$ref": "common.json#/$defs/Failure"
+    },
+    "appliedResourceCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failedResourceCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "queuedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "startedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "finishedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "cancelRequestedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

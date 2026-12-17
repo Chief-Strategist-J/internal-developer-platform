@@ -4,12 +4,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL LOCAL GIT, 9-EVENT WEBHOOK & 
  1. Role:
     - Verifies all 10 /local/* REST endpoints, RBAC ActionRead vs ActionExecute, Idempotency-Key enforcement, LocalGitWorkerLifecycle with real go-git/v5 + secret-scrubbed execution_logs, stale RUNNING job recovery, all 9 GitHub webhook events, I-53 stale push rejection, 5-attempt DLQ + replay, cross-tenant/user/workspace isolation, and failed-action audit trail completeness.
  2. Invariants:
-    - Uses MemoryAdapter + local bare git repo + loopback httptest servers; zero external network calls or mid-function comments below this header.
+    - Uses the Postgres adapter + local bare git repo + loopback httptest servers; zero external network calls or mid-function comments below this header.
 */
 package tests
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ import (
 	githubclient "internal-developer-platform/src/infra/clients/github"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -85,7 +87,10 @@ func (a *subjectSwitchAuthz) VerifyDelegationScope(context.Context, bool, string
 
 type localGitHarness struct {
 	mux        *http.ServeMux
-	repo       *adapters.MemoryAdapter
+	repo       *adapters.PostgresAdapter
+	pool       *sql.DB
+	tenant     string
+	install    string
 	svc        *service.SourceControlService
 	cfg        contracts.Config
 	secrets    *memSecretStore
@@ -165,8 +170,10 @@ func initLocalBareRepo(t *testing.T) (string, string, string) {
 
 func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	t.Helper()
+	pool := sciOpenReady(t)
+	tenant := sciUniqueTenant(t, "tenant-a")
+	install := strconv.FormatInt(time.Now().UnixMicro(), 10)
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 
@@ -201,7 +208,7 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	t.Cleanup(srv.Close)
 
 	now := time.Unix(1700000000, 0).UTC()
-	cfg, _ := testHostConfig(t, srv.URL)
+	cfg, _ := testHostConfig(t, srv.URL, tenant)
 	cfg.LocalWorkspaceRoot = t.TempDir()
 	cfg.LocalJobTimeoutSeconds = 30
 	cfg.WebhookRatePerMinute = 1000
@@ -212,20 +219,20 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	ghSpec.WebhookEventHeader = "X-GitHub-Event"
 	cfg.Providers["github"] = ghSpec
 	secrets := newMemSecretStore()
-	_, _ = secrets.Store(context.Background(), "tenant-a", "gh-tok", contracts.NewCredential("ghp_secretLocalToken123456"))
-	whRef, _ := secrets.Store(context.Background(), "tenant-a", "wh-sec", contracts.NewCredential("wh-secret-val"))
+	_, _ = secrets.Store(context.Background(), tenant, "gh-tok", contracts.NewCredential("ghp_secretLocalToken123456"))
+	whRef, _ := secrets.Store(context.Background(), tenant, "wh-sec", contracts.NewCredential("wh-secret-val"))
 	ghClient := githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: 5 * time.Second})
-	repo := adapters.NewMemoryAdapter()
-	notifier := &recordingNotifier{}
+	repo := adapters.NewPostgresAdapter(pool)
+	notifier := &recordingNotifier{tenant: tenant}
 	svc := service.NewSourceControlService(service.Deps{
-		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, adapters.NewGitHubAdapter(cfg, ghClient)),
+		Repo: newSciScopedRepo(pool, tenant), Providers: adapters.NewRegistryAdapter(cfg, adapters.NewGitHubAdapter(cfg, ghClient)),
 		GitExec: adapters.NewGitExecAdapter(cfg), Secrets: secrets, Notifier: notifier,
 		Guard:   adapters.NewNetworkGuard(nil, true),
 		Runtime: contracts.Runtime{IDs: contracts.DefaultRuntime().IDs, Clock: fixedClock{now: now}}, Config: cfg,
 	})
-	sw := &subjectSwitchAuthz{tenantID: "tenant-a", userID: "user-1", allowExec: true, allowWr: true}
+	sw := &subjectSwitchAuthz{tenantID: tenant, userID: "user-1", allowExec: true, allowWr: true}
 	rbacMW := middleware.NewRBACMiddleware(sw)
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
+	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 
@@ -257,19 +264,25 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	}
 	_ = json.Unmarshal(syncRec.Body.Bytes(), &syncEnv)
 	repoID := syncEnv.Data[0].RepositoryID
-	_ = repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
-		r, _ := repo.GetRepository(ctx, "tenant-a", repoID)
-		r.WebhookSecretRef = whRef
+	extID, _ := sciNewPrefixed(t, contracts.IDPrefixConnection)
+	if err := repo.RunTenant(context.Background(), tenant, func(ctx context.Context) error {
+		r, gErr := repo.GetRepository(ctx, tenant, repoID)
+		if gErr != nil {
+			return gErr
+		}
+		r.WebhookSecretRef, r.Version = whRef, r.Version+1
 		if err := repo.UpdateRepository(ctx, r); err != nil {
 			return err
 		}
 		return repo.PutExternalID(ctx, contracts.ExternalID{
-			ID: "ext-lg-1", TenantID: "tenant-a", OwnerKind: contracts.OwnerConnection,
-			OwnerID: connID, System: "github", Kind: contracts.ExternalInstall, ExternalID: "777", CreatedAt: now,
+			ID: extID, TenantID: tenant, OwnerKind: contracts.OwnerConnection,
+			OwnerID: connID, System: "github", Kind: contracts.ExternalInstall, ExternalID: install, CreatedAt: now,
 		})
-	})
+	}); err != nil {
+		t.Fatalf("seed webhook install mapping: %v", err)
+	}
 	return &localGitHarness{
-		mux: mux, repo: repo, svc: svc, cfg: cfg, secrets: secrets, notifier: notifier, authz: sw,
+		mux: mux, repo: repo, pool: pool, tenant: tenant, install: install, svc: svc, cfg: cfg, secrets: secrets, notifier: notifier, authz: sw,
 		connID: connID, repoID: repoID, bareDir: bareDir, headBranch: "main", headSHA: authSHA, serverURL: srv.URL, now: now,
 	}
 }
@@ -292,7 +305,7 @@ func TestLocalGit_EndpointsRBACIdempotencyAndWorkerExecution(t *testing.T) {
 	if rec := doAuthJSON(h.mux, http.MethodPost, base+"/clone", "", "", map[string]any{"branch": "main"}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on missing Idempotency-Key, got %d", rec.Code)
 	}
-	h.authz.set("tenant-a", "viewer-1", false, false)
+	h.authz.set(h.tenant, "viewer-1", false, false)
 	for _, op := range []string{"clone", "fetch", "checkout", "pull", "commit", "push", "compare"} {
 		if rec := doAuthJSON(h.mux, http.MethodPost, base+"/"+op, "k-rbac-"+op, "", map[string]any{"branch": "feat/x"}); rec.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 for Viewer on %s, got %d", op, rec.Code)
@@ -301,7 +314,7 @@ func TestLocalGit_EndpointsRBACIdempotencyAndWorkerExecution(t *testing.T) {
 	if rec := doAuthJSON(h.mux, http.MethodGet, base+"/jobs", "", "", nil); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for Viewer ActionRead on /local/jobs, got %d", rec.Code)
 	}
-	h.authz.set("tenant-a", "user-1", true, true)
+	h.authz.set(h.tenant, "user-1", true, true)
 
 	if rec := doAuthJSON(h.mux, http.MethodPost, base+"/commit", "k-prot-commit", "", map[string]any{
 		"branch": "main", "message": "blocked", "files": []map[string]string{{"path": "a.txt", "content": "x"}},
@@ -383,16 +396,18 @@ func TestLocalGit_EndpointsRBACIdempotencyAndWorkerExecution(t *testing.T) {
 	if rec := doAuthJSON(ksMux, http.MethodPost, base+"/fetch", "k-503", "", map[string]any{}); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when idempotency middleware absent, got %d", rec.Code)
 	}
-	if _, err := ksSvc.LocalGitStatus(context.Background(), contracts.LocalGitStatusQuery{TenantID: "tenant-a", Actor: "user-1", RepositoryID: h.repoID}); !errors.Is(err, contracts.ErrProviderUnavailable) {
+	if _, err := ksSvc.LocalGitStatus(context.Background(), contracts.LocalGitStatusQuery{TenantID: h.tenant, Actor: "user-1", RepositoryID: h.repoID}); !errors.Is(err, contracts.ErrProviderUnavailable) {
 		t.Fatalf("expected ErrProviderUnavailable when GitExec nil, got %v", err)
 	}
-	if err := h.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
-		return h.repo.AppendLog(ctx, contracts.ExecutionLog{ID: "l-orphan", PublicID: "scl_orphan", TenantID: "tenant-a", JobID: "scj_missing", Seq: 0, Stream: contracts.StreamStdout, Chunk: "x"})
+	if err := h.repo.RunTenant(context.Background(), h.tenant, func(ctx context.Context) error {
+		logID, logPub := sciNewPrefixed(t, contracts.IDPrefixLog)
+		_, jobPub := sciNewPrefixed(t, contracts.IDPrefixJob)
+		return h.repo.AppendLog(ctx, contracts.ExecutionLog{ID: logID, PublicID: logPub, TenantID: h.tenant, JobID: jobPub, Seq: 0, Stream: contracts.StreamStdout, Chunk: "x", CreatedAt: h.now})
 	}); !errors.Is(err, contracts.ErrNotFound) {
-		t.Fatalf("expected MemoryAdapter.AppendLog to return ErrNotFound for missing parent job, got %v", err)
+		t.Fatalf("expected PostgresAdapter.AppendLog to return ErrNotFound for missing parent job, got %v", err)
 	}
 	oversize := contracts.LocalGitCommand{
-		TenantID: "tenant-a", Actor: "user-1", RepositoryID: h.repoID, Operation: contracts.LocalOpCommit,
+		TenantID: h.tenant, Actor: "user-1", RepositoryID: h.repoID, Operation: contracts.LocalOpCommit,
 		Branch: "feat/lg", Message: "big", IdempotencyKey: "k-big",
 		Files: []contracts.LocalGitFileWrite{{Path: "a.txt", Content: strings.Repeat("Z", 1<<20+1)}},
 	}
@@ -406,18 +421,23 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 	h := newLocalGitHarness(t, authHead)
 
 	var runID string
-	_ = h.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
-		b := contracts.CIBinding{ID: "b-uuid-1", PublicID: "scb_1", TenantID: "tenant-a", RepositoryID: h.repoID, CISystem: "github-actions", PipelineRef: "ci.yml", Version: 1, CreatedAt: h.now}
+	bindingID, bindingPub := sciNewPrefixed(t, contracts.IDPrefixBinding)
+	runInternalID, runPub := sciNewPrefixed(t, contracts.IDPrefixRun)
+	extRunID, _ := sciNewPrefixed(t, contracts.IDPrefixRun)
+	if err := h.repo.RunTenant(context.Background(), h.tenant, func(ctx context.Context) error {
+		b := contracts.CIBinding{ID: bindingID, PublicID: bindingPub, TenantID: h.tenant, RepositoryID: h.repoID, CISystem: "github-actions", PipelineRef: "ci.yml", Version: 1, CreatedAt: h.now}
 		if err := h.repo.InsertBinding(ctx, b); err != nil {
 			return err
 		}
-		r := contracts.CIRun{ID: "r-uuid-1", PublicID: "scx_1", TenantID: "tenant-a", BindingID: "scb_1", RepositoryID: h.repoID, Ref: "main", CommitSHA: authHead, IdempotencyKey: "k-run-1", ProviderRunID: "555", State: contracts.RunQueued, Version: 1, CreatedAt: h.now, UpdatedAt: h.now}
+		r := contracts.CIRun{ID: runInternalID, PublicID: runPub, TenantID: h.tenant, BindingID: bindingPub, RepositoryID: h.repoID, Ref: "main", CommitSHA: authHead, IdempotencyKey: "k-run-1", ProviderRunID: "555", State: contracts.RunQueued, Version: 1, CreatedAt: h.now, UpdatedAt: h.now}
 		if err := h.repo.InsertRun(ctx, r); err != nil {
 			return err
 		}
 		runID = r.PublicID
-		return h.repo.PutExternalID(ctx, contracts.ExternalID{ID: "ext-run-555", TenantID: "tenant-a", OwnerKind: contracts.OwnerRun, OwnerID: r.PublicID, System: "github", Kind: contracts.ExternalRun, ExternalID: h.repoID + "/555", CreatedAt: h.now})
-	})
+		return h.repo.PutExternalID(ctx, contracts.ExternalID{ID: extRunID, TenantID: h.tenant, OwnerKind: contracts.OwnerRun, OwnerID: r.PublicID, System: "github", Kind: contracts.ExternalRun, ExternalID: h.repoID + "/555", CreatedAt: h.now})
+	}); err != nil {
+		t.Fatalf("seed ci binding/run: %v", err)
+	}
 
 	events := []struct {
 		event string
@@ -437,11 +457,12 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 
 	ts := strconv.FormatInt(h.now.Unix(), 10)
 	for _, ev := range events {
+		ev.body = strings.ReplaceAll(ev.body, "777", h.install)
 		req := httptest.NewRequest(http.MethodPost, constants.EndpointSourceControlGitHubWebhook, strings.NewReader(ev.body))
 		req.RemoteAddr = "198.51.100.10:12345"
 		req.Header.Set("X-GitHub-Delivery", ev.deliv)
 		req.Header.Set("X-GitHub-Event", ev.event)
-		req.Header.Set("X-GitHub-Hook-Installation-Target-Id", "777")
+		req.Header.Set("X-GitHub-Hook-Installation-Target-Id", h.install)
 		req.Header.Set("X-GitHub-Hook-Timestamp", ts)
 		req.Header.Set("X-Hub-Signature-256", signGitHubPayload("wh-secret-val", []byte(ev.body)))
 		rec := httptest.NewRecorder()
@@ -455,16 +476,16 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 	if err != nil || processed != 9 {
 		t.Fatalf("expected 9 webhook events processed, got processed=%d err=%v", processed, err)
 	}
-	_ = h.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
-		run, rErr := h.repo.GetRun(ctx, "tenant-a", runID)
+	if err := h.repo.RunTenant(context.Background(), h.tenant, func(ctx context.Context) error {
+		run, rErr := h.repo.GetRun(ctx, h.tenant, runID)
 		if rErr != nil || run.State != contracts.RunSucceeded {
 			t.Fatalf("expected linked ci_run SUCCEEDED, got %+v err=%v", run, rErr)
 		}
-		conn, cErr := h.repo.GetConnection(ctx, "tenant-a", h.connID)
+		conn, cErr := h.repo.GetConnection(ctx, h.tenant, h.connID)
 		if cErr != nil || conn.State != contracts.ConnectionSuspended {
 			t.Fatalf("expected installation suspend to transition connection SUSPENDED, got %+v err=%v", conn, cErr)
 		}
-		repoRec, rpErr := h.repo.GetRepository(ctx, "tenant-a", h.repoID)
+		repoRec, rpErr := h.repo.GetRepository(ctx, h.tenant, h.repoID)
 		if rpErr != nil || repoRec.State != contracts.RepositoryDegraded {
 			t.Fatalf("expected installation_repositories removed to mark repository DEGRADED, got %+v err=%v", repoRec, rpErr)
 		}
@@ -474,15 +495,17 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 		}
 		repoRec.State, repoRec.Version = contracts.RepositoryActive, repoRec.Version+1
 		return h.repo.UpdateRepository(ctx, repoRec)
-	})
+	}); err != nil {
+		t.Fatalf("verify webhook effects and restore state: %v", err)
+	}
 
 	h.notifier.events = nil
-	staleBody := `{"installation":{"id":777},"repository":{"full_name":"acme/svc"},"ref":"refs/heads/main","after":"0000000000000000000000000000000000000000"}`
+	staleBody := strings.ReplaceAll(`{"installation":{"id":777},"repository":{"full_name":"acme/svc"},"ref":"refs/heads/main","after":"0000000000000000000000000000000000000000"}`, "777", h.install)
 	staleReq := httptest.NewRequest(http.MethodPost, constants.EndpointSourceControlGitHubWebhook, strings.NewReader(staleBody))
 	staleReq.RemoteAddr = "198.51.100.11:12345"
 	staleReq.Header.Set("X-GitHub-Delivery", "ev-stale-push")
 	staleReq.Header.Set("X-GitHub-Event", "push")
-	staleReq.Header.Set("X-GitHub-Hook-Installation-Target-Id", "777")
+	staleReq.Header.Set("X-GitHub-Hook-Installation-Target-Id", h.install)
 	staleReq.Header.Set("X-GitHub-Hook-Timestamp", ts)
 	staleReq.Header.Set("X-Hub-Signature-256", signGitHubPayload("wh-secret-val", []byte(staleBody)))
 	staleRec := httptest.NewRecorder()
@@ -495,12 +518,12 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 	}
 
 	h.notifier.err = errors.New("downstream broken")
-	dlqBody := `{"installation":{"id":777},"repository":{"full_name":"acme/svc"},"ref":"refs/heads/main","after":"` + authHead + `"}`
+	dlqBody := strings.ReplaceAll(`{"installation":{"id":777},"repository":{"full_name":"acme/svc"},"ref":"refs/heads/main","after":"`+authHead+`"}`, "777", h.install)
 	dlqReq := httptest.NewRequest(http.MethodPost, constants.EndpointSourceControlGitHubWebhook, strings.NewReader(dlqBody))
 	dlqReq.RemoteAddr = "198.51.100.12:12345"
 	dlqReq.Header.Set("X-GitHub-Delivery", "ev-dlq-1")
 	dlqReq.Header.Set("X-GitHub-Event", "push")
-	dlqReq.Header.Set("X-GitHub-Hook-Installation-Target-Id", "777")
+	dlqReq.Header.Set("X-GitHub-Hook-Installation-Target-Id", h.install)
 	dlqReq.Header.Set("X-GitHub-Hook-Timestamp", ts)
 	dlqReq.Header.Set("X-Hub-Signature-256", signGitHubPayload("wh-secret-val", []byte(dlqBody)))
 	dlqRec := httptest.NewRecorder()
@@ -538,7 +561,7 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 	if crossDLQ := doAuthJSON(h.mux, http.MethodPost, "/api/v1/source-control/webhooks/dead-letter/"+dlqID+"/replay", "k-cross-dlq", "", nil); crossDLQ.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 cross-tenant DLQ replay, got %d", crossDLQ.Code)
 	}
-	h.authz.set("tenant-a", "user-2", true, true)
+	h.authz.set(h.tenant, "user-2", true, true)
 	if crossUserStatus := doAuthJSON(h.mux, http.MethodGet, "/api/v1/source-control/repositories/"+h.repoID+"/local/status", "", "", nil); crossUserStatus.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for user-2 before cloning own workspace, got %d", crossUserStatus.Code)
 	}
@@ -546,7 +569,7 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 	if user2Clone.Code != http.StatusAccepted {
 		t.Fatalf("user-2 clone failed: %d", user2Clone.Code)
 	}
-	h.authz.set("tenant-a", "user-1", true, true)
+	h.authz.set(h.tenant, "user-1", true, true)
 
 	h.notifier.err = nil
 	replayRec := doAuthJSON(h.mux, http.MethodPost, "/api/v1/source-control/webhooks/dead-letter/"+dlqID+"/replay", "k-replay-1", "", nil)
@@ -559,14 +582,14 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 
 	staleStarted := h.now.Add(-2 * time.Hour)
 	staleView, err := h.svc.EnqueueLocalGit(context.Background(), contracts.LocalGitCommand{
-		TenantID: "tenant-a", Actor: "user-1", RepositoryID: h.repoID,
+		TenantID: h.tenant, Actor: "user-1", RepositoryID: h.repoID,
 		Operation: contracts.LocalOpFetch, IdempotencyKey: "k-stale-run",
 	})
 	if err != nil {
 		t.Fatalf("EnqueueLocalGit stale seed failed: %v", err)
 	}
-	_ = h.repo.RunTenant(context.Background(), "tenant-a", func(ctx context.Context) error {
-		job, gErr := h.repo.GetJob(ctx, "tenant-a", staleView.JobID)
+	_ = h.repo.RunTenant(context.Background(), h.tenant, func(ctx context.Context) error {
+		job, gErr := h.repo.GetJob(ctx, h.tenant, staleView.JobID)
 		if gErr != nil {
 			return gErr
 		}
@@ -584,16 +607,21 @@ func TestWebhooks_All9EventsStalePushDLQReplayAndIsolation(t *testing.T) {
 		t.Fatalf("expected stale RUNNING job recovered to FAILED, got %d %s", staleJobDet.Code, staleJobDet.Body.String())
 	}
 
-	var outbox []contracts.OutboxEvent
-	_ = h.repo.RunRelay(context.Background(), func(ctx context.Context) (e error) {
-		outbox, e = h.repo.ClaimPending(ctx, 100)
-		return e
-	})
+	rows, qErr := h.pool.Query("SELECT event_type, payload::text FROM source_control_integration.source_control_outbox WHERE tenant_id = $1", h.tenant)
+	if qErr != nil {
+		t.Fatalf("query outbox: %v", qErr)
+	}
+	defer rows.Close()
 	seenTypes := map[string]bool{}
 	var hasFailedOutcome bool
-	for _, ev := range outbox {
-		seenTypes[ev.Type] = true
-		if ev.Payload.Outcome == contracts.OutcomeFailure {
+	for rows.Next() {
+		var evType, payloadRaw string
+		var payload contracts.AuditPayload
+		if err := rows.Scan(&evType, &payloadRaw); err != nil || json.Unmarshal([]byte(payloadRaw), &payload) != nil {
+			t.Fatalf("scan outbox row: %v", err)
+		}
+		seenTypes[evType] = true
+		if payload.Outcome == contracts.OutcomeFailure {
 			hasFailedOutcome = true
 		}
 	}

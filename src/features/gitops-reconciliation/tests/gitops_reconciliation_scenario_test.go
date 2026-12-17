@@ -19,13 +19,13 @@ import (
 )
 
 func TestGitOpsReconciliationAdversarialIdempotentReplay(t *testing.T) {
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argo := adapters.NewArgoCDClientAdapter("http://localhost:8085", "token")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	argo := newHTTPArgoAdapter(t)
 	svc := gitopsService.NewGitOpsReconciliationService(store, argo)
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-replay-001",
-		TenantID:           "tenant-scen-1",
+		ID:                 unique("rec-replay"),
+		TenantID:           unique("tenant-scen"),
 		ServiceID:          "svc-billing",
 		AppName:            "billing-dev",
 		TargetRevision:     "rev-101",
@@ -34,7 +34,7 @@ func TestGitOpsReconciliationAdversarialIdempotentReplay(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idem-replay-001",
+		IdempotencyKey:     unique("idem-replay"),
 	}
 
 	first, err := svc.TriggerReconciliation(context.Background(), cmd)
@@ -55,18 +55,18 @@ func TestGitOpsReconciliationAdversarialIdempotentReplay(t *testing.T) {
 }
 
 func TestGitOpsReconciliationAdversarialStaleCASConflict(t *testing.T) {
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	now := time.Now().UTC()
 
 	rec := contracts.ReconciliationRecord{
-		ID:             "rec-cas-001",
-		TenantID:       "tenant-cas",
+		ID:             unique("rec-cas"),
+		TenantID:       unique("tenant-cas"),
 		ServiceID:      "svc-cas",
 		AppName:        "cas-dev",
 		TargetRevision: "rev-1",
 		SyncPhase:      contracts.SyncPhasePending,
 		HealthStatus:   contracts.HealthStatusProgressing,
-		IdempotencyKey: "idem-cas-001",
+		IdempotencyKey: unique("idem-cas"),
 		Version:        1,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -75,13 +75,12 @@ func TestGitOpsReconciliationAdversarialStaleCASConflict(t *testing.T) {
 		t.Fatalf("failed to seed record: %v", err)
 	}
 
-	rec.Version = 2
+	// Update is compare-and-swap on the version the caller last read; the store then moves it to 2.
 	if err := store.Update(context.Background(), rec); err != nil {
-		t.Fatalf("expected version 2 update to succeed: %v", err)
+		t.Fatalf("expected update at the stored version to succeed: %v", err)
 	}
 
 	stale := rec
-	stale.Version = 2
 	err := store.Update(context.Background(), stale)
 	if err == nil {
 		t.Fatal("expected stale CAS update to return conflict error")

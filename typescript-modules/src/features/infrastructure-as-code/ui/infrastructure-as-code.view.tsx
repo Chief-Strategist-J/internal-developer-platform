@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -18,6 +19,20 @@ import {
   IaCSettingsModel,
   InfrastructureAsCodeHttpAdapter
 } from "../adapter/infrastructure-as-code.adapter";
+import {
+  SourceControlHttpAdapter,
+  type Connection,
+  type RemoteRepository,
+  type Repository,
+  type RepositoryDraft
+} from "../../source-control-integration/index";
+import {
+  IAC_SERVICE_REF,
+  IaCSourceControlPanel,
+  summarizeIaCScmAvailability
+} from "./iac-source-control.panel";
+
+export * from "./iac-source-control.panel";
 
 function runBadgeColor(status: string): string {
   if (status === "SUCCEEDED") return "green";
@@ -29,6 +44,7 @@ function runBadgeColor(status: string): string {
 
 export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new InfrastructureAsCodeHttpAdapter(baseUrl), [baseUrl]);
+  const scmApi = useMemo(() => new SourceControlHttpAdapter(baseUrl), [baseUrl]);
   const [modules, setModules] = useState<readonly IaCModuleModel[]>([]);
   const [runs, setRuns] = useState<readonly IaCRunModel[]>([]);
   const [resources, setResources] = useState<readonly IaCResourceModel[]>([]);
@@ -37,6 +53,12 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const [drift, setDrift] = useState<readonly IaCDriftFindingModel[]>([]);
   const [settings, setSettings] = useState<IaCSettingsModel | null>(null);
   const [preview, setPreview] = useState<IaCPlanPreviewModel | null>(null);
+  const [scmConnections, setScmConnections] = useState<readonly Connection[]>([]);
+  const [iacRepos, setIacRepos] = useState<readonly Repository[]>([]);
+  const [remoteRepos, setRemoteRepos] = useState<readonly RemoteRepository[]>([]);
+  const [scmBusy, setScmBusy] = useState(false);
+  const [loadingRemote, setLoadingRemote] = useState(false);
+  const [scmLoadError, setScmLoadError] = useState("");
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,6 +71,39 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const [budgetUsd, setBudgetUsd] = useState(5000);
   const [thresholdUsd, setThresholdUsd] = useState(500);
 
+  const loadScm = useCallback(async (showVerifyNotice = false) => {
+    if (!token) {
+      setScmConnections([]);
+      setIacRepos([]);
+      setRemoteRepos([]);
+      setScmLoadError("");
+      return;
+    }
+    setScmBusy(true);
+    const [connRes, repoRes] = await Promise.all([
+      scmApi.connections(token),
+      scmApi.repositoriesPage(token, { serviceRef: IAC_SERVICE_REF, limit: 100 })
+    ]);
+    setScmBusy(false);
+    const nextConns = connRes.success ? connRes.data : [];
+    const nextRepos = repoRes.success ? repoRes.data.items : [];
+    if (connRes.success) setScmConnections(nextConns);
+    if (repoRes.success) setIacRepos(nextRepos);
+    const scmErr = !connRes.success ? connRes.error.message : !repoRes.success ? repoRes.error.message : "";
+    setScmLoadError(scmErr);
+    if (showVerifyNotice) {
+      if (scmErr) {
+        setNotice({ ok: false, text: scmErr });
+        return;
+      }
+      const summary = summarizeIaCScmAvailability(nextConns, nextRepos);
+      setNotice({
+        ok: summary.activeConnections.length > 0,
+        text: `Verified source control: GitHub ${summary.githubActive ? "active" : "not active"}, GitLab ${summary.gitlabActive ? "active" : "not active"}, ${summary.activeIacRepositories.length} active IaC repository(s).`
+      });
+    }
+  }, [scmApi, token]);
+
   const load = useCallback(async () => {
     if (!token) {
       setModules([]);
@@ -58,6 +113,9 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       setSavings([]);
       setDrift([]);
       setSettings(null);
+      setScmConnections([]);
+      setIacRepos([]);
+      setRemoteRepos([]);
       return;
     }
     const [mRes, rRes, resRes, cRes, savRes, dRes, setRes] = await Promise.all([
@@ -67,7 +125,8 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       api.getCostSummary(token),
       api.listSavings(token),
       api.listDrift(token),
-      api.getSettings(token)
+      api.getSettings(token),
+      loadScm(false)
     ]);
     if (mRes.success) {
       setModules(mRes.data);
@@ -91,7 +150,35 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     if (failed && !failed.success) {
       setNotice({ ok: false, text: failed.error.message });
     }
-  }, [api, token, moduleName]);
+  }, [api, token, moduleName, loadScm]);
+
+  const handleSelectScmConnection = useCallback(async (connectionId: string) => {
+    const conn = scmConnections.find((c) => c.publicId === connectionId);
+    if (!token || !conn || conn.state !== "ACTIVE" || conn.providerType !== "github") {
+      setRemoteRepos([]);
+      return;
+    }
+    setLoadingRemote(true);
+    const res = await scmApi.remoteRepositoriesPage(token, connectionId, { limit: 100 });
+    setLoadingRemote(false);
+    setRemoteRepos(res.success ? res.data.items : []);
+  }, [scmApi, scmConnections, token]);
+
+  const handleRegisterIaCRepo = useCallback(async (draft: RepositoryDraft): Promise<boolean> => {
+    setScmBusy(true);
+    const res = await scmApi.registerRepository(token, draft);
+    setScmBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return false;
+    }
+    setNotice({
+      ok: true,
+      text: `Registered ${res.data.owner}/${res.data.name} for ${IAC_SERVICE_REF} (${res.data.purposes.join(", ")}).`
+    });
+    await loadScm(false);
+    return true;
+  }, [loadScm, scmApi, token]);
 
   useEffect(() => {
     void load();
@@ -151,11 +238,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {cost && (
         <Alert p={8} color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
           <Group wrap="wrap" gap={16}>
@@ -166,13 +249,24 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
           </Group>
         </Alert>
       )}
+      <IaCSourceControlPanel
+        connections={scmConnections}
+        iacRepos={iacRepos}
+        remoteRepos={remoteRepos}
+        busy={scmBusy}
+        loadingRemote={loadingRemote}
+        loadError={scmLoadError}
+        onVerify={() => void loadScm(true)}
+        onSelectConnection={(id) => void handleSelectScmConnection(id)}
+        onRegister={handleRegisterIaCRepo}
+      />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Plan & request infrastructure run" />
-            <form onSubmit={(e) => void handleCreateRun(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleCreateRun(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={16} verticalSpacing={16}>
                   <AppSelect searchable label="Cloud" description="Target cloud provider for the infrastructure module" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
                   <RefInput label="Environment" description="Target environment receiving the provisioned resources" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
                   <AppSelect
@@ -193,7 +287,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                   <AppTextInput clearable label="Size class" description="Capacity sizing preset passed to module inputs" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
                   <AppTextInput clearable label="Region" description="Cloud region where resources will be created" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group wrap="wrap" gap={8} justify="flex-end">
+                <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create run</AppButton>
                 </Group>
@@ -201,16 +295,16 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Budget & approval threshold settings" />
-            <form onSubmit={(e) => void handleSaveSettings(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleSaveSettings(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppNumberInput showStepper label="Monthly budget (United States Dollars)" description="Soft monthly spend ceiling triggering cost alerts" min={0} value={budgetUsd} onChange={(v) => setBudgetUsd(Number(v) || 0)} />
                   <AppNumberInput showStepper label="Approval threshold (United States Dollars)" description="Monthly cost delta above which operator approval is required" min={0} value={thresholdUsd} onChange={(v) => setThresholdUsd(Number(v) || 0)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy} disabled={!settings}>Save settings</AppButton>
                 </Group>
               </Stack>

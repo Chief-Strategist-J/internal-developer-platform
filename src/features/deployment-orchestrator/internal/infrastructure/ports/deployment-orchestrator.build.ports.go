@@ -35,7 +35,12 @@ type CIBuildPort interface {
 }
 
 type ImageGatePort interface {
-	Assess(ctx context.Context, tenantID string, img contracts.BuiltImage) (bool, string, error)
+	Assess(ctx context.Context, tenantID, namespace string, img contracts.BuiltImage) (contracts.GateAssessment, error)
+}
+
+type BuildSettingsPort interface {
+	GetBuildSettings(ctx context.Context, tenantID string) (contracts.TenantBuildSettings, bool, error)
+	SaveBuildSettings(ctx context.Context, s contracts.TenantBuildSettings) error
 }
 
 type BuildQueuePort interface {

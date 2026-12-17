@@ -68,7 +68,7 @@ export function resolveFieldLabelProps(labelProps?: FieldLabelProps): FieldLabel
 export function resolveFieldErrorProps(errorProps?: FieldErrorProps): FieldErrorProps {
   const existingStyle = errorProps?.style;
   return {
-    fz: 13,
+    fz: 12,
     fw: 400,
     ...errorProps,
     style: existingStyle ? [{ lineHeight: 1.35 }, existingStyle] : { lineHeight: 1.35 }
@@ -110,12 +110,12 @@ export function resolveToggleStyles<T>(
   const current = (styles ?? {}) as Record<string, React.CSSProperties | undefined>;
   const labelStyle: React.CSSProperties = {
     fontWeight: 500,
-    fontSize: "0.875rem",
+    fontSize: "12px",
     color: "var(--text-primary)",
     lineHeight: 1.4
   };
   const errorStyle: React.CSSProperties = {
-    fontSize: "13px",
+    fontSize: "12px",
     fontWeight: 400,
     lineHeight: 1.35
   };
@@ -167,11 +167,11 @@ export function renderFieldLabel(
   if (!showOptionalTag && !hasTooltip) return label;
   return (
     <Group component="span" gap={8} wrap="nowrap" align="center" style={{ display: "inline-flex" }}>
-      <Text component="span" fz="0.875rem" fw={500} c="var(--text-primary)" lh={1.4}>
+      <Text component="span" fz="12px" fw={500} c="var(--text-primary)" lh={1.4}>
         {label}
       </Text>
       {showOptionalTag && (
-        <Text component="span" fz={12} c="dimmed" fw={400}>
+        <Text component="span" fz={11} c="dimmed" fw={400}>
           (optional)
         </Text>
       )}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.persistent-volume.v1",
+  "description": "Kubernetes PersistentVolume (PersistentVolumeInfo).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "capacity",
+    "accessModes",
+    "reclaimPolicy",
+    "phase",
+    "claimNamespace",
+    "claimName",
+    "storageClass",
+    "sourceType",
+    "volumeMode"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "capacity": {
+      "type": "string",
+      "examples": [
+        "10Gi"
+      ]
+    },
+    "accessModes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reclaimPolicy": {
+      "type": "string"
+    },
+    "phase": {
+      "type": "string",
+      "examples": [
+        "Available",
+        "Bound",
+        "Released",
+        "Failed",
+        "Pending"
+      ]
+    },
+    "claimNamespace": {
+      "type": "string"
+    },
+    "claimName": {
+      "type": "string"
+    },
+    "storageClass": {
+      "type": "string"
+    },
+    "sourceType": {
+      "type": "string"
+    },
+    "volumeMode": {
+      "type": "string",
+      "examples": [
+        "Filesystem",
+        "Block"
+      ]
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

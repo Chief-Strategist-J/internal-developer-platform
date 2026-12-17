@@ -66,13 +66,14 @@ func appNameFromURL(repoURL, branch string) string {
 
 func TestStatefulGitOpsRollbackOnDeploymentFailure(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
+	tenant := unique("tenant-alpha")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	flakyClient := NewMockFlakyArgoClient("v2.1.0-corrupt")
 	svc := service.NewGitOpsReconciliationService(store, flakyClient)
 
 	seedCmd := contracts.SyncCommand{
-		ID:                 "rec-seed-1",
-		TenantID:           "tenant-alpha",
+		ID:                 unique("rec-seed"),
+		TenantID:           tenant,
 		ServiceID:          "order-service",
 		AppName:            "order-service",
 		TargetRevision:     "v2.0.0-stable",
@@ -83,7 +84,7 @@ func TestStatefulGitOpsRollbackOnDeploymentFailure(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "seed-key-01",
+		IdempotencyKey:     unique("seed-key"),
 	}
 
 	seedRes, err := svc.TriggerReconciliation(ctx, seedCmd)
@@ -95,8 +96,8 @@ func TestStatefulGitOpsRollbackOnDeploymentFailure(t *testing.T) {
 	}
 
 	corruptCmd := contracts.SyncCommand{
-		ID:                 "rec-corrupt-2",
-		TenantID:           "tenant-alpha",
+		ID:                 unique("rec-corrupt"),
+		TenantID:           tenant,
 		ServiceID:          "order-service",
 		AppName:            "order-service",
 		TargetRevision:     "v2.1.0-corrupt",
@@ -107,7 +108,7 @@ func TestStatefulGitOpsRollbackOnDeploymentFailure(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "corrupt-key-02",
+		IdempotencyKey:     unique("corrupt-key"),
 	}
 
 	corruptRes, err := svc.TriggerReconciliation(ctx, corruptCmd)

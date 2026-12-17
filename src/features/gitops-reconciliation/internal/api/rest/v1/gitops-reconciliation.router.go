@@ -35,7 +35,6 @@ func (r *GitOpsReconciliationRouter) wrapIdem(routeTpl string, next http.Handler
 }
 
 func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
-	reconcileHandler := r.reconcileHTTPHandler()
 	singleHandler := r.singleReconcileHTTPHandler()
 	secretConfigHandler := r.secretConfigHTTPHandler()
 	secretValidateHandler := requireHTTPMethod(http.MethodPost, r.handler.ValidateSecretManifest)
@@ -45,30 +44,35 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsConfig, authz.ActionWrite, secretConfigHandler)
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsValidate, authz.ActionRead, secretValidateHandler)
 	r.bindRoute(mux, constants.EndpointGitOpsFleetRollout, authz.ActionWrite, fleetHandler)
-	r.bindRoute(mux, constants.EndpointReconciliations, authz.ActionWrite, reconcileHandler)
+	mux.HandleFunc(constants.EndpointReconciliations, r.reconcileHTTPHandler())
 	r.bindRoute(mux, constants.EndpointReconciliationsPrefix, authz.ActionRead, singleHandler)
 	mux.HandleFunc(constants.EndpointGitOpsWebhook, webhookHandler)
 }
 
-func (r *GitOpsReconciliationRouter) bindRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
+func (r *GitOpsReconciliationRouter) guarded(action authz.Action, h http.HandlerFunc) http.HandlerFunc {
 	if r.rbacMiddle != nil {
-		mux.HandleFunc(pattern, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h))
-		return
+		return r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h)
 	}
-	mux.HandleFunc(pattern, h)
+	return h
+}
+
+func (r *GitOpsReconciliationRouter) bindRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
+	mux.HandleFunc(pattern, r.guarded(action, h))
 }
 
 func (r *GitOpsReconciliationRouter) reconcileHTTPHandler() http.HandlerFunc {
-	return r.wrapIdem(constants.EndpointReconciliations, func(w http.ResponseWriter, req *http.Request) {
+	read := r.guarded(authz.ActionRead, r.handler.ListReconciliations)
+	write := r.guarded(authz.ActionWrite, r.wrapIdem(constants.EndpointReconciliations, r.handler.TriggerSync))
+	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
-			r.handler.TriggerSync(w, req)
+			write(w, req)
 		case http.MethodGet:
-			r.handler.ListReconciliations(w, req)
+			read(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-	})
+	}
 }
 
 func (r *GitOpsReconciliationRouter) singleReconcileHTTPHandler() http.HandlerFunc {

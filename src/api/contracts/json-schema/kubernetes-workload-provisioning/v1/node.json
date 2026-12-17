@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.node.v1",
+  "description": "Kubernetes node summary (NodeInfo). NodeDetail and NodeMetrics extend the node view.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "roles",
+    "ready",
+    "schedulable",
+    "conditions",
+    "kubeletVersion",
+    "os",
+    "architecture",
+    "zone",
+    "region",
+    "capacity",
+    "allocatable",
+    "taints"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ready": {
+      "type": "boolean"
+    },
+    "schedulable": {
+      "type": "boolean"
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NodeCondition"
+      }
+    },
+    "kubeletVersion": {
+      "type": "string"
+    },
+    "os": {
+      "type": "string"
+    },
+    "architecture": {
+      "type": "string"
+    },
+    "zone": {
+      "type": "string"
+    },
+    "region": {
+      "type": "string"
+    },
+    "capacity": {
+      "$ref": "#/$defs/ResourceAmounts"
+    },
+    "allocatable": {
+      "$ref": "#/$defs/ResourceAmounts"
+    },
+    "taints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NodeTaint"
+      }
+    }
+  },
+  "$defs": {
+    "ResourceAmounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpuMillis",
+        "memoryBytes",
+        "pods",
+        "ephemeralStorageBytes"
+      ],
+      "properties": {
+        "cpuMillis": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int64"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int64"
+        },
+        "pods": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int64"
+        },
+        "ephemeralStorageBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "format": "int64"
+        }
+      }
+    },
+    "NodeCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "NodeTaint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value",
+        "effect"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string",
+          "examples": [
+            "NoSchedule",
+            "PreferNoSchedule",
+            "NoExecute"
+          ]
+        }
+      }
+    },
+    "NodeAddress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "address"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        }
+      }
+    },
+    "NodeDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "roles",
+        "ready",
+        "schedulable",
+        "conditions",
+        "kubeletVersion",
+        "os",
+        "architecture",
+        "zone",
+        "region",
+        "capacity",
+        "allocatable",
+        "taints",
+        "labels",
+        "annotations",
+        "addresses",
+        "podCidr",
+        "containerRuntime",
+        "kernelVersion",
+        "createdAt"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "schedulable": {
+          "type": "boolean"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeCondition"
+          }
+        },
+        "kubeletVersion": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "architecture": {
+          "type": "string"
+        },
+        "zone": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "capacity": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "allocatable": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "taints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeTaint"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeAddress"
+          }
+        },
+        "podCidr": {
+          "type": "string"
+        },
+        "containerRuntime": {
+          "type": "string"
+        },
+        "kernelVersion": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "NodeMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeName",
+        "capacity",
+        "allocatable",
+        "requested",
+        "limits",
+        "cpuUtilizationPct",
+        "memoryUtilizationPct",
+        "podCount"
+      ],
+      "properties": {
+        "nodeName": {
+          "type": "string"
+        },
+        "capacity": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "allocatable": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "requested": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceAmounts"
+        },
+        "cpuUtilizationPct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memoryUtilizationPct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "podCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

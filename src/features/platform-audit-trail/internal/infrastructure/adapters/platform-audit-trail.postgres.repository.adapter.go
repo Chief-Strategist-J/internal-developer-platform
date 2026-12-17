@@ -247,7 +247,7 @@ func (a *PostgresAdapter) PruneOutbox(ctx context.Context, retention time.Durati
 func (a *PostgresAdapter) prune(ctx context.Context, tx *sql.Tx, span, query string, retention time.Duration) (int64, error) {
 	return traced(ctx, a.timeout, span, func(ctx context.Context) (int64, error) {
 		var removed int64
-		err := tx.QueryRowContext(ctx, query, fmt.Sprintf("%d seconds", int64(retention.Seconds()))).Scan(&removed)
+		err := tx.QueryRowContext(ctx, query, fmt.Sprintf("%d microseconds", retention.Microseconds())).Scan(&removed)
 		return removed, mapError(err)
 	})
 }

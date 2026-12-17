@@ -20,6 +20,8 @@ import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
 import { label, problem, word } from "../utils.plain";
 import { ActionLifecycle, AppButton } from "./action-button";
 import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
+import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
+import { ProblemAlert } from "./problem-alert";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
 const ACTIONS: Record<string, Action> = Object.fromEntries(
@@ -110,13 +112,6 @@ interface AddRecordProps {
   onAdded?: (values?: Record<string, unknown>) => void;
 }
 
-interface SubmissionError {
-  readonly title: string;
-  readonly detail: string;
-  readonly meta?: string;
-  readonly unauthenticated?: boolean;
-}
-
 const KNOWN_DATA_CLASSES = ["eu-pii", "gdpr", "sovereign-eu", "fedramp", "itar", "us-sovereign"] as const;
 
 function inferFieldFromError(
@@ -146,7 +141,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
   const [opened, setOpened] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<SubmissionError | null>(null);
+  const [error, setError] = useState<ProblemDetails | null>(null);
   const [result, setResult] = useState<Array<Record<string, unknown>> | null>(null);
   const [saving, setSaving] = useState(false);
   const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
@@ -230,6 +225,10 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
     .sort((a, b) => Number(b.required) - Number(a.required));
   const requiredFields = visible.filter((f) => f.required);
   const optionalFields = visible.filter((f) => !f.required);
+  const requiredInputs = requiredFields.filter((f) => f.type !== "boolean");
+  const requiredBooleans = requiredFields.filter((f) => f.type === "boolean");
+  const optionalInputs = optionalFields.filter((f) => f.type !== "boolean");
+  const optionalBooleans = optionalFields.filter((f) => f.type === "boolean");
 
   const set = (name: string, value: unknown) => {
     if (lifecycle !== "idle") setLifecycle("idle");
@@ -309,18 +308,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
           path === "/v1/environments" && /region/i.test(detailText) && allowedEnvRegions.length > 0
             ? ` Allowed regions for ${String(selectedEnvClass?.["name"] ?? selectedEnvType?.["id"] ?? "selected class")}: ${allowedEnvRegions.join(", ")}.`
             : "";
-        const meta = [
-          `HTTP ${res.status}`,
-          reply?.code ? `Code: ${reply.code}` : "",
-          reply?.traceId ? `Trace identifier: ${reply.traceId}` : "",
-          reply?.requestId ? `Request identifier: ${reply.requestId}` : ""
-        ].filter(Boolean).join(" · ");
-        setError({
-          title: reply?.title ?? "Request failed",
-          detail: `${detailText}${regionGuidance}`,
-          meta,
-          unauthenticated: res.status === 401
-        });
+        setError(parseProblemPayload(res.status, reply, `${detailText}${regionGuidance}`));
         setLifecycle("error");
         return;
       }
@@ -381,29 +369,30 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
     }
     if (f.type === "boolean") {
       return (
-        <Box key={f.name} pt={{ base: 8, sm: 16 }}>
-          <AppCheckbox
-            label={texts[f.name] ? <LabelWithHint label={fieldLabel} hint={texts[f.name]!.hint} /> : fieldLabel}
-            description={texts[f.name]?.description ?? "Enable or disable this boolean option for the submission."}
-            showOptional={!f.required}
-            error={fieldError}
-            checked={Boolean(values[f.name])}
-            onChange={(e) => set(f.name, e.currentTarget.checked)}
-          />
-        </Box>
+        <AppCheckbox
+          key={f.name}
+          label={texts[f.name] ? <LabelWithHint label={fieldLabel} hint={texts[f.name]!.hint} /> : fieldLabel}
+          description={texts[f.name]?.description ?? "Enable or disable this boolean option for the submission."}
+          showOptional={!f.required}
+          error={fieldError}
+          checked={Boolean(values[f.name])}
+          onChange={(e) => set(f.name, e.currentTarget.checked)}
+        />
       );
     }
     const text = texts[f.name];
     if (f.type === "integer" || f.type === "number") {
+      const isReadOnly = Boolean(derivedSpecs[f.name]?.readOnly);
       return (
         <AppNumberInput
           key={f.name}
           {...common}
           {...(text ? { label: <LabelWithHint label={fieldLabel} hint={text.hint} /> } : {})}
-          readOnly={derivedSpecs[f.name]?.readOnly}
+          readOnly={isReadOnly}
+          styles={isReadOnly ? { input: { backgroundColor: "var(--bg-input-disabled)", cursor: "default" } } : undefined}
           description={text?.description ?? "Enter a numeric value expected by this field."}
           monospace={mono}
-          showStepper
+          showStepper={!isReadOnly}
           allowDecimal={f.type === "number"}
           value={(values[f.name] as number) ?? ""}
           onChange={(v) => set(f.name, v === "" ? "" : Number(v))}
@@ -599,35 +588,57 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
         {token && (
           <form onSubmit={submit} noValidate>
             <Stack gap={16}>
-              {requiredFields.length > 0 && (
-                <SimpleGrid cols={gridCols(requiredFields.length)} spacing={16} verticalSpacing={16}>
-                  {requiredFields.map(renderFieldControl)}
+              {requiredInputs.length > 0 && (
+                <SimpleGrid cols={gridCols(requiredInputs.length)} spacing={16} verticalSpacing={16}>
+                  {requiredInputs.map(renderFieldControl)}
                 </SimpleGrid>
               )}
+              {requiredBooleans.length > 0 && (
+                <Group wrap="wrap" gap={16}>
+                  {requiredBooleans.map(renderFieldControl)}
+                </Group>
+              )}
               {optionalFields.length > 0 && (
-                <Paper p={16} bg="var(--bg-surface-elevated)">
-                  <Stack gap={8}>
-                    <Text size="xs" fw={500} tt="uppercase" lts="0.06em" c="dimmed">Optional settings</Text>
-                    <SimpleGrid cols={gridCols(optionalFields.length)} spacing={16} verticalSpacing={16}>
-                      {optionalFields.map(renderFieldControl)}
-                    </SimpleGrid>
+                <Paper withBorder p={16} radius="lg" bg="var(--bg-surface-elevated)">
+                  <Stack gap={16}>
+                    <Text
+                      size="xs"
+                      fw={600}
+                      tt="uppercase"
+                      lts="0.06em"
+                      c="var(--text-primary)"
+                      pb={8}
+                      style={{ borderBottom: "1px solid var(--border-subtle)" }}
+                    >
+                      Optional settings
+                    </Text>
+                    {optionalInputs.length > 0 && (
+                      <SimpleGrid cols={gridCols(optionalInputs.length)} spacing={16} verticalSpacing={16}>
+                        {optionalInputs.map(renderFieldControl)}
+                      </SimpleGrid>
+                    )}
+                    {optionalBooleans.length > 0 && (
+                      <Paper withBorder p={12} radius="md" bg="var(--bg-surface)">
+                        <Group wrap="wrap" gap={16}>
+                          {optionalBooleans.map(renderFieldControl)}
+                        </Group>
+                      </Paper>
+                    )}
                   </Stack>
                 </Paper>
               )}
               {error && (
-                <Alert p={16} color="red" title={error.title} role="alert">
-                  <Stack gap={8}>
-                    <Group justify="space-between" align="flex-start" wrap="wrap" gap={8}>
-                      <Text size="sm" fw={500} style={{ flex: 1 }}>{error.detail}</Text>
-                      {error.unauthenticated && onSignIn && (
-                        <AppButton compact onClick={() => { setError(null); onSignIn(); }}>
-                          Sign in again
-                        </AppButton>
-                      )}
-                    </Group>
-                    {error.meta && <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums">{error.meta}</Text>}
-                  </Stack>
-                </Alert>
+                <ProblemAlert
+                  p={16}
+                  problem={{ ...error, title: error.title ?? "Request failed" }}
+                  actions={
+                    error.unauthenticated && onSignIn ? (
+                      <AppButton compact onClick={() => { setError(null); onSignIn(); }}>
+                        Sign in again
+                      </AppButton>
+                    ) : undefined
+                  }
+                />
               )}
               {result && (
                 <Alert p={8} color="green" title="Done. This is what happened:">

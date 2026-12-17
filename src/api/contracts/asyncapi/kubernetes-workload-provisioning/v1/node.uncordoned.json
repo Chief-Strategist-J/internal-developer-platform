@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.node.uncordoned.v1",
+  "description": "A node was marked schedulable again.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "actorId",
+    "clusterId",
+    "traceId",
+    "requestId",
+    "correlationId",
+    "action",
+    "node"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of this event; consumers dedupe on it."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "actorId": {
+      "type": "string",
+      "description": "Verified principal that performed the operation."
+    },
+    "clusterId": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "boolean",
+      "const": false,
+      "description": "Always false: dry runs emit no event."
+    },
+    "traceId": {
+      "type": "string",
+      "description": "W3C trace id of the originating request; equals X-Trace-Id."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Originating X-Request-Id."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Originating X-Correlation-Id; propagated to every downstream consumer."
+    },
+    "causationId": {
+      "type": "string",
+      "description": "Id of the command or event that caused this one."
+    },
+    "node": {
+      "$ref": "../../../json-schema/kubernetes-workload-provisioning/v1/node.json"
+    },
+    "action": {
+      "type": "string",
+      "const": "cluster.node.uncordon"
+    }
+  }
+}

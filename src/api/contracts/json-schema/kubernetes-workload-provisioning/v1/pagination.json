@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.pagination.v1",
+  "description": "Cursor pagination metadata served as meta.page of list responses. Cursors are opaque, HMAC-signed and bound to tenant and filters; changing filters invalidates them (CURSOR_INVALID).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "hasMore"
+  ],
+  "properties": {
+    "nextCursor": {
+      "type": "string"
+    },
+    "hasMore": {
+      "type": "boolean"
+    },
+    "partial": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "PageQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "cursor": {
+          "type": "string"
+        }
+      },
+      "description": "Query parameters of every list endpoint; limit defaults to the platform page default."
+    },
+    "ListPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "truncated",
+        "partial"
+      ],
+      "properties": {
+        "items": {
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "Server-side item cap was hit."
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "Some sources failed; data is incomplete."
+        }
+      },
+      "description": "Shape of data on every list endpoint; items are typed per endpoint in the OpenAPI contract."
+    }
+  }
+}

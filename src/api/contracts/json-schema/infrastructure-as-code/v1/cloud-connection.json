@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloudConnection",
+  "description": "Discriminator: provider.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/AwsCloudConnection"
+    },
+    {
+      "$ref": "#/$defs/GcpCloudConnection"
+    }
+  ],
+  "$defs": {
+    "AwsCloudConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "tenantId",
+        "name",
+        "provider",
+        "authType",
+        "status",
+        "accountId",
+        "roleArn",
+        "externalIdConfigured",
+        "defaultRegion",
+        "allowedRegions",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "AWS"
+        },
+        "authType": {
+          "type": "string",
+          "const": "ASSUME_ROLE"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/ConnectionStatus"
+        },
+        "accountId": {
+          "type": "string",
+          "pattern": "^\\d{12}$"
+        },
+        "roleArn": {
+          "type": "string",
+          "pattern": "^arn:aws:iam::\\d{12}:role/[\\w+=,.@/-]{1,512}$"
+        },
+        "externalIdConfigured": {
+          "type": "boolean",
+          "description": "True when an external id reference is stored. The reference itself is write-only."
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "maxItems": 64
+        },
+        "lastValidatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "lastValidationError": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "updatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "disconnectedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "GcpCloudConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "tenantId",
+        "name",
+        "provider",
+        "authType",
+        "status",
+        "projectId",
+        "serviceAccount",
+        "credentialConfigured",
+        "defaultRegion",
+        "allowedRegions",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "GCP"
+        },
+        "authType": {
+          "type": "string",
+          "const": "WORKLOAD_IDENTITY_FEDERATION"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/ConnectionStatus"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "serviceAccount": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$"
+        },
+        "credentialConfigured": {
+          "type": "boolean",
+          "description": "True when a credential reference is stored. The reference itself is write-only."
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "maxItems": 64
+        },
+        "lastValidatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "lastValidationError": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "updatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "disconnectedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

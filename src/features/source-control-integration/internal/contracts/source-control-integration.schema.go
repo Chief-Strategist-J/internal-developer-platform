@@ -10,7 +10,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION SCHEMA (V.3 role 
 package contracts
 
 import (
-	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -228,7 +227,7 @@ func clean(value string) string { return strings.TrimSpace(value) }
 func within(value string, limit int) bool { return value != "" && len(value) <= limit }
 
 func invalid(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
+	return WithReason(ErrInvalid, format, args...)
 }
 
 func NormalizeRefs(refs map[string]string) (map[string]string, error) {
@@ -272,6 +271,10 @@ func (r *RegisterRepository) Normalize(cfg Config) error {
 		return invalid("branchPolicy must be %s or %s", BranchPolicyPROnly, BranchPolicyDirect)
 	}
 	return r.normalizePurposes()
+}
+
+func WithoutPurpose(purposes []string, drop string) []string {
+	return slices.DeleteFunc(slices.Clone(purposes), func(p string) bool { return clean(p) == drop })
 }
 
 func (r *RegisterRepository) normalizePurposes() error {

@@ -1,5 +1,19 @@
 # OpenAPI Changelog
 
+## [1.4.0] - 2026-12-16
+### Added
+- kubernetes-workload-provisioning: `GET|PUT|DELETE /docker/settings` (per-tenant Docker overrides of request/pull timeout, log tail and label keys within server ceilings; effective values with source; allow-lists stay server-only).
+- Docker application deployment and management API (100 operations, all under `/api/v1`, additive; also mirrored in `v1.yaml`). One runtime-agnostic `ApplicationDeployment` model with a discriminated `deploymentTarget` (`DOCKER` | `KUBERNETES`) and a discriminated `strategy`; secret values are write-only and never returned; volumes are never deleted without an explicit `volumeDeletionApprovalId`; long-running actions return 202 with an `AsyncOperation`.
+- kubernetes-workload-provisioning: `/docker/hosts` (register, connect, info, version, stats, events), `/docker/hosts/{hostId}/containers|networks|volumes|images` (lifecycle, logs, stats, top, inspect, pull, remove).
+- image-security: `/registries` (CRUD, test) and `/images`.
+- deployment-orchestrator: `/apps` (register, overview, activity, configuration, storage, environments), `/apps/{appId}/builds` and `/builds/{buildId}` (logs, cancel, retry, artifacts), `/apps/{appId}/deployments` and `/deployments/{id}/status|logs|events|diff|cancel`, `/compose/projects` (deploy, up, down, restart, validate, services, logs, config).
+- environment-management: `/apps/{appId}/environments/{environment}/variables` (replace, delete, rotate) and `/config`.
+- service-catalog: `/apps/{appId}/domains` (CRUD, verify, SSL issue, read, renew).
+- centralized-observability: `/apps/{appId}/health|metrics|logs|alerts` and `/docker/hosts/{hostId}/metrics`.
+- incident-management: `/apps/{appId}/incidents`.
+- Reused, not redefined: `GET /api/v1/deployments/{id}` and `POST /api/v1/deployments/{id}/rollback` (same `drun_` id; the rollback description now states it restores the image and runtime configuration but not database migrations), `/api/v1/source-control/...` for repository, branch, commit and Dockerfile data, `/api/v1/incidents`, `/api/v1/audit/events`, `/api/v1/image-security/scans:*`.
+- Data contracts: `json-schema/common`, and one schema bundle per feature (`application-deployment`, `compose`, `registry-image`, `app-configuration`, `docker-runtime`, `app-domain`, `app-observability`, `app-incident`). Events: 26 channels registered in `asyncapi/v1.yaml`.
+
 ## [1.3.0] - 2026-11-29
 ### Added
 - `POST /api/v1/cost-allocation/runs`, `GET /api/v1/cost-allocation/runs/{id}`, `POST /api/v1/cost-allocation/runs/{id}:replay`, `POST /api/v1/cost-allocation/runs/{id}:publish`: replayable cost allocation runs and gated statement publication (CA-01..CA-15). Money is integer minor units as strings.

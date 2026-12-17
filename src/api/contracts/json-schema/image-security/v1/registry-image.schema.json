@@ -1,0 +1,374 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://idp.internal/contracts/json-schema/image-security/v1/registry-image.schema.json",
+    "title": "Data contract: container registries and registry images",
+    "$defs": {
+        "RegistryId": {
+            "type": "string",
+            "pattern": "^reg_[0-9a-f]{26}$"
+        },
+        "RegistryType": {
+            "type": "string",
+            "enum": [
+                "DOCKER_HUB",
+                "GHCR",
+                "ECR",
+                "ARTIFACT_REGISTRY",
+                "ACR",
+                "HARBOR",
+                "GENERIC_V2"
+            ]
+        },
+        "RegistryAuthType": {
+            "type": "string",
+            "enum": [
+                "ANONYMOUS",
+                "BASIC",
+                "TOKEN",
+                "CLOUD_IAM"
+            ]
+        },
+        "RegistryCredentials": {
+            "type": "object",
+            "description": "Write-only. Stored in secrets-management on receipt; never returned, logged or echoed.",
+            "additionalProperties": false,
+            "required": [
+                "secret"
+            ],
+            "properties": {
+                "username": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "writeOnly": true
+                },
+                "secret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "writeOnly": true,
+                    "description": "Password or token."
+                }
+            }
+        },
+        "Registry": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "id",
+                "name",
+                "type",
+                "url",
+                "authType",
+                "status",
+                "hasCredentials",
+                "isDefault",
+                "version",
+                "createdAt"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "id": {
+                    "$ref": "#/$defs/RegistryId"
+                },
+                "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$"
+                },
+                "type": {
+                    "$ref": "#/$defs/RegistryType"
+                },
+                "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 512
+                },
+                "namespace": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "authType": {
+                    "$ref": "#/$defs/RegistryAuthType"
+                },
+                "credentialRef": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/SecretRef"
+                },
+                "hasCredentials": {
+                    "type": "boolean",
+                    "readOnly": true
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "UNVERIFIED",
+                        "VERIFIED",
+                        "FAILED",
+                        "DISABLED"
+                    ]
+                },
+                "isDefault": {
+                    "type": "boolean"
+                },
+                "lastTestedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        },
+        "CreateRegistryRequest": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "name",
+                "type",
+                "url",
+                "authType"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$"
+                },
+                "type": {
+                    "$ref": "#/$defs/RegistryType"
+                },
+                "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 512
+                },
+                "namespace": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "authType": {
+                    "$ref": "#/$defs/RegistryAuthType"
+                },
+                "credentials": {
+                    "$ref": "#/$defs/RegistryCredentials"
+                },
+                "credentialRef": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/SecretRef"
+                },
+                "isDefault": {
+                    "type": "boolean",
+                    "default": false
+                }
+            }
+        },
+        "UpdateRegistryRequest": {
+            "type": "object",
+            "description": "JSON merge patch. Sending credentials replaces the stored secret; omitting it keeps it.",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$"
+                },
+                "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 512
+                },
+                "namespace": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "authType": {
+                    "$ref": "#/$defs/RegistryAuthType"
+                },
+                "credentials": {
+                    "$ref": "#/$defs/RegistryCredentials"
+                },
+                "credentialRef": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/SecretRef"
+                },
+                "isDefault": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "RegistryTestResult": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "registryId",
+                "reachable",
+                "authenticated",
+                "checkedAt"
+            ],
+            "properties": {
+                "registryId": {
+                    "$ref": "#/$defs/RegistryId"
+                },
+                "reachable": {
+                    "type": "boolean"
+                },
+                "authenticated": {
+                    "type": "boolean"
+                },
+                "latencyMs": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "checkedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "error": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "code",
+                        "message"
+                    ],
+                    "properties": {
+                        "code": {
+                            "type": "string"
+                        },
+                        "message": {
+                            "type": "string",
+                            "maxLength": 1000
+                        }
+                    }
+                }
+            }
+        },
+        "ImageScanSummary": {
+            "type": "object",
+            "description": "Summary of the latest image-security assessment. Full admission is decided by the existing /api/v1/image-security/scans:* endpoints.",
+            "additionalProperties": false,
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "NOT_SCANNED",
+                        "PENDING",
+                        "PASSED",
+                        "FAILED",
+                        "WAIVED",
+                        "QUARANTINED"
+                    ]
+                },
+                "critical": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "high": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "medium": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "low": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "scannedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "RegistryImage": {
+            "type": "object",
+            "description": "A pushed, immutable image identified by digest. Tags are movable pointers; the digest is the identity.",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "id",
+                "registryId",
+                "repository",
+                "digest",
+                "tags",
+                "createdAt"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "id": {
+                    "type": "string",
+                    "pattern": "^img_[0-9a-f]{26}$"
+                },
+                "registryId": {
+                    "$ref": "#/$defs/RegistryId"
+                },
+                "repository": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "digest": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/Digest"
+                },
+                "tags": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+                    }
+                },
+                "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "os": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "architecture": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "pushedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "appId": {
+                    "type": "string",
+                    "pattern": "^app_[0-9a-f]{26}$"
+                },
+                "buildId": {
+                    "type": "string",
+                    "pattern": "^bld_[0-9a-f]{26}$"
+                },
+                "signed": {
+                    "type": "boolean"
+                },
+                "scan": {
+                    "$ref": "#/$defs/ImageScanSummary"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        }
+    }
+}

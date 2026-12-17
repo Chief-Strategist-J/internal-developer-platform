@@ -1,51 +1,156 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Paper, Stack, Tabs, Text } from "@mantine/core";
-import { AppSelect } from "../../../shared/ui/inputs";
+import { Badge, Group, Paper, Stack, Tabs } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppSegmentedControl, AppSelect } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
+import { SectionHeader } from "../../../shared/ui/section-header";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
+import { SelfServiceProvisioningHttpAdapter } from "../../self-service-provisioning/adapter/self-service-provisioning.adapter";
+import { ClusterManagementHttpAdapter } from "../adapter/cluster-management.adapter";
 import { ClusterOverviewHttpAdapter } from "../adapter/cluster-overview.adapter";
-import { CREATE_OPTION, DESCRIPTIONS, TABS, TEXT, type TabId } from "../constants/cluster-overview.constants";
+import { CLUSTER_DEFAULT_ID } from "../constants/cluster-management.constants";
+import {
+  CREATE_OPTION, DESCRIPTIONS, KUBERNETES_TABS, RUNTIME_MODES, TEXT,
+  type KubernetesTabId, type RuntimeMode, type TabId
+} from "../constants/cluster-overview.constants";
 import type { ClusterFocus, ListWire, NamespaceWire } from "../models/cluster-overview.model";
+import { RegisterClusterDialog } from "./cluster-management.forms";
+import { ManageTab } from "./cluster-management.tab";
 import { CreateNamespaceDialog } from "./cluster-overview.dialogs";
 import { FootprintTab } from "./cluster-overview.footprint";
 import { useResource } from "./cluster-overview.resource";
 import { ClusterTab, NetworkTab, VolumesTab, WorkloadsTab } from "./cluster-overview.tabs";
+import { DockerHostTab } from "./docker-host.tab";
 
-interface ShellProps { token: string; baseUrl: string; focus?: ClusterFocus | null; applications: React.ReactNode }
+interface ShellProps {
+  token: string;
+  baseUrl: string;
+  focus?: ClusterFocus | null;
+  applications: React.ReactNode;
+  onSignIn?: () => void;
+  initialRuntime?: RuntimeMode;
+  initialTab?: TabId;
+}
+
+function resolveInitialRuntime(focus: ClusterFocus | null, initialRuntime: RuntimeMode | undefined, initialTab: TabId | undefined): RuntimeMode {
+  if (focus) return "kubernetes";
+  if (initialTab === "docker") return "docker";
+  return initialRuntime ?? "kubernetes";
+}
+
+function resolveInitialTab(focus: ClusterFocus | null, initialTab: TabId | undefined): KubernetesTabId {
+  if (focus) return "footprint";
+  if (initialTab && initialTab !== "docker") return initialTab;
+  return "apps";
+}
 
 /** Tabs load lazily: a panel mounts (and polls) only while it is the active tab. */
-export function ClusterOverviewShell({ token, baseUrl, focus = null, applications }: ShellProps) {
+export function ClusterOverviewShell({ token, baseUrl, focus = null, applications, onSignIn, initialRuntime, initialTab }: ShellProps) {
   const api = useMemo(() => new ClusterOverviewHttpAdapter(baseUrl, token), [baseUrl, token]);
-  const [tab, setTab] = useState<TabId>(focus ? "footprint" : "apps");
+  const managementApi = useMemo(() => new ClusterManagementHttpAdapter(baseUrl, token, CLUSTER_DEFAULT_ID), [baseUrl, token]);
+  const ssp = useMemo(() => new SelfServiceProvisioningHttpAdapter(baseUrl), [baseUrl]);
+  const [runtime, setRuntime] = useState<RuntimeMode>(() => resolveInitialRuntime(focus, initialRuntime, initialTab));
+  const [tab, setTab] = useState<KubernetesTabId>(() => resolveInitialTab(focus, initialTab));
+  const [manageSubtab, setManageSubtab] = useState<string | undefined>(undefined);
   const [namespace, setNamespace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [registering, setRegistering] = useState(false);
   const [version, setVersion] = useState(0);
-  useEffect(() => { if (focus) setTab("footprint"); }, [focus]);
-  const spaces = useResource<ListWire<NamespaceWire>>(() => (token ? api.namespaces() : Promise.resolve({ ok: true as const, data: { items: [] } })), false, `${token}|${version}`);
+
+  useEffect(() => {
+    if (focus) {
+      setRuntime("kubernetes");
+      setTab("footprint");
+    }
+  }, [focus]);
+
+  const spaces = useResource<ListWire<NamespaceWire>>(
+    () => (token && runtime === "kubernetes" ? api.namespaces() : Promise.resolve({ ok: true as const, data: { items: [] } })),
+    false,
+    `${token}|${runtime}|${version}`
+  );
   const namespaces = spaces.data?.items ?? [];
-  if (!token) return <Text size="sm" c="dimmed">{TEXT.signIn}</Text>;
-  const common = { api, namespace, namespaces, version };
+
+  if (!token) return <SignInRequired title={TEXT.signIn} onSignIn={onSignIn ?? (() => undefined)} />;
+
+  const common = { api, managementApi, namespace, namespaces, version };
+  const handleSelectTab = (nextTab: TabId) => {
+    if (nextTab === "docker") {
+      setRuntime("docker");
+      return;
+    }
+    setRuntime("kubernetes");
+    setTab(nextTab);
+  };
+  const handleOpenManage = (subtab?: string) => {
+    setRuntime("kubernetes");
+    setTab("manage");
+    setManageSubtab(subtab);
+  };
+
   return (
     <Paper withBorder p={16} w="100%">
-      <Stack gap={8}>
-        <AppSelect
-          searchable clearable w={{ base: "100%", sm: 320 }} label={<LabelWithHint label={TEXT.namespaceLabel} hint={DESCRIPTIONS.namespaces} />}
-          placeholder={TEXT.allNamespaces} value={namespace} nothingFoundMessage={TEXT.noNamespaces}
-          data={[...namespaces.map((n) => ({ value: n.name, label: n.name })), { value: CREATE_OPTION, label: TEXT.createNamespaceOption }]}
-          onChange={(value) => (value === CREATE_OPTION ? setCreating(true) : setNamespace(value))}
-        />
-        <Tabs value={tab} onChange={(v) => v && setTab(v as TabId)} keepMounted={false}>
-          <Tabs.List aria-label={DESCRIPTIONS.tabs}>{TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}</Tabs.List>
-          <Tabs.Panel value="apps" pt={16}>{applications}</Tabs.Panel>
-          <Tabs.Panel value="cluster" pt={16}><ClusterTab {...common} /></Tabs.Panel>
-          <Tabs.Panel value="network" pt={16}><NetworkTab {...common} /></Tabs.Panel>
-          <Tabs.Panel value="volumes" pt={16}><VolumesTab {...common} /></Tabs.Panel>
-          <Tabs.Panel value="workloads" pt={16}><WorkloadsTab {...common} /></Tabs.Panel>
-          <Tabs.Panel value="footprint" pt={16}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
-        </Tabs>
+      <Stack gap={16}>
+        <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+          <Group justify="space-between" align="center" wrap="wrap" gap={12}>
+            <Stack gap={8}>
+              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? "olive" : "teal"} w="fit-content">
+                {runtime === "kubernetes" ? TEXT.breadcrumbKubernetes : TEXT.breadcrumbDocker}
+              </Badge>
+              <AppSegmentedControl
+                aria-label={TEXT.runtimeSwitcherLabel}
+                value={runtime}
+                onChange={(value) => setRuntime(value as RuntimeMode)}
+                data={RUNTIME_MODES.map((mode) => ({ value: mode.value, label: mode.label }))}
+              />
+            </Stack>
+            <AppButton intent="primary" onClick={() => setRegistering(true)}>
+              {TEXT.createRegisterCluster}
+            </AppButton>
+          </Group>
+        </Paper>
+
+        {runtime === "kubernetes" ? (
+          <>
+            <AppSelect
+              searchable clearable w={{ base: "100%", sm: 320 }}
+              label={<LabelWithHint label={TEXT.namespaceLabel} hint={DESCRIPTIONS.namespaces} />}
+              placeholder={TEXT.allNamespaces} value={namespace} nothingFoundMessage={TEXT.noNamespaces}
+              data={[...namespaces.map((n) => ({ value: n.name, label: n.name })), { value: CREATE_OPTION, label: TEXT.createNamespaceOption }]}
+              onChange={(value) => (value === CREATE_OPTION ? setCreating(true) : setNamespace(value))}
+            />
+            <Tabs value={tab} onChange={(v) => v && handleSelectTab(v as TabId)} keepMounted={false}>
+              <Tabs.List className="portal-tabs-list" aria-label={DESCRIPTIONS.tabs}>
+                {KUBERNETES_TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}
+              </Tabs.List>
+              <Tabs.Panel value="apps" pt={16}>{applications}</Tabs.Panel>
+              <Tabs.Panel value="cluster" pt={16}><ClusterTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="workloads" pt={16}><WorkloadsTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="network" pt={16}><NetworkTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="volumes" pt={16}><VolumesTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="footprint" pt={16}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
+              <Tabs.Panel value="manage" pt={16}>
+                <ManageTab baseUrl={baseUrl} token={token} initialSubtab={manageSubtab} refreshVersion={version} onSelectTab={handleSelectTab} onOpenManage={handleOpenManage} />
+              </Tabs.Panel>
+            </Tabs>
+          </>
+        ) : (
+          <Stack gap={16}>
+            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <SectionHeader
+                title={TEXT.dockerRuntimeTitle}
+                subtitle={TEXT.dockerRuntimeSubtitle}
+                badge={<Badge size="sm" radius="md" variant="light" color="teal">{TEXT.dockerRuntimeBadge}</Badge>}
+              />
+            </Paper>
+            <DockerHostTab baseUrl={baseUrl} token={token} />
+          </Stack>
+        )}
       </Stack>
       <CreateNamespaceDialog api={api} opened={creating} onClose={() => setCreating(false)} onCreated={(name) => { setVersion((v) => v + 1); setNamespace(name); }} />
+      <RegisterClusterDialog ssp={ssp} token={token} opened={registering} onClose={() => setRegistering(false)} onDone={() => setVersion((v) => v + 1)} />
     </Paper>
   );
 }

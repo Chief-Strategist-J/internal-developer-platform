@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: PORT CONFORMANCE & FAILURE-INJECTION SUITE (I-21, I-110, I-111, I-145..I-147)
 
  1. Purpose:
-    - Runs shared behavioral conformance suites against both production adapters and fake adapters.
+    - Runs shared behavioral conformance suites against the production adapters over Kubernetes and Prometheus test servers.
     - Verifies Kubernetes Server-Side Update, PromQL parsing, 200-with-error mapping, redirect blocking,
       oversized payload rejection, kill switches, and deadline budget enforcement.
  2. Invariants:
@@ -105,17 +105,14 @@ func runAnalysisPortConformance(t *testing.T, name string, port ports.AnalysisPo
 	}
 }
 
-func TestPortConformance_FakeAndRealAdapters(t *testing.T) {
+func TestPortConformance_RealAdapters(t *testing.T) {
 	tenantID := "tenant-conf"
 	workloadID := "orders-svc"
-
-	fakeTraffic := adapters.NewFakeTrafficAdapter()
-	runTrafficPortConformance(t, "FakeTrafficAdapter", fakeTraffic, tenantID, workloadID)
 
 	scheme := runtime.NewScheme()
 	listKinds := map[schema.GroupVersionResource]string{
 		{Group: "networking.istio.io", Version: "v1alpha3", Resource: "virtualservices"}: "VirtualServiceList",
-		{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}:               "RolloutList",
+		{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}:                "RolloutList",
 	}
 	seedVS := &unstructured.Unstructured{
 		Object: map[string]interface{}{
@@ -196,17 +193,11 @@ func TestPortConformance_FakeAndRealAdapters(t *testing.T) {
 	}
 	runTrafficPortConformance(t, "RealMeshTrafficAdapter", realTraffic, tenantID, workloadID)
 
-	fakeOrch := adapters.NewFakeOrchestratorAdapter()
-	runOrchestratorPortConformance(t, "FakeOrchestratorAdapter", fakeOrch, tenantID, workloadID)
-
 	realOrch, err := adapters.NewArgoRolloutsAdapter(kubeClient, dynClient, tenantID, resCfg)
 	if err != nil {
 		t.Fatalf("failed creating ArgoRolloutsAdapter: %v", err)
 	}
 	runOrchestratorPortConformance(t, "RealArgoRolloutsAdapter", realOrch, tenantID, workloadID)
-
-	fakeAnalysis := adapters.NewFakeAnalysisAdapter()
-	runAnalysisPortConformance(t, "FakeAnalysisAdapter", fakeAnalysis, tenantID, workloadID)
 
 	promSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/query_range" {

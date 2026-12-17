@@ -141,3 +141,158 @@ I. Known unfixed measurement items needing owner values: R5 (incident page retry
 - One build/test at a time on this machine (owner rule). A separate Gemini tool (`agy`) also builds in `typescript-modules`; do not kill it.
 - A stopped agent could have left a scratch database or temporary roles on the dev Postgres (the database-platform agent was told to use a scratch DB and drop it; unconfirmed). Check `\l` and `\du`.
 - Recommended order on resume: B (DB conventions) -> A (middleware) -> C/D/E (features, using B's conventions) -> F -> G, re-running the gates in section 0 after each.
+
+
+## 8. Update 2026-12-16: cluster, Docker and Terraform API program (contract-first)
+
+Branch `feat/portal-ui-consistency-and-e2e`. All work below was written **statically by agents: no build, vet, test, tsc, npm, go mod or contract run**, on the owner's instruction ("do not build until all agents finish"). Treat everything as **unverified**. Nothing is committed. Owner rules in force: contracts (API, data, integration) are binding and must be harmonized; extend existing features, create no new feature; real code only (no in-memory or fake adapters); no hardcoded literals; tenant isolation by Postgres row-level security.
+
+### 8.1 Cluster management (68 endpoints + legacy `/cluster/*` and `/workloads*`)
+- Contracts (done, harmonization pending): typed envelopes in `openapi/kubernetes-workload-provisioning/v1/openapi.yaml` and `self-service-provisioning`, 17 JSON Schemas under `json-schema/kubernetes-workload-provisioning/v1/`, 14 AsyncAPI events. Original uncommitted OpenAPI kept at `/tmp/claude-1000/s/867072875633/scratchpad/kwp-openapi.orig.yaml`.
+- Backend (written, unverified): routes/handlers for all endpoints, tracing (router, service, adapter), cluster metadata in Postgres (`cluster_metadata`, keyed by owner and cluster, version CAS), 13 events via outbox plus `cluster.registered` in self-service, fail-closed without DB, ProblemDetails fixes, scale `replicas` required. Migrations `20261216100000`, `20261216110000` (kubernetes-workload-provisioning) and `20261216120000` (self-service-provisioning); `database/schema.lock` checksums were computed by hand and **must be re-checked with the repo tooling**.
+- CLI (written): 94 commands in `src/cmd/idp/cluster_commands*.go`.
+- Frontend (written): "Manage clusters" tab plus registered-clusters panel, all 68 endpoints wired, typed against the schemas.
+
+### 8.2 Docker deployment API (100 operations)
+- Contracts done in existing specs (kubernetes-workload-provisioning, deployment-orchestrator, environment-management, service-catalog, image-security, centralized-observability, incident-management), `v1.yaml` and changelog 1.4.0, 26 AsyncAPI events, JSON Schemas, tenant isolation (`tenantId`, RLS notes) added.
+- Backend, CLI, frontend: **not started** (held until contracts are harmonized). Plan: stdlib HTTP to the Docker Engine and registry APIs (no new dependencies), one runtime-agnostic `ApplicationDeployment` with Docker and Kubernetes adapters.
+
+### 8.3 Terraform / cloud provisioning (~130 endpoints)
+- Contracts: **in progress** (extending infrastructure-as-code, cost-allocation, policy-as-code, self-service-provisioning).
+- Backend (isolated worker, queue/outbox, remote state, saved plans bound to workspace, config and state version), CLI, frontend: **not started**.
+
+### 8.3b Not in scope yet
+- First inventory sections: organizations/members, operations engine, approvals, monitoring, cluster provisioning. Owner has not said if they are in scope.
+
+### 8.4 In progress right now
+- Contract harmonizer: resolving 12 conflicts (ProblemDetails shape, ResponseMeta, envelope `data` type, idempotency on legacy POST /workloads, tenant header declaration, missing request bodies for posture/record-timeline/cloud-resource provision and reconcile, dryRun type, log param types, If-Match vs `version`, ExternalName, `cluster.registered` payload, per-operation If-Match declarations) plus tenant fields and RLS wording.
+- Backend: adding **RLS** to every new table (ENABLE/FORCE, tenant policies, session-variable context, relay role, real `tenant_id` column on the self-service outbox), then closing its own gap list: full Go-vs-schema field diff, If-None-Match/304 and limit/cursor checks, legacy envelope, stub Kubernetes client must fail closed, audit adapter must write through platform-audit-trail, unregister must hide the cluster from the self-service list, event-emit failure handling, missing tests.
+- Terraform contract author (see 8.3).
+
+### 8.5 Known gaps and decisions
+- No contract file has been validated: run `scripts/check/check-all-contracts.sh` and `go test ./src/app -run TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity` (`contract_parity_test.go`) first.
+- `v1.yaml` grew about 25k lines: confirm the loader in `src/main.go` accepts OpenAPI 3.1 keywords (`const`, `examples`, `writeOnly`, `discriminator`).
+- New problem codes need the Go catalog (`sharedErrors.CatalogProblemSpec`) first; the Docker contracts reuse existing codes.
+- DB-level data contract: `context.yml` entities (DC-10 to DC-18) and migrations for the new Docker and Terraform entities are not written.
+- Frontend: no consumer for AsyncAPI events (needs an activity view; would be new), `If-None-Match` not sent, `listClusters` reads an array only, legacy test fixtures may miss newly required fields.
+- Backend leftovers: `LogClusterAuditAdapter` is log-only, `wireK8sClientAdapter` may fall back to a stub, exec is fail-closed 403 by design, `gofmt -l` lists `rules.go`, `app/bridges`, `middleware/idempotency_effect.go`, `ingress_meta.go`, `supervisor_test.go` (pre-existing).
+- Open owner questions: other inventory sections in scope? keep the no-build rule or allow a build per area? users choose approved Terraform templates only or may also upload their own repositories (recommended: both, production limited to approved modules and reviewed plans).
+
+### 8.6 Next steps
+1. Harmonizer, Terraform contract author and backend RLS finish.
+2. Send consumer-change lists to backend, CLI, frontend.
+3. Build Docker and Terraform backend, CLI and frontend against the contracts, RLS from the start.
+4. Contract reviewer pass on every endpoint, field, header, status code and event; fix gaps.
+5. First build (compile fixes expected in many files), contract gates, tests; then deploy one sample app to one Docker host as the end-to-end proof.
+
+## 9. Update 2026-12-17: fake and in-memory adapters deleted (unbuilt)
+
+Owner order: delete every fake and in-memory adapter; tests use real Postgres only; no build until all implementation is done. Rule added to AGENTS.md, CLAUDE.md, GEMINI.md.
+- Deleted 42 files (all `*fake*`, `*memory*`, `*stub*` adapters) plus the memory sections of the gitops outbox and RBAC audit adapters. Module fallbacks now use Postgres (compose already refuses a nil database) or the existing fail-closed adapters.
+- Now fail closed with no real adapter yet: infrastructure-as-code SCM and state; deployment-strategies traffic, orchestrator and analysis when Kubernetes or Prometheus is not configured; automated-rollback control plane when canary rollouts are off; cost-allocation billing export.
+- Superseded by section 10 below (tests, health checks and curl scripts are now in progress or done there).
+
+## 10. In progress, 2026-12-17 (nothing below is built or run)
+
+Owner rules in force: no build until all development is complete, then one heavy process at a time; tests use real Postgres only; provider values (GCP, GitHub, GitLab) come from the frontend per tenant, never from server config; no hardcoded values; contract order integration > data > api > domain, harmonization breaks conflicts.
+
+Pushed: commit `e9b18de` on `feat/portal-ui-consistency-and-e2e` (fakes deleted, tests moved to Postgres, health probes, workflow permissions, semver 7.8.6, rules in AGENTS.md/CLAUDE.md/GEMINI.md). Pre-commit and pre-push hooks were skipped on the owner's instruction.
+
+### 10.1 Written but not committed (all unverified, never compiled)
+- Self-service-provisioning: per-tenant GCP connection (`PUT/GET /api/v1/clusters/gcp-connection`, migration `20261217100000_create_gcp_connections`, secrets bridge), real GKE REST client replacing the in-memory one, `mapProvisionError` maps unavailable to 503.
+- Infrastructure-as-code: SCM resolved per tenant from source-control-integration connections (`iac__source_control.bridge.go`, `TenantSCMAdapter`), server-level `IAC_SCM_*` config removed, `context.yml` fake entries replaced.
+- Test fixes: policy-as-code illegal-transition assertion, source-control tenant-scoped repo wrapper (no global queue draining).
+
+### 10.2 Agents still running when this was written
+- Curl scripts: finished, see 10.7. All agents are done.
+- Production fakes audit: finished, see 10.6.
+
+### 10.3 Not started
+- Build phase: one `go vet` and test pass at a time against the dev Postgres (port-forward `kubectl -n dev port-forward pod/postgres-0 55432:5432`, `DATABASE_URL` as in `scripts/test/test.db.sh` with port 55432), fix compile errors in the 200+ changed files, run `scripts/check/check-all-contracts.sh`, regenerate `contracts/openapi/v1.yaml` (`scripts/generate/generate.contracts.sh`) and `database/schema.lock`.
+- Docker deployment backend, CLI and portal (100 operations); Terraform backend, CLI and portal (about 130 endpoints). No curl scripts for them until a backend exists.
+- IaC state backend (terraform state inspect/restore): no backend chosen, stays fail-closed.
+- Cost-allocation billing export, deployment-strategies traffic/orchestrator/analysis and automated-rollback control plane: fail closed until configured; real adapters exist for the configured case.
+- Portal screens for the new per-tenant connections: GCP connection form, IaC repository registration with service ref `infrastructure-as-code`, GitHub and GitLab connections.
+- Bridge unit test for `iac__source_control.bridge.go`.
+
+### 10.4 Owner decisions open
+1. GKE: cluster shape (Autopilot is the agent's pick), credential type (static OAuth bearer only; service-account key exchange not implemented), poll interval and operation timeout (sent by the frontend, no defaults), secrets-bridge timeout (reuses `cfg.SourceControl.VerifyTimeoutSeconds`).
+2. IaC SCM: repository marker is service ref `infrastructure-as-code`; `iac.stack_file_name` (empty, so SCM stays fail-closed) and `iac.stack_root_path`; commits go to the default branch directly (no protected-branch or pull-request flow); GitHub App auth connections are skipped (no token).
+3. Revoke the GitHub token that was pasted into the chat; remove it from `credential.helper store` if stored.
+
+### 10.5 Risks to check on the first build and test run
+- Possible duplicate declarations of `registrySchema`, `registryRole`, `pgInsufficientPrivilege` in self-service-provisioning adapters.
+- `src/app/compose_audit_test.go`, `contract_parity_test.go` and the contract gate may reject the new bridges or `context.yml` adapter names.
+- Policy-as-code: `TestExceptionReconcileExpiredExceptions_Integration` and the AdHoc admission test were checked against the schema but never run.
+- Shared dev database: tests use unique IDs, but gitops, environment-management and incident-management tests that touch cross-tenant queues can still pick up leftover rows; environment-management HTTP tests rely on `middlewaretest.As(mux)` for scope.
+- Posture read directly from GKE shows service mesh and data-access-log controls as failing (GKE does not expose them); production reads come from the registry.
+- Cleanup after the build phase: stop the Postgres port-forward started this session, remove scratch files in the session scratchpad.
+
+### 10.6 Production fakes audit (`docs/processes/production-fakes-audit.md`): 17 findings, 8 fixed, 9 unresolved
+Fixed (uncommitted, unbuilt): gitops Argo CD adapter (stub paths removed; live adapter or new fail-closed adapter; tests use an httptest Argo server); gitops secret adapter (Postgres only); disaster-recovery simulated cloud adapter moved to `tests/` as a double, module wires the Google adapter when `gcp.project_id` is set else fails closed; Google DR adapter no-op or always-healthy branches now fail closed; DR repository now persists incidents, failover and failback ops, drills, evidence, restore ops and break-glass grants (new migration `20261217000001_create-dr-failback-operations`); DR drills measure real time and checksums; orchestrator lease store with no database never grants a lease; billing-export port header corrected.
+Unresolved:
+- kubernetes-workload-provisioning `k8s.adapter.go`: nil-client memory mode with a canned quota; production already fails closed, about 27 test call sites still reach it. Needs a `_test.go` double, then delete the branches.
+- `src/infra/clients/cloudresource`: in-memory ledger, used by self-service-provisioning wiring.
+- `src/infra/clients/kms`: `mock_kms.go` and `dev_kms.go` (mock is in a non-test file used by other packages' tests; dev KMS is already blocked in production). Owner decision.
+- Idempotency middleware memory store: config validation rejects it outside development. Owner decision.
+- Orchestration `TriggerInbox`: in-memory, no production caller.
+- DR probe latencies 12/18/25 ms are invented.
+- service-templates `workload.http.adapter.go:129` returns Accepted with a fallback id (contract decision).
+- gitops Argo client timeout is hardcoded at 15s in `gitops-reconciliation.module.go`; needs a config key and a value.
+- No real GCP DR backend for cluster readiness, scaling, restore apply, secret sync, gitops health, certificate validity, replication lag or routing lock and read; they fail closed until designed.
+Risks from this pass: DR tests use non-UUID tenant ids and will fail on Postgres; the new DR migration has no `.meta.yaml` or `.check.sql`; orchestrator tests that build the module without a database no longer acquire leases; `RunDrill` errors when the replication-lag probe is unavailable; `Update*` methods now return not-found when no row matches; possible type mismatches in the new DR adapter code (for example `DisasterScope` and `FailoverMode` conversions).
+
+### 10.7 Curl scripts (`docs/processes/curl-coverage.md`, `scripts/test/features/`, `scripts/test/lib/contract_curl.sh`)
+586 operations in the matrix; every operation with a backend is covered; 211 marked "backend not implemented" (all Docker host and application APIs, all Terraform and cloud APIs, cluster register-from-infrastructure, reconnect, connection-status and infrastructure, Terraform policy-check). Scripts pass `bash -n` and have never been run. Needs `curl` and `jq`; env names follow `dev-api-smoke.sh` (`API_URL` or `API_BASE`, `RBAC_BOOTSTRAP_SECRET`, `TENANT_ID`, `INCIDENT_WEBHOOK_TOKEN`). Gating: source-control full flow needs `SCM_GITHUB_TOKEN`+`SCM_GITHUB_REPO` and/or `SCM_GITLAB_TOKEN`+`SCM_GITLAB_REPO` (writes to the real repository also need `SCM_ALLOW_REPO_WRITES=1`); node cordon and uncordon need `CLUSTER_ALLOW_NODE_MUTATION=1`; service-template publish needs the `TEMPLATE_*` signed-release variables. Unconfigured external systems assert the documented 503 or 424 and print a NOTE.
+Contract gaps found (fix contracts first): IaC per-feature spec covers only the unimplemented Terraform program, the implemented `/api/v1/iac/*` is only in `openapi/v1.yaml` with loose schemas and no 503/424; only 3 of about 28 cluster mutations declare `If-Match` and DELETE lacks `Idempotency-Key`; automated-rollback paths lack `/api/v1` and `/v1/preview-edge-settings` lacks `/api`; cost-allocation requires `x-client-id` and `x-idempotency-key` instead of `Idempotency-Key`; DR `:approve` requires `x-tenant-id`; slo-management and service-templates ProblemDetails require only `detail`; several operations list no 401 or 403; SCM `credentialRefs` and `authScheme` values and cluster `quotaPreset` values are not in the contract; `POST /deployments/{id}/rollback` may have no backend.
+Unchecked: response field names such as `.data.id` and `.data.state` are guesses in places (with `//` fallbacks); the older suites are matched by path only, so their coverage may be shallow; Developer-token 403 checks assume no broader default role.
+
+## 11. Update 2026-12-17 (later): Docker, CodeQL fix, re-check of fakes and contract gaps
+
+Same rules as sections 9 and 10: nothing below was built, vetted, type-checked or run. Commit `6b07bb3` (signed, hooks skipped on the owner's instruction) was pushed to `feat/portal-ui-consistency-and-e2e` with the Docker work. The stored git login (`JaydeepBlute`) has no write access to the repository; the push used a token the owner pasted into the chat. That token and the one from section 10.4 must be revoked.
+
+### 11.1 Docker host API (committed, unverified)
+- Backend in `src/features/kubernetes-workload-provisioning` (`*.docker.*` files): 36 operations on 27 paths, table `docker_hosts` (migration `20261217110000`, RLS), Docker Engine HTTP adapter (unix socket or TCP+TLS), secrets bridge `workload__docker_secrets.bridge.go`, outbox events, tests.
+- Portal: "Docker hosts" tab in `typescript-modules/src/features/cluster-overview` (`docker-host.*` files); four existing cluster files now export helpers the tab reuses.
+- Fail-closed or partial by design: volume delete always 422 (no approval source), `registryId` 422, log `follow=true` 400, SSH and AGENT endpoint types 422, image pull is synchronous, no "host in use" 409, no log redaction, host stats only memory total and container count.
+- Not started: Docker CLI commands (36), async pull (needs an operations table), registry credentials, volume deletion approvals, tenant-sharing rule for one engine.
+- Owner decisions: endpoint allow-lists (`allowed_unix_sockets`, `allowed_tcp_hosts`; empty means every host is rejected; server-admin only, never tenant-editable), approval source, registry source, host linking, log redaction rules, SSH and AGENT scope, whether two tenants may register one engine.
+
+### 11.2 In progress, not committed
+- Docker settings: config defaults (`engine_api_version` 1.44, request timeout 30, pull timeout 600, response cap 4 MiB, log tail 200 and 5000, label keys `io.idp.app-id` and `io.idp.deployment-id`, ceilings 120, 3600 and 10000), per-tenant override table `docker_settings`, `GET/PUT/DELETE /api/v1/docker/settings`, portal Settings sub-tab. An agent was still writing this when the section was written; check `git status` for what landed. Values not from a standard: timeouts, ceilings and label key names are engineering choices; 1.44 is chosen because Docker's API is backward compatible (newest seen was 1.56, unconfirmed).
+- CodeQL `go/request-forgery` fix in the GKE client: tenant `apiBaseUrl` was sent the GCP bearer token with no host check. Now only exact origins on `gcp.allowed_api_base_urls` (default `https://container.googleapis.com`) are called, the allowlist entry is the URL used, and `PUT /clusters/gcp-connection` returns 422 for others. Files: `src/infra/clients/cluster/cluster_client.go`, the tenant GKE adapter, the self-service module and service, `compose.go`, `config.go`, `default.yaml`, `env.schema`, tests. `NewTenantGKEClusterAdapter` gained an argument; tenants with a saved URL outside the list now fail until the list is updated. Other tenant-supplied URL calls (source-control connections) may trigger the same CodeQL query; not checked.
+
+### 11.3 Production fakes re-checked against the code (section 10.6)
+Now resolved (checked in code, not run):
+- `k8s.adapter.go`: nil client returns "kubernetes client is not configured"; no memory mode.
+- `cloudresource`: the ledger is a Kubernetes ConfigMap through the real client; a nil client fails closed.
+- Idempotency memory store: `config.go` rejects `api.idempotency.store: memory` in every environment. A memory store remains in `src/infra/middleware/middlewaretest/idempotency.go`, a non-`_test.go` test helper package; decide whether that satisfies the rule.
+- `TriggerInbox`: the type no longer exists; only a stale mention in the file header comment.
+- DR probe latencies: measured with `time.Since`; the invented 12, 18 and 25 ms are gone.
+- service-templates: a response without a workload request id is now an error, not an Accepted result with a fallback id.
+- Argo CD timeout: read from `ArgoCD.TimeoutSeconds`; the client is only built when endpoint, token and timeout are set. Check that `config/default.yaml` has a value you want.
+- KMS mock: moved to `src/infra/clients/kms/mock_kms_test.go`.
+
+Still open or new:
+- KMS has no real adapter wired. `dev_kms.go` is deleted and `compose.go` no longer mentions KMS, so secrets-management has no key client outside tests and fails closed. `src/cmd/idp/local_dev.go`, `.env.example` and `deploy/k8s/overlays/dev/kustomization.yaml` still set `SECRETS_DEV_KMS_KEY`, which nothing reads now. The overlay contains a key value in plain text in git; rotate it or remove it. Decision needed: GCP KMS adapter, or a documented dev path.
+- DR real GCP backends for cluster readiness, workload scaling, restore apply, secret sync, gitops health, certificate validity, replication lag and routing lock still missing (they fail closed).
+- `docs/processes/production-fakes-audit.md` rows 9, 10, 13, 14, 15, 16 are out of date (now resolved as above).
+
+### 11.4 Contract gaps re-checked (still true)
+- Only 3 of 27 cluster mutations declare `If-Match` (`kubernetes-workload-provisioning/v1/openapi.yaml`).
+- `cost-allocation` still uses `x-client-id` and `x-idempotency-key` (7 mentions) instead of `Idempotency-Key`.
+- `disaster-recovery` still has `x-tenant-id` (19 mentions, including `:approve`).
+- `automated-rollback` paths still start at `/automated-rollback/...` without `/api/v1`.
+- Data contract: `docker_hosts` is in `context.yml`; Terraform tables do not exist yet. `docker_settings` pending the agent above.
+- Not verified: whether the harmonizer finished its 12 conflicts; IaC per-feature spec gaps; missing 401/403 declarations.
+
+### 11.5 Next steps
+1. Lift the no-build rule once and run the first pass (section 10.3); everything above sits on uncompiled code.
+2. Check what the settings agent wrote, then commit and push the CodeQL fix and settings work (PR needs CI, CodeQL, Code Quality, approvals).
+3. Decide KMS, the Docker allow-lists and approvals, then Docker CLI and async pull; Terraform program after the first build passes.
+
+## Editable settings, requirements and failure guidance
+
+Done for deploy and build: `GET/PUT /api/v1/deployments/settings` lists each requirement with level (critical, recommended, optional), met state, why and how to fix, saves the per-tenant image prefix (`deployment_orchestrator.build_settings`), and returns the failure guides the portal shows under a failed run.
+
+Still to move to the same pattern (an items list with level, why, fix, and an edit path for what a tenant may change): Docker host settings, source control (public webhook URL, connection), image security policy, observability links, cluster and environment limits, and failure guides for the other features' failed runs.

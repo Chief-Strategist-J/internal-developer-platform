@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM REGIME UNIT TESTS
 
 1. Verification Suite:
   - Tests contract validation (30-day floor, positive RTO/RPO, KMS custody).
-  - Tests in-memory repository supersede semantics.
+  - Tests the Postgres repository against DATABASE_URL (skipped when unset).
   - Tests domain rule validation against workload commands.
   - Tests service registration and fallback to baseline.
   - Zero comments inside test bodies.
@@ -12,8 +12,14 @@ package tests
 
 import (
 	"context"
+	"database/sql"
+	"os"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/domain/rules"
@@ -21,12 +27,30 @@ import (
 	"internal-developer-platform/src/features/platform-regime/internal/service"
 )
 
+func openDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	pool, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	return pool
+}
+
+func uniqueSuffix() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
 func sampleValidRegimeCommand() contracts.CreateRegimePolicyCommand {
 	return contracts.CreateRegimePolicyCommand{
 		TenantID:             "tenant-alpha",
 		Source:               "api",
-		ExternalID:           "pol-ext-001",
-		CorrelationID:        "c-001",
+		ExternalID:           "pol-ext-" + uniqueSuffix(),
+		CorrelationID:        uuid.NewString(),
 		Jurisdiction:         "US_FEDRAMP_HIGH",
 		AuditRetentionDays:   365,
 		DataResidencyRegions: []string{"us-central1", "us-east4"},
@@ -90,7 +114,8 @@ func TestValidateWorkloadAgainstRegime(t *testing.T) {
 
 func TestPlatformRegimeServiceLifecycle(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPlatformRegimeRepositoryAdapter()
+	repo := adapters.NewPostgresPlatformRegimeRepositoryAdapter(openDatabase(t))
+	tenantID := "tenant-alpha-" + uniqueSuffix()
 	baseline := contracts.PlatformRegimePolicyRecord{
 		ID:                 "baseline-id",
 		AuditRetentionDays: 30,
@@ -102,12 +127,14 @@ func TestPlatformRegimeServiceLifecycle(t *testing.T) {
 
 	svc := service.NewPlatformRegimeService(repo, baseline)
 
-	fallback, err := svc.GetActiveRegimePolicy(ctx, "unknown-tenant")
+	fallback, err := svc.GetActiveRegimePolicy(ctx, "unknown-tenant-"+uniqueSuffix())
 	if err != nil || fallback.AuditRetentionDays != 30 {
 		t.Fatalf("expected baseline fallback, got %v, err: %v", fallback, err)
 	}
 
 	cmd := sampleValidRegimeCommand()
+	cmd.TenantID = tenantID
+	cmd.ExternalID = "pol-ext-" + uniqueSuffix()
 	record, err := svc.RegisterRegimePolicy(ctx, cmd)
 	if err != nil {
 		t.Fatalf("failed to register regime: %v", err)
@@ -116,7 +143,7 @@ func TestPlatformRegimeServiceLifecycle(t *testing.T) {
 		t.Fatalf("expected status ACTIVE, got %v", record.Status)
 	}
 
-	fetched, err := svc.GetActiveRegimePolicy(ctx, "tenant-alpha")
+	fetched, err := svc.GetActiveRegimePolicy(ctx, tenantID)
 	if err != nil || fetched.AuditRetentionDays != 365 {
 		t.Fatalf("expected registered policy with 365 days retention, got %v, err: %v", fetched, err)
 	}

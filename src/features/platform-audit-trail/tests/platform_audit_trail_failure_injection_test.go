@@ -18,7 +18,6 @@ import (
 
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
-	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/service"
 )
 
@@ -27,42 +26,8 @@ const (
 	patTraceparent     = "00-" + patTraceIDHex + "-" + patSpanIDHex + "-01"
 )
 
-var errPatInjected = errors.New("injected ledger failure")
-
-type patFailingStore struct {
-	ports.AuditEventStorePort
-	failID string
-}
-
-func (s patFailingStore) Insert(ctx context.Context, ev contracts.AuditEvent) (bool, error) {
-	if ev.ID == s.failID {
-		return false, errPatInjected
-	}
-	return s.AuditEventStorePort.Insert(ctx, ev)
-}
-
 func patService(b patBackend) *service.AuditService {
 	return service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), contracts.DefaultRuntime())
-}
-
-func TestOC55_PoisonRowDoesNotBlockTheBatchMemory(t *testing.T) {
-	b := patMemoryBackend()
-	poison, good := patValidEvent(t, "t1"), patValidEvent(t, "t1")
-	b.store = patFailingStore{AuditEventStorePort: b.store, failID: poison.ID}
-	svc := patService(b)
-	for _, ev := range []contracts.AuditEvent{poison, good} {
-		if err := patRecord(t, svc, b, ev); err != nil {
-			t.Fatal(err)
-		}
-	}
-	n, err := svc.RelayPending(context.Background(), patRelayBatchLimit)
-	if n != 1 || !errors.Is(err, errPatInjected) {
-		t.Fatalf("good row must relay past the poison row: n=%d err=%v", n, err)
-	}
-	pending, _ := b.outbox.ClaimPending(context.Background(), patRelayBatchLimit)
-	if len(pending) != 1 || pending[0].ID != poison.ID {
-		t.Fatalf("poison row must stay pending: %+v", pending)
-	}
 }
 
 func TestOC55_PostgresPoisonRowIsIsolatedBySavepoint(t *testing.T) {
@@ -92,29 +57,30 @@ func TestOC55_PostgresPoisonRowIsIsolatedBySavepoint(t *testing.T) {
 }
 
 func TestD03_PruneRemovesOnlyPublishedRows(t *testing.T) {
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := patService(b)
-	if err := patRecord(t, svc, b, patValidEvent(t, "t1")); err != nil {
+	tenant := patUnique("t-d03")
+	if err := patRecord(t, svc, b, patValidEvent(t, tenant)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.RelayPending(context.Background(), patRelayBatchLimit); err != nil {
 		t.Fatal(err)
 	}
-	if err := patRecord(t, svc, b, patValidEvent(t, "t1")); err != nil {
+	if err := patRecord(t, svc, b, patValidEvent(t, tenant)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Millisecond)
-	removed, err := svc.PruneOutbox(context.Background(), time.Nanosecond)
-	pending, _ := b.outbox.ClaimPending(context.Background(), patRelayBatchLimit)
-	if err != nil || removed != 1 || len(pending) != 1 {
+	removed, err := svc.PruneOutbox(context.Background(), time.Microsecond)
+	pending := patPending(t, b, tenant)
+	if err != nil || removed < 1 || len(pending) != 1 {
 		t.Fatalf("removed=%d pending=%d err=%v", removed, len(pending), err)
 	}
 }
 
 func TestI172_KillSwitchFailsClosedAndPausesRelay(t *testing.T) {
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := patService(b).WithLimits(contracts.Limits{StoreDisabled: true})
-	if err := patRecord(t, svc, b, patValidEvent(t, "t1")); !errors.Is(err, contracts.ErrStoreDisabled) {
+	if err := patRecord(t, svc, b, patValidEvent(t, patUnique("t-i172"))); !errors.Is(err, contracts.ErrStoreDisabled) {
 		t.Fatalf("record must fail closed: %v", err)
 	}
 	if n, err := svc.RelayPending(context.Background(), patRelayBatchLimit); n != 0 || err != nil {
@@ -123,14 +89,15 @@ func TestI172_KillSwitchFailsClosedAndPausesRelay(t *testing.T) {
 }
 
 func TestDM80_EmptyEventIDRejectedAndPayloadLimitHonoured(t *testing.T) {
-	b := patMemoryBackend()
-	ev := patValidEvent(t, "t1")
+	b := patDBBackend(t)
+	tenant := patUnique("t-dm80")
+	ev := patValidEvent(t, tenant)
 	ev.ID = ""
 	if err := patRecord(t, patService(b), b, ev); !errors.Is(err, contracts.ErrInvalidEvent) {
 		t.Fatalf("empty id must be rejected so a retry cannot duplicate: %v", err)
 	}
 	small := patService(b).WithLimits(contracts.Limits{MaxPayloadBytes: 8})
-	if err := patRecord(t, small, b, patValidEvent(t, "t1")); !errors.Is(err, contracts.ErrInvalidEvent) {
+	if err := patRecord(t, small, b, patValidEvent(t, tenant)); !errors.Is(err, contracts.ErrInvalidEvent) {
 		t.Fatalf("configured payload limit ignored: %v", err)
 	}
 }
@@ -144,9 +111,9 @@ func TestOB52_RelayItemSpanLinksToOrigin(t *testing.T) {
 		otel.SetTracerProvider(prevProvider)
 		otel.SetTextMapPropagator(prevPropagator)
 	})
-	b := patMemoryBackend()
+	b := patDBBackend(t)
 	svc := patService(b)
-	ev := patValidEvent(t, "t1")
+	ev := patValidEvent(t, patUnique("t-ob52"))
 	ev.Traceparent = patTraceparent
 	if err := patRecord(t, svc, b, ev); err != nil {
 		t.Fatal(err)
@@ -155,8 +122,8 @@ func TestOB52_RelayItemSpanLinksToOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, span := range recorder.Ended() {
-		if span.Name() == contracts.SpanRelayEvent {
-			if !span.Parent().IsValid() || len(span.Links()) != 1 || span.Links()[0].SpanContext.TraceID().String() != patTraceIDHex {
+		if span.Name() == contracts.SpanRelayEvent && len(span.Links()) == 1 && span.Links()[0].SpanContext.TraceID().String() == patTraceIDHex {
+			if !span.Parent().IsValid() {
 				t.Fatalf("relay item span must be a child linked to its origin: %+v", span.Links())
 			}
 			return

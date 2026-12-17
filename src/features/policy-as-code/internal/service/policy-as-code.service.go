@@ -97,6 +97,15 @@ func (s *PolicyAsCodeService) GetPolicy(ctx context.Context, tenantID string, id
 	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", id))
 }
 
+func (s *PolicyAsCodeService) ListPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
+	return observability.RunTraced(ctx, "policy.service.list", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
+		if tenantID == "" {
+			return nil, errors.NewValidationError("tenantId is required")
+		}
+		return s.repo.ListPolicies(ctx, tenantID)
+	}, attribute.String("tenant.id", tenantID))
+}
+
 func (s *PolicyAsCodeService) ListActivePolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
 	return observability.RunTraced(ctx, "policy.service.list_active", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
 		if tenantID == "" {

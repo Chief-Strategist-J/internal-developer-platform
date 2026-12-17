@@ -16,24 +16,32 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"k8s.io/client-go/kubernetes"
 
 	restv1 "internal-developer-platform/src/features/self-service-provisioning/internal/api/rest/v1"
+	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/cloudresource"
-	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	K8sClient             kubernetes.Interface
 	RedisAddr             string
 	ResilienceCfg         resilience.ResilienceConfig
+	GCPCredentials        GCPCredentialStore
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Broker                *messaging.Publisher
+	GCPAllowedAPIBaseURLs []string
 }
 
 type SelfServiceProvisioningModule struct {
@@ -44,10 +52,8 @@ type SelfServiceProvisioningModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
-	clAdapter := adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(deps.ResilienceCfg))
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg))
-	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
-	wireProvisioningPorts(svc, deps.DB)
+	svc := service.NewSelfServiceProvisioningService(buildClusterPort(deps), buildCloudResourcePort(deps))
+	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials, deps.GCPAllowedAPIBaseURLs)
 	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &SelfServiceProvisioningModule{
 		svc:        svc,
@@ -56,18 +62,31 @@ func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	}
 }
 
-func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB) {
-	if db != nil {
-		svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(db))
-		svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(db))
-		svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(db))
-		svc.SetGovernancePort(adapters.NewPostgresProvisioningGovernanceAdapter(db))
+func buildClusterPort(deps ModuleDeps) ports.ClusterProvisionerPort {
+	if deps.DB == nil {
+		return nil
+	}
+	inner := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(deps.DB), deps.GCPCredentials, deps.ResilienceCfg, deps.GCPAllowedAPIBaseURLs)
+	return adapters.NewPersistentClusterProvisionerAdapter(inner, adapters.NewPostgresClusterRegistryAdapter(deps.DB))
+}
+
+func buildCloudResourcePort(deps ModuleDeps) ports.CloudResourceProvisionerPort {
+	if deps.DB == nil {
+		return nil
+	}
+	return adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg, deps.K8sClient))
+}
+
+func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB, credentials GCPCredentialStore, allowedAPIBaseURLs []string) {
+	if db == nil {
 		return
 	}
-	svc.SetLedgerPort(adapters.NewMemoryProvisioningLedgerAdapter())
-	svc.SetReservationPort(adapters.NewMemoryProvisioningReservationAdapter())
-	svc.SetApprovalPort(adapters.NewMemoryProvisioningApprovalAdapter())
-	svc.SetGovernancePort(adapters.NewMemoryProvisioningGovernanceAdapter())
+	svc.SetGCPConnectionPorts(adapters.NewPostgresGCPConnectionAdapter(db), credentials)
+	svc.SetGCPAllowedAPIBaseURLs(allowedAPIBaseURLs)
+	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(db))
+	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(db))
+	svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(db))
+	svc.SetGovernancePort(adapters.NewPostgresProvisioningGovernanceAdapter(db))
 }
 
 func buildProvisioningLifecycles(svc *service.SelfServiceProvisioningService, deps ModuleDeps) []kernel.Lifecycle {
@@ -78,11 +97,41 @@ func buildProvisioningLifecycles(svc *service.SelfServiceProvisioningService, de
 	if deps.RedisAddr != "" {
 		redisClient = redis.NewClient(&redis.Options{Addr: deps.RedisAddr, DialTimeout: 2 * time.Second})
 	}
-	return []kernel.Lifecycle{lifecycle.NewSelfServiceSweeperLifecycle(svc, redisClient, 24*time.Hour)}
+	out := []kernel.Lifecycle{lifecycle.NewSelfServiceSweeperLifecycle(svc, redisClient, 24*time.Hour)}
+	if deps.Broker != nil {
+		out = append(out, messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+			Source: contracts.EventSourceClusters, ReadScope: queries.ClusterRelayReadScope, Select: queries.ClusterRelaySelect,
+			ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark,
+		}))
+	}
+	return out
 }
 
 func (m *SelfServiceProvisioningModule) BridgeProvider() ProvisioningBridgeProvider {
 	return &provisioningBridgeProvider{svc: m.svc}
+}
+
+func (m *SelfServiceProvisioningModule) ClusterCatalogProvider() ClusterCatalogBridgeProvider {
+	return &clusterCatalogBridgeProvider{svc: m.svc}
+}
+
+type clusterCatalogBridgeProvider struct {
+	svc *service.SelfServiceProvisioningService
+}
+
+func (p *clusterCatalogBridgeProvider) UnregisterCluster(ctx context.Context, clusterID string) error {
+	return p.svc.UnregisterCluster(ctx, clusterID)
+}
+
+func (p *clusterCatalogBridgeProvider) GetRegisteredCluster(ctx context.Context, clusterID string) (*RegisteredClusterSummary, error) {
+	rec, err := p.svc.GetCluster(ctx, clusterID)
+	if err != nil || rec == nil {
+		return nil, err
+	}
+	return &RegisteredClusterSummary{
+		ClusterID: rec.Spec.ClusterID, ProjectID: rec.Spec.ProjectID, Location: rec.Spec.Location,
+		Status: string(rec.Status), Version: rec.Version, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+	}, nil
 }
 
 type provisioningBridgeProvider struct {

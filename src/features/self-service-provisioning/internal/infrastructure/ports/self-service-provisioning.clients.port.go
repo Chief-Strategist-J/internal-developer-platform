@@ -21,6 +21,20 @@ type ClusterProvisionerPort interface {
 	ValidatePosture(ctx context.Context, clusterID string) (*contracts.ClusterPostureReport, error)
 }
 
+type ClusterCreatorPort interface {
+	ProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error)
+}
+
+type GCPConnectionPort interface {
+	SaveConnection(ctx context.Context, conn contracts.GCPConnection) (*contracts.GCPConnection, error)
+	GetConnection(ctx context.Context, tenantID string) (*contracts.GCPConnection, error)
+}
+
+type GCPCredentialPort interface {
+	Store(ctx context.Context, tenantID, name, value string) (string, error)
+	Resolve(ctx context.Context, tenantID, ref string) (string, error)
+}
+
 type CloudResourceProvisionerPort interface {
 	ProvisionWorkloadIdentity(ctx context.Context, spec contracts.WorkloadIdentitySpec) (*contracts.ResourceManifestResult, error)
 	ReconcileLedger(ctx context.Context, activeWorkloadIDs []string) (*contracts.LedgerReconciliationReport, error)
@@ -53,4 +67,10 @@ type ProvisioningGovernancePort interface {
 	AcquireSagaLock(ctx context.Context, serviceKey string, tenantID string, operation string) error
 	ReleaseSagaLock(ctx context.Context, serviceKey string, finalState string) error
 	RunSweeper(ctx context.Context) (*contracts.SweeperReport, error)
+}
+
+type ClusterRegistryPort interface {
+	SaveCluster(ctx context.Context, rec contracts.ClusterRecord) error
+	GetCluster(ctx context.Context, clusterID string) (*contracts.ClusterRecord, error)
+	UnregisterCluster(ctx context.Context, clusterID string) error
 }

@@ -518,6 +518,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
         opened={pending !== null}
         onClose={() => setPending(null)}
         title={pending ? `${ACTION_LABEL[pending.action]} ${pending.connection.name}?` : ""}
+        centered
         trapFocus
         closeOnEscape
       >
@@ -533,13 +534,12 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 onChange={(e) => setRevokeConfirmText(e.currentTarget.value)}
               />
             )}
-            <Group justify="flex-end" gap={8}>
-              <AppButton intent="secondary" compact data-autofocus={pending.action !== "revoke" ? true : undefined} onClick={() => setPending(null)}>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" data-autofocus={pending.action !== "revoke" ? true : undefined} onClick={() => setPending(null)}>
                 Cancel
               </AppButton>
               <AppButton
-                compact
-                color={pending.action === "revoke" ? "red" : undefined}
+                intent={pending.action === "revoke" ? "danger" : "primary"}
                 loading={p.busy}
                 disabled={pending.action === "revoke" && revokeConfirmText !== pending.connection.name}
                 onClick={() => {

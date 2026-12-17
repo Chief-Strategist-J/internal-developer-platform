@@ -1,0 +1,67 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Alert, Badge, Group, Stack, Text } from "@mantine/core";
+import { AppButton } from "../../../shared/ui/action-button";
+import { AppNumberInput, AppTextInput } from "../../../shared/ui/inputs";
+import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import type { DockerHostHttpAdapter } from "../adapter/docker-host.adapter";
+import { DESCRIPTIONS } from "../constants/cluster-overview.constants";
+import { DOCKER_SETTING_HINTS, DOCKER_SETTING_LABELS, DOCKER_SETTINGS_TEXT as T, DOCKER_SOURCE_LABELS, DOCKER_SOURCE_TONES } from "../constants/docker-host.constants";
+import { settingsBody, settingsCeiling, settingsForm, settingsIfMatch, type SettingsForm } from "../controller/docker-host.helpers";
+import { DOCKER_SETTING_KEYS, type DockerSettingKey, type DockerSettingsWire } from "../models/docker-host.model";
+import { useActions } from "./cluster-management.tab";
+import { useResource } from "./cluster-overview.resource";
+
+const isNumeric = (key: DockerSettingKey, s: DockerSettingsWire) => settingsCeiling(s, key) !== undefined;
+
+function SettingRow({ settingKey, data, form, onChange }: { settingKey: DockerSettingKey; data: DockerSettingsWire; form: SettingsForm; onChange: (key: DockerSettingKey, value: string) => void }) {
+  const label = <LabelWithHint label={DOCKER_SETTING_LABELS[settingKey]} hint={DOCKER_SETTING_HINTS[settingKey]} />;
+  const ceiling = settingsCeiling(data, settingKey);
+  const source = data.source[settingKey];
+  return (
+    <Group align="flex-end" gap={12} wrap="wrap">
+      {isNumeric(settingKey, data)
+        ? <AppNumberInput label={label} w={{ base: "100%", sm: 260 }} min={1} max={ceiling} allowDecimal={false} value={form[settingKey]} onChange={(v) => onChange(settingKey, String(v))} />
+        : <AppTextInput label={label} w={{ base: "100%", sm: 260 }} value={form[settingKey]} onChange={(e) => onChange(settingKey, e.currentTarget.value)} />}
+      <Badge size="sm" variant="light" color={DOCKER_SOURCE_TONES[source]}>{DOCKER_SOURCE_LABELS[source]}</Badge>
+      {ceiling !== undefined && <Text size="xs" c="dimmed">{`${T.ceilingPrefix} ${ceiling}`}</Text>}
+    </Group>
+  );
+}
+
+/** Settings sub-tab: GET/PUT/DELETE /api/v1/docker/settings. Effective values with their source, the six editable fields, and the server-only values read-only. */
+export function DockerSettingsPanel({ api }: { api: DockerHostHttpAdapter }) {
+  const res = useResource<DockerSettingsWire>(() => api.settings(), false, "docker-settings");
+  const act = useActions(res.reload);
+  const [form, setForm] = useState<SettingsForm | null>(null);
+  const data = res.data;
+  useEffect(() => { if (data) setForm(settingsForm(data)); }, [data]);
+  const body = data && form ? settingsBody(data, form) : null;
+  const changed = data !== null && form !== null && DOCKER_SETTING_KEYS.some((k) => form[k].trim() !== String(data.settings[k]));
+  return (
+    <Stack gap={12}>
+      <Group gap={4}><Text fw={600}>{T.title}</Text><InfoHint subject={T.title} text={DESCRIPTIONS.dockerSettings} /></Group>
+      {res.notice && <NoticeAlert notice={res.notice} />}
+      {act.banner}
+      {!data && res.loading && <Text size="sm">{T.loading}</Text>}
+      {data && form && (
+        <>
+          {DOCKER_SETTING_KEYS.map((k) => <SettingRow key={k} settingKey={k} data={data} form={form} onChange={(key, value) => setForm({ ...form, [key]: value })} />)}
+          {changed && body === null && <Alert p={8} color="yellow" role="alert">{T.invalid}</Alert>}
+          <Group gap={8}>
+            <AppButton compact disabled={!changed || body === null} onClick={() => body && void act.run((k) => api.putSettings(body, k, settingsIfMatch(data.version)))}>{T.save}</AppButton>
+            <AppButton compact intent="secondary" disabled={data.version === 0} confirmMessage={T.resetConfirm} confirmLabel={T.reset} onClick={() => void act.run((k) => api.resetSettings(k, settingsIfMatch(data.version)))}>{T.reset}</AppButton>
+          </Group>
+          <Stack gap={4}>
+            <Group gap={4}><Text fw={600} size="sm">{T.serverOnlyTitle}</Text><InfoHint subject={T.serverOnlyTitle} text={DESCRIPTIONS.dockerSettingsServerOnly} /></Group>
+            <Text size="sm">{`${T.engineApiVersion}: ${data.serverOnly.engineApiVersion}`}</Text>
+            <Text size="sm">{`${T.maxResponseBytes}: ${data.serverOnly.maxResponseBytes}`}</Text>
+            <Text size="xs" c="dimmed">{T.allowListNote}</Text>
+          </Stack>
+        </>
+      )}
+    </Stack>
+  );
+}

@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Tabs } from
 import { IconKey, IconRefresh, IconShieldCheck, IconUsers } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
@@ -125,7 +126,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <SectionHeader
@@ -148,8 +149,8 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         />
       </Paper>
 
-      <Tabs w="100%" defaultValue="issuers" variant="outline">
-        <Tabs.List mb={16} style={{ overflowX: "auto", flexWrap: "nowrap" }}>
+      <Tabs w="100%" defaultValue="issuers">
+        <Tabs.List mb={16} className="portal-tabs-list">
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
           <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
@@ -158,11 +159,11 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         <Tabs.Panel value="issuers">
           <Stack gap={16}>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
-              <Paper withBorder w="100%" p={16}>
-                <Stack gap={16}>
+              <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+                <Stack gap={16} style={{ flex: 1 }}>
                   <SectionHeader title="Register OpenID Connect issuer" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
-                  <form onSubmit={(e) => void handleRegisterIssuer(e)}>
-                    <Stack gap={8}>
+                  <form onSubmit={(e) => void handleRegisterIssuer(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                    <Stack gap={16} style={{ flex: 1 }}>
                       <AppTextInput clearable label="Issuer URL" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
                       <AppTextInput clearable label="Client ID" description="OAuth client identifier registered with the provider" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
                       <AppTextInput clearable label="JSON Web Key Set URI" description="Optional key set endpoint used to verify token signatures" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
@@ -170,23 +171,23 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                         <AppSwitch compact label="Multi-factor authentication required in production" description="Require strong authentication claims for production access" checked={mfaRequiredProd} onChange={(e) => setMfaRequiredProd(e.currentTarget.checked)} />
                         <AppSwitch compact label="External party" description="Mark issuer as external to the primary enterprise directory" checked={externalParty} onChange={(e) => setExternalParty(e.currentTarget.checked)} />
                       </Group>
-                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Register issuer</AppButton></Group>
+                      <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Register issuer</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>
               </Paper>
 
-              <Paper withBorder w="100%" p={16}>
-                <Stack gap={16}>
+              <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+                <Stack gap={16} style={{ flex: 1 }}>
                   <SectionHeader title="Create group-to-role mapping" icon={<IconUsers size={15} aria-hidden="true" />} />
-                  <form onSubmit={(e) => void handleCreateMapping(e)}>
-                    <Stack gap={8}>
+                  <form onSubmit={(e) => void handleCreateMapping(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                    <Stack gap={16} style={{ flex: 1 }}>
                       <AppTextInput clearable label="Group ID" description="Directory group identifier matched from identity claims" required value={groupId} onChange={(e) => setGroupId(e.currentTarget.value)} />
-                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                         <AppTextInput clearable label="Role name" description="Platform role granted to group members" required value={roleName} onChange={(e) => setRoleName(e.currentTarget.value)} />
                         <AppTextInput clearable label="Scope" description="Tenant or namespace boundary for the role grant" required value={scope} onChange={(e) => setScope(e.currentTarget.value)} />
                       </SimpleGrid>
-                      <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create mapping</AppButton></Group>
+                      <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Create mapping</AppButton></Group>
                     </Stack>
                   </form>
                 </Stack>
@@ -324,7 +325,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                 <SectionHeader title="Delegated token exchange (Workload Identity Federation)" icon={<IconKey size={15} aria-hidden="true" />} />
                 <form onSubmit={(e) => void handleTokenExchange(e)}>
                   <Stack gap={8}>
-                    <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing={8} verticalSpacing={8}>
+                    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
                       <AppTextInput clearable label="Session ID" description="Active authenticated session authorizing delegation" required value={exSessionId} onChange={(e) => setExSessionId(e.currentTarget.value)} />
                       <AppTextInput clearable label="Agent ID" description="Workload or automation agent receiving the delegated token" required value={exAgentId} onChange={(e) => setExAgentId(e.currentTarget.value)} />
                       <AppTextInput clearable label="Delegating subject" description="Human or service identity delegating authority" required value={exDelegate} onChange={(e) => setExDelegate(e.currentTarget.value)} />

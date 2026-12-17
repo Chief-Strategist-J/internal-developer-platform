@@ -53,10 +53,31 @@ kubernetes:
       small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
       medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
       large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
+  docker: # source: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); the six tenant-editable keys are defaults that docker_settings rows override within the *_max / *_ceiling bounds
+    enabled: true # decision: kill switch for the whole Docker host API
+    engine_api_version: "1.44" # source: Docker Engine API is backward compatible; 1.44 is served by engines 25 to 29 (server-only)
+    request_timeout_seconds: 30 # decision: budget of one engine call (tenant-editable)
+    pull_timeout_seconds: 600 # decision: budget of one image pull (tenant-editable)
+    request_timeout_seconds_max: 120 # decision: ceiling for a tenant request timeout
+    pull_timeout_seconds_max: 3600 # decision: ceiling for a tenant pull timeout
+    default_connect_timeout_seconds: 10 # source: OpenAPI ConnectDockerHostRequest.timeoutSeconds default
+    max_connect_timeout_seconds: 60 # source: OpenAPI ConnectDockerHostRequest.timeoutSeconds maximum
+    default_stop_timeout_seconds: 10 # source: OpenAPI StopContainerRequest.timeoutSeconds default
+    max_stop_timeout_seconds: 600 # source: OpenAPI StopContainerRequest.timeoutSeconds maximum
+    max_items: 200 # source: OpenAPI Limit parameter maximum
+    max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147, 4 MiB) (server-only)
+    default_log_tail: 200 # decision: log lines returned when tail is omitted (tenant-editable)
+    max_log_tail: 5000 # decision: largest accepted tail (tenant-editable)
+    max_log_tail_ceiling: 10000 # decision: ceiling for a tenant max_log_tail
+    app_id_label_key: "io.idp.app-id" # source: Docker label guidance (reverse-DNS key) (tenant-editable)
+    deployment_id_label_key: "io.idp.deployment-id" # source: Docker label guidance (reverse-DNS key) (tenant-editable)
+    allowed_unix_sockets: [] # server-admin only, never tenant-editable: unix socket paths tenants may register; empty rejects every UNIX_SOCKET host (a socket of the API host is root on that host)
+    allowed_tcp_hosts: [] # server-admin only, never tenant-editable: engine hostnames or IPs tenants may register; empty rejects every TCP_TLS host (SSRF guard)
 
 argocd:
   endpoint: "https://argocd.internal:443"
   token: ""
+  timeout_seconds: 15
 
 # Automated rollback policy (cfg.rb.*). Every value below is a recorded decision with its source in
 # integrations.yml (entries automated-rollback-*) and docs/features/automated-rollback/overview.md.
@@ -129,6 +150,8 @@ cost_allocation:
 
 gcp:
   project_id: ""
+  allowed_api_base_urls:
+    - "https://container.googleapis.com"
   cloud_sql_admin_url: "https://sqladmin.googleapis.com/sql/v1beta4"
   cloud_dns_url: "https://dns.googleapis.com/dns/v1"
 
@@ -347,6 +370,8 @@ iac:
   engine: opentofu
   kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false }
   runner: { url: "", token: "", timeout_seconds: 600 }
+  stack_root_path: ""
+  stack_file_name: ""
   plan: { max_age_seconds: 14400, approval_timeout_seconds: 86400 }
   cost:
     change_threshold_usd: 500

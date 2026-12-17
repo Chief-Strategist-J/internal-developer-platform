@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR PLATFORM BUILD TESTS (V.3, DO-BUILD-SERVER-DISABLED, DO-BUILD-MODE-PREMIUM, DO-BUILD-SOURCE)
 
  1. Role:
-    - Verifies admission rules, the server and ci stage timelines, metering payload privacy, two-tenant isolation and failure cleanup using in-memory fakes.
+    - Verifies admission rules, the server and ci stage timelines, metering payload privacy, two-tenant isolation and failure cleanup over the Postgres repository with test doubles for the builder, gates and rollout.
  2. Invariants:
     - Written but not run in the authoring session (builds were frozen by the owner); zero sleeps; zero inline comments below this header.
 */
@@ -18,7 +18,6 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -137,42 +136,40 @@ func (r *pbRollout) ProvisionAndDeploy(_ context.Context, req contracts.DeployRe
 	return "http://svc", nil
 }
 
-func pbService(b *fakeBuilder, ro *pbRollout) (*service.DeploymentOrchestratorService, *adapters.MemoryOrchestratorRepository) {
-	repo := adapters.NewMemoryOrchestratorRepository()
-	svc := service.NewDeploymentOrchestratorService(repo, pbGates{}, nil, ro)
+func pbService(t *testing.T, b *fakeBuilder, ro *pbRollout) (*service.DeploymentOrchestratorService, *doEnv) {
+	t.Helper()
+	env := newEnv(t)
+	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, ro)
 	svc.WithBuild(b, nil, nil, pbGate{admit: true}, service.BuildSettings{
-		ServerEnabled: true, BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
+		ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
 	})
-	return svc, repo
+	return svc, env
 }
 
 type pbGate struct{ admit bool }
 
-func (g pbGate) Assess(context.Context, string, contracts.BuiltImage) (bool, string, error) {
-	return g.admit, "clean", nil
+func (g pbGate) Assess(context.Context, string, string, contracts.BuiltImage) (contracts.GateAssessment, error) {
+	return contracts.GateAssessment{Admitted: g.admit, Status: "clean"}, nil
 }
 
 func TestDOBuildServerStageTimelineAndMeteringDO_BUILD_SERVER(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	svc, repo := pbService(builder, rollout)
-	run, err := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
+	svc, env := pbService(t, builder, rollout)
+	repo, tenantA := env.repo, env.tenant("a")
+	run, err := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeServer))
 	if err != nil || run.Status != contracts.RunStatusPending || run.ImageDigest != "" {
 		t.Fatalf("start: run=%+v err=%v", run, err)
 	}
-	stored, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
-	stored.CommitAuthor, stored.CommitMessage = pbAuthor, pbMessage
-	if updErr := repo.UpdateRun(context.Background(), *stored); updErr != nil {
-		t.Fatalf("seed commit metadata: %v", updErr)
-	}
+	env.seedCommitMetadata(t, tenantA, run.ID, pbAuthor, pbMessage)
 	if n, perr := svc.ProcessPendingBuilds(context.Background()); perr != nil || n != 1 {
 		t.Fatalf("process: n=%d err=%v", n, perr)
 	}
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := repo.GetRunByID(context.Background(), tenantA, run.ID)
 	assertStages(t, got.Stages, contracts.StageSourceFetch, contracts.StageBuild, contracts.StageImageImport, contracts.StageImageGate)
 	if got.ImageDigest != pbDigest || len(rollout.digests) != 1 || rollout.digests[0] != pbDigest {
 		t.Fatalf("digest not carried into deploy: %+v %v", got, rollout.digests)
 	}
-	assertMeteringHasNoPersonalData(t, repo, "tenant-a", run.ID, contracts.BuildOutcomeSucceeded)
+	assertMeteringHasNoPersonalData(t, repo, tenantA, run.ID, contracts.BuildOutcomeSucceeded)
 }
 
 func assertStages(t *testing.T, got []contracts.StageResult, want ...string) {
@@ -184,7 +181,7 @@ func assertStages(t *testing.T, got []contracts.StageResult, want ...string) {
 	}
 }
 
-func assertMeteringHasNoPersonalData(t *testing.T, repo *adapters.MemoryOrchestratorRepository, tenant, runID, outcome string) {
+func assertMeteringHasNoPersonalData(t *testing.T, repo *scopedRepo, tenant, runID, outcome string) {
 	t.Helper()
 	events, _ := repo.ListOutboxEvents(context.Background(), tenant)
 	for _, ev := range events {
@@ -206,10 +203,10 @@ func assertMeteringHasNoPersonalData(t *testing.T, repo *adapters.MemoryOrchestr
 
 func TestDOBuildFailureCleansUpAndFailsRunDO_BUILD_CLEANUP(t *testing.T) {
 	builder, rollout := &fakeBuilder{failBuild: true}, &pbRollout{}
-	svc, repo := pbService(builder, rollout)
-	run, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
+	svc, env := pbService(t, builder, rollout)
+	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
 	if got.Status != contracts.RunStatusFailed || got.FailureReason == "" || len(rollout.digests) != 0 {
 		t.Fatalf("run = %+v", got)
 	}
@@ -224,27 +221,31 @@ func TestDOBuildFailureCleansUpAndFailsRunDO_BUILD_CLEANUP(t *testing.T) {
 
 func TestDOBuildTwoTenantsAreIsolatedDO_BUILD_TENANT(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	svc, repo := pbService(builder, rollout)
-	a, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
-	b, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-b", contracts.BuildModeServer))
+	svc, env := pbService(t, builder, rollout)
+	repo, tenantA, tenantB := env.repo, env.tenant("a"), env.tenant("b")
+	a, _ := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeServer))
+	b, _ := svc.StartDeployment(context.Background(), pbRequest(tenantB, contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	if got, _ := repo.GetRunByID(context.Background(), "tenant-b", a.ID); got != nil {
+	if got, _ := repo.GetRunByID(context.Background(), tenantB, a.ID); got != nil {
 		t.Fatalf("tenant-b can read tenant-a run")
 	}
-	if got, _ := repo.GetRunByID(context.Background(), "tenant-a", b.ID); got != nil {
+	if got, _ := repo.GetRunByID(context.Background(), tenantA, b.ID); got != nil {
 		t.Fatalf("tenant-a can read tenant-b run")
 	}
-	assertMeteringHasNoPersonalData(t, repo, "tenant-a", a.ID, contracts.BuildOutcomeSucceeded)
-	assertMeteringHasNoPersonalData(t, repo, "tenant-b", b.ID, contracts.BuildOutcomeSucceeded)
+	assertMeteringHasNoPersonalData(t, repo, tenantA, a.ID, contracts.BuildOutcomeSucceeded)
+	assertMeteringHasNoPersonalData(t, repo, tenantB, b.ID, contracts.BuildOutcomeSucceeded)
 }
 
 func TestDOBuildClaimIsExclusiveDO_BUILD_CLAIM(t *testing.T) {
-	repo := adapters.NewMemoryOrchestratorRepository()
-	run := contracts.DeploymentRun{ID: "drun_x", TenantID: "tenant-a", BuildMode: contracts.BuildModeServer, Status: contracts.RunStatusPending}
-	_ = repo.SaveRun(context.Background(), run)
-	now := time.Now().UTC()
-	first, _ := repo.ClaimBuild(context.Background(), "tenant-a", "drun_x", now, now.Add(-time.Hour))
-	second, _ := repo.ClaimBuild(context.Background(), "tenant-a", "drun_x", now, now.Add(-time.Hour))
+	env := newEnv(t)
+	repo, tenantA := env.repo, env.tenant("a")
+	run := env.run(tenantA, 1, contracts.RunStatusPending, func(r *contracts.DeploymentRun) { r.BuildMode = contracts.BuildModeServer })
+	if err := repo.SaveRun(context.Background(), run); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	first, _ := repo.ClaimBuild(context.Background(), tenantA, run.ID, now, now.Add(-time.Hour))
+	second, _ := repo.ClaimBuild(context.Background(), tenantA, run.ID, now, now.Add(-time.Hour))
 	if !first || second {
 		t.Fatalf("claims = %v %v", first, second)
 	}

@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION POSTGRES TEST SUITE (V.3 role 14, Invariant F, D-01, D-02)
 
 1. Purpose:
-   - Real-database tests, no mocks: port conformance shared with the memory adapter, a negative test per
+   - Real-database tests, no mocks: port conformance, a negative test per
      constraint asserting its NAME, the append-only and immutability triggers, row-level security and grants
      exercised as svc_cost_allocation, and machine-to-table transition parity.
 2. Invariants:
@@ -18,7 +18,10 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -27,6 +30,7 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/cost-allocation/internal/service"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -126,17 +130,10 @@ func runBillingConformance(t *testing.T, repo ports.RepositoryPort, tenant strin
 	}
 }
 
-func TestPortConformance_MemoryAdapter(t *testing.T) {
-	repo := adapters.NewMemoryRepositoryAdapter()
-	runRepositoryConformance(t, repo, "mem")
-	runStateConformance(t, repo, "mem")
-	runBillingConformance(t, repo, "mem-tenant")
-}
-
 func TestPortConformance_PostgresAdapter(t *testing.T) {
 	db := openDatabase(t)
 	repo := adapters.NewPostgresRepositoryAdapter(db)
-	prefix := "pg" + rules.EvaluateInputsHash(compliantInput())[:8] + randomSuffix()
+	prefix := "pg" + randomSuffix()
 	runRepositoryConformance(t, repo, prefix)
 	runStateConformance(t, repo, prefix)
 	runBillingConformance(t, repo, prefix+"-tenant")
@@ -169,5 +166,18 @@ func constraintOf(err error) string {
 }
 
 func randomSuffix() string {
-	return rules.EvaluateInputsHash(compliantInput())[8:14] + string(rune('a'+os.Getpid()%26))
+	return strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.FormatInt(atomic.AddInt64(&suffixCounter, 1), 36)
+}
+
+var suffixCounter int64
+
+func uniqueInput() contracts.AllocationInput {
+	input := compliantInput()
+	input.RunID = "run-" + randomSuffix()
+	return input
+}
+
+func newService(t *testing.T) *service.CostAllocationService {
+	t.Helper()
+	return service.NewCostAllocationService(adapters.NewPostgresRepositoryAdapter(openDatabase(t)))
 }

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Badge, Box, Group, Text, Title } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../theme/theme";
 
 export interface SectionHeaderProps {
   readonly title: string;
@@ -18,31 +19,37 @@ export function SectionHeader({ title, count, subtitle, badge, actions, icon }: 
       justify="space-between"
       align="center"
       wrap="wrap"
-      gap={8}
-      pb={8}
-      style={{ borderBottom: "1px solid var(--border-subtle)" }}
+      gap={UI_SPACE.sm}
+      px={12}
+      py={10}
+      bg="var(--bg-surface-elevated)"
+      style={{
+        border: "1px solid var(--border-subtle)",
+        borderLeft: "3px solid var(--color-primary)",
+        borderRadius: "var(--mantine-radius-sm)"
+      }}
     >
       <Box miw={0}>
-        <Group gap={8} wrap="wrap" align="center">
+        <Group gap={UI_SPACE.sm} wrap="wrap" align="center">
           {icon}
-          <Title order={3} fw={500} style={{ letterSpacing: "-0.012em" }}>
+          <Title order={3} fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
             {title}
           </Title>
           {typeof count === "number" && (
-            <Badge size="sm" radius="md" variant="light" color="olive" className="tabular-nums">
+            <Badge size="sm" radius="md" variant="light" color={THEME_STATUS_COLOR.active} className="tabular-nums">
               {count}
             </Badge>
           )}
           {badge}
         </Group>
         {subtitle && (
-          <Text size="sm" c="dimmed">
+          <Text size="xs" c="dimmed" mt={2}>
             {subtitle}
           </Text>
         )}
       </Box>
       {actions && (
-        <Group gap={8} wrap="wrap">
+        <Group gap={UI_SPACE.sm} wrap="wrap">
           {actions}
         </Group>
       )}

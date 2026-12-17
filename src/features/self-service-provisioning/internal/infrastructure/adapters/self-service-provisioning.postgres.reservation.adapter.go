@@ -11,7 +11,9 @@ package adapters
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	stderrors "errors"
 	"fmt"
 	"time"
@@ -24,6 +26,11 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	defaultReservationTTLSeconds = 900
+	reservationStatusReserved    = "RESERVED"
 )
 
 type PostgresProvisioningReservationAdapter struct {
@@ -120,4 +127,31 @@ func (a *PostgresProvisioningReservationAdapter) SetTenantCeiling(ctx context.Co
 		_, err := a.db.ExecContext(ctx, queries.UpsertTenantCapacityCeilingSQL, ceiling.TenantID, ceiling.MaxQuotaUnits, ceiling.MaxIPCIDRBlocks, ceiling.MaxClusterIPUtilPct)
 		return err
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", ceiling.TenantID))
+}
+
+func normalizeReservationReq(req contracts.ReservationRequest) (contracts.ReservationRequest, int) {
+	if req.NormalizedName == "" {
+		req.NormalizedName = rules.NormalizeResourceName(req.RawName)
+	}
+	ttl := req.TTLSeconds
+	if ttl <= 0 {
+		ttl = defaultReservationTTLSeconds
+	}
+	return req, ttl
+}
+
+func buildReservationRecord(req contracts.ReservationRequest, now time.Time) contracts.ReservationRecord {
+	resID := fmt.Sprintf("ssp-res-%d", now.UnixNano())
+	sum := sha256.Sum256([]byte(resID + ":" + req.TenantID + ":" + req.NormalizedName))
+	publicID := "sspr_" + hex.EncodeToString(sum[:13])
+	return contracts.ReservationRecord{
+		ID:             resID,
+		PublicID:       publicID,
+		TenantID:       req.TenantID,
+		ResourceKind:   req.ResourceKind,
+		NormalizedName: req.NormalizedName,
+		QuotaUnits:     req.QuotaUnits,
+		IPCIDRBlocks:   req.IPCIDRBlocks,
+		Status:         reservationStatusReserved,
+	}
 }

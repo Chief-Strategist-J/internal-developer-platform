@@ -6,33 +6,68 @@ package restv1
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
+	"time"
+
+	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/types"
 )
 
-func setupTestHandler() *KubernetesWorkloadHandler {
-	store := adapters.NewMemoryWorkloadRepositoryAdapter()
-	k8sClient := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+func openDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	db, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatalf("ping database: %v", err)
+	}
+	return db
+}
+
+func uniqueName(base string) string {
+	return fmt.Sprintf("%s-%x", base, time.Now().UnixNano())
+}
+
+func setupTestHandler(t *testing.T) *KubernetesWorkloadHandler {
+	store := adapters.NewPostgresWorkloadRepositoryAdapter(openDatabase(t))
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 	return NewKubernetesWorkloadHandler(svc)
 }
 
 func TestProvisionWorkloadHttpSuccess(t *testing.T) {
-	handler := setupTestHandler()
+	handler := setupTestHandler(t)
+	tenantID, idemKey := uniqueName("tenant-dev"), uniqueName("idemp-http")
 
 	cmd := contracts.WorkloadProvisionCommand{
-		ID:             "wkld-http-01",
-		TenantID:       "tenant-dev",
+		ID:             uniqueName("wkld-http"),
+		TenantID:       tenantID,
 		ServiceID:      "billing-svc",
 		Namespace:      "billing-dev",
 		WorkloadName:   "billing-api",
@@ -42,7 +77,7 @@ func TestProvisionWorkloadHttpSuccess(t *testing.T) {
 		MemoryRequest:  "256Mi",
 		MemoryLimit:    "1Gi",
 		Replicas:       2,
-		IdempotencyKey: "idemp-http-001",
+		IdempotencyKey: idemKey,
 	}
 
 	body, err := json.Marshal(cmd)
@@ -52,8 +87,8 @@ func TestProvisionWorkloadHttpSuccess(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/workloads", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(constants.HeaderXTenantID, "tenant-dev")
-	req.Header.Set(constants.HeaderXIdempotencyKey, "idemp-http-001")
+	req.Header.Set(constants.HeaderXTenantID, tenantID)
+	req.Header.Set(constants.HeaderXIdempotencyKey, idemKey)
 	req.Header.Set(constants.HeaderXRequestID, "req-123")
 
 	rec := httptest.NewRecorder()
@@ -77,7 +112,7 @@ func TestProvisionWorkloadHttpSuccess(t *testing.T) {
 }
 
 func TestProvisionWorkloadHttpMalformedPayload(t *testing.T) {
-	handler := setupTestHandler()
+	handler := setupTestHandler(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/workloads", bytes.NewReader([]byte("{invalid-json")))
 	req.Header.Set("Content-Type", "application/json")
@@ -103,17 +138,18 @@ func TestProvisionWorkloadHttpMalformedPayload(t *testing.T) {
 }
 
 func TestGetWorkloadHttpSuccess(t *testing.T) {
-	handler := setupTestHandler()
+	handler := setupTestHandler(t)
+	tenantID, workloadID := uniqueName("tenant-dev"), uniqueName("wkld-get")
 
 	cmd := contracts.WorkloadProvisionCommand{
-		ID:             "wkld-get-01",
-		TenantID:       "tenant-dev",
+		ID:             workloadID,
+		TenantID:       tenantID,
 		ServiceID:      "search-svc",
 		Namespace:      "search-dev",
 		WorkloadName:   "search-api",
 		Image:          "gcr.io/bank/search:v1.0.0",
 		Replicas:       1,
-		IdempotencyKey: "idemp-get-001",
+		IdempotencyKey: uniqueName("idemp-get"),
 	}
 
 	body, _ := json.Marshal(cmd)
@@ -121,8 +157,8 @@ func TestGetWorkloadHttpSuccess(t *testing.T) {
 	provRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.ProvisionWorkload)).ServeHTTP(provRec, provReq)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/workloads/wkld-get-01", nil)
-	getReq.Header.Set(constants.HeaderXTenantID, "tenant-dev")
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/workloads/"+workloadID, nil)
+	getReq.Header.Set(constants.HeaderXTenantID, tenantID)
 	getRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.GetWorkload)).ServeHTTP(getRec, getReq)
 

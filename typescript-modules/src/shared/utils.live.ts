@@ -1,4 +1,4 @@
-import { show } from "./utils.plain";
+import { label, show } from "./utils.plain";
 
 // API reads come back as a list, a paged object, or a single record; the table wants rows.
 export function rowsOf(data: unknown): Array<Record<string, unknown>> {
@@ -13,12 +13,47 @@ export function rowsOf(data: unknown): Array<Record<string, unknown>> {
   return Object.entries(record).map(([field, value]) => ({ field, value }));
 }
 
-export function cell(value: unknown, column = ""): string {
+function isPrimitive(value: unknown): value is string | number | boolean {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+function formatScalar(value: unknown, column: string): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number" && /usd$/i.test(column)) return `$${value.toLocaleString("en-US")}`;
-  if (typeof value === "object") return Object.keys(value).length === 0 ? "—" : JSON.stringify(value);
   return show(String(value), column);
+}
+
+function formatLeaf(value: unknown, column: string): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "—";
+    if (value.length <= 3 && value.every(isPrimitive)) return value.map((item) => formatScalar(item, column)).join(", ");
+    return `${value.length} ${value.length === 1 ? "item" : "items"}`;
+  }
+  if (typeof value === "object") {
+    const keys = Object.keys(value);
+    return keys.length === 0 ? "—" : `${keys.length} ${keys.length === 1 ? "field" : "fields"}`;
+  }
+  return formatScalar(value, column);
+}
+
+function formatRecord(record: Record<string, unknown>): string {
+  const entries = Object.entries(record).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  if (entries.length === 0) return "—";
+  const shown = entries.slice(0, 3).map(([k, v]) => `${label(k)}: ${formatLeaf(v, k)}`).join(", ");
+  return entries.length > 3 ? `${shown} (+${entries.length - 3} more)` : shown;
+}
+
+export function cell(value: unknown, column = ""): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "—";
+    if (value.length <= 3 && value.every(isPrimitive)) return value.map((item) => formatScalar(item, column)).join(", ");
+    return `${value.length} ${value.length === 1 ? "item" : "items"}`;
+  }
+  if (typeof value === "object") return formatRecord(value as Record<string, unknown>);
+  return formatScalar(value, column);
 }
 
 // The image inventory API reads the tenant from the query only.

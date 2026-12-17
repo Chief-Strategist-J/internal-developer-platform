@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -73,6 +74,7 @@ var (
 	ErrThrottled           = domainError("SCI_THROTTLED", "", kernel.PortErrorThrottled, "provider rate limit reached")
 	ErrOutcomeUnknown      = domainError("SCI_OUTCOME_UNKNOWN", "", kernel.PortErrorUnknown, "provider outcome is unknown")
 	ErrKillSwitch          = domainError("SCI_KILL_SWITCH", "", kernel.PortErrorUnavailable, "source control integration is disabled")
+	ErrPublicURLMissing    = domainError("SCI_PUBLIC_URL_NOT_CONFIGURED", "SCI-PUBLIC-URL", kernel.PortErrorUnavailable, "webhooks need source_control.public_base_url (SOURCE_CONTROL_PUBLIC_BASE_URL) to be configured; register without the webhook purpose or configure a public URL")
 	ErrResponseTooLarge    = domainError("SCI_RESPONSE_TOO_LARGE", "", kernel.PortErrorUnavailable, "provider response exceeds the size limit")
 	ErrRepoNotAccessible   = domainError("SCI_REPOSITORY_NOT_ACCESSIBLE", "SCI-REPOSITORY-NOT-ACCESSIBLE", kernel.PortErrorRejected, "repository is not accessible with this credential")
 	ErrInsufficientScope   = domainError("SCI_INSUFFICIENT_SCOPE", "SCI-INSUFFICIENT-SCOPE", kernel.PortErrorRejected, "credential lacks a required capability")
@@ -92,6 +94,31 @@ var (
 	ErrQuotaExceeded       = domainError("SCI_LIMIT_REACHED", "SCI-QUOTA-EXCEEDED", kernel.PortErrorRejected, "workspace disk quota exceeded")
 	ErrWorkspaceMissing    = domainError("SCI_ILLEGAL_TRANSITION", "SCI-WORKSPACE-NOT-READY", kernel.PortErrorConflict, "local workspace is not initialized")
 )
+
+type ReasonError struct {
+	Domain *DomainError
+	Reason string
+}
+
+func (e *ReasonError) Error() string { return e.Domain.Message + ": " + e.Reason }
+
+func (e *ReasonError) Unwrap() error { return e.Domain }
+
+func WithReason(domain error, format string, args ...any) error {
+	de, ok := asDomainError(domain)
+	if !ok {
+		return domain
+	}
+	return &ReasonError{Domain: de, Reason: strings.TrimSpace(fmt.Sprintf(format, args...))}
+}
+
+func DetailedMessage(err error, de *DomainError) string {
+	var reason *ReasonError
+	if errors.As(err, &reason) && reason.Domain == de && reason.Reason != "" {
+		return reason.Error()
+	}
+	return de.Message
+}
 
 func asDomainError(err error) (*DomainError, bool) {
 	var de *DomainError
@@ -129,7 +156,7 @@ func ToPortError(err error) error {
 	}
 	var de *DomainError
 	if errors.As(err, &de) {
-		return kernel.NewPortError(de.Kind, de.Message, err)
+		return kernel.NewPortError(de.Kind, DetailedMessage(err, de), err)
 	}
 	return kernel.NewPortError(kernel.PortErrorInternal, "source control integration internal failure", err)
 }

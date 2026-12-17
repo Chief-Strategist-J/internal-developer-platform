@@ -1,16 +1,19 @@
 import { TEXT } from "../constants/cluster-overview.constants";
+import { ETAG_HEADER } from "../models/cluster-management.model";
 import {
   CLUSTER_API_BASE, CLUSTER_PATHS, DRY_RUN_QUERY, IDEMPOTENCY_HEADER, STATUS_BAD_REQUEST, STATUS_NOT_FOUND,
   type AutoscalerWire, type ClaimCreateInput, type ClaimWire, type CreateResultWire, type EventWire, type FootprintQuery, type FootprintWire,
   type IngressWire, type ListWire, type NamespaceCreateInput, type NamespaceWire, type NetworkPoliciesWire, type NodeWire, type OverviewWire,
-  type PageMetaWire, type PodWire, type ProblemDetail, type ServiceWire, type StorageClassWire, type VolumeWire, type WorkloadKind, type WorkloadWire
+  type PageMetaWire, type PodWire, type ServiceWire, type StorageClassWire, type VolumeWire, type WorkloadKind, type WorkloadWire
 } from "../models/cluster-overview.model";
-import { pageFromEnvelope, pageParams, problemText } from "../controller/cluster-overview.helpers";
+import { callIds, failureOf, pageFromEnvelope, pageParams } from "../controller/cluster-overview.helpers";
 
-export type ClusterResult<T> = { ok: true; data: T; page?: PageMetaWire } | { ok: false; problem: string; status?: number };
+/** Ids of one call (response meta and X-Trace-Id, X-Request-Id, X-Correlation-Id headers) and the ETag of a read. */
+export interface CallIds { traceId?: string; requestId?: string; correlationId?: string }
+export type ClusterResult<T> = { ok: true; data: T; page?: PageMetaWire; ids?: CallIds; etag?: string } | ({ ok: false; problem: string; status?: number; code?: string } & CallIds);
 
 export class ClusterOverviewHttpAdapter {
-  constructor(private readonly baseUrl: string, private readonly token: string) {}
+  constructor(readonly baseUrl: string, readonly token: string) {}
 
   private async call<T>(path: string, init?: RequestInit, extraHeaders?: Record<string, string>): Promise<ClusterResult<T>> {
     const res = await fetch(`${this.baseUrl}${CLUSTER_API_BASE}${path}`, {
@@ -18,8 +21,8 @@ export class ClusterOverviewHttpAdapter {
       headers: { Authorization: `Bearer ${this.token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}), ...extraHeaders }
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
-    if (res?.ok) return { ok: true, data: (body?.data ?? body) as T, page: pageFromEnvelope(body) };
-    return { ok: false, problem: problemText(body as ProblemDetail | null, TEXT.loadFailed), status: res?.status };
+    if (res?.ok) return { ok: true, data: (body?.data ?? body) as T, page: pageFromEnvelope(body), ids: callIds(body, res.headers), etag: res.headers.get(ETAG_HEADER) ?? undefined };
+    return failureOf(res, body, TEXT.loadFailed);
   }
 
   /** Asks for the API page cap and, with `cursor`, the page after it; `hasMore` and `nextCursor` come from meta.page. */

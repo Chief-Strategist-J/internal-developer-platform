@@ -297,8 +297,86 @@ func TestEnvelope_ProblemDetails_SortedErrors_And_405Allow(t *testing.T) {
 	}
 }
 
+type testIdempRecord struct {
+	state, bodyHash, operationID string
+	fence                        int64
+	statusCode                   int
+	headers                      map[string]string
+	body                         []byte
+	leaseUntil, expiresAt        time.Time
+}
+
+type testMemoryIdempotencyStore struct {
+	mu      sync.Mutex
+	records map[string]testIdempRecord
+}
+
+func newTestMemoryIdempotencyStore() *testMemoryIdempotencyStore {
+	return &testMemoryIdempotencyStore{records: make(map[string]testIdempRecord)}
+}
+
+func (s *testMemoryIdempotencyStore) Acquire(_ context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error) {
+	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, exists := s.records[key]
+	if exists && existing.expiresAt.After(now) && (existing.state != constants.IdempotencyStateInProgress || existing.leaseUntil.After(now)) {
+		if existing.bodyHash != scope.Fingerprint {
+			return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeReused}, nil
+		}
+		if existing.state == constants.IdempotencyStateInProgress {
+			return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeInProgress}, nil
+		}
+		if existing.state == constants.IdempotencyStatePendingConfirmation {
+			return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomePendingConfirmation, OperationID: existing.operationID}, nil
+		}
+		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeReplay, StatusCode: existing.statusCode, Headers: existing.headers, Body: existing.body}, nil
+	}
+	fence := existing.fence + 1
+	s.records[key] = testIdempRecord{
+		state: constants.IdempotencyStateInProgress, fence: fence, bodyHash: scope.Fingerprint,
+		leaseUntil: now.Add(time.Duration(cfg.LeaseSeconds) * time.Second),
+		expiresAt:  now.Add(time.Duration(cfg.RetentionSeconds) * time.Second),
+	}
+	return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeAcquired, Fence: fence}, nil
+}
+
+func (s *testMemoryIdempotencyStore) Complete(_ context.Context, in types.IdempotencyCompleteInput) {
+	key := in.Scope.PrincipalID + "|" + in.Scope.RouteTpl + "|" + in.Scope.Key
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.records[key]
+	if !ok || cur.fence != in.Fence {
+		return
+	}
+	cur.state, cur.statusCode, cur.headers, cur.body, cur.operationID = constants.IdempotencyStateCompleted, in.StatusCode, in.Headers, append([]byte(nil), in.Body...), in.OperationID
+	s.records[key] = cur
+}
+
+func (s *testMemoryIdempotencyStore) MarkPending(_ context.Context, scope types.IdempotencyScope, fence int64, opID string) {
+	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.records[key]
+	if !ok || cur.fence != fence {
+		return
+	}
+	cur.state, cur.operationID = constants.IdempotencyStatePendingConfirmation, opID
+	s.records[key] = cur
+}
+
+func (s *testMemoryIdempotencyStore) Release(_ context.Context, scope types.IdempotencyScope, fence int64) {
+	key := scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.records[key]; ok && cur.fence == fence {
+		delete(s.records, key)
+	}
+}
+
 func TestIdempotencyMiddleware_FullLifecycle(t *testing.T) {
-	idemp := NewIdempotencyMiddleware()
+	idemp := NewIdempotencyMiddlewareWithPort(newTestMemoryIdempotencyStore(), CurrentAPIConfig())
 	sub := &authz.SubjectContext{ID: "user-1", TenantID: "tenant-1"}
 
 	var calls int

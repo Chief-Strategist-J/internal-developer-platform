@@ -2,13 +2,15 @@
 
 import React, { useState } from "react";
 import { newIdempotencyKey } from "../utils.keys";
-import { Alert, Group, Modal, Stack, Text } from "@mantine/core";
+import { Group, Modal, Stack } from "@mantine/core";
 import { BACKEND_CREATE_PATHS } from "../backend-lists";
+import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { newValueError } from "../utils.create";
 import { authHeaders } from "../utils.live";
 import { AppButton } from "./action-button";
 import { AddRecord } from "./add-record";
 import { AppTextInput } from "./inputs";
+import { ProblemAlert } from "./problem-alert";
 
 interface DialogBase {
   opened: boolean;
@@ -42,7 +44,7 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
   onCreated: (code: string) => void;
 }) {
   const [form, setForm] = useState({ code: "", label: "", category: "" });
-  const [error, setError] = useState<{ title: string; detail: string; meta?: string } | null>(null);
+  const [error, setError] = useState<ProblemDetails | null>(null);
   const [busy, setBusy] = useState(false);
   const close = () => {
     setForm({ code: "", label: "", category: "" });
@@ -65,24 +67,8 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
         body: JSON.stringify({ code: form.code.trim(), label: form.label.trim(), category: form.category.trim() })
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          title?: string;
-          detail?: string;
-          code?: string;
-          traceId?: string;
-          requestId?: string;
-        } | null;
-        const meta = [
-          `HTTP ${res.status}`,
-          body?.code ? `Code: ${body.code}` : "",
-          body?.traceId ? `Trace identifier: ${body.traceId}` : "",
-          body?.requestId ? `Request identifier: ${body.requestId}` : ""
-        ].filter(Boolean).join(" · ");
-        setError({
-          title: body?.title ?? "Request failed",
-          detail: body?.detail ?? `Request failed with HTTP status ${res.status}.`,
-          meta
-        });
+        const body = (await res.json().catch(() => null)) as unknown;
+        setError(parseProblemPayload(res.status, body, `Request failed with HTTP status ${res.status}.`));
         return;
       }
       onCreated(form.code.trim());
@@ -107,23 +93,16 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
     />
   );
   return (
-    <Modal opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
+    <Modal opened={opened} onClose={close} title={title} centered radius="lg" trapFocus closeOnEscape>
       <form onSubmit={(e) => void submit(e)} noValidate>
-        <Stack gap={8}>
+        <Stack gap={16}>
           {field("code", labels.code, "Unique machine identifier code for this rollback reason.", true)}
           {field("label", labels.label, "Human-readable name displayed in rollback pickers.")}
           {field("category", labels.category, "Classification group for categorizing rollback reasons.")}
-          {error && (
-            <Alert p={8} color="red" title={error.title} role="alert">
-              <Stack gap={8}>
-                <Text size="sm" fw={500}>{error.detail}</Text>
-                {error.meta && <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums">{error.meta}</Text>}
-              </Stack>
-            </Alert>
-          )}
-          <Group justify="flex-end" gap={8}>
-            <AppButton compact intent="secondary" onClick={close}>{labels.cancel}</AppButton>
-            <AppButton compact type="submit" loading={busy}>{labels.submit}</AppButton>
+          {error && <ProblemAlert p={16} problem={{ ...error, title: error.title ?? "Request failed" }} />}
+          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <AppButton intent="secondary" onClick={close}>{labels.cancel}</AppButton>
+            <AppButton type="submit" loading={busy}>{labels.submit}</AppButton>
           </Group>
         </Stack>
       </form>

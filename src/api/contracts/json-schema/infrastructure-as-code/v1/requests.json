@@ -1,0 +1,654 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Requests",
+  "description": "Request bodies of the cloud infrastructure provisioning API. No request accepts shell commands, terraform flags, raw credentials or raw state.",
+  "$defs": {
+    "AwsCreateCloudConnectionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "provider",
+        "authType",
+        "accountId",
+        "roleArn",
+        "externalIdReference",
+        "defaultRegion",
+        "allowedRegions"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "AWS"
+        },
+        "authType": {
+          "type": "string",
+          "const": "ASSUME_ROLE"
+        },
+        "accountId": {
+          "type": "string",
+          "pattern": "^\\d{12}$"
+        },
+        "roleArn": {
+          "type": "string",
+          "pattern": "^arn:aws:iam::\\d{12}:role/[\\w+=,.@/-]{1,512}$"
+        },
+        "externalIdReference": {
+          "$ref": "common.json#/$defs/VaultReference"
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      }
+    },
+    "GcpCreateCloudConnectionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "provider",
+        "authType",
+        "projectId",
+        "serviceAccount",
+        "credentialReference",
+        "defaultRegion",
+        "allowedRegions"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "GCP"
+        },
+        "authType": {
+          "type": "string",
+          "const": "WORKLOAD_IDENTITY_FEDERATION"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "serviceAccount": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$"
+        },
+        "credentialReference": {
+          "$ref": "common.json#/$defs/VaultReference"
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      }
+    },
+    "CreateCloudConnectionRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AwsCreateCloudConnectionRequest"
+        },
+        {
+          "$ref": "#/$defs/GcpCreateCloudConnectionRequest"
+        }
+      ],
+      "description": "Discriminator: provider."
+    },
+    "UpdateCloudConnectionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "roleArn": {
+          "type": "string",
+          "pattern": "^arn:aws:iam::\\d{12}:role/[\\w+=,.@/-]{1,512}$"
+        },
+        "externalIdReference": {
+          "$ref": "common.json#/$defs/VaultReference"
+        },
+        "serviceAccount": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$"
+        },
+        "credentialReference": {
+          "$ref": "common.json#/$defs/VaultReference"
+        }
+      },
+      "description": "AWS-only fields: roleArn, externalIdReference. GCP-only fields: serviceAccount, credentialReference. A field of the other provider is a 400. Changing identity fields moves the connection to PENDING_VALIDATION.",
+      "minProperties": 1
+    },
+    "CreateInfrastructureTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "displayName",
+        "description",
+        "provider",
+        "kind",
+        "moduleId",
+        "moduleVersion"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "provider": {
+          "$ref": "common.json#/$defs/CloudProvider"
+        },
+        "kind": {
+          "$ref": "common.json#/$defs/TemplateKind"
+        },
+        "moduleId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "moduleVersion": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      }
+    },
+    "UpdateInfrastructureTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "status": {
+          "$ref": "common.json#/$defs/TemplateStatus"
+        },
+        "defaultVersion": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      },
+      "minProperties": 1
+    },
+    "ValidateTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variables"
+      ],
+      "properties": {
+        "version": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "variables": {
+          "$ref": "common.json#/$defs/VariableMap"
+        }
+      }
+    },
+    "CreateInfrastructureProjectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "slug",
+        "ownerTeam"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "ownerTeam": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "costCenter": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      }
+    },
+    "UpdateInfrastructureProjectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "ownerTeam": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "costCenter": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      },
+      "minProperties": 1
+    },
+    "CreateInfrastructureEnvironmentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "tier",
+        "connectionId",
+        "defaultRegion",
+        "approvalsRequired"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,31}$"
+        },
+        "tier": {
+          "$ref": "common.json#/$defs/EnvironmentTier"
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "approvalsRequired": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "environmentManagementUid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        }
+      }
+    },
+    "CreateWorkspaceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projectId",
+        "environmentId",
+        "name",
+        "templateId",
+        "templateVersion",
+        "region"
+      ],
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "environmentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+        },
+        "templateId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "templateVersion": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "region": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "variables": {
+          "$ref": "common.json#/$defs/VariableMap"
+        },
+        "driftDetection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "intervalHours"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "intervalHours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            }
+          }
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      }
+    },
+    "UpdateWorkspaceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "templateVersion": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "driftDetection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "intervalHours"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "intervalHours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            }
+          }
+        },
+        "labels": {
+          "$ref": "common.json#/$defs/TagList"
+        }
+      },
+      "description": "Changing templateVersion creates a new configuration version and supersedes open plans.",
+      "minProperties": 1
+    },
+    "SetWorkspaceVariablesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variables"
+      ],
+      "properties": {
+        "variables": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "sensitive",
+                  "value"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "sensitive": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "value": {
+                    "$ref": "common.json#/$defs/VariableValue"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 512
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "sensitive",
+                  "valueReference"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "sensitive": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "valueReference": {
+                    "$ref": "common.json#/$defs/VaultReference"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 512
+                  }
+                }
+              }
+            ],
+            "description": "Non-sensitive variables carry value; sensitive variables carry only a vault reference. A value for a sensitive variable is rejected."
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "description": "Upsert: listed keys are created or replaced, unlisted keys are unchanged. Creates a new configuration version."
+    },
+    "PlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation"
+      ],
+      "properties": {
+        "variables": {
+          "$ref": "common.json#/$defs/VariableMap"
+        },
+        "operation": {
+          "$ref": "common.json#/$defs/PlanOperation"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "DestroyPlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "ApprovePlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "comment": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "RejectPlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "ApplyPlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "comment": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "DestroyApplyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "confirmWorkspaceName"
+      ],
+      "properties": {
+        "confirmWorkspaceName": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,63}$",
+          "description": "Must equal the workspace name."
+        }
+      }
+    },
+    "ReconcileDriftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "REAPPLY_CONFIGURATION",
+            "REFRESH_STATE"
+          ],
+          "description": "REAPPLY_CONFIGURATION plans the config to undo drift. REFRESH_STATE plans a refresh-only run accepting the cloud as truth. Either way a new plan is created and nothing is applied automatically."
+        }
+      }
+    },
+    "CreateInfrastructureTargetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environmentId",
+        "resourceId",
+        "targetType"
+      ],
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "targetType": {
+          "type": "string",
+          "enum": [
+            "EKS_CLUSTER",
+            "ECS_SERVICE",
+            "EC2_INSTANCE",
+            "GKE_CLUSTER",
+            "CLOUD_RUN_SERVICE",
+            "COMPUTE_INSTANCE"
+          ]
+        },
+        "clusterId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "isDefault": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

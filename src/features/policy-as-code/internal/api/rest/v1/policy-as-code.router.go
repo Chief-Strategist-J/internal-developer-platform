@@ -53,59 +53,61 @@ func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerRoute(mux, constants.EndpointPoliciesEvaluate, authz.ActionRead, admissionHandler)
 	r.registerRoute(mux, constants.EndpointPoliciesAuditScan, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler()))
 	r.registerRoute(mux, constants.EndpointPoliciesReconcileExceptions, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler()))
-	r.registerRoute(mux, constants.EndpointPolicies, authz.ActionWrite, r.wrapIdem(constants.EndpointPolicies, r.buildCollectionHandler()))
-	r.registerRoute(mux, constants.EndpointPoliciesPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourceHandler()))
+	r.registerSplitRoute(mux, constants.EndpointPolicies, r.handler.ListPolicies, r.handler.CreatePolicy)
+	r.registerSplitRoute(mux, constants.EndpointPoliciesPrefix, r.buildSubresourceGetHandler(), r.buildSubresourcePostHandler())
+}
+
+func (r *PolicyAsCodeRouter) guard(action authz.Action, h http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle != nil {
+		return r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, h)
+	}
+	return h
 }
 
 func (r *PolicyAsCodeRouter) registerRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
-	if r.rbacMiddle != nil {
-		mux.HandleFunc(pattern, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, action, h))
-		return
-	}
-	mux.HandleFunc(pattern, h)
+	mux.HandleFunc(pattern, r.guard(action, h))
 }
 
-func (r *PolicyAsCodeRouter) buildCollectionHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
+func (r *PolicyAsCodeRouter) registerSplitRoute(mux *http.ServeMux, pattern string, getH, postH http.HandlerFunc) {
+	read := r.guard(authz.ActionRead, getH)
+	write := r.guard(authz.ActionWrite, r.wrapIdem(pattern, postH))
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
-		case http.MethodPost:
-			r.handler.CreatePolicy(w, req)
 		case http.MethodGet:
-			r.handler.ListActivePolicies(w, req)
+			read(w, req)
+		case http.MethodPost:
+			write(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-	}
+	})
 }
 
-func (r *PolicyAsCodeRouter) buildSubresourceHandler() http.HandlerFunc {
+func (r *PolicyAsCodeRouter) buildSubresourceGetHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		path := req.URL.Path
-		if strings.HasSuffix(path, "/lifecycle") && (req.Method == http.MethodPost) {
-			r.handler.TransitionLifecycle(w, req)
-			return
-		}
-		if strings.HasSuffix(path, "/exceptions") && (req.Method == http.MethodPost) {
-			r.handler.RequestException(w, req)
-			return
-		}
-		if (strings.HasSuffix(path, "/exceptions/reconcile") || strings.HasSuffix(path, "/exceptions-reconcile")) && (req.Method == http.MethodPost) {
-			r.handler.ReconcileExceptions(w, req)
-			return
-		}
-		if strings.HasSuffix(path, "/violations") && (req.Method == http.MethodGet) {
+		if strings.HasSuffix(req.URL.Path, "/violations") {
 			r.handler.ListViolations(w, req)
 			return
 		}
-		if strings.Contains(path, "/violations/") && strings.HasSuffix(path, "/resolve") && (req.Method == http.MethodPost) {
+		r.handler.GetPolicy(w, req)
+	}
+}
+
+func (r *PolicyAsCodeRouter) buildSubresourcePostHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		path := req.URL.Path
+		switch {
+		case strings.HasSuffix(path, "/lifecycle"):
+			r.handler.TransitionLifecycle(w, req)
+		case strings.HasSuffix(path, "/exceptions"):
+			r.handler.RequestException(w, req)
+		case strings.HasSuffix(path, "/exceptions/reconcile") || strings.HasSuffix(path, "/exceptions-reconcile"):
+			r.handler.ReconcileExceptions(w, req)
+		case strings.Contains(path, "/violations/") && strings.HasSuffix(path, "/resolve"):
 			r.handler.ResolveViolation(w, req)
-			return
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
-		if req.Method == http.MethodGet {
-			r.handler.GetPolicy(w, req)
-			return
-		}
-		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	}
 }
 

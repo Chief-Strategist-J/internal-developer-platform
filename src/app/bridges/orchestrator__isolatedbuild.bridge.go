@@ -51,7 +51,7 @@ func tenantHash(tenantID string) string {
 }
 
 func (b *OrchestratorIsolatedBuilder) Build(ctx context.Context, in deploymentorchestrator.BuildInput, sourceURL string) (deploymentorchestrator.BuiltImage, string, error) {
-	tag := b.Cfg.ImageRepositoryPrefix + "/" + in.ServiceName + ":" + strings.ToLower(in.RunID)
+	tag := imageRepository(cmpOr(in.ImagePrefix, b.Cfg.ImageRepositoryPrefix), in.ServiceName) + ":" + strings.ToLower(in.RunID)
 	spec := imagebuild.JobSpec{RunID: in.RunID, TenantHash: tenantHash(in.TenantID), Tag: tag, SourceURL: sourceURL, ContextDir: in.ContextDir, Dockerfile: in.Dockerfile, Target: in.Target}
 	img := deploymentorchestrator.BuiltImage{Repository: tag}
 	if err := b.Jobs.Submit(ctx, spec); err != nil {

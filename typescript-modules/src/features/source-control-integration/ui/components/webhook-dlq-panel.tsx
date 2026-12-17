@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Badge, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
+import { Badge, Box, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconRefresh, IconRotateClockwise } from "@tabler/icons-react";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -126,23 +126,38 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
       >
         {selected && (
           <Stack gap={16}>
-            <Text size="sm" c="dimmed" className="tabular-nums">Entry ID: <Code>{selected.id}</Code></Text>
-            <Text size="sm">Repository: <strong>{resolveRepositoryLabel(repoList, selected.repositoryId)}</strong></Text>
-            <Text size="sm" className="tabular-nums">Connection ID: <Code>{selected.connectionId}</Code></Text>
-            <Text size="sm">Event Type: <Badge size="xs" variant="light">{selected.eventType}</Badge></Text>
-            <Text size="sm" className="tabular-nums">Outcome: {selected.outcome} | Attempts: {selected.attempts}</Text>
-            <Text size="sm" className="tabular-nums">Received: {fmtDate(selected.receivedAt)}</Text>
-            <Text size="sm" className="tabular-nums">Dead-lettered: {fmtDate(selected.deadLetteredAt)}</Text>
-            <Text size="sm" fw={600}>Last error detail</Text>
-            <ScrollArea.Autosize mah={240} type="auto">
-              <Code block>{selected.lastError || "No error message recorded."}</Code>
-            </ScrollArea.Autosize>
-            <Group justify="flex-end" gap={8}>
-              <AppButton compact intent="secondary" onClick={() => setSelected(null)}>
+            <Table striped highlightOnHover withTableBorder fz="sm" verticalSpacing={8} horizontalSpacing={16}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w="38%">Property</Table.Th>
+                  <Table.Th>Value</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Entry ID</Table.Td><Table.Td><Code className="tabular-nums">{selected.id}</Code></Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Repository</Table.Td><Table.Td fw={600}>{resolveRepositoryLabel(repoList, selected.repositoryId)}</Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Connection ID</Table.Td><Table.Td><Code className="tabular-nums">{selected.connectionId}</Code></Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Event Type</Table.Td><Table.Td><Badge size="xs" variant="light">{selected.eventType}</Badge></Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Outcome</Table.Td><Table.Td className="tabular-nums">{selected.outcome} · {selected.attempts} attempts</Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Received</Table.Td><Table.Td className="tabular-nums">{fmtDate(selected.receivedAt)}</Table.Td></Table.Tr>
+                <Table.Tr><Table.Td c="dimmed" fw={500}>Dead-lettered</Table.Td><Table.Td className="tabular-nums">{fmtDate(selected.deadLetteredAt)}</Table.Td></Table.Tr>
+              </Table.Tbody>
+            </Table>
+            <Stack gap={8}>
+              <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>Last error detail</Text>
+              <Box style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", borderRadius: "var(--mantine-radius-md)", border: "1px solid var(--border-subtle)", overflow: "hidden" }}>
+                <ScrollArea.Autosize mah={240} type="auto">
+                  <Code block style={{ background: "transparent", color: "var(--fg-terminal)", padding: 16, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    {selected.lastError || "No error message recorded."}
+                  </Code>
+                </ScrollArea.Autosize>
+              </Box>
+            </Stack>
+            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+              <AppButton intent="secondary" onClick={() => setSelected(null)}>
                 Close
               </AppButton>
               <AppButton
-                compact
                 loading={p.busy}
                 confirmTitle="Replay dead-lettered webhook"
                 confirmMessage={`Replay webhook delivery ${selected.deliveryId} through the ingestion pipeline?`}

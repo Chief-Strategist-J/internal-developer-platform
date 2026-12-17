@@ -249,7 +249,8 @@ export class EnvironmentManagementHttpAdapter {
   }
 
   public async listProjects(token: string, tenantId = ""): Promise<Result<readonly TenantProjectModel[], Error>> {
-    const path = tenantId ? `${PROJECTS_PATH}?tenantId=${encodeURIComponent(tenantId)}` : PROJECTS_PATH;
+    const resolvedTenant = tenantId || extractTenantFromToken(token);
+    const path = resolvedTenant ? `${PROJECTS_PATH}?tenantId=${encodeURIComponent(resolvedTenant)}` : PROJECTS_PATH;
     const res = await this.call<{ items?: TenantProjectModel[] } | TenantProjectModel[]>(token, "GET", path);
     if (!res.success) return res;
     if (Array.isArray(res.data)) return ok(res.data);

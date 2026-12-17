@@ -101,6 +101,12 @@ type (
 	ReplayWebhookCommand     = contracts.ReplayWebhookCommand
 )
 
+const (
+	CredentialKeyToken = contracts.CredentialKeyToken
+	PurposeWriteBranch = contracts.PurposeWriteBranch
+	RepositoryActive   = contracts.RepositoryActive
+)
+
 func NewCredential(raw string) Credential {
 	return contracts.NewCredential(raw)
 }

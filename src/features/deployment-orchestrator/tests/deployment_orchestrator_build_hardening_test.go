@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR BUILD HARDENING TESTS (V.3, DO-BUILD-IMAGE-GATE-OFF, DO-BUILD-ARTIFACT, DO-BUILD-CLAIM-LOST, DO-BUILD-TRANSIENT, DO-BUILD-PROVENANCE)
 
  1. Role:
-    - Verifies the image gate fail-closed path, ci artifact binding, claim-conditional writes, shutdown release, transient retry, panic recovery, tenant round-robin and provenance rejection with in-memory fakes.
+    - Verifies the image gate fail-closed path, ci artifact binding, claim-conditional writes, shutdown release, transient retry, panic recovery, tenant round-robin and provenance rejection over the Postgres repository with test doubles for the builder, CI, gates and rollout.
  2. Invariants:
     - Written but not run in the authoring session; zero sleeps; zero inline comments below this header.
 */
@@ -18,7 +18,6 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -54,39 +53,41 @@ func (c *hgCI) ReadImage(context.Context, contracts.BuildInput, string) (contrac
 	return c.image, c.readErr
 }
 
-func hgCIService(ci *hgCI, gate pbGate, rollout *pbRollout) (*service.DeploymentOrchestratorService, *adapters.MemoryOrchestratorRepository) {
-	repo := adapters.NewMemoryOrchestratorRepository()
-	svc := service.NewDeploymentOrchestratorService(repo, pbGates{}, nil, rollout)
+func hgCIService(t *testing.T, ci *hgCI, gate pbGate, rollout *pbRollout) (*service.DeploymentOrchestratorService, *doEnv) {
+	t.Helper()
+	env := newEnv(t)
+	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
 	svc.WithBuild(nil, ci, hgEntitle{}, gate, service.BuildSettings{
 		CIAllowed: true, ImageRepositoryPrefix: hgPrefix, AllowedRegistries: []string{hgPrefix},
 		BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
 	})
-	return svc, repo
+	return svc, env
 }
 
 func hgRunCI(t *testing.T, ci *hgCI, gate pbGate) (*contracts.DeploymentRun, *pbRollout) {
 	t.Helper()
 	rollout := &pbRollout{}
-	svc, repo := hgCIService(ci, gate, rollout)
-	run, err := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeCI))
+	svc, env := hgCIService(t, ci, gate, rollout)
+	tenantA := env.tenant("a")
+	run, err := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeCI))
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if _, perr := svc.ProcessPendingBuilds(context.Background()); perr != nil {
 		t.Logf("process: %v", perr)
 	}
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
 	return got, rollout
 }
 
 func TestDOBuildImageGateNilFailsClosedDO_BUILD_IMAGE_GATE_OFF(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	repo := adapters.NewMemoryOrchestratorRepository()
-	svc := service.NewDeploymentOrchestratorService(repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, nil, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
+	env := newEnv(t)
+	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
+	svc.WithBuild(builder, nil, nil, nil, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
 	if got.Status != contracts.RunStatusFailed || !strings.Contains(got.FailureReason, contracts.RuleBuildGateOff) || len(rollout.digests) != 0 {
 		t.Fatalf("run = %+v rollout = %v", got, rollout.digests)
 	}
@@ -94,11 +95,11 @@ func TestDOBuildImageGateNilFailsClosedDO_BUILD_IMAGE_GATE_OFF(t *testing.T) {
 
 func TestDOBuildImageGateDenialBlocksDeployDO_BUILD_IMAGE_GATE(t *testing.T) {
 	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	svc, repo := pbService(builder, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: false}, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
+	svc, env := pbService(t, builder, rollout)
+	svc.WithBuild(builder, nil, nil, pbGate{admit: false}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
 	if got.Status != contracts.RunStatusFailed || !strings.Contains(got.FailureReason, contracts.RuleBuildGate) || len(rollout.digests) != 0 {
 		t.Fatalf("run = %+v rollout = %v", got, rollout.digests)
 	}
@@ -155,12 +156,12 @@ func (b *hgBlockingBuilder) Build(ctx context.Context, _ contracts.BuildInput, _
 func TestDOBuildShutdownReleasesRunInsteadOfFailingDO_BUILD_SHUTDOWN(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	builder, rollout := &hgBlockingBuilder{cancel: cancel}, &pbRollout{}
-	repo := adapters.NewMemoryOrchestratorRepository()
-	svc := service.NewDeploymentOrchestratorService(repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: true}, service.BuildSettings{ServerEnabled: true, BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeServer))
+	env := newEnv(t)
+	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
+	svc.WithBuild(builder, nil, nil, pbGate{admit: true}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
+	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
 	_, _ = svc.ProcessPendingBuilds(ctx)
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
 	if got.Status != contracts.RunStatusPending || got.FailureReason != "" || len(rollout.digests) != 0 {
 		t.Fatalf("shutdown failed the run: %+v", got)
 	}
@@ -173,45 +174,54 @@ func TestDOBuildShutdownReleasesRunInsteadOfFailingDO_BUILD_SHUTDOWN(t *testing.
 func TestDOBuildTransientCIErrorReleasesRunDO_BUILD_TRANSIENT(t *testing.T) {
 	ci := &hgCI{findErrs: 1, image: contracts.BuiltImage{Repository: hgPrefix + "/" + hgService, Digest: pbDigest}}
 	rollout := &pbRollout{}
-	svc, repo := hgCIService(ci, pbGate{admit: true}, rollout)
+	svc, env := hgCIService(t, ci, pbGate{admit: true}, rollout)
+	tenantA := env.tenant("a")
 	svc.WithBuild(nil, ci, hgEntitle{}, pbGate{admit: true}, service.BuildSettings{
 		CIAllowed: true, ImageRepositoryPrefix: hgPrefix, AllowedRegistries: []string{hgPrefix},
 		BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
 	})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest("tenant-a", contracts.BuildModeCI))
+	run, _ := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeCI))
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	got, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
 	if got.Status != contracts.RunStatusPending || got.FailureReason != "" {
 		t.Fatalf("transient error failed the run: %+v", got)
 	}
 	_, _ = svc.ProcessPendingBuilds(context.Background())
-	done, _ := repo.GetRunByID(context.Background(), "tenant-a", run.ID)
+	done, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
 	if done.Status == contracts.RunStatusFailed || len(rollout.digests) != 1 {
 		t.Fatalf("retry did not complete: %+v", done)
 	}
 }
 
-func hgPendingRun(tenant, id string, created time.Time) contracts.DeploymentRun {
-	return contracts.DeploymentRun{ID: id, TenantID: tenant, BuildMode: contracts.BuildModeServer, Status: contracts.RunStatusPending, CreatedAt: created}
+func hgPendingRun(env *doEnv, tenant string, n int, created time.Time) contracts.DeploymentRun {
+	return env.run(tenant, n, contracts.RunStatusPending, func(r *contracts.DeploymentRun) {
+		r.BuildMode, r.CreatedAt, r.UpdatedAt = contracts.BuildModeServer, created, created
+	})
 }
 
 func TestDOBuildStaleClaimCannotOverwriteDO_BUILD_CLAIM_LOST(t *testing.T) {
-	repo := adapters.NewMemoryOrchestratorRepository()
+	env := newEnv(t)
+	repo, tenantA := env.repo, env.tenant("a")
 	ctx := context.Background()
 	base := time.Now().UTC().Truncate(time.Microsecond)
-	run := hgPendingRun("tenant-a", "drun_c", base)
-	_ = repo.SaveRun(ctx, run)
+	run := hgPendingRun(env, tenantA, 1, base)
+	if err := repo.SaveRun(ctx, run); err != nil {
+		t.Fatalf("save: %v", err)
+	}
 	first := base.Add(time.Second)
-	if won, _ := repo.ClaimBuild(ctx, "tenant-a", "drun_c", first, base); !won {
+	if won, _ := repo.ClaimBuild(ctx, tenantA, run.ID, first, base); !won {
 		t.Fatalf("first claim lost")
 	}
 	second := base.Add(time.Hour)
-	if won, _ := repo.ClaimBuild(ctx, "tenant-a", "drun_c", second, first.Add(time.Second)); !won {
+	if won, _ := repo.ClaimBuild(ctx, tenantA, run.ID, second, first.Add(time.Second)); !won {
 		t.Fatalf("lease expiry did not allow reclaim")
 	}
 	stale, current := run, run
 	stale.BuildClaimedAt, current.BuildClaimedAt = first, second
-	event := contracts.OutboxEventRecord{ID: "ev", TenantID: "tenant-a", AggregateID: "drun_c"}
+	event := contracts.OutboxEventRecord{
+		ID: "ev-" + env.tag, TenantID: tenantA, AggregateID: run.ID, EventType: "deployment-orchestrator.build.completed.v1",
+		SchemaVersion: "v1", Visibility: "internal", PayloadJSON: []byte("{}"), OccurredAt: base,
+	}
 	if err := repo.SaveBuildResult(ctx, stale, event); !errors.Is(err, contracts.ErrBuildClaimLost) {
 		t.Fatalf("stale result err = %v", err)
 	}
@@ -224,18 +234,23 @@ func TestDOBuildStaleClaimCannotOverwriteDO_BUILD_CLAIM_LOST(t *testing.T) {
 }
 
 func TestDOBuildRoundRobinAcrossTenantsDO_BUILD_FAIRNESS(t *testing.T) {
-	repo := adapters.NewMemoryOrchestratorRepository()
+	env := newEnv(t)
+	repo, tenantA, tenantB := env.repo, env.tenant("a"), env.tenant("b")
 	ctx := context.Background()
-	base := time.Now().UTC()
-	for i, id := range []string{"a1", "a2", "a3"} {
-		_ = repo.SaveRun(ctx, hgPendingRun("tenant-a", id, base.Add(time.Duration(i)*time.Second)))
+	base := time.Now().UTC().Truncate(time.Microsecond)
+	for i := 1; i <= 3; i++ {
+		if err := repo.SaveRun(ctx, hgPendingRun(env, tenantA, i, base.Add(time.Duration(i)*time.Second))); err != nil {
+			t.Fatalf("save a%d: %v", i, err)
+		}
 	}
-	_ = repo.SaveRun(ctx, hgPendingRun("tenant-b", "b1", base.Add(time.Minute)))
+	if err := repo.SaveRun(ctx, hgPendingRun(env, tenantB, 4, base.Add(time.Minute))); err != nil {
+		t.Fatalf("save b1: %v", err)
+	}
 	runs, err := repo.ListRunsAwaitingBuild(ctx, base.Add(-time.Hour), 2)
 	if err != nil || len(runs) != 2 || runs[0].TenantID == runs[1].TenantID {
 		t.Fatalf("batch = %+v err = %v", runs, err)
 	}
-	if runs[0].ID != "a1" || runs[1].ID != "b1" {
+	if runs[0].ID != env.runID(1) || runs[1].ID != env.runID(4) {
 		t.Fatalf("order = %s %s", runs[0].ID, runs[1].ID)
 	}
 }

@@ -1,3 +1,4 @@
+import { DOCKER_DESCRIPTIONS } from "./docker-host.constants";
 export const AUTO_REFRESH_INTERVAL_MS = 15_000;
 /** Rows per screen page. The size asked from the API is CLUSTER_PAGE_LIMIT in the model, which mirrors the API cap (200). */
 export const PAGE_SIZE = 25;
@@ -19,9 +20,28 @@ export const TABS = [
   { id: "network", label: "Network" },
   { id: "volumes", label: "Volumes" },
   { id: "workloads", label: "Workloads and events" },
-  { id: "footprint", label: "Where is my app" }
+  { id: "footprint", label: "Where is my app" },
+  { id: "manage", label: "Manage clusters" },
+  { id: "docker", label: "Docker hosts" }
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
+
+export const KUBERNETES_TABS = [
+  { id: "apps", label: "Applications" },
+  { id: "cluster", label: "Cluster" },
+  { id: "workloads", label: "Workloads & events" },
+  { id: "network", label: "Network" },
+  { id: "volumes", label: "Volumes" },
+  { id: "footprint", label: "Where is my app" },
+  { id: "manage", label: "Manage clusters" }
+] as const;
+export type KubernetesTabId = (typeof KUBERNETES_TABS)[number]["id"];
+
+export const RUNTIME_MODES = [
+  { value: "kubernetes", label: "Kubernetes Cluster" },
+  { value: "docker", label: "Docker Hosts" }
+] as const;
+export type RuntimeMode = (typeof RUNTIME_MODES)[number]["value"];
 
 /** Tone names resolved through Mantine colour names so no raw colours are hard-coded. */
 export type Tone = "green" | "yellow" | "red" | "gray";
@@ -86,7 +106,14 @@ export const TEXT = {
   noStorageClasses: "The cluster reports no storage classes, so a claim cannot be created yet.",
   noNamespaces: "No namespaces are labelled for this tenant yet.",
   reachable: "Reachable",
+  unreachable: "Unreachable",
   notReachable: "Not reachable",
+  clusterFallbackTitle: "Cluster",
+  emptyValue: "—",
+  restrictedValue: "Restricted",
+  noTenantPods: "No tenant pods",
+  noTenantNamespacesTitle: "No tenant namespaces shown",
+  noTenantNamespacesDetail: "Tenant-labeled namespaces (app.kubernetes.io/part-of) appear here once created or labeled. Use Create namespace in the selector above to create one.",
   serverVersion: "Server version",
   provider: "Provider",
   platform: "Platform",
@@ -99,10 +126,25 @@ export const TEXT = {
   defaultLabel: "Default",
   requests: "Requests",
   limits: "Limits",
+  totalClaims: "Total claims",
+  unboundClaims: "Unbound claims",
+  allBound: "All bound",
+  unboundSuffix: "unbound",
+  requested: "Requested",
+  allocated: "Allocated",
+  providedByVolumes: "Provided by volumes",
+  noClaimsTitle: "No persistent volume claims",
+  noClaimsClusterDetail: "No persistent volume claims exist in this cluster yet. Use Create volume claim to request storage.",
+  noClaimsNamespaceDetail: "No persistent volume claims exist in this namespace yet. Use Create volume claim to request storage.",
   noQuota: "No quota set",
   noUsage: "Live usage is not available (no metrics source). Capacity and allocatable are shown instead.",
   activeJobs: "active jobs",
   ingressNote: "Gateway routes and certificate expiry are not available yet.",
+  ingressConfigNote: "Ingresses route external host and path traffic to cluster Services configured above.",
+  noIngressesNote: "No ingresses returned for this scope. Create a Service above and apply an Ingress manifest to expose it.",
+  policyConfigNote: "Network policies restrict pod-to-pod traffic per namespace via deployment or policy manifests.",
+  noPoliciesNote: "No network policies returned for this scope. Configure default-deny and ingress/egress rules in your namespace manifests.",
+  noServicesNote: "No services returned for this scope. Use Create service to expose workloads inside or outside the cluster.",
   workloadKind: "Kind",
   footprintNotFound: "Nothing found for this run: it may not have been deployed to a namespace you can see.",
   footprintWorkloads: "Workloads",
@@ -112,7 +154,14 @@ export const TEXT = {
   allPods: "All pods",
   accepted: "would be created",
   createdOk: "created",
-  newName: "Name"
+  newName: "Name",
+  breadcrumbKubernetes: "Infrastructure > Kubernetes Cluster",
+  breadcrumbDocker: "Infrastructure > Docker Engine Runtime",
+  runtimeSwitcherLabel: "Infrastructure runtime",
+  createRegisterCluster: "Create / Register Cluster",
+  dockerRuntimeTitle: "Docker Engine Runtime",
+  dockerRuntimeSubtitle: "Manage Docker engine hosts, containers, networks, volumes, and images independently of Kubernetes namespaces.",
+  dockerRuntimeBadge: "Container Runtime"
 } as const;
 
 export const SECTIONS = {
@@ -136,7 +185,17 @@ export const SECTIONS = {
   footprintUrls: "URLs",
   footprintVolumes: "Volumes",
   footprintAutoscaler: "Autoscaler",
-  footprintWarnings: "Warnings"
+  footprintWarnings: "Warnings",
+  manage: "Manage clusters",
+  clusterDetail: "Cluster record",
+  capabilities: "Capabilities",
+  endpointsList: "Endpoints",
+  configMaps: "Config maps",
+  secrets: "Secrets (metadata only)",
+  logs: "Pod logs",
+  podMetrics: "Pod metrics",
+  history: "Revision history",
+  registered: "Registered clusters"
 } as const;
 
 /** Plain-language explanations shown behind every info icon (what it is, why it matters). */
@@ -198,6 +257,17 @@ export const DESCRIPTIONS = {
   fieldClaimNamespace: "The claim can only be used by pods in the same namespace.",
   fieldStorageClass: "Chooses the type of disk. The list comes from the cluster.",
   fieldAccessMode: "ReadWriteOnce suits one pod writing at a time. Use many-node modes only when the storage supports them.",
-  fieldSize: "The amount of space to request, written with a unit. Some storage can grow later, but none can shrink."
+  fieldSize: "The amount of space to request, written with a unit. Some storage can grow later, but none can shrink.",
+  manage: "Read and change one cluster through the cluster management API. Pick the cluster by its identifier; every list below belongs to that cluster.",
+  clusterDetail: "The registered record of this cluster: its name, environment, labels and connection state.",
+  capabilities: "What the management API may do on this cluster. An action the cluster does not support will be refused.",
+  endpointsList: "Endpoints are the pod addresses behind each service. A service with none receives no traffic.",
+  configMaps: "A config map holds plain settings an application reads at start, such as file contents or flags. Do not put secrets in it.",
+  secrets: "Secrets hold passwords and keys. Only their names, types and keys are shown here, never the values.",
+  logs: "The most recent output of a container. Use previous to read the container that crashed before the current one.",
+  podMetrics: "Live CPU and memory use of the pod, when the cluster has a metrics source.",
+  registered: "Clusters registered with the platform. Pick one to manage it with the tabs beside this one.",
+  history: "Earlier revisions of the workload. Roll back returns to the one before the current revision.",
+  ...DOCKER_DESCRIPTIONS
 } as const;
 export type DescriptionKey = keyof typeof DESCRIPTIONS;

@@ -239,12 +239,24 @@ func (s *ImageSecurityService) evaluateAndPersistVerdict(ctx context.Context, cm
 	if wfErr != nil {
 		return contracts.ImageAdmissionVerdict{}, wfErr
 	}
+	verdict.Findings = admissionFindings(cmd.Vulnerabilities)
 	recordOpenVulnMetrics(verdict)
 	emitScanTransitionEvents(ctx, verdict.Admitted)
 	if s.scans != nil {
 		_ = s.scans.SaveScanRecord(ctx, storedScanFromVerdict(cmd, verdict))
 	}
 	return verdict, nil
+}
+
+func admissionFindings(vulns []contracts.VulnerabilityItem) []contracts.AdmissionFinding {
+	out := make([]contracts.AdmissionFinding, 0, len(vulns))
+	for _, v := range vulns {
+		out = append(out, contracts.AdmissionFinding{
+			ID: v.CVEID, Package: v.PackageName, InstalledVersion: v.InstalledVer,
+			FixedVersion: v.FixedVersion, Severity: string(v.Severity), HasFix: v.HasFix,
+		})
+	}
+	return out
 }
 
 func recordOpenVulnMetrics(v contracts.ImageAdmissionVerdict) {

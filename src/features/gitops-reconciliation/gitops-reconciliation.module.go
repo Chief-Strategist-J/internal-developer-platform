@@ -87,13 +87,15 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 }
 
 func wireArgoCDClient(deps ModuleDeps) ports.ArgoCDClientPort {
-	if deps.Config.ArgoCD.Endpoint != "" && deps.Config.ArgoCD.Token != "" {
+	if deps.Config.ArgoCD.Endpoint != "" && deps.Config.ArgoCD.Token != "" && deps.Config.ArgoCD.TimeoutSeconds > 0 {
 		liveArgo := argocdClientPkg.NewArgoCDClient(argocdClientPkg.ArgoCDClientConfig{
-			BaseURL: deps.Config.ArgoCD.Endpoint, AuthToken: deps.Config.ArgoCD.Token, Timeout: 15 * time.Second,
+			BaseURL:   deps.Config.ArgoCD.Endpoint,
+			AuthToken: deps.Config.ArgoCD.Token,
+			Timeout:   time.Duration(deps.Config.ArgoCD.TimeoutSeconds) * time.Second,
 		}, deps.ResilienceCfg)
 		return adapters.NewLiveArgoCDClientAdapter(liveArgo)
 	}
-	return adapters.NewArgoCDClientAdapter(deps.Config.ArgoCD.Endpoint, deps.Config.ArgoCD.Token)
+	return adapters.NewUnconfiguredArgoCDAdapter()
 }
 
 func (m *GitOpsModule) Name() string                         { return "gitops-reconciliation" }

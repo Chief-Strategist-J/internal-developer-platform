@@ -8,7 +8,6 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/domain/machines"
 	"internal-developer-platform/src/features/image-security/internal/domain/rules"
-	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/image-security/internal/service"
 )
 
@@ -144,7 +143,7 @@ func TestImageSecurityStateMachine_Transitions(t *testing.T) {
 
 func TestImageSecurityService_AssessImageAdmissionIntegration(t *testing.T) {
 	ctx := context.Background()
-	scanner := adapters.NewMemoryImageScannerAdapter()
+	scanner := newScannerDouble()
 	digest := "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	scanner.SetImageSBOM(digest, contracts.SBOMAttestation{
 		Format:    "SPDX-2.3",

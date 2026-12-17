@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.cluster.v1",
+  "description": "Registered or local Kubernetes cluster record (ClusterDetail). `version` is the optimistic-concurrency token served as the strong ETag and matched by If-Match.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "displayName",
+    "description",
+    "environment",
+    "location",
+    "provider",
+    "serverVersion",
+    "platform",
+    "reachable",
+    "status",
+    "labels",
+    "annotations",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string",
+      "examples": [
+        "gke",
+        "eks",
+        "aks",
+        "k3s",
+        "unknown"
+      ]
+    },
+    "serverVersion": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "reachable": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string",
+      "examples": [
+        "Ready",
+        "Unreachable",
+        "PROVISIONING",
+        "READY",
+        "DEGRADED",
+        "NON_COMPLIANT",
+        "FAILED"
+      ]
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "annotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "format": "int64",
+      "description": "Optimistic-concurrency token. Served as the strong ETag in quoted decimal form (version 3 is ETag \"3\") and matched by If-Match on PATCH (required) and DELETE (optional) of /clusters/{clusterId}."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "readOnly": true,
+      "description": "Owning tenant (stored as cluster_metadata.owner_id today). Set by the platform from the verified credential, never accepted from a request body, immutable. Optional until the backend serialises it; then it becomes required."
+    }
+  },
+  "examples": [
+    {
+      "id": "default",
+      "name": "default",
+      "displayName": "Active Kubernetes Cluster (default)",
+      "description": "",
+      "environment": "default",
+      "location": "",
+      "provider": "gke",
+      "serverVersion": "v1.30.2-gke.1587000",
+      "platform": "linux/amd64",
+      "reachable": true,
+      "status": "Ready",
+      "labels": {},
+      "annotations": {},
+      "version": 1,
+      "createdAt": "2026-12-01T08:00:00Z",
+      "updatedAt": "2026-12-01T08:00:00Z"
+    }
+  ],
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

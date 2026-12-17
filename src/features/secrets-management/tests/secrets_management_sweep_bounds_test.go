@@ -71,7 +71,7 @@ func TestM54_JitterStaysInsideTheBackoffCeiling(t *testing.T) {
 }
 
 func TestM50_RevokeAttemptsNeverExceedTheCap(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewMemoryAdapter())
+	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
 	cfg := smtDefaults()
 	out, err := f.issue("k1")
 	smtMust(t, err)
@@ -91,7 +91,7 @@ func TestM50_RevokeAttemptsNeverExceedTheCap(t *testing.T) {
 }
 
 func TestM157_SweepStopsBeforeAUnitThatCannotFinish(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewMemoryAdapter())
+	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
 	const leases = 5
 	for i := 0; i < leases; i++ {
 		_, err := f.issue("k" + string(rune('a'+i)))
@@ -115,7 +115,7 @@ func TestM157_SweepStopsBeforeAUnitThatCannotFinish(t *testing.T) {
 }
 
 func TestM157_SweepStopsOnShutdown(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewMemoryAdapter())
+	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
 	for _, k := range []string{"a", "b", "c"} {
 		_, err := f.issue(k)
 		smtMust(t, err)

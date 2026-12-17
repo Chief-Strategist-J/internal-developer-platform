@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Box, Loader, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Badge, Box, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
-import { label, tone } from "../utils.plain";
+import { label, problem, tone } from "../utils.plain";
 import { AppButton } from "./action-button";
 import { AddRecord, createFields } from "./add-record";
 import { AppTextInput } from "./inputs";
+import { ProblemAlert } from "./problem-alert";
 import { SectionHeader } from "./section-header";
+import { SummaryCardsSkeleton, TableSkeleton } from "./shimmer";
 import { SignInRequired } from "./sign-in-required";
 
 export interface DataSource {
@@ -19,18 +22,18 @@ export interface DataSource {
 const HIDDEN = /^tenant_?(id|ref)$/i;
 
 function Source({ source, token, onSignIn }: { source: DataSource; token: string; onSignIn?: () => void }) {
-  const [state, setState] = useState<{ loading: boolean; error?: string; data?: unknown }>({ loading: true });
+  const [state, setState] = useState<{ loading: boolean; error?: ProblemDetails; data?: unknown }>({ loading: true });
 
   const load = useCallback(async () => {
     setState({ loading: true });
     try {
       const headers: Record<string, string> = token ? authHeaders(token) : {};
       const res = await fetch(readUrl(source.path, headers), { headers });
-      const body = await res.json().catch(() => null) as { data?: unknown; detail?: string } | null;
-      if (!res.ok) setState({ loading: false, error: `HTTP ${res.status}${body?.detail ? `: ${body.detail}` : ""}` });
+      const body = await res.json().catch(() => null) as { data?: unknown } | null;
+      if (!res.ok) setState({ loading: false, error: parseProblemPayload(res.status, body, problem(res.status)) });
       else setState({ loading: false, data: body?.data ?? body });
     } catch (e) {
-      setState({ loading: false, error: e instanceof Error ? e.message : String(e) });
+      setState({ loading: false, error: { title: "Request failed", detail: e instanceof Error ? e.message : String(e) } });
     }
   }, [source.path, token]);
 
@@ -57,12 +60,17 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         <Box w="100%">
           <AddRecord path={source.path} token={token} onSignIn={onSignIn} onAdded={() => void load()} />
         </Box>
-        {state.loading && <Loader size="xs" />}
-        {state.error && <Alert color="red" p={8}>{state.error}</Alert>}
-        {summary && (
+        {state.loading && (
+          <Stack gap={16}>
+            <SummaryCardsSkeleton count={4} />
+            <TableSkeleton rows={4} columns={Math.max(columns.length, 4)} />
+          </Stack>
+        )}
+        {state.error && <ProblemAlert p={8} problem={state.error} />}
+        {!state.loading && summary && (
           <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
             {summary.map(([k, v]) => (
-              <Paper key={k} p={8} bg="var(--bg-surface-elevated)">
+              <Paper key={k} p={16} bg="var(--bg-surface-elevated)">
                 <Text size="xs" tt="uppercase" fw={500} lts="0.04em" c="dimmed">{label(k)}</Text>
                 <Text size="lg" fw={600} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{cell(v, k)}</Text>
               </Paper>
@@ -82,7 +90,7 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         )}
         {!state.loading && !state.error && all.length === 0 && <Text size="sm" c="dimmed">{createFields(source.path) ? "No records yet. Press Add to create the first one." : "No records yet."}</Text>}
         {all.length > 0 && rows.length === 0 && <Text size="sm" c="dimmed">Nothing matches your search.</Text>}
-        {!summary && rows.length > 0 && (
+        {!state.loading && !summary && rows.length > 0 && (
           <Table.ScrollContainer minWidth={Math.min(columns.length * 120, 700)}>
             <Table highlightOnHover withTableBorder>
               <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>

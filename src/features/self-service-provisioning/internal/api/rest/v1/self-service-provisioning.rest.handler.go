@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/utils"
 )
 
 type SelfServiceProvisioningHandler struct {
@@ -43,6 +44,7 @@ func (h *SelfServiceProvisioningHandler) ProvisionCluster(w http.ResponseWriter,
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
+		ctx = contracts.WithEventMeta(ctx, clusterEventMeta(r, meta))
 		rec, err := h.svc.ProvisionCluster(ctx, spec)
 		if err != nil {
 			status, code := mapProvisionError(err)
@@ -177,5 +179,22 @@ func mapProvisionError(err error) (int, string) {
 	if errors.IsConflictError(err) {
 		return http.StatusConflict, constants.ErrCodeConflict
 	}
+	if errors.IsDownstreamUnavailableError(err) {
+		return http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable
+	}
 	return http.StatusBadRequest, constants.ErrCodeValidationFailed
+}
+
+func clusterEventMeta(r *http.Request, meta utils.IngressMetadata) contracts.EventMeta {
+	out := contracts.EventMeta{
+		TenantID: meta.TenantID, TraceID: meta.TraceID, RequestID: meta.RequestID,
+		CorrelationID: meta.CorrelationID, CausationID: meta.CausationID,
+	}
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
+		out.ActorID = sub.ID
+		if out.TenantID == "" {
+			out.TenantID = sub.TenantID
+		}
+	}
+	return out
 }

@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP LOCAL DEV & HEALTH LIFECYCLE
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
@@ -207,9 +208,9 @@ type localAPISecrets struct {
 	kmsKey       string
 }
 
-func buildLocalAPIEnv(settings config.CLISettings, repoRoot string) ([]string, error) {
+func buildLocalAPIEnv(settings config.CLISettings, repoRoot string, deps localDepOverrides) ([]string, error) {
 	dbPass, err := readClusterSecretKey(settings.LocalNamespace, "POSTGRES_PASSWORD")
-	if err != nil {
+	if err != nil && deps.databaseURL == "" {
 		return nil, err
 	}
 	jwtSecret, err := readClusterSecretKey(settings.LocalNamespace, "JWT_SECRET")
@@ -224,18 +225,24 @@ func buildLocalAPIEnv(settings config.CLISettings, repoRoot string) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	kmsKey, err := ensureLocalKMSKey(repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	sec := localAPISecrets{dbPass: dbPass, jwtSecret: jwtSecret, rbacSecret: rbacSecret, cursorSecret: cursorSecret, kmsKey: kmsKey}
-	return assembleAPIEnvSlice(settings, sec), nil
+	sec := localAPISecrets{dbPass: dbPass, jwtSecret: jwtSecret, rbacSecret: rbacSecret, cursorSecret: cursorSecret}
+	return assembleAPIEnvSlice(settings, sec, deps), nil
 }
 
-func assembleAPIEnvSlice(settings config.CLISettings, sec localAPISecrets) []string {
-	dsn := fmt.Sprintf("postgres://postgres:%s@127.0.0.1:5432/idp_db?sslmode=disable", sec.dbPass)
-	env := os.Environ()
-	return append(env,
+func assembleAPIEnvSlice(settings config.CLISettings, sec localAPISecrets, deps localDepOverrides) []string {
+	dsn := deps.databaseURL
+	if dsn == "" {
+		dsn = fmt.Sprintf("postgres://postgres:%s@127.0.0.1:5432/idp_db?sslmode=disable", sec.dbPass)
+	}
+	redisAddr := deps.redisAddr
+	if redisAddr == "" {
+		redisAddr = "127.0.0.1:6379"
+	}
+	otelEndpoint := deps.otelEndpoint
+	if otelEndpoint == "" {
+		otelEndpoint = "http://" + settings.OTLPEndpoint
+	}
+	env := append(os.Environ(),
 		"APP_ENV=development",
 		"DATABASE_PASSWORD="+sec.dbPass,
 		"DB_PASSWORD="+sec.dbPass,
@@ -243,13 +250,24 @@ func assembleAPIEnvSlice(settings config.CLISettings, sec localAPISecrets) []str
 		"JWT_SECRET="+sec.jwtSecret,
 		"RBAC_BOOTSTRAP_SECRET="+sec.rbacSecret,
 		"API_PAGE_CURSOR_SECRET="+sec.cursorSecret,
-		"SECRETS_DEV_KMS_KEY="+sec.kmsKey,
-		"REDIS_ADDR=127.0.0.1:6379",
-		"OTEL_EXPORTER_OTLP_ENDPOINT=http://"+settings.OTLPEndpoint,
+		"REDIS_ADDR="+redisAddr,
+		"OTEL_EXPORTER_OTLP_ENDPOINT="+otelEndpoint,
 		"PORT="+settings.LocalAPIPort,
 		"ADMIN_PORT="+settings.LocalAdminPort,
 		"METRICS_PORT="+settings.LocalMetricsPort,
 	)
+	return append(env, argoEnv(deps)...)
+}
+
+func argoEnv(deps localDepOverrides) []string {
+	var env []string
+	if deps.argoServerURL != "" {
+		env = append(env, "ARGOCD_SERVER_URL="+deps.argoServerURL)
+	}
+	if deps.argoToken != "" {
+		env = append(env, "ARGOCD_TOKEN="+deps.argoToken)
+	}
+	return env
 }
 
 func buildLocalFrontendEnv(settings config.CLISettings) []string {
@@ -397,7 +415,7 @@ func buildLocalAPIBinary(repoRoot string) (string, error) {
 	return binPath, nil
 }
 
-func startLocalAPI(settings config.CLISettings, repoRoot string) error {
+func startLocalAPI(settings config.CLISettings, repoRoot string, deps localDepOverrides) error {
 	healthURL := localAPIBaseURL(settings) + "/healthz"
 	alreadyUp, err := checkLocalServiceOrPortConflict(localRoleAPI, settings.LocalAPIPort, healthURL)
 	if err != nil {
@@ -407,7 +425,7 @@ func startLocalAPI(settings config.CLISettings, repoRoot string) error {
 		fmt.Printf("[OK] Local Go API already running and healthy at %s\n", localAPIBaseURL(settings))
 		return nil
 	}
-	env, err := buildLocalAPIEnv(settings, repoRoot)
+	env, err := buildLocalAPIEnv(settings, repoRoot, deps)
 	if err != nil {
 		return err
 	}
@@ -455,7 +473,7 @@ func startLocalFrontend(settings config.CLISettings, repoRoot string) error {
 }
 
 func runStartLocal(args []string) error {
-	target, err := parseLocalTarget(args)
+	target, err := chooseLocalTarget(args, bufio.NewReader(os.Stdin))
 	if err != nil {
 		return err
 	}
@@ -464,11 +482,12 @@ func runStartLocal(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureLocalInfraForwards(target, settings); err != nil {
+	deps, err := resolveLocalDependencies(target, settings, repoRoot)
+	if err != nil {
 		return err
 	}
 	if target == localRoleAPI || target == localRoleAll {
-		if err := startLocalAPI(settings, repoRoot); err != nil {
+		if err := startLocalAPI(settings, repoRoot, deps); err != nil {
 			return err
 		}
 	}

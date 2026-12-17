@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconPlus, IconShieldCheck } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -30,6 +31,88 @@ const LIFECYCLE_COLOR: Record<PolicyLifecycleState, string> = {
   ROLLED_BACK: "orange",
   RETIRED: "red"
 };
+
+function severityColor(severity: PolicySeverity): string {
+  if (severity === "CRITICAL") return "red";
+  if (severity === "HIGH") return "orange";
+  if (severity === "MEDIUM") return "yellow";
+  return "gray";
+}
+
+export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanReport }>) {
+  return (
+    <Alert p={12} color={report.findings.length > 0 ? "orange" : "green"} title="Audit scan report">
+      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={8} verticalSpacing={8}>
+        <Paper withBorder p={10} bg="var(--bg-surface-elevated)">
+          <Stack gap={2}>
+            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Workloads scanned</Text>
+            <Text size="md" fw={600} className="tabular-nums">{report.totalWorkloadsScanned}</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={10} bg="var(--bg-surface-elevated)">
+          <Stack gap={2}>
+            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Policies evaluated</Text>
+            <Text size="md" fw={600} className="tabular-nums">{report.totalPoliciesEvaluated}</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={10} bg="var(--bg-surface-elevated)">
+          <Stack gap={2}>
+            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Duration</Text>
+            <Text size="md" fw={600} className="tabular-nums">{report.durationMs}ms</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p={10} bg="var(--bg-surface-elevated)">
+          <Stack gap={2}>
+            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Findings</Text>
+            <Text size="md" fw={600} c={report.findings.length > 0 ? "orange" : "green"} className="tabular-nums">{report.findings.length}</Text>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+      {report.findings.length === 0 ? (
+        <Text size="sm" c="dimmed" mt={8}>
+          No policy violations found across scanned workloads.
+        </Text>
+      ) : (
+        <Table.ScrollContainer minWidth={680} mt={8}>
+          <Table striped highlightOnHover withTableBorder fz="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Severity</Table.Th>
+                <Table.Th>Policy ID</Table.Th>
+                <Table.Th>Workload</Table.Th>
+                <Table.Th>Namespace</Table.Th>
+                <Table.Th>Enforcement point</Table.Th>
+                <Table.Th>Message</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {report.findings.map((finding, index) => (
+                <Table.Tr key={`${finding.policyId}-${finding.workloadId}-${finding.namespace}-${index}`}>
+                  <Table.Td>
+                    <Badge size="xs" variant="light" color={severityColor(finding.severity)}>
+                      {finding.severity}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    <Code className="tabular-nums">{finding.policyId}</Code>
+                  </Table.Td>
+                  <Table.Td>
+                    <Code>{finding.workloadId || "—"}</Code>
+                  </Table.Td>
+                  <Table.Td>{finding.namespace || "—"}</Table.Td>
+                  <Table.Td>
+                    <Code>{finding.enforcement}</Code>
+                  </Table.Td>
+                  <Table.Td>{finding.message}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+    </Alert>
+  );
+}
 
 const NEXT_EVENT: Partial<Record<PolicyLifecycleState, { event: PolicyLifecycleEvent; label: string }>> = {
   DRAFT: { event: "PROMOTE_TO_CI_ONLY", label: "Promote to CI" },
@@ -193,7 +276,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <Stack gap={16}>
@@ -362,21 +445,18 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
             </Stack>
           </form>
           {verdict && (
-            <Alert p={8} color={verdict.allowed ? "green" : "red"} title={verdict.allowed ? "Admission Allowed" : "Admission Denied"}>
-              <Text size="sm" className="tabular-nums">Evaluated {verdict.evaluatedRuleCount} rules · Violations: {verdict.violations.length} · Warnings: {verdict.warnings.length}</Text>
-              {verdict.denialReason && <Text size="sm" fw={600}>{verdict.denialReason}</Text>}
+            <Alert p={12} color={verdict.allowed ? "green" : "red"} title={verdict.allowed ? "Admission Allowed" : "Admission Denied"}>
+              <Stack gap={6}>
+                <Group gap={8} wrap="wrap">
+                  <Badge size="sm" variant="light" color="gray" className="tabular-nums">Evaluated rules: {verdict.evaluatedRuleCount}</Badge>
+                  <Badge size="sm" variant="light" color={verdict.violations.length > 0 ? "red" : "green"} className="tabular-nums">Violations: {verdict.violations.length}</Badge>
+                  <Badge size="sm" variant="light" color={verdict.warnings.length > 0 ? "orange" : "gray"} className="tabular-nums">Warnings: {verdict.warnings.length}</Badge>
+                </Group>
+                {verdict.denialReason && <Text size="sm" fw={600}>{verdict.denialReason}</Text>}
+              </Stack>
             </Alert>
           )}
-          {scanReport && (
-            <Alert p={8} color="olive" title="Audit scan report">
-              <Text size="sm" className="tabular-nums">Scanned {scanReport.totalWorkloadsScanned} workloads against {scanReport.totalPoliciesEvaluated} policies in {scanReport.durationMs}ms · Findings: {scanReport.findings.length}</Text>
-              {scanReport.findings.length > 0 && (
-                <ScrollArea.Autosize mah={240} mt={8}>
-                  <Code block>{JSON.stringify(scanReport.findings, null, 2)}</Code>
-                </ScrollArea.Autosize>
-              )}
-            </Alert>
-          )}
+          {scanReport && <AuditScanReportPanel report={scanReport} />}
         </Stack>
       </Paper>
     </Stack>

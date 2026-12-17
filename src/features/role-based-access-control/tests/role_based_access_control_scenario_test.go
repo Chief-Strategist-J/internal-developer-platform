@@ -13,32 +13,34 @@ import (
 func TestRoleBasedAccessControlScenario_JITLifecycleAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	verifier := adapters.NewJWTTokenVerifierAdapter("scenario-secret-key", "idp-scenario")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
-	bindingRepo := adapters.NewMemoryUserBindingAdapter()
-	auditOutbox := adapters.NewMemoryRBACAuditOutboxAdapter()
+	database := openDatabase(t)
+	revocation := newTestRevocationStore()
+	pgRepo := adapters.NewPostgresRBACAdapter(database)
+	auditOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(database)
+	tenantID := uniqueID("tenant-scen")
+	subjectID := uniqueID("user-scen")
 
-	svc := rbacService.NewRBACService(verifier, revocation, grantRepo)
-	svc.SetUserBindingRepository(bindingRepo)
+	svc := rbacService.NewRBACService(verifier, revocation, pgRepo)
+	svc.SetUserBindingRepository(pgRepo)
 	svc.SetAuditOutbox(auditOutbox)
 
 	err := svc.BindUserRole(ctx, rbacContracts.UserBindingRecord{
-		TenantID:  "tenant-scen-1",
-		SubjectID: "user-scen-1",
+		TenantID:  tenantID,
+		SubjectID: subjectID,
 		RoleName:  rbacContracts.RoleDeveloper,
 	})
 	if err != nil {
 		t.Fatalf("BindUserRole failed: %v", err)
 	}
 
-	roles, err := svc.GetUserRoles(ctx, "tenant-scen-1", "user-scen-1")
+	roles, err := svc.GetUserRoles(ctx, tenantID, subjectID)
 	if err != nil || len(roles) != 1 || roles[0] != rbacContracts.RoleDeveloper {
 		t.Fatalf("GetUserRoles failed: roles=%v err=%v", roles, err)
 	}
 
 	token, err := svc.IssueToken(rbacContracts.Subject{
-		ID:        "user-scen-1",
-		TenantID:  "tenant-scen-1",
+		ID:        subjectID,
+		TenantID:  tenantID,
 		ExpiresAt: time.Now().Add(1 * time.Hour),
 		JTI:       "jti-scen-1",
 	})
@@ -46,19 +48,19 @@ func TestRoleBasedAccessControlScenario_JITLifecycleAndRevocation(t *testing.T) 
 		t.Fatalf("IssueToken failed: %v", err)
 	}
 
-	if _, err := svc.AuthenticateAndAuthorize(ctx, token, "tenant-scen-1", rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead); err != nil {
+	if _, err := svc.AuthenticateAndAuthorize(ctx, token, tenantID, rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead); err != nil {
 		t.Fatalf("expected authorized access before revocation, got: %v", err)
 	}
 
-	if err := svc.RevokeSubject(ctx, "user-scen-1"); err != nil {
+	if err := svc.RevokeSubject(ctx, subjectID); err != nil {
 		t.Fatalf("RevokeSubject failed: %v", err)
 	}
 
-	if _, err := svc.AuthenticateAndAuthorize(ctx, token, "tenant-scen-1", rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead); err == nil {
+	if _, err := svc.AuthenticateAndAuthorize(ctx, token, tenantID, rbacContracts.ResourceServiceCatalog, rbacContracts.ActionRead); err == nil {
 		t.Fatal("expected unauthorized error after subject revocation")
 	}
 
-	if err := svc.UnbindUserRole(ctx, "tenant-scen-1", "user-scen-1", rbacContracts.RoleDeveloper); err != nil {
+	if err := svc.UnbindUserRole(ctx, tenantID, subjectID, rbacContracts.RoleDeveloper); err != nil {
 		t.Fatalf("UnbindUserRole failed: %v", err)
 	}
 }
@@ -66,12 +68,11 @@ func TestRoleBasedAccessControlScenario_JITLifecycleAndRevocation(t *testing.T) 
 func TestRoleBasedAccessControlScenario_AdversarialInputsAndEdgeCases(t *testing.T) {
 	ctx := context.Background()
 	verifier := adapters.NewJWTTokenVerifierAdapter("adversarial-secret", "idp-adversarial")
-	revocation := adapters.NewMemoryRevocationAdapter()
-	grantRepo := adapters.NewMemoryAccessGrantAdapter()
-	bindingRepo := adapters.NewMemoryUserBindingAdapter()
+	revocation := newTestRevocationStore()
+	pgRepo := adapters.NewPostgresRBACAdapter(openDatabase(t))
 
-	svc := rbacService.NewRBACService(verifier, revocation, grantRepo)
-	svc.SetUserBindingRepository(bindingRepo)
+	svc := rbacService.NewRBACService(verifier, revocation, pgRepo)
+	svc.SetUserBindingRepository(pgRepo)
 
 	t.Run("EmptyAndMalformedTokens", func(t *testing.T) {
 		for _, tok := range []string{"", "not-a-jwt", "a.b.c"} {

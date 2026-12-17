@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deployment-orchestrator.application.deleted.v1",
+  "description": "An application teardown was accepted; volumes are removed only when volumesRemoved is true.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "actorId",
+    "traceId",
+    "requestId",
+    "correlationId",
+    "appId",
+    "volumesRemoved",
+    "volumeDeletionApprovalId",
+    "operationId"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique id of this event; consumers dedupe on it."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "actorId": {
+      "type": "string",
+      "description": "Verified principal that caused the event."
+    },
+    "traceId": {
+      "type": "string",
+      "description": "W3C trace id of the originating request; equals X-Trace-Id."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Originating X-Request-Id."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Originating X-Correlation-Id; propagated to every consumer."
+    },
+    "causationId": {
+      "type": "string",
+      "description": "Id of the command or event that caused this one."
+    },
+    "appId": {
+      "type": "string",
+      "pattern": "^app_[0-9a-f]{26}$"
+    },
+    "volumesRemoved": {
+      "type": "boolean"
+    },
+    "volumeDeletionApprovalId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^op_[0-9a-f]{26}$"
+    }
+  }
+}

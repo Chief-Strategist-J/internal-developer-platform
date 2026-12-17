@@ -253,3 +253,19 @@ If an existing stateful or legacy daemon requires temporary exemptions (e.g. run
   kubectl logs -l app.kubernetes.io/name=checkout-service -c checkout-service -n payments-production --tail=100
   ```
   Once resolved, publish a new immutable image digest and re-submit the provisioning request.
+
+## Docker host API configuration (`kubernetes.docker` in `config/default.yaml`)
+
+| Key | Default | Who can change it |
+|---|---|---|
+| `engine_api_version` | `1.44` | server only |
+| `max_response_bytes` | `4194304` | server only |
+| `request_timeout_seconds` / `request_timeout_seconds_max` | `30` / `120` | tenant override up to the max |
+| `pull_timeout_seconds` / `pull_timeout_seconds_max` | `600` / `3600` | tenant override up to the max |
+| `default_log_tail`, `max_log_tail` / `max_log_tail_ceiling` | `200`, `5000` / `10000` | tenant override up to the ceiling |
+| `app_id_label_key`, `deployment_id_label_key` | `io.idp.app-id`, `io.idp.deployment-id` | tenant override |
+| `allowed_unix_sockets`, `allowed_tcp_hosts` | empty | **server administrator only, never tenant-editable** |
+
+- Tenants edit the six overridable values through `GET|PUT|DELETE /api/v1/docker/settings` (portal: Docker hosts, Settings tab). An unset value follows the server default; `PUT` replaces all overrides and needs `If-Match` once a row exists.
+- The two allow-lists are the SSRF and root-on-host guard: a unix socket of the API host is root on that host, and a TCP host is an outbound connection of the API. They stay empty by default, so every `UNIX_SOCKET` and `TCP_TLS` registration answers 422 `DOCKER_ENDPOINT_NOT_ALLOWED` until the server administrator lists the socket path or host in `config/default.yaml` (or the deployment's config override). They are never returned by the settings endpoint.
+- Startup validation (`DockerHostConfig.Validate`) rejects defaults above their ceilings and a `max_log_tail` below `default_log_tail`.

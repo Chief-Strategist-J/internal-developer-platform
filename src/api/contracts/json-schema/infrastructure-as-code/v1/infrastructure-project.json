@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InfrastructureProject",
+  "description": "A group of environments and Terraform workspaces owned by a team. Not the environment-management project.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "projectId",
+    "tenantId",
+    "name",
+    "slug",
+    "description",
+    "ownerTeam",
+    "status",
+    "labels",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "ownerTeam": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "costCenter": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "status": {
+      "$ref": "common.json#/$defs/ProjectStatus"
+    },
+    "labels": {
+      "$ref": "common.json#/$defs/TagList"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "archivedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

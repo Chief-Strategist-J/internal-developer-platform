@@ -60,3 +60,8 @@ Delegation commands (they hand work to a cheaper model; the files never enter yo
 - `rtk code-write --spec "..." --reference <file> --target <file>`
 - `rtk investigate --question "..." -- <command>`
 <!-- /rtk-instructions -->
+## Mandatory: no hardcoded values, no fake or in-memory adapters
+
+- Never write hardcoded strings, numbers, URLs, ports, limits or timeouts in code. Read them from config, constants files or the contracts, and ask the owner when a value has no source.
+- Never write in-memory, fake, stub or mock adapters or repositories in production code. Adapters talk to the real backing system (Postgres, NATS, Kubernetes, Docker, cloud APIs). If one already exists, delete it first. Test doubles live only in `_test.go` files.
+- Contract order when rules conflict: integration, then data, then API, then domain. The harmonization contract settles any conflict between them.

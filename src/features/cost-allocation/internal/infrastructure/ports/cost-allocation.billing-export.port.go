@@ -6,7 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION BILLING EXPORT PORT (V.3 rol
      on which the export has no rows. The vendor (Cloud Billing export in BigQuery) is behind an adapter only.
 2. Invariants:
    - Vendor SDK types, SQL and pagination never cross this port (I-03).
-   - Only the fake adapter exists until integrations.yml entry cost-allocation-gcp-billing-export is active.
+   - No adapter exists until integrations.yml entry cost-allocation-gcp-billing-export is active; the module fails closed.
    - Zero inline comments below this header.
 */
 

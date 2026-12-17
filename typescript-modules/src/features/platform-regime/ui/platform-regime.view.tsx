@@ -5,6 +5,7 @@ import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table } from "@man
 import { IconRefresh, IconShieldCheck } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
@@ -88,7 +89,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>
@@ -140,7 +141,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
                 <AppSelect searchable label="Cluster mode" description="Kubernetes control-plane and node management mode" data={["GKE_STANDARD", "GKE_AUTOPILOT"]} value={clusterMode} onChange={(v) => setClusterMode((v as ClusterMode) ?? "GKE_STANDARD")} />
                 <AppSelect searchable label="Tenant isolation" description="Compute and network isolation posture for workloads" data={["INTERNAL_ONLY", "SHARED_EXTERNAL"]} value={isolationMode} onChange={(v) => setIsolationMode((v as TenancyMode) ?? "INTERNAL_ONLY")} />
               </SimpleGrid>
-              <SimpleGrid cols={{ base: 2, sm: 3, md: 6 }} spacing={8} verticalSpacing={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
                 <AppNumberInput showStepper label="Tier 0 Recovery Time Objective (minutes)" description="Maximum recovery time for Tier 0 systems" min={1} value={rtoTier0} onChange={(v) => setRtoTier0(typeof v === "number" ? v : 15)} />
                 <AppNumberInput showStepper label="Tier 0 Recovery Point Objective (minutes)" description="Maximum data loss window for Tier 0 systems" min={0} value={rpoTier0} onChange={(v) => setRpoTier0(typeof v === "number" ? v : 5)} />
                 <AppNumberInput showStepper label="Tier 1 Recovery Time Objective (minutes)" description="Maximum recovery time for Tier 1 systems" min={1} value={rtoTier1} onChange={(v) => setRtoTier1(typeof v === "number" ? v : 60)} />

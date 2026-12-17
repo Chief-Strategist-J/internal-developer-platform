@@ -570,10 +570,10 @@ func (s *WorkloadProvisioningService) markWorkloadReady(ctx context.Context, rec
 		return record, err
 	}
 	record.Status = obs
-	record.Version++
 	if err := s.store.Update(ctx, *record); err != nil {
 		return nil, err
 	}
+	record.Version++
 	return record, nil
 }
 
@@ -583,8 +583,9 @@ func (s *WorkloadProvisioningService) markWorkloadDegraded(ctx context.Context, 
 		return record, cause
 	}
 	record.Status = deg
-	record.Version++
-	_ = s.store.Update(ctx, *record)
+	if s.store.Update(ctx, *record) == nil {
+		record.Version++
+	}
 	return record, cause
 }
 
@@ -604,11 +605,11 @@ func (s *WorkloadProvisioningService) RollbackWorkload(ctx context.Context, tena
 			return nil, err
 		}
 		record.Status = newStatus
-		record.Version++
 		record.UpdatedAt = time.Now().UTC()
 		if uErr := s.store.Update(ctx, *record); uErr != nil {
 			return nil, uErr
 		}
+		record.Version++
 		return record, nil
 	})
 }
@@ -661,9 +662,12 @@ func (s *WorkloadProvisioningService) advanceDecommissionState(ctx context.Conte
 		return err
 	}
 	rec.Status = next
-	rec.Version++
 	rec.UpdatedAt = time.Now().UTC()
-	return s.store.Update(ctx, *rec)
+	if err := s.store.Update(ctx, *rec); err != nil {
+		return err
+	}
+	rec.Version++
+	return nil
 }
 
 func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Context, event contracts.IncidentTimelineEvent) error {

@@ -20,19 +20,23 @@ func patInbound(id string, at time.Time) contracts.InboundEvent {
 }
 
 func TestEventsHandler_DuplicateAndOutOfOrderDelivery(t *testing.T) {
-	mem := adapters.NewMemoryAdapter()
-	svc := service.NewAuditService(mem, mem, mem, rules.NewRedactor(nil), contracts.DefaultRuntime()).WithInbox(mem)
+	pool := patOpenDB(t)
+	b := patPostgresBackend(pool)
+	pg := adapters.NewPostgresAdapter(pool, patRequestTimeout)
+	svc := service.NewAuditService(b.outbox, b.store, b.uow, rules.NewRedactor(nil), contracts.DefaultRuntime()).WithInbox(pg)
 	handler := eventsv1.NewAuditEventsHandler(svc)
 	now := time.Now().UTC()
-	newer, older := patInbound("a1b2c3", now), patInbound("d4e5f6", now.Add(-time.Hour))
+	tenant := patUnique("tenant-events")
+	newer, older := patInbound(patUnique("a1b2c3"), now), patInbound(patUnique("d4e5f6"), now.Add(-time.Hour))
+	newer.TenantID, older.TenantID = tenant, tenant
 	for _, in := range []contracts.InboundEvent{newer, older, newer, older} {
 		if err := handler.Handle(context.Background(), in); err != nil {
 			t.Fatalf("handle: %v", err)
 		}
 	}
-	pending, err := mem.ClaimPending(context.Background(), 10)
-	if err != nil || len(pending) != 2 {
-		t.Fatalf("want 2 audit rows, got %d (%v)", len(pending), err)
+	pending := patPending(t, b, tenant)
+	if len(pending) != 2 {
+		t.Fatalf("want 2 audit rows, got %d", len(pending))
 	}
 }
 

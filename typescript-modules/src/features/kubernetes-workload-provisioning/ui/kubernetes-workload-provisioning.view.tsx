@@ -5,6 +5,7 @@ import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -163,11 +164,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <Paper withBorder p={16} w="100%">
         <Stack gap={8}>
           <SectionHeader title="Provision hardened Kubernetes workload" />
@@ -213,11 +210,11 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         </Stack>
       </Paper>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Inspect workload by ID" />
-            <form onSubmit={(e) => void handleLookup(e)}>
-              <Grid align="flex-end" gutter={8}>
+            <form onSubmit={(e) => void handleLookup(e)} style={{ marginTop: "auto" }}>
+              <Grid align="flex-end" gutter={16}>
                 <Grid.Col span={{ base: 12, sm: 9 }}>
                   <AppSelect label="Workload" description="Provisioned workload to inspect" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={lookupId || null} onChange={(v) => setLookupId(v ?? "")} />
                 </Grid.Col>
@@ -228,11 +225,11 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Record timeline event" />
-            <form onSubmit={(e) => void handleRecordEvent(e)}>
-              <Grid align="flex-end" gutter={8}>
+            <form onSubmit={(e) => void handleRecordEvent(e)} style={{ marginTop: "auto" }}>
+              <Grid align="flex-end" gutter={16}>
                 <Grid.Col span={{ base: 12, sm: 4 }}>
                   <AppSelect label="Workload" description="Target workload associated with this event" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={eventWorkloadId || null} onChange={(v) => setEventWorkloadId(v ?? "")} />
                 </Grid.Col>

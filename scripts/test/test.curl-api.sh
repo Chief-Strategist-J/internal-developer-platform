@@ -118,6 +118,14 @@ API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_
 source "${SCRIPT_DIR}/features/automated-rollback.curl.sh"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/features/kubernetes-smoke.curl.sh"
+
+# Contract-first suites that run against any API_BASE (they only need RBAC_BOOTSTRAP_SECRET and jq).
+for suite in cluster-management cost-allocation infrastructure-as-code incident-management secrets-management platform-audit-trail \
+  source-control-integration slo-management service-templates centralized-observability contract-gap-fill; do
+  API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET}" \
+    bash "${SCRIPT_DIR}/features/${suite}.curl.sh"
+done
+
 sweep_all_apis "http://127.0.0.1:${CLI_PORT}" "$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "fintech-team" "sweep")" "fintech-team"
 
 # shellcheck disable=SC1091

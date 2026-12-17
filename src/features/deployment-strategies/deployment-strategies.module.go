@@ -88,10 +88,7 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 }
 
 func resolveRepository(deps ModuleDeps) ports.RepositoryPort {
-	if deps.DB != nil {
-		return adapters.NewPostgresRepositoryAdapter(deps.DB)
-	}
-	return adapters.NewMemoryRepositoryAdapter()
+	return adapters.NewPostgresRepositoryAdapter(deps.DB)
 }
 
 func resolveCanaryPolicy(cfg *config.AppConfig) contracts.CanaryPolicyConfig {
@@ -129,11 +126,8 @@ func wireControlPlaneAdapters(cfg *config.AppConfig, resCfg resilience.Resilienc
 			return fc, fc
 		}
 	}
-	if isProd {
-		fc := adapters.NewFailClosedDeliveryAdapter("canary rollouts or mesh routing disabled in production configuration: fail-closed")
-		return fc, fc
-	}
-	return adapters.NewFakeTrafficAdapter(), adapters.NewFakeOrchestratorAdapter()
+	fc := adapters.NewFailClosedDeliveryAdapter("canary rollouts or mesh routing disabled in configuration: fail-closed")
+	return fc, fc
 }
 
 func wireAnalysisAdapter(cfg *config.AppConfig, resCfg resilience.ResilienceConfig, isProd bool) ports.AnalysisPort {
@@ -151,10 +145,7 @@ func wireAnalysisAdapter(cfg *config.AppConfig, resCfg resilience.ResilienceConf
 			return adapters.NewFailClosedDeliveryAdapter("prometheus adapter initialization failed in production: fail-closed")
 		}
 	}
-	if isProd {
-		return adapters.NewFailClosedDeliveryAdapter("prometheus url unconfigured in production: fail-closed")
-	}
-	return adapters.NewFakeAnalysisAdapter()
+	return adapters.NewFailClosedDeliveryAdapter("prometheus url unconfigured: fail-closed")
 }
 
 func buildKubeClients(kubeconfigPath, masterURL string) (kubernetes.Interface, dynamic.Interface, error) {

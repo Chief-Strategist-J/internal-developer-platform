@@ -1,6 +1,6 @@
 /*
 TEST: DEPLOYMENT ORCHESTRATOR DATA LINKS (DO-ST-01, DO-RB-01, DO-RB-02, X-03)
-Pure contract checks plus a memory-repository check of the previous good run lookup with two tenants.
+Pure contract checks plus a Postgres check of the previous good run lookup with two tenants.
 */
 package tests
 
@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 )
 
 func TestDO_ST_01_StrategyKindFromPlanType(t *testing.T) {
@@ -47,21 +46,25 @@ func TestDO_RB_01_RollbackRequestUsesPreviousRunData(t *testing.T) {
 }
 
 func TestDO_RB_01_PreviousReadyRunIsTenantAndSlotScoped(t *testing.T) {
-	repo := adapters.NewMemoryOrchestratorRepository()
+	env := newEnv(t)
+	repo := env.repo
 	ctx := context.Background()
-	mk := func(id, tenant, env string, status contracts.RunStatus) {
-		run := contracts.DeploymentRun{ID: id, TenantID: tenant, ServiceName: "svc", Environment: env, Status: status, ImageDigest: "sha256:" + id}
+	t1, t2 := env.tenant("t1"), env.tenant("t2")
+	mk := func(n int, tenant, environment string) {
+		run := env.run(tenant, n, contracts.RunStatusReady, func(r *contracts.DeploymentRun) {
+			r.Environment, r.ImageDigest = environment, sha256Of(n)
+		})
 		require.NoError(t, repo.SaveRun(ctx, run))
 	}
-	mk("drun_00000000000000000000000001", "t1", "prod", contracts.RunStatusReady)
-	mk("drun_00000000000000000000000002", "t1", "staging", contracts.RunStatusReady)
-	mk("drun_00000000000000000000000003", "t2", "prod", contracts.RunStatusReady)
-	mk("drun_00000000000000000000000004", "t1", "prod", contracts.RunStatusReady)
-	prev, err := repo.GetPreviousReadyRun(ctx, "t1", "drun_00000000000000000000000004")
+	mk(1, t1, "prod")
+	mk(2, t1, "staging")
+	mk(3, t2, "prod")
+	mk(4, t1, "prod")
+	prev, err := repo.GetPreviousReadyRun(ctx, t1, env.runID(4))
 	require.NoError(t, err)
 	require.NotNil(t, prev)
-	require.Equal(t, "drun_00000000000000000000000001", prev.ID)
-	none, err := repo.GetPreviousReadyRun(ctx, "t2", "drun_00000000000000000000000003")
+	require.Equal(t, env.runID(1), prev.ID)
+	none, err := repo.GetPreviousReadyRun(ctx, t2, env.runID(3))
 	require.NoError(t, err)
 	require.Nil(t, none)
 }

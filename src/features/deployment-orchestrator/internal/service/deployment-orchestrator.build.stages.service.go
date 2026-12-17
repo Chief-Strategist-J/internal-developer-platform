@@ -28,9 +28,13 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 		fn   func(context.Context) (string, error)
 	}{
 		{contracts.StageSourceFetch, func(c context.Context) (m string, e error) { dir, e = s.build.builder.FetchSource(c, in); return }},
-		{contracts.StageBuild, func(c context.Context) (m string, e error) { img, m, e = s.build.builder.Build(c, in, dir); return }},
+		{contracts.StageBuild, func(c context.Context) (m string, e error) {
+			in.ImagePrefix, _ = s.effectiveImagePrefix(c, run.TenantID)
+			img, m, e = s.build.builder.Build(c, in, dir)
+			return
+		}},
 		{contracts.StageImageImport, func(c context.Context) (string, error) { return "", s.build.builder.Import(c, img) }},
-		{contracts.StageImageGate, func(c context.Context) (string, error) { return s.assessImage(c, run.TenantID, img) }},
+		{contracts.StageImageGate, func(c context.Context) (string, error) { return s.assessImage(c, run.TenantID, run.Namespace, img) }},
 	}
 	for _, step := range steps {
 		if err = s.runStage(ctx, run, step.name, step.fn); err != nil {
@@ -41,18 +45,18 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 	return nil
 }
 
-func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantID string, img contracts.BuiltImage) (string, error) {
+func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantID, namespace string, img contracts.BuiltImage) (string, error) {
 	if s.build.gate == nil {
 		return "", errors.New(contracts.RuleBuildGateOff + ": " + contracts.MsgBuildGateOff)
 	}
-	admitted, status, err := s.build.gate.Assess(ctx, tenantID, img)
+	assessment, err := s.build.gate.Assess(ctx, tenantID, namespace, img)
 	if err != nil {
-		return status, err
+		return assessment.Status, err
 	}
-	if !admitted {
-		return status, errors.New(contracts.RuleBuildGate + ": " + contracts.MsgBuildGate)
+	if !assessment.Admitted {
+		return assessment.Status, &contracts.ReasonsError{Message: contracts.RuleBuildGate + ": " + contracts.MsgBuildGate, Reasons: contracts.GateFailureReasons(assessment)}
 	}
-	return status, nil
+	return assessment.Status, nil
 }
 
 func (s *DeploymentOrchestratorService) advanceCI(ctx context.Context, run *contracts.DeploymentRun) (bool, error) {
@@ -87,7 +91,7 @@ func (s *DeploymentOrchestratorService) finishCI(ctx context.Context, run *contr
 		return false, err
 	}
 	return true, s.runStage(ctx, run, contracts.StageImageGate, func(c context.Context) (string, error) {
-		return s.assessImage(c, run.TenantID, contracts.BuiltImage{Repository: run.ImageRepository, Digest: run.ImageDigest})
+		return s.assessImage(c, run.TenantID, run.Namespace, contracts.BuiltImage{Repository: run.ImageRepository, Digest: run.ImageDigest})
 	})
 }
 

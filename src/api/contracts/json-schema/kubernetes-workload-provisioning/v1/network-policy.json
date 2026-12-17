@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.network-policy.v1",
+  "description": "Kubernetes NetworkPolicy summary (NetworkPolicyInfo). NetworkPolicyReport pairs policies with per-namespace default-deny isolation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "namespace",
+    "name",
+    "podSelector",
+    "policyTypes",
+    "selectsAllPods",
+    "ingressRules",
+    "egressRules"
+  ],
+  "properties": {
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "podSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "policyTypes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "Ingress",
+          "Egress"
+        ]
+      }
+    },
+    "selectsAllPods": {
+      "type": "boolean"
+    },
+    "ingressRules": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "egressRules": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "NamespaceIsolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "defaultDenyIngress",
+        "defaultDenyEgress"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string"
+        },
+        "defaultDenyIngress": {
+          "type": "boolean"
+        },
+        "defaultDenyEgress": {
+          "type": "boolean"
+        }
+      }
+    },
+    "NetworkPolicyReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policies",
+        "namespaces"
+      ],
+      "properties": {
+        "policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NamespaceIsolation"
+          }
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

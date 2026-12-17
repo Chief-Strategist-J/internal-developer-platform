@@ -17,6 +17,10 @@ export function settingSpecs(def: FeatureDef): SettingSpec[] {
 
 export const FEATURES: readonly FeatureDef[] = [
   {
+    id: "cluster-overview", name: "Clusters & Docker", category: "Delivery", summary: "Manage Kubernetes clusters, workloads, networking, storage, and Docker engine hosts.",
+    settings: []
+  },
+  {
     id: "deployment-orchestrator", name: "Deployments", category: "Delivery", summary: "One command turns a container image into a running service.",
     settings: [["Defaults", "strategy", "Rollout strategy", "Used when a request does not pick one.", ""], ["Defaults", "replicas", "Replicas", "Copies of the service to run.", ""]]
   },

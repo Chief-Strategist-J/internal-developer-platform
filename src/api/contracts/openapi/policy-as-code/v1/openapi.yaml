@@ -133,6 +133,177 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+    patch:
+      summary: Update a policy
+      description: 'Changes name, description, severity, scope or rule of an infrastructure (TFP) policy. Lifecycle changes use POST /policies/{id}/lifecycle. Extends the existing /policies/{id} path (GET unchanged). Requires If-Match. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: updatePolicy
+      tags:
+      - policy-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: policy.write
+      x-tenant-scoped: true
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: id of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../json-schema/policy-as-code/v1/policy.json#/$defs/UpdatePolicyRequest
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &pax0_1
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '404':
+          description: Resource not found, or owned by another tenant (existence is never disclosed).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - NOT_FOUND
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+        '412':
+          description: Precondition failed (stale If-Match ETag).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+        '428':
+          description: If-Match precondition header required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
+        '429':
+          description: Rate limit exceeded; honour Retry-After.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &pax0_2
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure; report traceId to support.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_1
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *pax0_2
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/policies/{id}/lifecycle:
     post:
       summary: Transition policy lifecycle
@@ -450,6 +621,161 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/terraform/plans/{planId}/policy-check:
+    post:
+      summary: Evaluate policies against a plan
+      description: 'Synchronously evaluates all TFP policies in DENY, WARN or AUDIT state against the plan and stores the outcome on the plan. DENY violations are blocking and prevent approval and apply (IAC_POLICY_VIOLATION). Examples: prod encryption, approved regions, no public SSH, required tags, DB deletion approval, prod destroy extra authorisation. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      operationId: checkTerraformPlanPolicies
+      tags:
+      - policy-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: policy.evaluate
+      x-tenant-scoped: true
+      parameters:
+      - name: planId
+        in: path
+        required: true
+        description: planId of the target resource.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyCheckResultResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+        '400':
+          description: Validation failed or invalid query/header.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &paa1
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '404':
+          description: Resource not found, or owned by another tenant (existence is never disclosed).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - NOT_FOUND
+        '409':
+          description: Resource state conflict.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - STATE_CONFLICT
+          - IDEMPOTENCY_IN_PROGRESS
+          - IAC_PLAN_SUPERSEDED
+        '410':
+          description: Resource is gone.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - IAC_PLAN_EXPIRED
+        '422':
+          description: Business or policy rule violated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+        '429':
+          description: Rate limit exceeded; honour Retry-After.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: &paa2
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure; report traceId to support.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa1
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers: *paa2
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
 components:
   schemas:
     GenericEnvelope:
@@ -479,6 +805,13 @@ components:
           type: string
         hasMore:
           type: boolean
+        partial:
+          type: boolean
+          description: Some data sources failed; the page is incomplete.
+        warnings:
+          type: array
+          items:
+            type: string
     ProblemDetails:
       type: object
       additionalProperties: false
@@ -489,6 +822,9 @@ components:
       - detail
       - code
       - retryable
+      - traceId
+      - requestId
+      - correlationId
       properties:
         type:
           type: string
@@ -539,7 +875,9 @@ components:
       type: object
       additionalProperties: false
       required:
+      - traceId
       - requestId
+      - correlationId
       - timestamp
       - executionTimeMs
       - apiVersion
@@ -565,3 +903,151 @@ components:
           type: array
           items:
             type: string
+    PolicyResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/policy-as-code/v1/policy.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying Policy.
+    PolicyCheckResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: ../../../json-schema/policy-as-code/v1/policy-check-result.json
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+      description: Success envelope carrying PolicyCheckResult.
+  headers:
+    XTraceId:
+      description: W3C trace id of the request; equals meta.traceId on success and traceId in problem bodies.
+      schema:
+        type: string
+    XRequestId:
+      description: Request id echoed or generated by the platform; equals meta.requestId / problem requestId.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    XCorrelationId:
+      description: Correlation id echoed or generated by the platform; equals meta.correlationId.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    Traceparent:
+      description: W3C traceparent of the server span.
+      schema:
+        type: string
+    CacheControl:
+      description: Always no-store.
+      schema:
+        type: string
+        enum:
+        - no-store
+    ETag:
+      description: Strong validator. Versioned resources (cluster) use the record version quoted, e.g. "3"; other reads use a quoted content hash (16 hex chars). Send back in If-Match (cluster mutations) or If-None-Match (reads).
+      schema:
+        type: string
+    Location:
+      description: Path of the created resource; set on 201.
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before retrying; set on 429 and 503.
+      schema:
+        type: integer
+        minimum: 0
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size, 1 to 200; defaults to the platform page default.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from meta.page.nextCursor of the previous page. Must be sent with unchanged filters.
+      schema:
+        type: string
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Strong ETag of the resource version being changed (from the ETag header of the last read). Stale value is 412; missing value is 428.
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: ETag of the cached representation; an unchanged resource answers 304 with no body.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (max 128 chars) that makes the mutation safe to retry; reuse with a different body is rejected.
+      schema:
+        type: string
+        maxLength: 128
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: W3C trace context propagated into the request span.
+      schema:
+        type: string
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 'Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated when absent.'
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Caller correlation id, same format as X-Request-Id; generated when absent.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Verified platform credential. The tenant is derived from the credential; every tenant-owned row is isolated by Postgres row-level security keyed on app.current_tenant_id.

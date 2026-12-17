@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION SUITE (V.3 role 14, ID-
 
  1. Role:
     - Verifies OIDC PKCE claims, JIT approval gates, MFA step-up for prod, group mapping
-      safety, CI trust enforcement, partial-roster safety, SCIM deprovisioning, SSF/logout
-      signals, token exchange delegation bounds, break-glass dual custody, REST API closed
-      schemas + ApiResponse envelope + ETag 412, and cross-feature bridges + live Postgres RLS.
+    safety, CI trust enforcement, partial-roster safety, SCIM deprovisioning, SSF/logout
+    signals, token exchange delegation bounds, break-glass dual custody, REST API closed
+    schemas + ApiResponse envelope + ETag 412, and cross-feature bridges + live Postgres RLS.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -85,6 +85,7 @@ func TestIdentityDomainRulesAndPKCE(t *testing.T) {
 
 func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{
 				UserTokenTTLSeconds: 900,
@@ -270,6 +271,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 
 func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{
 				UserTokenTTLSeconds: 900,
@@ -404,6 +406,7 @@ func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
 
 func TestIdentityBridgeProviderVerification(t *testing.T) {
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{StepUpMaxAgeSeconds: 300},
 		},
@@ -497,6 +500,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	defer gitHostSrv.Close()
 
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB:             openIdentityTestDB(t),
 		GitHostBaseURL: gitHostSrv.URL,
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{

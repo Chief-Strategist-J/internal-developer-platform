@@ -23,6 +23,9 @@ concurrency:
   group: image-sec-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     if: github.event.pull_request.draft != true

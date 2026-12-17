@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES REST API HANDLER TESTS
 
  1. Role:
     - Verifies HTTP endpoints via http.ServeMux + ServiceTemplatesRouter:
-      Publish, List, Get, Lifecycle, Instantiate, ObserveWorkloadStatus, Lineage, FleetUpgrade.
+    Publish, List, Get, Lifecycle, Instantiate, ObserveWorkloadStatus, Lineage, FleetUpgrade.
     - Asserts strict JSON decoding, ProblemDetails on 4xx, ApiResponse envelopes, and ETag headers.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
@@ -22,6 +22,7 @@ import (
 	restv1 "internal-developer-platform/src/features/service-templates/internal/api/rest/v1"
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -194,7 +195,7 @@ func newProtectedTestMux(t *testing.T, auth *stubAuthorizer) *http.ServeMux {
 	h := newTestHarness(t)
 	handler := restv1.NewServiceTemplatesHandler(h.svc)
 	rbacMW := middleware.NewRBACMiddleware(auth)
-	idempMW := middleware.NewIdempotencyMiddleware()
+	idempMW := middlewaretest.NewIdempotencyMiddleware()
 	mux := http.NewServeMux()
 	restv1.NewServiceTemplatesRouter(handler, rbacMW, idempMW).RegisterRoutes(mux)
 	return mux

@@ -23,10 +23,19 @@ export interface DeployRunRequestModel {
   build_mode?: BuildMode;
 }
 
+export interface FailureReasonWire {
+  readonly code: string;
+  readonly severity: "critical" | "high" | "medium" | "low" | "unknown";
+  readonly title: string;
+  readonly detail?: string;
+  readonly fix?: string;
+}
+
 export interface DeploymentStageResultModel {
   stage: string;
   status: string;
   message?: string;
+  reasons?: FailureReasonWire[];
   started_at?: string;
   finished_at?: string;
   duration_ms: number;
@@ -192,6 +201,36 @@ export const BUILD_MODE_NOTES: Readonly<Record<BuildMode, string>> = {
   ci: "CI builds are a paid option billed later.",
   local: "Run idp deploy from your machine."
 };
+export interface BuildOptionWire { mode: BuildMode; available: boolean; target?: string; reason?: string }
+export interface BuildOptionsWire { defaultMode: string; options: readonly BuildOptionWire[] }
+export const LOCAL_HOST_TARGET = "local-host";
+export const LOCAL_BUILD_LABEL = "Local build (this machine, then your cluster)";
+export const BUILD_UNAVAILABLE_SUFFIX = "not available";
+
+export function buildModeChoices(wire: BuildOptionsWire | null): { value: BuildMode; label: string; disabled: boolean }[] {
+  return BUILD_MODE_OPTIONS.map((o) => {
+    const w = wire?.options.find((x) => x.mode === o.value);
+    if (!w) return { ...o };
+    const label = o.value === "server" && w.target === LOCAL_HOST_TARGET ? LOCAL_BUILD_LABEL : o.label;
+    return { value: o.value, label: w.available ? label : `${label} - ${BUILD_UNAVAILABLE_SUFFIX}`, disabled: !w.available };
+  });
+}
+
+export const buildModeUnavailableReason = (wire: BuildOptionsWire | null, mode: BuildMode): string =>
+  wire?.options.find((o) => o.mode === mode && !o.available)?.reason ?? "";
+
+export function initialBuildMode(wire: BuildOptionsWire | null): BuildMode {
+  const d = wire?.defaultMode;
+  return d === "server" || d === "ci" ? d : DEFAULT_BUILD_MODE;
+}
+
+export const STAGE_SUMMARY_MAX = 160;
+export function stageSummary(message: string): string {
+  const lines = message.split("\n").map((l) => l.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? "";
+  return last.length > STAGE_SUMMARY_MAX ? `${last.slice(0, STAGE_SUMMARY_MAX)}...` : last;
+}
+
 export const PREMIUM_BADGE_LABEL = "Premium";
 export const BUILD_WORKFLOW_MISSING_CODE = "BUILD_WORKFLOW_MISSING";
 
@@ -349,7 +388,7 @@ export function sourceFieldsFromService(s: ServiceInput): SelectedService {
 export function serviceSummaryLines(s: ServiceInput): readonly (readonly [label: string, value: string])[] {
   const entries: readonly (readonly [string, string | undefined])[] = [
     ["Compose file", s.composeFile],
-    ["Dockerfile", s.dockerfilePath && `${s.dockerfilePath} (${baseName(s.dockerfilePath)})`],
+    ["Dockerfile", s.dockerfilePath],
     ["Folder", s.dockerfilePath ? dockerfileFolderLabel(s.contextDir) : undefined],
     ["Build target", s.buildTarget],
     ["Image", s.image],
@@ -359,4 +398,252 @@ export function serviceSummaryLines(s: ServiceInput): readonly (readonly [label:
     ["Warnings", s.warnings.join("; ")]
   ];
   return entries.filter((e): e is readonly [string, string] => Boolean(e[1]));
+}
+
+export type PipelineStageId = "source" | "build" | "gates" | "deploy";
+export type PipelineStageStatus = "PASSED" | "RUNNING" | "QUEUED" | "BLOCKED" | "FAILED" | "SKIPPED" | "PENDING";
+
+export interface PipelineStageView {
+  id: PipelineStageId;
+  step: number;
+  title: string;
+  subtitle: string;
+  status: PipelineStageStatus;
+  provider?: string;
+  commandOrDispatch?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  reason?: string;
+  stages: DeploymentStageResultModel[];
+}
+
+const SOURCE_STAGE_NAMES: readonly string[] = ["source_fetch"];
+const SERVER_BUILD_STAGE_NAMES: readonly string[] = ["build", "image_import"];
+const CI_BUILD_STAGE_NAMES: readonly string[] = ["ci_dispatch", "ci_build", "ci_artifact"];
+const GATE_STAGE_NAMES: readonly string[] = ["image_gate", "identity-integration", "image-security", "policy-as-code"];
+const DEPLOY_STAGE_NAMES: readonly string[] = ["provision-and-rollout", "compensate-workload"];
+
+function aggregateStageStatus(stages: readonly DeploymentStageResultModel[], fallback: PipelineStageStatus): PipelineStageStatus {
+  if (!stages.length) return fallback;
+  const upper = stages.map((s) => s.status.toUpperCase());
+  if (upper.some((s) => s === "FAILED")) return "FAILED";
+  if (upper.some((s) => s === "BLOCKED")) return "BLOCKED";
+  if (upper.some((s) => s === "RUNNING")) return "RUNNING";
+  if (upper.some((s) => s === "QUEUED")) return "QUEUED";
+  if (stages.every((s) => isScanSkipped(s) || /skipped/i.test(s.status))) return "SKIPPED";
+  if (upper.every((s) => s === "PASSED")) return "PASSED";
+  return fallback;
+}
+
+function stageWindow(stages: readonly DeploymentStageResultModel[]): { startedAt?: string; finishedAt?: string; durationMs?: number } {
+  const started = stages.map((s) => s.started_at).filter((v): v is string => Boolean(v));
+  const finished = stages.map((s) => s.finished_at).filter((v): v is string => Boolean(v));
+  const totalMs = stages.reduce((acc, s) => acc + (s.duration_ms > 0 ? s.duration_ms : 0), 0);
+  return {
+    startedAt: started[0],
+    finishedAt: finished[finished.length - 1],
+    durationMs: totalMs > 0 ? totalMs : undefined
+  };
+}
+
+function stageReason(stages: readonly DeploymentStageResultModel[], fallback?: string): string | undefined {
+  const problematic = stages.find((s) => ["FAILED", "BLOCKED"].includes(s.status.toUpperCase()) && s.message);
+  if (problematic?.message) return problematic.message;
+  const skipped = stages.find((s) => (isScanSkipped(s) || /skipped/i.test(s.message ?? "")) && s.message);
+  if (skipped?.message) return skipped.message;
+  return fallback;
+}
+
+export function buildModeStageLabel(mode?: BuildMode): string {
+  if (mode === "local") return "Local";
+  if (mode === "ci") return "CI-CD";
+  return "Platform";
+}
+
+export function buildProviderLabel(run: Pick<DeploymentRunModel, "build_mode" | "build_provider">): string {
+  if (run.build_provider) return run.build_provider;
+  if (run.build_mode === "local") return "idp-cli (local host)";
+  if (run.build_mode === "ci") return "CI workflow";
+  return "Platform builder";
+}
+
+export function buildCommandOrDispatch(run: Pick<DeploymentRunModel, "build_mode" | "service_name" | "environment" | "dockerfile_path" | "ci_run_id" | "stages">): string {
+  if (run.build_mode === "local") {
+    const df = run.dockerfile_path ? ` --dockerfile ${run.dockerfile_path}` : "";
+    return `idp deploy --service ${run.service_name} --env ${run.environment}${df}`;
+  }
+  if (run.build_mode === "ci") {
+    const dispatch = run.stages.find((s) => s.stage === "ci_dispatch");
+    if (run.ci_run_id) return `CI workflow run #${run.ci_run_id}`;
+    return dispatch?.message || "CI workflow dispatch";
+  }
+  return run.dockerfile_path ? `Platform build (${run.dockerfile_path})` : "Platform container build";
+}
+
+export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineStageView[] {
+  const byNames = (names: readonly string[]) => run.stages.filter((s) => names.includes(s.stage));
+  const sourceStages = byNames(SOURCE_STAGE_NAMES);
+  const buildNames = run.build_mode === "ci" ? CI_BUILD_STAGE_NAMES : run.build_mode === "local" ? ["build"] : SERVER_BUILD_STAGE_NAMES;
+  const buildStages = byNames(buildNames);
+  const gateStages = byNames(GATE_STAGE_NAMES);
+  const deployStages = byNames(DEPLOY_STAGE_NAMES);
+
+  const repoLabel = run.repository_owner && run.repository_name ? `${run.repository_owner}/${run.repository_name}` : run.repository_id;
+  const sourceSubtitle = repoLabel ? `${repoLabel}${run.ref ? `@${run.ref}` : ""}` : run.build_mode === "local" ? "Local workspace (idp CLI)" : "Repository & Dockerfile";
+  const sourceFallback: PipelineStageStatus =
+    run.build_mode === "local"
+      ? (run.image_repository || run.dockerfile_path || run.commit_sha ? "PASSED" : "PENDING")
+      : buildStages.length > 0 || run.commit_sha || run.dockerfile_path
+        ? "PASSED"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : "PENDING";
+  const sourceWin = stageWindow(sourceStages);
+
+  const buildFallback: PipelineStageStatus =
+    run.build_mode === "local"
+      ? (run.image_repository && run.image_digest ? "PASSED" : run.status === "FAILED" ? "FAILED" : "PENDING")
+      : run.image_digest
+        ? "PASSED"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : "PENDING";
+  const buildStatus = aggregateStageStatus(buildStages, buildFallback);
+  const buildWin = stageWindow(buildStages);
+
+  const gateFallback: PipelineStageStatus =
+    run.status === "CHECKING_GATES"
+      ? "RUNNING"
+      : ["READY", "DEPLOYING", "PROVISIONING"].includes(run.status.toUpperCase())
+        ? "PASSED"
+        : run.status === "BLOCKED"
+          ? "BLOCKED"
+          : "PENDING";
+  const gateStatus = aggregateStageStatus(gateStages, gateFallback);
+  const gateWin = stageWindow(gateStages);
+
+  const deployFallback: PipelineStageStatus =
+    run.status === "READY"
+      ? "PASSED"
+      : ["PROVISIONING", "DEPLOYING"].includes(run.status.toUpperCase())
+        ? "RUNNING"
+        : run.status === "FAILED"
+          ? "FAILED"
+          : run.status === "BLOCKED"
+            ? "BLOCKED"
+            : "PENDING";
+  const deployStatus = aggregateStageStatus(deployStages, deployFallback);
+  const deployWin = stageWindow(deployStages);
+
+  return [
+    {
+      id: "source",
+      step: 1,
+      title: "1. Source & Dockerfile",
+      subtitle: sourceSubtitle,
+      status: aggregateStageStatus(sourceStages, sourceFallback),
+      startedAt: sourceWin.startedAt,
+      finishedAt: sourceWin.finishedAt,
+      durationMs: sourceWin.durationMs,
+      reason: stageReason(sourceStages),
+      stages: sourceStages
+    },
+    {
+      id: "build",
+      step: 2,
+      title: `2. Image Build (${buildModeStageLabel(run.build_mode)})`,
+      subtitle: run.image_repository || "Container image build",
+      status: buildStatus,
+      provider: buildProviderLabel(run),
+      commandOrDispatch: buildCommandOrDispatch(run),
+      startedAt: run.build_started_at ?? buildWin.startedAt,
+      finishedAt: run.build_finished_at ?? buildWin.finishedAt,
+      durationMs: run.build_duration_ms ?? buildWin.durationMs,
+      reason: stageReason(buildStages, buildStatus === "FAILED" ? run.failure_reason : undefined),
+      stages: buildStages
+    },
+    {
+      id: "gates",
+      step: 3,
+      title: "3. Security & Policy Gates",
+      subtitle: "Image security, identity & policy-as-code",
+      status: gateStatus,
+      startedAt: gateWin.startedAt,
+      finishedAt: gateWin.finishedAt,
+      durationMs: gateWin.durationMs,
+      reason: stageReason(gateStages, gateStatus === "BLOCKED" ? run.failure_reason : undefined),
+      stages: gateStages
+    },
+    {
+      id: "deploy",
+      step: 4,
+      title: "4. Cluster Deploy",
+      subtitle: `${run.environment}${run.namespace ? ` (${run.namespace})` : ""}`,
+      status: deployStatus,
+      startedAt: deployWin.startedAt,
+      finishedAt: deployWin.finishedAt,
+      durationMs: deployWin.durationMs,
+      reason: stageReason(deployStages, deployStatus === "FAILED" ? run.failure_reason : undefined),
+      stages: deployStages
+    }
+  ];
+}
+
+export type SettingLevel = "critical" | "recommended" | "optional";
+
+export interface SettingItemWire {
+  readonly key: string;
+  readonly title: string;
+  readonly group: string;
+  readonly level: SettingLevel;
+  readonly met: boolean;
+  readonly value: string;
+  readonly source: "tenant" | "platform" | "unset";
+  readonly editable: boolean;
+  readonly why: string;
+  readonly fix: string;
+  readonly readOnlyReason?: string;
+  readonly options?: readonly { readonly value: string; readonly label: string }[];
+}
+
+export interface FailureGuideWire {
+  readonly match: string;
+  readonly stage?: string;
+  readonly title: string;
+  readonly why: string;
+  readonly fix: string;
+}
+
+export interface BuildSettingsWire {
+  readonly version: number;
+  readonly items: readonly SettingItemWire[];
+  readonly guides: readonly FailureGuideWire[];
+}
+
+export const SETTING_LEVEL_ORDER: readonly SettingLevel[] = ["critical", "recommended", "optional"];
+export const SETTING_LEVEL_LABEL: Readonly<Record<SettingLevel, string>> = { critical: "Critical", recommended: "Recommended", optional: "Optional" };
+export const SETTING_LEVEL_COLOR: Readonly<Record<SettingLevel, string>> = { critical: "red", recommended: "yellow", optional: "gray" };
+
+export function unmetCriticalCount(settings: BuildSettingsWire | null): number {
+  return settings ? settings.items.filter((i) => i.level === "critical" && !i.met).length : 0;
+}
+
+/** First guide whose match text appears in the failure text; a guide with a stage only applies to that stage. */
+export function guideForFailure(guides: readonly FailureGuideWire[], stage: string, text: string): FailureGuideWire | null {
+  const haystack = text.toLowerCase();
+  return guides.find((g) => (!g.stage || g.stage === stage) && haystack.includes(g.match.toLowerCase())) ?? null;
+}
+
+export const REASON_SEVERITY_COLOR: Readonly<Record<FailureReasonWire["severity"], string>> = {
+  critical: "red", high: "orange", medium: "yellow", low: "gray", unknown: "gray"
+};
+
+export function reasonCounts(reasons: readonly FailureReasonWire[]): Readonly<Record<string, number>> {
+  return reasons.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.severity]: (acc[r.severity] ?? 0) + 1 }), {});
+}
+
+/** Every reason from the failed stages of a run, in the order the server sent them (most severe first per stage). */
+export function runFailureReasons(run: DeploymentRunModel): FailureReasonWire[] {
+  return (run.stages ?? []).flatMap((s) => (s.status === "FAILED" || s.status === "BLOCKED" ? s.reasons ?? [] : []));
 }

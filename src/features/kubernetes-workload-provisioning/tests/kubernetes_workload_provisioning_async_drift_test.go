@@ -7,7 +7,11 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 )
@@ -27,14 +31,14 @@ func (s *stubAsyncDriftPort) EvaluateAsyncJobDrift(ctx context.Context, req port
 
 func TestWorkloadProvisioning_AsyncJobDriftEnforcedViaConsumerPort(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryWorkloadRepositoryAdapter()
-	k8sClient := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	store := newWorkloadStore(t)
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 	svc.WithAsyncDriftPort(&stubAsyncDriftPort{revoked: true, reason: "async token drifted past grace window"})
 
 	cmd := contracts.WorkloadProvisionCommand{
-		ID:             "wld-async-1",
-		TenantID:       "tenant-a",
+		ID:             uniqueID(t, "wld-async-1"),
+		TenantID:       uniqueID(t, "tenant-a"),
 		ServiceID:      "svc-1",
 		Namespace:      "ns-a",
 		WorkloadName:   "api-a",
@@ -44,7 +48,7 @@ func TestWorkloadProvisioning_AsyncJobDriftEnforcedViaConsumerPort(t *testing.T)
 		MemoryRequest:  "256Mi",
 		MemoryLimit:    "512Mi",
 		Replicas:       2,
-		IdempotencyKey: "idem-wld-async-1",
+		IdempotencyKey: uniqueID(t, "idem-wld-async-1"),
 	}
 	res, err := svc.ProvisionWorkload(ctx, cmd)
 	if err != nil {
@@ -56,7 +60,7 @@ func TestWorkloadProvisioning_AsyncJobDriftEnforcedViaConsumerPort(t *testing.T)
 		JTI:          "jti-async-1",
 		QueueLatency: 45 * time.Minute,
 	})
-	if _, err := svc.AwaitWorkloadReadiness(asyncCtx, "tenant-a", res.Provision.ID, 50*time.Millisecond); err == nil {
+	if _, err := svc.AwaitWorkloadReadiness(asyncCtx, uniqueID(t, "tenant-a"), res.Provision.ID, 50*time.Millisecond); err == nil {
 		t.Fatal("expected AwaitWorkloadReadiness to reject when AsyncJobDriftPort reports revoked")
 	}
 }

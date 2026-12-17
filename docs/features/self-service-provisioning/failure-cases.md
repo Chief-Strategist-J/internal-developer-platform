@@ -118,3 +118,10 @@
 ## SS-05: Tenant Mismatch (`VerifyPrincipalMatch`) or Sweeper Lifecycle Degradation (`2026-12-07`)
 - **Trigger:** Request payload `tenant_id` conflicts with JWT subject tenant, `PostgresIdempotencyStore` is unavailable during cluster mutation (`503`), or `SelfServiceSweeperLifecycle` encounters transient ledger errors.
 - **Mitigation:** Handlers reject cross-tenant mutations synchronously with `403`, middleware fails closed (`503`), and `instrument.Launch` preserves trace context + panic recovery across 24h sweeps.
+
+## GCP connection missing or unresolvable
+
+- Cause: the tenant has not saved a GCP connection (`PUT /api/v1/clusters/gcp-connection`), or its credential cannot be read from secrets-management.
+- Behaviour: `POST /api/v1/clusters` answers `503 DEPENDENCY_UNAVAILABLE`; nothing is created and no cluster is reported. Reads of already registered clusters keep working from the registry.
+- Fix: the tenant saves the connection (project, Container API base URL, credential, poll interval and operation timeout); the credential is stored only in secrets-management, the table keeps its path.
+

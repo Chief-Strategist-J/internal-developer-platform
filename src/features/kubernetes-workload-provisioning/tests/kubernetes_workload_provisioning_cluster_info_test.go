@@ -38,6 +38,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
@@ -426,6 +427,50 @@ func TestClusterInfo_CI11_OverviewAndStorageClassesHideInternalsFromTenants(t *t
 	admin, err := svc.StorageClasses(context.Background(), true)
 	require.NoError(t, err)
 	require.Equal(t, "internal.csi.vendor.io", admin.Items[0].Provisioner)
+}
+
+type identityOverrideReader struct {
+	ports.ClusterReadPort
+	identity contracts.ClusterIdentity
+}
+
+func (r identityOverrideReader) Identity(context.Context) (contracts.ClusterIdentity, error) {
+	return r.identity, nil
+}
+
+func decodeOverview(t *testing.T, h *restv1.ClusterInfoHandler, req *http.Request) contracts.ClusterOverview {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.Overview(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp struct {
+		Data contracts.ClusterOverview `json:"data"`
+	}
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	return resp.Data
+}
+
+func TestClusterInfo_CI11_OverviewPreservesIdentityForPlatformAdminRole(t *testing.T) {
+	params := ciParams()
+	cs := fake.NewSimpleClientset(ciNode("n1", true), ciNamespace("a-ns", "tenant-a"))
+	base := adapters.NewClusterInfoAdapter(k8sclient.NewKubernetesClient(cs, resilience.DefaultResilienceConfig()), params)
+	want := contracts.ClusterIdentity{
+		Name: "gke-prod-us", ServerVersion: "v1.30.2-gke.1", Platform: "linux/amd64", Provider: "GKE", Reachable: true,
+	}
+	reader := identityOverrideReader{ClusterReadPort: base, identity: want}
+	h := restv1.NewClusterInfoHandler(service.NewClusterInfoService(reader, base, &ciAudit{}, params))
+
+	adminReq := httptest.NewRequest(http.MethodGet, "/api/v1/cluster/overview", nil)
+	adminSub := &authz.SubjectContext{ID: "u-admin", TenantID: "tenant-a", Roles: []string{authz.RolePlatformAdmin}}
+	adminReq = adminReq.WithContext(context.WithValue(adminReq.Context(), middleware.SubjectContextKey, adminSub))
+	require.Equal(t, want, decodeOverview(t, h, adminReq).Identity)
+
+	tenant := decodeOverview(t, h, ciRequest(http.MethodGet, "/api/v1/cluster/overview", "tenant-a", false))
+	require.Empty(t, tenant.Identity.Name)
+	require.Empty(t, tenant.Identity.ServerVersion)
+	require.Empty(t, tenant.Identity.Platform)
+	require.Empty(t, tenant.Identity.Provider)
+	require.True(t, tenant.Identity.Reachable)
 }
 
 func TestClusterInfo_CI12_DryRunParsingTable(t *testing.T) {

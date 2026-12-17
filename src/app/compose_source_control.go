@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/app/bridges"
+	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
 	"internal-developer-platform/src/infra/config"
 )
@@ -33,6 +34,15 @@ func buildSourceControlModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 	}
 	out.SourceControlModule = mod
 	return nil
+}
+
+func iacSCMTargets(cfg *config.AppConfig, out *PlatformServices) infrastructureascode.SCMTargets {
+	if out.SourceControlModule == nil || out.SecretsModule == nil {
+		return nil
+	}
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
+	secrets := bridges.NewSourceControlSecretsBridge(out.SecretsModule.Secrets(), hop)
+	return bridges.NewIaCSourceControlBridge(out.SourceControlModule.SourceControl(), secrets, hop)
 }
 
 func sourceControlConfig(c config.SourceControlIntegrationConfig) sourcecontrolintegration.Config {

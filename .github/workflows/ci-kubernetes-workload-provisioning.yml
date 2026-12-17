@@ -17,11 +17,27 @@ concurrency:
   group: k8s-workload-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     if: github.event.pull_request.draft != true
     name: Kubernetes Workload Provisioning Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: idp_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      DB_PASSWORD: ci_password
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -31,6 +47,9 @@ jobs:
         with:
           go-version: '1.22'
           cache: true
+
+      - name: Apply Database Roles & Feature Migrations
+        run: bash scripts/migrate/migrate.sh
 
       - name: Go Vet
         run: go vet ./src/features/kubernetes-workload-provisioning/...

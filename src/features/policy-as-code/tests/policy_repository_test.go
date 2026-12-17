@@ -2,9 +2,14 @@ package tests
 
 import (
 	"context"
+	"database/sql"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,6 +37,23 @@ const (
 	TestApproverID     = "security-lead@company.internal"
 	TestJustification  = "Legacy daemon requires root privilege until Q2 migration"
 )
+
+func openDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	pool, err := sql.Open("postgres", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pool.Close() })
+	require.NoError(t, pool.PingContext(context.Background()))
+	return pool
+}
+
+func uniqueName(base string) string {
+	return base + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
 
 func createTestPolicy(tenantID, id, publicID, extID string, state contracts.PolicyLifecycleState) contracts.PolicyRecord {
 	now := time.Now().UTC()
@@ -112,46 +134,56 @@ func TestPolicyValidation(t *testing.T) {
 	assert.Error(t, excExpiredBeforeCreated.Validate())
 }
 
-func TestMemoryRepository_PolicyCRUDAndTenantIsolation(t *testing.T) {
+func TestPostgresRepository_PolicyCRUDAndTenantIsolation(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
+	tenantA := uniqueName("tenant-a")
+	tenantB := uniqueName("tenant-b")
+	policyID1 := uuid.NewString()
+	policyID2 := uuid.NewString()
+	publicID1 := uniqueName("POL-001")
+	publicID2 := uniqueName("POL-002")
 
-	policy1 := createTestPolicy(TestTenantA, TestPolicyID1, TestPublicID1, TestExternalID1, contracts.LifecycleDraft)
+	policy1 := createTestPolicy(tenantA, policyID1, publicID1, TestExternalID1, contracts.LifecycleDraft)
 	err := repo.SavePolicy(ctx, policy1)
 	require.NoError(t, err)
 
 	err = repo.SavePolicy(ctx, policy1)
 	assert.Error(t, err)
 
-	found, err := repo.GetPolicyByID(ctx, TestTenantA, TestPolicyID1)
+	found, err := repo.GetPolicyByID(ctx, tenantA, policyID1)
 	require.NoError(t, err)
-	assert.Equal(t, TestPublicID1, found.PublicID)
+	assert.Equal(t, publicID1, found.PublicID)
 
-	_, err = repo.GetPolicyByID(ctx, TestTenantB, TestPolicyID1)
+	_, err = repo.GetPolicyByID(ctx, tenantB, policyID1)
 	assert.Error(t, err)
 
-	foundPub, err := repo.GetPolicyByPublicID(ctx, TestTenantA, TestPublicID1)
+	foundPub, err := repo.GetPolicyByPublicID(ctx, tenantA, publicID1)
 	require.NoError(t, err)
-	assert.Equal(t, TestPolicyID1, foundPub.ID)
+	assert.Equal(t, policyID1, foundPub.ID)
 
-	_, err = repo.GetPolicyByPublicID(ctx, TestTenantB, TestPublicID1)
+	_, err = repo.GetPolicyByPublicID(ctx, tenantB, publicID1)
 	assert.Error(t, err)
 
-	policy2 := createTestPolicy(TestTenantA, TestPolicyID2, TestPublicID2, TestExternalID2, contracts.LifecycleAudit)
+	policy2 := createTestPolicy(tenantA, policyID2, publicID2, TestExternalID2, contracts.LifecycleAudit)
 	require.NoError(t, repo.SavePolicy(ctx, policy2))
 
 	list, err := repo.ListPoliciesKeyset(ctx, contracts.KeysetFilterCriteria{
-		TenantID: TestTenantA,
+		TenantID: tenantA,
 		CursorID: "",
 		PageSize: 10,
 	})
 	require.NoError(t, err)
 	assert.Len(t, list, 2)
 
-	activeCEL, err := repo.ListActiveCELPolicies(ctx, TestTenantA)
+	allPolicies, err := repo.ListPolicies(ctx, tenantA)
+	require.NoError(t, err)
+	assert.Len(t, allPolicies, 2)
+
+	activeCEL, err := repo.ListActiveCELPolicies(ctx, tenantA)
 	require.NoError(t, err)
 	assert.Len(t, activeCEL, 1)
-	assert.Equal(t, TestPolicyID2, activeCEL[0].ID)
+	assert.Equal(t, policyID2, activeCEL[0].ID)
 
 	updateErr := repo.UpdatePolicy(ctx, policy1, 999)
 	assert.Error(t, updateErr)
@@ -159,34 +191,41 @@ func TestMemoryRepository_PolicyCRUDAndTenantIsolation(t *testing.T) {
 	policy1.Description = "Updated description"
 	require.NoError(t, repo.UpdatePolicy(ctx, policy1, 1))
 
-	updated, err := repo.GetPolicyByID(ctx, TestTenantA, TestPolicyID1)
+	updated, err := repo.GetPolicyByID(ctx, tenantA, policyID1)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), updated.Version)
 	assert.Equal(t, "Updated description", updated.Description)
 
-	illegalStateErr := repo.UpdatePolicyLifecycle(ctx, TestTenantA, TestPolicyID1, contracts.LifecycleDeny, 2)
-	assert.Error(t, illegalStateErr)
+	illegalStateErr := repo.UpdatePolicyLifecycle(ctx, tenantA, policyID1, contracts.LifecycleDeny, 2)
+	require.Error(t, illegalStateErr)
+	assert.ErrorContains(t, illegalStateErr, adapters.ErrIllegalStateTransitionMsg)
 
-	require.NoError(t, repo.UpdatePolicyLifecycle(ctx, TestTenantA, TestPolicyID1, contracts.LifecycleCIOnly, 2))
-	inCI, err := repo.GetPolicyByID(ctx, TestTenantA, TestPolicyID1)
+	require.NoError(t, repo.UpdatePolicyLifecycle(ctx, tenantA, policyID1, contracts.LifecycleCIOnly, 2))
+	inCI, err := repo.GetPolicyByID(ctx, tenantA, policyID1)
 	require.NoError(t, err)
 	assert.Equal(t, contracts.LifecycleCIOnly, inCI.LifecycleState)
 	assert.Equal(t, int64(3), inCI.Version)
 
-	require.NoError(t, repo.SoftDeletePolicy(ctx, TestTenantA, TestPolicyID1, 3))
-	_, err = repo.GetPolicyByID(ctx, TestTenantA, TestPolicyID1)
+	require.NoError(t, repo.SoftDeletePolicy(ctx, tenantA, policyID1, 3))
+	_, err = repo.GetPolicyByID(ctx, tenantA, policyID1)
 	assert.Error(t, err)
 }
 
-func TestMemoryRepository_ExceptionsLifecycle(t *testing.T) {
+func TestPostgresRepository_ExceptionsLifecycle(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
+	tenantA := uniqueName("tenant-a")
+	tenantB := uniqueName("tenant-b")
+	policyID1 := uuid.NewString()
+	publicID1 := uniqueName("POL-001")
+	excID := uuid.NewString()
+	excPublicID := uniqueName("EXC-001")
 
-	exc := createTestException(TestTenantA, TestExceptionID, TestExcPublicID, TestPolicyID1)
+	exc := createTestException(tenantA, excID, excPublicID, policyID1)
 	err := repo.SaveException(ctx, exc)
 	assert.Error(t, err)
 
-	policy1 := createTestPolicy(TestTenantA, TestPolicyID1, TestPublicID1, TestExternalID1, contracts.LifecycleDeny)
+	policy1 := createTestPolicy(tenantA, policyID1, publicID1, TestExternalID1, contracts.LifecycleDeny)
 	require.NoError(t, repo.SavePolicy(ctx, policy1))
 
 	require.NoError(t, repo.SaveException(ctx, exc))
@@ -194,65 +233,75 @@ func TestMemoryRepository_ExceptionsLifecycle(t *testing.T) {
 	err = repo.SaveException(ctx, exc)
 	assert.Error(t, err)
 
-	foundExc, err := repo.GetExceptionByID(ctx, TestTenantA, TestExceptionID)
+	foundExc, err := repo.GetExceptionByID(ctx, tenantA, excID)
 	require.NoError(t, err)
 	assert.Equal(t, contracts.ExceptionStatusActive, foundExc.Status)
 
-	activeList, err := repo.GetActiveExceptionsForWorkload(ctx, TestTenantA, TestNamespace, TestWorkloadID)
+	activeList, err := repo.GetActiveExceptionsForWorkload(ctx, tenantA, TestNamespace, TestWorkloadID)
 	require.NoError(t, err)
 	assert.Len(t, activeList, 1)
 
-	emptyList, err := repo.GetActiveExceptionsForWorkload(ctx, TestTenantB, TestNamespace, TestWorkloadID)
+	emptyList, err := repo.GetActiveExceptionsForWorkload(ctx, tenantB, TestNamespace, TestWorkloadID)
 	require.NoError(t, err)
 	assert.Empty(t, emptyList)
 
-	err = repo.UpdateExceptionStatus(ctx, TestTenantA, TestExceptionID, contracts.ExceptionStatusRevoked, 999)
+	err = repo.UpdateExceptionStatus(ctx, tenantA, excID, contracts.ExceptionStatusRevoked, 999)
 	assert.Error(t, err)
 
-	require.NoError(t, repo.UpdateExceptionStatus(ctx, TestTenantA, TestExceptionID, contracts.ExceptionStatusRevoked, 1))
+	require.NoError(t, repo.UpdateExceptionStatus(ctx, tenantA, excID, contracts.ExceptionStatusRevoked, 1))
 
-	revokedList, err := repo.GetActiveExceptionsForWorkload(ctx, TestTenantA, TestNamespace, TestWorkloadID)
+	revokedList, err := repo.GetActiveExceptionsForWorkload(ctx, tenantA, TestNamespace, TestWorkloadID)
 	require.NoError(t, err)
 	assert.Empty(t, revokedList)
 }
 
-func TestMemoryRepository_ReconcileExpiredExceptions(t *testing.T) {
+func TestPostgresRepository_ReconcileExpiredExceptions(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
+	tenantA := uniqueName("tenant-a")
+	policyID1 := uuid.NewString()
+	publicID1 := uniqueName("POL-001")
+	excID := uuid.NewString()
+	excPublicID := uniqueName("EXC-001")
 
 	now := time.Now().UTC()
-	policy1 := createTestPolicy(TestTenantA, TestPolicyID1, TestPublicID1, TestExternalID1, contracts.LifecycleDraft)
+	policy1 := createTestPolicy(tenantA, policyID1, publicID1, TestExternalID1, contracts.LifecycleDraft)
 	require.NoError(t, repo.SavePolicy(ctx, policy1))
 
-	exc := createTestException(TestTenantA, TestExceptionID, TestExcPublicID, TestPolicyID1)
+	exc := createTestException(tenantA, excID, excPublicID, policyID1)
 	exc.CreatedAt = now.Add(-2 * time.Hour)
 	exc.UpdatedAt = now.Add(-2 * time.Hour)
 	exc.ExpiresAt = now.Add(-1 * time.Hour)
 	require.NoError(t, repo.SaveException(ctx, exc))
 
-	reconciled, err := repo.ReconcileExpiredExceptions(ctx, TestTenantA, now)
+	reconciled, err := repo.ReconcileExpiredExceptions(ctx, tenantA, now)
 	require.NoError(t, err)
 	assert.Equal(t, 1, reconciled)
 
-	foundExc, err := repo.GetExceptionByID(ctx, TestTenantA, TestExceptionID)
+	foundExc, err := repo.GetExceptionByID(ctx, tenantA, excID)
 	require.NoError(t, err)
 	assert.Equal(t, contracts.ExceptionStatusExpired, foundExc.Status)
 
-	reconciledSecond, err := repo.ReconcileExpiredExceptions(ctx, TestTenantA, now)
+	reconciledSecond, err := repo.ReconcileExpiredExceptions(ctx, tenantA, now)
 	require.NoError(t, err)
 	assert.Equal(t, 0, reconciledSecond)
 }
 
-func TestMemoryRepository_ViolationsLifecycle(t *testing.T) {
+func TestPostgresRepository_ViolationsLifecycle(t *testing.T) {
 	ctx := context.Background()
-	repo := adapters.NewMemoryPolicyRepositoryAdapter()
+	repo := adapters.NewPostgresPolicyRepositoryAdapter(openDatabase(t))
+	tenantA := uniqueName("tenant-a")
+	policyID1 := uuid.NewString()
+	publicID1 := uniqueName("POL-001")
 
 	now := time.Now().UTC()
+	violID := uuid.NewString()
+	require.NoError(t, repo.SavePolicy(ctx, createTestPolicy(tenantA, policyID1, publicID1, TestExternalID1, contracts.LifecycleDeny)))
 	v := contracts.PolicyViolationRecord{
-		ID:               "viol-001",
-		PublicID:         "viol_pub_001",
-		TenantID:         TestTenantA,
-		PolicyID:         TestPolicyID1,
+		ID:               violID,
+		PublicID:         uniqueName("viol_pub_001"),
+		TenantID:         tenantA,
+		PolicyID:         policyID1,
 		Source:           "ADMISSION",
 		ExternalID:       "EXT-VIOL-001",
 		CorrelationID:    TestCorrelationID,
@@ -270,21 +319,21 @@ func TestMemoryRepository_ViolationsLifecycle(t *testing.T) {
 
 	require.NoError(t, repo.SaveViolation(ctx, v))
 
-	list, err := repo.ListActiveViolationsByPolicy(ctx, TestTenantA, TestPolicyID1)
+	list, err := repo.ListActiveViolationsByPolicy(ctx, tenantA, policyID1)
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
-	assert.Equal(t, "viol-001", list[0].ID)
+	assert.Equal(t, violID, list[0].ID)
 
-	count, err := repo.CountActiveViolationsByPolicy(ctx, TestTenantA, TestPolicyID1)
+	count, err := repo.CountActiveViolationsByPolicy(ctx, tenantA, policyID1)
 	require.NoError(t, err)
 	assert.Equal(t, 1, count)
 
-	err = repo.ResolveViolation(ctx, TestTenantA, "viol-001", 999)
+	err = repo.ResolveViolation(ctx, tenantA, violID, 999)
 	assert.Error(t, err)
 
-	require.NoError(t, repo.ResolveViolation(ctx, TestTenantA, "viol-001", 1))
+	require.NoError(t, repo.ResolveViolation(ctx, tenantA, violID, 1))
 
-	countAfter, err := repo.CountActiveViolationsByPolicy(ctx, TestTenantA, TestPolicyID1)
+	countAfter, err := repo.CountActiveViolationsByPolicy(ctx, tenantA, policyID1)
 	require.NoError(t, err)
 	assert.Equal(t, 0, countAfter)
 }

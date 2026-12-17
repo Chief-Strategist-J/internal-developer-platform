@@ -430,7 +430,7 @@ components:
     ProblemDetails:
       type: object
       additionalProperties: false
-      required: [type, title, status, detail, code, retryable]
+      required: [type, title, status, detail, code, retryable, traceId, requestId, correlationId]
       properties:
         type: { type: string }
         title: { type: string, x-untrusted-content: true }
@@ -461,7 +461,7 @@ components:
     ResponseMeta:
       type: object
       additionalProperties: false
-      required: [requestId, timestamp, executionTimeMs, apiVersion]
+      required: [traceId, requestId, correlationId, timestamp, executionTimeMs, apiVersion]
       properties:
         traceId: { type: string }
         requestId: { type: string }

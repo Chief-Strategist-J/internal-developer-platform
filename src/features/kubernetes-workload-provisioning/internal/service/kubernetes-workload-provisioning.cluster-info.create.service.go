@@ -19,9 +19,14 @@ import (
 )
 
 type CreateActor struct {
-	TenantID string
-	ActorID  string
-	DryRun   bool
+	TenantID      string
+	ActorID       string
+	ClusterID     string
+	TraceID       string
+	RequestID     string
+	CorrelationID string
+	CausationID   string
+	DryRun        bool
 }
 
 func (s *ClusterInfoService) writeGuard() error {
@@ -45,15 +50,20 @@ func (s *ClusterInfoService) CreateNamespace(ctx context.Context, who CreateActo
 	if err = s.checkNamespaceCap(ctx, who.TenantID); err != nil {
 		return contracts.CreateResult{}, err
 	}
+	labels := mergeSafeNamespaceLabels(req.Labels, s.params, who.TenantID)
 	spec := contracts.NamespaceCreateSpec{
 		Name: req.Name, QuotaName: s.params.QuotaName, Quota: preset,
-		Labels: map[string]string{s.params.TenantLabelKey: who.TenantID, contracts.LabelManagedBy: contracts.ManagedByValue},
+		Labels: labels, Annotations: copyStringMap(req.Annotations),
 	}
-	result, err := s.applyCreate(ctx, who, applyPlan{kind: "Namespace", name: req.Name, action: contracts.AuditActionCreateNS}, func(dry bool) error {
+	result, err := s.applyCreate(ctx, who, applyPlan{kind: contracts.KindNamespace, name: req.Name, action: contracts.AuditActionCreateNS}, func(dry bool) error {
 		return s.writer.CreateNamespace(ctx, spec, dry)
 	})
 	if sharedErrors.IsConflictError(err) {
 		return result, sharedErrors.NewValidationError(contracts.MsgNamespaceReserved)
+	}
+	if err == nil && result.Created {
+		clusterID := firstNonBlank(who.ClusterID, contracts.ClusterIDDefault)
+		s.emitClusterEvent(ctx, who, eventSpec{Type: contracts.EventTypeNamespaceCreated, Aggregate: contracts.EventAggNamespace, AggID: clusterID + "/" + req.Name, Action: contracts.AuditActionCreateNS, ClusterID: clusterID, Extra: namespaceCreatedExtra(req)})
 	}
 	return result, err
 }
@@ -134,4 +144,26 @@ func (s *ClusterInfoService) recordAudit(ctx context.Context, who CreateActor, p
 	s.audit.Record(ctx, contracts.ClusterAuditEntry{
 		TenantID: who.TenantID, ActorID: who.ActorID, Action: plan.action, Target: plan.namespace + "/" + plan.name, DryRun: who.DryRun, At: s.now(),
 	})
+}
+
+func mergeSafeNamespaceLabels(in map[string]string, p contracts.ClusterInfoParams, tenant string) map[string]string {
+	out := copyStringMap(in)
+	if out == nil {
+		out = map[string]string{}
+	}
+	delete(out, p.LegacyTenantLabel)
+	out[p.TenantLabelKey] = tenant
+	out[contracts.LabelManagedBy] = contracts.ManagedByValue
+	return out
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }

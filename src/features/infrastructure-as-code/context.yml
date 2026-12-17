@@ -24,17 +24,19 @@ events:
 projections: []
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: engine
-    adapters: [runner-http, fake]
+    adapters: [runner-http]
   - name: pricing
-    adapters: [catalog, fake]
+    adapters: [catalog]
   - name: scm
-    adapters: [fake]
+    adapters: [tenant, github, gitlab]
+  - name: scm-targets
+    adapters: [source-control-bridge]
   - name: state
-    adapters: [fake]
+    adapters: [unconfigured]
   - name: publisher
-    adapters: [webhook, fake]
+    adapters: [webhook]
 roles:
   - rules
   - machine

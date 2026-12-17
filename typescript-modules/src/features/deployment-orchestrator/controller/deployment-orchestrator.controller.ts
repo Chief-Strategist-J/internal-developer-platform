@@ -1,6 +1,6 @@
 import type { Result } from "../../../shared/client-kernel/index";
 import { DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
-import { DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 
 export class DeploymentOrchestratorController {
@@ -33,6 +33,21 @@ export class DeploymentOrchestratorController {
 
   public rollbackRun(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
     return this.api.rollbackDeployment(id, reason, token, idempotencyKey);
+  }
+
+  public async fetchBuildOptions(token: string): Promise<BuildOptionsWire | null> {
+    const res = await this.api.getBuildOptions(token);
+    return res.success ? res.data : null;
+  }
+
+  public async fetchSettings(token: string): Promise<BuildSettingsWire | null> {
+    const res = await this.api.getBuildSettings(token);
+    return res.success ? res.data : null;
+  }
+
+  public async saveSettings(prefix: string, version: number, token: string): Promise<{ settings: BuildSettingsWire | null; error: string }> {
+    const res = await this.api.saveBuildSettings(prefix, version, token);
+    return res.success ? { settings: res.data, error: "" } : { settings: null, error: res.error.message };
   }
 
   public async fetchRuns(tenantId: string, token: string): Promise<DeploymentRunModel[]> {

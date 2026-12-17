@@ -24,7 +24,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -46,19 +45,7 @@ const msgIdempotencyUnavailable = "The idempotency store is temporarily unavaila
 
 var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:~=+/-]+$`)
 
-type idempotencyRecord struct {
-	State       string
-	Fence       int64
-	BodyHash    string
-	StatusCode  int
-	Headers     map[string]string
-	Body        []byte
-	OperationID string
-	LeaseUntil  time.Time
-	ExpiresAt   time.Time
-}
-
-type idempotencyStorePort interface {
+type IdempotencyStorePort interface {
 	Acquire(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error)
 	Complete(ctx context.Context, in types.IdempotencyCompleteInput)
 	MarkPending(ctx context.Context, scope types.IdempotencyScope, fence int64, opID string)
@@ -72,12 +59,9 @@ type idempExecCtx struct {
 }
 
 type IdempotencyMiddleware struct {
-	mu      sync.Mutex
-	records map[string]idempotencyRecord
-	memory  bool
-	store   idempotencyStorePort
-	apiCfg  config.APIIdempotencyConfig
-	fpKey   []byte
+	store  IdempotencyStorePort
+	apiCfg config.APIIdempotencyConfig
+	fpKey  []byte
 }
 
 type responseRecorder struct {
@@ -99,31 +83,24 @@ func (rec *responseRecorder) Write(b []byte) (int, error) {
 	return rec.ResponseWriter.Write(b)
 }
 
-func NewIdempotencyMiddleware() *IdempotencyMiddleware {
-	cfg := CurrentAPIConfig().Idempotency
-	return &IdempotencyMiddleware{
-		records: make(map[string]idempotencyRecord),
-		memory:  true,
-		apiCfg:  cfg,
-		fpKey:   resolveFingerprintKey(cfg.FingerprintKey),
-	}
-}
-
-func NewIdempotencyMiddlewareWithStores(sqlDB *sql.DB, apiCfg config.APIConfig) *IdempotencyMiddleware {
+func NewIdempotencyMiddlewareWithPort(store IdempotencyStorePort, apiCfg config.APIConfig) *IdempotencyMiddleware {
 	idempCfg := apiCfg.Idempotency
 	if idempCfg.RetentionSeconds <= 0 {
 		idempCfg = CurrentAPIConfig().Idempotency
 	}
-	m := &IdempotencyMiddleware{
-		records: make(map[string]idempotencyRecord),
-		memory:  sqlDB == nil && strings.EqualFold(idempCfg.Store, config.IdempotencyStoreMemory),
-		apiCfg:  idempCfg,
-		fpKey:   resolveFingerprintKey(idempCfg.FingerprintKey),
+	return &IdempotencyMiddleware{
+		store:  store,
+		apiCfg: idempCfg,
+		fpKey:  resolveFingerprintKey(idempCfg.FingerprintKey),
 	}
+}
+
+func NewIdempotencyMiddlewareWithStores(sqlDB *sql.DB, apiCfg config.APIConfig) *IdempotencyMiddleware {
+	var store IdempotencyStorePort
 	if sqlDB != nil {
-		m.store = db.NewPostgresIdempotencyStore(sqlDB)
+		store = db.NewPostgresIdempotencyStore(sqlDB)
 	}
-	return m
+	return NewIdempotencyMiddlewareWithPort(store, apiCfg)
 }
 
 func resolveFingerprintKey(configured string) []byte {
@@ -160,7 +137,7 @@ func (m *IdempotencyMiddleware) WrapRequired(routeTemplate string, next http.Han
 }
 
 func (m *IdempotencyMiddleware) available() bool {
-	return m != nil && (m.store != nil || m.memory)
+	return m != nil && m.store != nil
 }
 
 func failClosedUnavailable(w http.ResponseWriter, r *http.Request) {
@@ -233,11 +210,7 @@ func (m *IdempotencyMiddleware) execute(w http.ResponseWriter, r *http.Request, 
 		ctx, tracker := withIdempotencyTracker(sCtx)
 		execCtx.tracker = tracker
 		req := r.WithContext(ctx)
-		if m.store != nil {
-			m.executeWithStore(w, req, next, execCtx)
-			return nil
-		}
-		m.executeWithMemory(w, req, next, execCtx)
+		m.executeWithStore(w, req, next, execCtx)
 		return nil
 	}, attribute.String("http.route", execCtx.scope.RouteTpl))
 }
@@ -302,83 +275,6 @@ func renderStorePreconditionOutcome(w http.ResponseWriter, r *http.Request, res 
 	}
 }
 
-func renderCachedRecord(w http.ResponseWriter, r *http.Request, rec idempotencyRecord, fingerprint string) bool {
-	if rec.BodyHash != fingerprint {
-		writeIdempotencyError(w, r, http.StatusUnprocessableEntity, constants.ErrCodeIdempotencyKeyReused, msgIdempotencyReused)
-		return false
-	}
-	switch rec.State {
-	case constants.IdempotencyStateInProgress:
-		writeIdempotencyError(w, r, http.StatusConflict, constants.ErrCodeIdempotencyInProgress, msgIdempotencyInProgress)
-	case constants.IdempotencyStatePendingConfirmation:
-		writePendingConfirmation(w, r, rec.OperationID)
-	default:
-		writeReplayResponse(w, rec.StatusCode, rec.Headers, rec.Body)
-	}
-	return false
-}
-
-func (m *IdempotencyMiddleware) acquireMemory(w http.ResponseWriter, r *http.Request, compositeKey string, execCtx idempExecCtx) (int64, bool) {
-	now := time.Now().UTC()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	existing, exists := m.records[compositeKey]
-	var fence int64 = 1
-	if exists && existing.ExpiresAt.After(now) {
-		if existing.State != constants.IdempotencyStateInProgress || existing.LeaseUntil.After(now) {
-			return 0, renderCachedRecord(w, r, existing, execCtx.scope.Fingerprint)
-		}
-		fence = existing.Fence + 1
-	} else if exists {
-		fence = existing.Fence + 1
-	}
-	m.records[compositeKey] = idempotencyRecord{
-		State:      constants.IdempotencyStateInProgress,
-		Fence:      fence,
-		BodyHash:   execCtx.scope.Fingerprint,
-		LeaseUntil: now.Add(time.Duration(execCtx.cfg.LeaseSeconds) * time.Second),
-		ExpiresAt:  now.Add(time.Duration(execCtx.cfg.RetentionSeconds) * time.Second),
-	}
-	return fence, true
-}
-
-func (m *IdempotencyMiddleware) executeWithMemory(w http.ResponseWriter, r *http.Request, next http.HandlerFunc, execCtx idempExecCtx) {
-	compositeKey := buildIdempotencyKey(execCtx.scope)
-	fence, acquired := m.acquireMemory(w, r, compositeKey, execCtx)
-	if !acquired {
-		return
-	}
-	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
-	next(rec, r)
-	m.finalizeMemory(compositeKey, fence, rec, execCtx)
-}
-
-func (m *IdempotencyMiddleware) finalizeMemory(compositeKey string, fence int64, rec *responseRecorder, execCtx idempExecCtx) {
-	started, opID := execCtx.tracker.snapshot()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	cur, ok := m.records[compositeKey]
-	if !ok || cur.Fence != fence {
-		return
-	}
-	if rec.statusCode >= 500 {
-		if started {
-			cur.State = constants.IdempotencyStatePendingConfirmation
-			cur.OperationID = opID
-			m.records[compositeKey] = cur
-			return
-		}
-		delete(m.records, compositeKey)
-		return
-	}
-	cur.State = constants.IdempotencyStateCompleted
-	cur.StatusCode = rec.statusCode
-	cur.Headers = extractAllowlistedHeaders(rec.Header())
-	cur.Body = append([]byte(nil), rec.body.Bytes()...)
-	cur.OperationID = opID
-	m.records[compositeKey] = cur
-}
-
 func extractIdempotencyKey(r *http.Request) (string, bool) {
 	if vals, ok := r.Header[constants.HeaderIdempotencyKey]; ok && len(vals) > 0 {
 		return strings.TrimSpace(vals[0]), true
@@ -435,10 +331,6 @@ func (m *IdempotencyMiddleware) computeRequestFingerprint(r *http.Request, route
 		mac.Write([]byte{0})
 	}
 	return hex.EncodeToString(mac.Sum(nil)), nil
-}
-
-func buildIdempotencyKey(scope types.IdempotencyScope) string {
-	return scope.PrincipalID + "|" + scope.RouteTpl + "|" + scope.Key
 }
 
 func extractAllowlistedHeaders(h http.Header) map[string]string {

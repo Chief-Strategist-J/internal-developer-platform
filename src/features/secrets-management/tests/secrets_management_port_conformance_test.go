@@ -2,21 +2,81 @@ package tests
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"errors"
+	"io"
+	"sync"
 	"testing"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/secrets-management/internal/service"
-	"internal-developer-platform/src/infra/clients/kms"
 )
 
 const smtSubject = "payments/api"
 
+type testMemoryKMS struct {
+	mu   sync.RWMutex
+	keys map[string][]byte
+}
+
+func newTestMemoryKMS() *testMemoryKMS {
+	return &testMemoryKMS{keys: make(map[string][]byte)}
+}
+
+func (m *testMemoryKMS) RegisterKey(keyURI string, key []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keys[keyURI] = key
+	return nil
+}
+
+func (m *testMemoryKMS) Encrypt(_ context.Context, keyURI string, plaintext []byte) ([]byte, error) {
+	m.mu.RLock()
+	key, ok := m.keys[keyURI]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("kms key uri not found: " + keyURI)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plaintext, []byte(keyURI)), nil
+}
+
+func (m *testMemoryKMS) Decrypt(_ context.Context, keyURI string, ciphertext []byte) ([]byte, error) {
+	m.mu.RLock()
+	key, ok := m.keys[keyURI]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("kms key uri not found: " + keyURI)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	ns := gcm.NonceSize()
+	return gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], []byte(keyURI))
+}
+
 type smtKMS struct {
-	*kms.MockKMSClient
+	*testMemoryKMS
 	calls int
 	down  bool
 }
@@ -26,7 +86,7 @@ func (k *smtKMS) Encrypt(ctx context.Context, uri string, in []byte) ([]byte, er
 	if k.down {
 		return nil, errors.New("kms down")
 	}
-	return k.MockKMSClient.Encrypt(ctx, uri, in)
+	return k.testMemoryKMS.Encrypt(ctx, uri, in)
 }
 
 type smtPublisher struct {
@@ -62,7 +122,7 @@ func smtUnique(t *testing.T, prefix string) string {
 
 func smtNewFixture(t *testing.T, repo ports.Repository) smtFixture {
 	t.Helper()
-	f := smtFixture{repo: repo, kms: &smtKMS{MockKMSClient: kms.NewMockKMSClient()}, pub: &smtPublisher{}, tenant: smtUnique(t, "tenant")}
+	f := smtFixture{repo: repo, kms: &smtKMS{testMemoryKMS: newTestMemoryKMS()}, pub: &smtPublisher{}, tenant: smtUnique(t, "tenant")}
 	f.keyURI = "projects/p/locations/l/keyRings/r/cryptoKeys/" + f.tenant
 	kek := make([]byte, 32)
 	if _, err := rand.Read(kek); err != nil {
@@ -242,10 +302,8 @@ func smtConformance(t *testing.T, repo ports.Repository) {
 	t.Run("leases", func(t *testing.T) { smtConformLeases(t, repo) })
 }
 
-func TestTS02_MemoryConformance(t *testing.T) { smtConformance(t, adapters.NewMemoryAdapter()) }
-
 func TestP002_EnvelopeIsBoundToTenantPathAndVersion(t *testing.T) {
-	f, ctx := smtNewFixture(t, adapters.NewMemoryAdapter()), context.Background()
+	f, ctx := smtNewFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t))), context.Background()
 	wrap := adapters.NewKMSKeyWrap(f.kms)
 	bound := ports.Binding{TenantID: f.tenant, Path: "p", Version: 1}
 	env, err := wrap.Seal(ctx, f.keyURI, contracts.NewSecretValue([]byte(smtPlain)), bound)

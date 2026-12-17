@@ -1,0 +1,625 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Policy",
+  "description": "Policy definition. This contract covers the infrastructure (TFP) projection; existing enforcement points keep their existing contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "policyId",
+    "name",
+    "description",
+    "enforcementPoint",
+    "severity",
+    "lifecycleState",
+    "appliesToProviders",
+    "appliesToTiers",
+    "version",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "policyId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "enforcementPoint": {
+      "type": "string",
+      "enum": [
+        "CEL",
+        "PSA",
+        "PC",
+        "BA",
+        "ORG",
+        "CI",
+        "ACD",
+        "TFP"
+      ],
+      "description": "Existing enforcement points plus TFP (Terraform plan check). TFP is new and needs the policies_enforcement_point_ck constraint extended."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "ADVISORY"
+      ]
+    },
+    "lifecycleState": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "CI_ONLY",
+        "AUDIT",
+        "WARN",
+        "DENY",
+        "ROLLED_BACK",
+        "RETIRED"
+      ],
+      "description": "Existing policy lifecycle. For TFP policies DENY blocks plans (blocking violation), AUDIT and WARN are advisory, other states are not evaluated."
+    },
+    "appliesToProviders": {
+      "type": "array",
+      "items": {
+        "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+      },
+      "maxItems": 2
+    },
+    "appliesToTiers": {
+      "type": "array",
+      "items": {
+        "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/EnvironmentTier"
+      },
+      "maxItems": 4
+    },
+    "rule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "resourceTypes"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "REQUIRE_ENCRYPTION"
+            },
+            "resourceTypes": {
+              "type": "array",
+              "items": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "regions"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "APPROVED_REGIONS"
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Region"
+              },
+              "minItems": 1,
+              "maxItems": 64
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ports"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "DENY_PUBLIC_SSH"
+            },
+            "ports": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "minItems": 1,
+              "maxItems": 16
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tagKeys"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "REQUIRED_TAGS"
+            },
+            "tagKeys": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:/=+@-]{1,128}$"
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "requiredApprovals"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "DB_DELETION_APPROVAL"
+            },
+            "requiredApprovals": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "requiredApprovals",
+            "requiredPermission"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "PROD_DESTROY_EXTRA_AUTHORIZATION"
+            },
+            "requiredApprovals": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 5
+            },
+            "requiredPermission": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        }
+      ],
+      "description": "Typed rule parameters, discriminated by kind. Examples: prod encryption, approved regions, no public SSH, required tags, DB deletion approval, prod destroy needs extra authorisation."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    },
+    "updatedAt": {
+      "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  },
+  "$defs": {
+    "CreateInfrastructurePolicyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "enforcementPoint",
+        "severity",
+        "appliesToProviders",
+        "appliesToTiers",
+        "rule"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "enforcementPoint": {
+          "type": "string",
+          "const": "TFP"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "ADVISORY"
+          ]
+        },
+        "appliesToProviders": {
+          "type": "array",
+          "items": {
+            "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "appliesToTiers": {
+          "type": "array",
+          "items": {
+            "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/EnvironmentTier"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "rule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "resourceTypes"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "REQUIRE_ENCRYPTION"
+                },
+                "resourceTypes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+                  },
+                  "minItems": 1,
+                  "maxItems": 32
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "regions"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "APPROVED_REGIONS"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Region"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "ports"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "DENY_PUBLIC_SSH"
+                },
+                "ports": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "minItems": 1,
+                  "maxItems": 16
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tagKeys"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "REQUIRED_TAGS"
+                },
+                "tagKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:/=+@-]{1,128}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 32
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "requiredApprovals"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "DB_DELETION_APPROVAL"
+                },
+                "requiredApprovals": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "requiredApprovals",
+                "requiredPermission"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "PROD_DESTROY_EXTRA_AUTHORIZATION"
+                },
+                "requiredApprovals": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 5
+                },
+                "requiredPermission": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              }
+            }
+          ],
+          "description": "Typed rule parameters, discriminated by kind. Examples: prod encryption, approved regions, no public SSH, required tags, DB deletion approval, prod destroy needs extra authorisation."
+        }
+      }
+    },
+    "UpdatePolicyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "ADVISORY"
+          ]
+        },
+        "appliesToProviders": {
+          "type": "array",
+          "items": {
+            "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "appliesToTiers": {
+          "type": "array",
+          "items": {
+            "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/EnvironmentTier"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "rule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "resourceTypes"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "REQUIRE_ENCRYPTION"
+                },
+                "resourceTypes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+                  },
+                  "minItems": 1,
+                  "maxItems": 32
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "regions"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "APPROVED_REGIONS"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Region"
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "ports"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "DENY_PUBLIC_SSH"
+                },
+                "ports": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "minItems": 1,
+                  "maxItems": 16
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tagKeys"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "REQUIRED_TAGS"
+                },
+                "tagKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:/=+@-]{1,128}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 32
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "requiredApprovals"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "DB_DELETION_APPROVAL"
+                },
+                "requiredApprovals": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "requiredApprovals",
+                "requiredPermission"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "PROD_DESTROY_EXTRA_AUTHORIZATION"
+                },
+                "requiredApprovals": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 5
+                },
+                "requiredPermission": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              }
+            }
+          ],
+          "description": "Typed rule parameters, discriminated by kind. Examples: prod encryption, approved regions, no public SSH, required tags, DB deletion approval, prod destroy needs extra authorisation."
+        }
+      },
+      "description": "Lifecycle state changes are made only through POST /policies/{id}/lifecycle (existing).",
+      "minProperties": 1
+    }
+  }
+}

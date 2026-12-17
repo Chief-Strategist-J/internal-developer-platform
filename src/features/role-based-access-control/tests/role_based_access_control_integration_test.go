@@ -50,21 +50,24 @@ func TestRoleBasedAccessControlIntegration_LiveRedis(t *testing.T) {
 	}
 }
 
-func TestRoleBasedAccessControl_MemoryGrantAdapterAndService(t *testing.T) {
+func TestRoleBasedAccessControl_PostgresGrantAdapterAndService(t *testing.T) {
 	ctx := context.Background()
-	grantRepo := rbacAdapters.NewMemoryAccessGrantAdapter()
+	grantRepo := rbacAdapters.NewPostgresRBACAdapter(openDatabase(t))
 	svc := rbacService.NewRBACService(nil, nil, grantRepo)
 
+	tenantID := uniqueID("tenant-gov")
+	subjectID := uniqueID("usr-bob")
+	grantID := uniqueID("grant-pg")
 	req := rbacContracts.AccessGrantRequest{
-		ID:              "grant-mem-01",
-		TenantID:        "tenant-gov",
-		SubjectID:       "usr-bob",
+		ID:              grantID,
+		TenantID:        tenantID,
+		SubjectID:       subjectID,
 		TargetNamespace: "tax-prod",
 		Role:            "DeveloperDebug",
 		Reason:          "investigating memory leak on ingestion worker",
 		DurationSeconds: 3600,
 		ApproverRole:    "SecurityLead",
-		IdempotencyKey:  "idemp-mem-01",
+		IdempotencyKey:  uniqueID("idemp-pg"),
 	}
 
 	record, err := svc.RequestJITAccess(ctx, req)
@@ -76,29 +79,29 @@ func TestRoleBasedAccessControl_MemoryGrantAdapterAndService(t *testing.T) {
 		t.Fatalf("expected status ACTIVE, got %s", record.Status)
 	}
 
-	active, err := svc.ListActiveGrants(ctx, "tenant-gov", "usr-bob")
+	active, err := svc.ListActiveGrants(ctx, tenantID, subjectID)
 	if err != nil || len(active) != 1 {
 		t.Fatalf("expected 1 active grant, got %d, err: %v", len(active), err)
 	}
 
-	if err := svc.RevokeJITAccess(ctx, "tenant-gov", "grant-mem-01"); err != nil {
+	if err := svc.RevokeJITAccess(ctx, tenantID, grantID); err != nil {
 		t.Fatalf("failed to revoke grant: %v", err)
 	}
 
-	activeAfterRevoke, err := svc.ListActiveGrants(ctx, "tenant-gov", "usr-bob")
+	activeAfterRevoke, err := svc.ListActiveGrants(ctx, tenantID, subjectID)
 	if err != nil || len(activeAfterRevoke) != 0 {
 		t.Fatalf("expected 0 active grants after revocation, got %d", len(activeAfterRevoke))
 	}
 }
 
-func TestRoleBasedAccessControl_MemoryUserBindingAdapterAndService(t *testing.T) {
+func TestRoleBasedAccessControl_PostgresUserBindingAdapterAndService(t *testing.T) {
 	ctx := context.Background()
-	bindingRepo := rbacAdapters.NewMemoryUserBindingAdapter()
+	bindingRepo := rbacAdapters.NewPostgresRBACAdapter(openDatabase(t))
 	svc := rbacService.NewRBACService(nil, nil)
 	svc.SetUserBindingRepository(bindingRepo)
 
-	tenantID := "tenant-alpha"
-	subjectID := "usr-alice"
+	tenantID := uniqueID("tenant-alpha")
+	subjectID := uniqueID("usr-alice")
 
 	roles, err := svc.GetUserRoles(ctx, tenantID, subjectID)
 	if err != nil {

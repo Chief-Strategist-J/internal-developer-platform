@@ -59,6 +59,48 @@ type KubernetesConfig struct {
 	InventoryTimeoutSeconds int               `yaml:"inventory_timeout_seconds"`
 	InventoryMaxItems       int               `yaml:"inventory_max_items"`
 	ClusterInfo             ClusterInfoConfig `yaml:"cluster_info"`
+	Docker                  DockerHostConfig  `yaml:"docker"`
+}
+
+type DockerHostConfig struct {
+	Enabled                      bool     `yaml:"enabled"`
+	EngineAPIVersion             string   `yaml:"engine_api_version"`
+	RequestTimeoutSeconds        int      `yaml:"request_timeout_seconds"`
+	PullTimeoutSeconds           int      `yaml:"pull_timeout_seconds"`
+	DefaultConnectTimeoutSeconds int      `yaml:"default_connect_timeout_seconds"`
+	MaxConnectTimeoutSeconds     int      `yaml:"max_connect_timeout_seconds"`
+	DefaultStopTimeoutSeconds    int      `yaml:"default_stop_timeout_seconds"`
+	MaxStopTimeoutSeconds        int      `yaml:"max_stop_timeout_seconds"`
+	MaxItems                     int      `yaml:"max_items"`
+	MaxResponseBytes             int64    `yaml:"max_response_bytes"`
+	DefaultLogTail               int      `yaml:"default_log_tail"`
+	MaxLogTail                   int      `yaml:"max_log_tail"`
+	AppIDLabelKey                string   `yaml:"app_id_label_key"`
+	DeploymentIDLabelKey         string   `yaml:"deployment_id_label_key"`
+	RequestTimeoutSecondsMax     int      `yaml:"request_timeout_seconds_max"`
+	PullTimeoutSecondsMax        int      `yaml:"pull_timeout_seconds_max"`
+	MaxLogTailCeiling            int      `yaml:"max_log_tail_ceiling"`
+	AllowedUnixSockets           []string `yaml:"allowed_unix_sockets"`
+	AllowedTCPHosts              []string `yaml:"allowed_tcp_hosts"`
+}
+
+func (c DockerHostConfig) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > c.RequestTimeoutSecondsMax {
+		return fmt.Errorf("kubernetes.docker.request_timeout_seconds %d must be within [1, request_timeout_seconds_max %d]", c.RequestTimeoutSeconds, c.RequestTimeoutSecondsMax)
+	}
+	if c.PullTimeoutSeconds < 1 || c.PullTimeoutSeconds > c.PullTimeoutSecondsMax {
+		return fmt.Errorf("kubernetes.docker.pull_timeout_seconds %d must be within [1, pull_timeout_seconds_max %d]", c.PullTimeoutSeconds, c.PullTimeoutSecondsMax)
+	}
+	if c.DefaultLogTail < 1 || c.MaxLogTail < c.DefaultLogTail {
+		return fmt.Errorf("kubernetes.docker.max_log_tail %d must be at least default_log_tail %d (and default_log_tail at least 1)", c.MaxLogTail, c.DefaultLogTail)
+	}
+	if c.MaxLogTail > c.MaxLogTailCeiling {
+		return fmt.Errorf("kubernetes.docker.max_log_tail %d must not exceed max_log_tail_ceiling %d", c.MaxLogTail, c.MaxLogTailCeiling)
+	}
+	return nil
 }
 
 type ClusterQuotaPreset struct {
@@ -97,9 +139,10 @@ type ClusterInfoConfig struct {
 }
 
 type ArgoCDConfig struct {
-	Endpoint      string `yaml:"endpoint"`
-	Token         string `yaml:"token"`
-	WebhookSecret string `yaml:"webhook_secret"`
+	Endpoint       string `yaml:"endpoint"`
+	Token          string `yaml:"token"`
+	WebhookSecret  string `yaml:"webhook_secret"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
 }
 
 type GitRevertConfig struct {
@@ -221,14 +264,15 @@ type RollbackBoundsConfig struct {
 }
 
 type GCPConfig struct {
-	ProjectID          string `yaml:"project_id"`
-	CloudSQLAdminURL   string `yaml:"cloud_sql_admin_url"`
-	CloudDNSURL        string `yaml:"cloud_dns_url"`
-	OAuthAccessToken   string `yaml:"oauth_access_token"`
-	CloudDNSZone       string `yaml:"cloud_dns_zone"`
-	CloudDNSRecordName string `yaml:"cloud_dns_record_name"`
-	StandbyLBIP        string `yaml:"standby_lb_ip"`
-	PrimaryLBIP        string `yaml:"primary_lb_ip"`
+	ProjectID          string   `yaml:"project_id"`
+	AllowedAPIBaseURLs []string `yaml:"allowed_api_base_urls"`
+	CloudSQLAdminURL   string   `yaml:"cloud_sql_admin_url"`
+	CloudDNSURL        string   `yaml:"cloud_dns_url"`
+	OAuthAccessToken   string   `yaml:"oauth_access_token"`
+	CloudDNSZone       string   `yaml:"cloud_dns_zone"`
+	CloudDNSRecordName string   `yaml:"cloud_dns_record_name"`
+	StandbyLBIP        string   `yaml:"standby_lb_ip"`
+	PrimaryLBIP        string   `yaml:"primary_lb_ip"`
 }
 
 type ObservabilityConfig struct {
@@ -406,7 +450,7 @@ type APIIdempotencyConfig struct {
 	FingerprintKey    string `yaml:"fingerprint_key"`
 }
 
-const IdempotencyStoreMemory = "memory"
+const IdempotencyStorePostgres = "postgres"
 
 type APIRequestIDConfig struct {
 	Format string `yaml:"format"`
@@ -516,7 +560,6 @@ func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
 }
 
 type SecretsManagementConfig struct {
-	DevKMSKey string `yaml:"dev_kms_key"`
 	// Comma separated; empty refuses every dynamic database credential target.
 	AllowedDatabaseHosts string `yaml:"allowed_database_hosts"`
 
@@ -808,6 +851,7 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyIntEnvOverrides(cfg)
 	applyCoreStringEnvOverrides(cfg)
 	applySecurityEnvOverrides(cfg)
+	applyBuildEnvOverrides(cfg)
 	applyGitRevertEnvOverrides(cfg)
 	applyRBACAndIntegrationEnvOverrides(cfg)
 	applySLOManagementEnvOverrides(cfg)
@@ -821,6 +865,13 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 }
 
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
+
+func TestDatabaseURL() string {
+	if v := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("DATABASE_URL"))
+}
 
 func applyIntEnvOverrides(cfg *AppConfig) {
 	bindings := []intEnvBinding{
@@ -840,9 +891,20 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 	}
 }
 
+func applyBuildEnvOverrides(cfg *AppConfig) {
+	applyEnvBindings([]strEnvBinding{
+		{"BUILD_SERVER_EXECUTOR", &cfg.Build.ServerExecutor},
+		{"BUILD_IMAGE_REPOSITORY_PREFIX", &cfg.Build.ImageRepositoryPrefix},
+		{"BUILD_CLUSTER_NODE_CONTAINER", &cfg.Build.ClusterNodeContainer},
+		{"BUILD_WORKSPACE_ROOT", &cfg.Build.WorkspaceRoot},
+	})
+	if v := os.Getenv("BUILD_HOST_ALLOWED_ENVIRONMENTS"); v != "" {
+		cfg.Build.HostAllowedEnvironments = strings.Split(v, ",")
+	}
+}
+
 func applySecurityEnvOverrides(cfg *AppConfig) {
 	applyEnvBindings([]strEnvBinding{
-		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
 		{"SECRETS_ALLOWED_DATABASE_HOSTS", &cfg.SecretsManagement.AllowedDatabaseHosts},
 		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
 		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
@@ -956,6 +1018,7 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 		{"RBAC_REQUIRE_STEP_UP_MFA", &cfg.RBAC.RequireStepUpMFA},
 		{"API_RATELIMIT_TRUST_FORWARDED_FOR", &cfg.API.RateLimit.TrustForwardedFor},
 		{"TEMPORAL_ENABLED", &cfg.Temporal.Enabled},
+		{"BUILD_SERVER_ENABLED", &cfg.Build.ServerEnabled},
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")
@@ -1194,6 +1257,9 @@ func validateConfig(cfg *AppConfig) error {
 	if err := validateEndpointAndSecretConfig(cfg); err != nil {
 		return err
 	}
+	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
+		return err
+	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {
 		cfg.Auth.MaxTokenTTLSeconds = defaultMaxTokenTTLSeconds
 	}
@@ -1223,8 +1289,8 @@ func validateAPISigningConfig(cfg *AppConfig, envLower string) error {
 	if strings.TrimSpace(cfg.API.Idempotency.FingerprintKey) == "" {
 		return fmt.Errorf("api.idempotency.fingerprint_key must be set via API_IDEMPOTENCY_FINGERPRINT_KEY in %s", envLower)
 	}
-	if strings.EqualFold(cfg.API.Idempotency.Store, IdempotencyStoreMemory) {
-		return fmt.Errorf("api.idempotency.store %q is only allowed in development", IdempotencyStoreMemory)
+	if strings.EqualFold(cfg.API.Idempotency.Store, "memory") {
+		return fmt.Errorf("api.idempotency.store %q is not supported; use postgres", cfg.API.Idempotency.Store)
 	}
 	return nil
 }

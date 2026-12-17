@@ -3,18 +3,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   ClusterPostureReportModel,
   ClusterStatus,
+  GCPConnectionModel,
+  GCPConnectionRequest,
   GKEClusterRecordModel,
   LedgerReconciliationReportModel,
   ReleaseChannel,
   ResourceManifestResultModel,
-  SelfServiceProvisioningHttpAdapter
+  SelfServiceProvisioningHttpAdapter,
+  buildGkeClusterSpec,
+  validateGcpConnectionInput
 } from "../adapter/self-service-provisioning.adapter";
 
 const STATUS_COLORS: Record<ClusterStatus, string> = {
@@ -25,9 +31,162 @@ const STATUS_COLORS: Record<ClusterStatus, string> = {
   FAILED: "red"
 };
 
+export interface GcpConnectionPanelProps {
+  connection: GCPConnectionModel | null;
+  busy: boolean;
+  onRefresh: () => void;
+  onSave: (input: GCPConnectionRequest) => Promise<boolean>;
+}
+
+export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Readonly<GcpConnectionPanelProps>) {
+  const [gcpProjectId, setGcpProjectId] = useState(connection?.projectId ?? "");
+  const [apiBaseUrl, setApiBaseUrl] = useState(connection?.apiBaseUrl ?? "");
+  const [credential, setCredential] = useState("");
+  const [pollIntervalSeconds, setPollIntervalSeconds] = useState<number | "">(connection?.pollIntervalSeconds ?? "");
+  const [operationTimeoutSeconds, setOperationTimeoutSeconds] = useState<number | "">(connection?.operationTimeoutSeconds ?? "");
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    if (!connection) return;
+    setGcpProjectId(connection.projectId);
+    setApiBaseUrl(connection.apiBaseUrl);
+    setPollIntervalSeconds(connection.pollIntervalSeconds);
+    setOperationTimeoutSeconds(connection.operationTimeoutSeconds);
+  }, [connection]);
+
+  const errors = validateGcpConnectionInput({
+    projectId: gcpProjectId,
+    apiBaseUrl,
+    credential,
+    pollIntervalSeconds,
+    operationTimeoutSeconds
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setShown(true);
+    if (Object.keys(errors).length > 0) return;
+    const saved = await onSave({
+      projectId: gcpProjectId,
+      apiBaseUrl,
+      credential,
+      pollIntervalSeconds: Number(pollIntervalSeconds),
+      operationTimeoutSeconds: Number(operationTimeoutSeconds)
+    });
+    if (saved) {
+      setCredential("");
+      setShown(false);
+    }
+  };
+
+  return (
+    <Paper withBorder p={16} w="100%">
+      <Stack gap={8}>
+        <SectionHeader
+          title="Google Cloud Platform connection"
+          badge={<Badge size="xs" variant="dot" color={connection ? "green" : "gray"}>{connection ? "Connected" : "Not configured"}</Badge>}
+          actions={<AppButton intent="secondary" compact loading={busy} onClick={onRefresh}>Refresh</AppButton>}
+        />
+        {connection ? (
+          <Alert p={8} variant="light" color="green" title={`Active project: ${connection.projectId}`}>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>API base URL</Text>
+                <Code>{connection.apiBaseUrl}</Code>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Credential ref</Text>
+                <Code>{connection.credentialRef}</Code>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Polling &amp; timeout</Text>
+                <Group gap={6} wrap="wrap">
+                  <Badge size="sm" variant="light" color="green" className="tabular-nums">Poll: {connection.pollIntervalSeconds}s</Badge>
+                  <Badge size="sm" variant="light" color="gray" className="tabular-nums">Timeout: {connection.operationTimeoutSeconds}s</Badge>
+                </Group>
+              </Stack>
+              <Stack gap={2}>
+                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Updated</Text>
+                <Text size="xs" className="tabular-nums">{new Date(connection.updatedAt).toLocaleString()}</Text>
+              </Stack>
+            </SimpleGrid>
+          </Alert>
+        ) : (
+          <Alert p={8} variant="light" color="orange">
+            Save a tenant Google Cloud Platform connection before provisioning Google Kubernetes Engine clusters.
+          </Alert>
+        )}
+        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+          <Stack gap={8}>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
+              <AppTextInput
+                clearable
+                label="GCP Project ID"
+                description="Google Cloud project configured for cluster provisioning"
+                required
+                error={shown ? errors.projectId : undefined}
+                value={gcpProjectId}
+                onChange={(e) => setGcpProjectId(e.currentTarget.value)}
+              />
+              <AppTextInput
+                clearable
+                label="Container API base URL"
+                description="Allowed Google Kubernetes Engine API origin"
+                required
+                error={shown ? errors.apiBaseUrl : undefined}
+                value={apiBaseUrl}
+                onChange={(e) => setApiBaseUrl(e.currentTarget.value)}
+              />
+              <AppSecretInput
+                label="GCP credential"
+                description="Write-only credential stored in Secrets Management and never returned"
+                required
+                autoComplete="off"
+                error={shown ? errors.credential : undefined}
+                value={credential}
+                onChange={(e) => setCredential(e.currentTarget.value)}
+              />
+            </SimpleGrid>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+              <AppNumberInput
+                showStepper
+                allowDecimal={false}
+                min={1}
+                label="Poll interval (seconds)"
+                description="Seconds between Google Kubernetes Engine operation status polls"
+                required
+                error={shown ? errors.pollIntervalSeconds : undefined}
+                value={pollIntervalSeconds}
+                onChange={(v) => setPollIntervalSeconds(v === "" ? "" : Number(v))}
+              />
+              <AppNumberInput
+                showStepper
+                allowDecimal={false}
+                min={1}
+                label="Operation timeout (seconds)"
+                description="Seconds a cluster create may run before it is abandoned"
+                required
+                error={shown ? errors.operationTimeoutSeconds : undefined}
+                value={operationTimeoutSeconds}
+                onChange={(v) => setOperationTimeoutSeconds(v === "" ? "" : Number(v))}
+              />
+            </SimpleGrid>
+            <Group justify="flex-end" gap={8}>
+              <AppButton type="submit" loading={busy}>
+                {connection ? "Update GCP connection" : "Save GCP connection"}
+              </AppButton>
+            </Group>
+          </Stack>
+        </form>
+      </Stack>
+    </Paper>
+  );
+}
+
 export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new SelfServiceProvisioningHttpAdapter(baseUrl), [baseUrl]);
   const [clusters, setClusters] = useState<readonly GKEClusterRecordModel[]>([]);
+  const [gcpConnection, setGcpConnection] = useState<GCPConnectionModel | null>(null);
   const [posture, setPosture] = useState<ClusterPostureReportModel | null>(null);
   const [manifest, setManifest] = useState<ResourceManifestResultModel | null>(null);
   const [ledgerReport, setLedgerReport] = useState<LedgerReconciliationReportModel | null>(null);
@@ -53,42 +212,46 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   const load = useCallback(async () => {
     if (!token) {
       setClusters([]);
+      setGcpConnection(null);
       return;
     }
-    const res = await api.listClusters(token);
-    if (!res.success) {
-      setNotice({ ok: false, text: res.error.message });
-      return;
+    const [clustersRes, gcpRes] = await Promise.all([
+      api.listClusters(token),
+      api.getGcpConnection(token)
+    ]);
+    if (clustersRes.success) {
+      setClusters(clustersRes.data);
+    } else {
+      setNotice({ ok: false, text: clustersRes.error.message });
     }
-    setClusters(res.data);
+    if (gcpRes.success) {
+      setGcpConnection(gcpRes.data);
+    } else if (clustersRes.success) {
+      setNotice({ ok: false, text: gcpRes.error.message });
+    }
   }, [api, token]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const handleSaveGcpConnection = async (input: GCPConnectionRequest): Promise<boolean> => {
+    setBusy(true);
+    const res = await api.putGcpConnection(token, input);
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return false;
+    }
+    setGcpConnection(res.data);
+    setNotice({ ok: true, text: `GCP connection saved for project ${res.data.projectId} (${res.data.credentialRef}).` });
+    return true;
+  };
+
   const handleProvisionCluster = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const trimmedProject = projectId.trim();
-    const res = await api.provisionCluster(token, {
-      clusterId: clusterId.trim(),
-      projectId: trimmedProject,
-      location: location.trim(),
-      releaseChannel,
-      workloadPool: `${trimmedProject}.svc.id.goog`,
-      privateCluster: {
-        enablePrivateNodes: privateCluster,
-        enablePrivateEndpoint: privateCluster,
-        masterIpv4CidrBlock: "172.16.0.0/28"
-      },
-      shieldedNodes: { enabled: true, secureBoot: true, integrityMonitoring: true },
-      databaseEncryption: { state: "ENCRYPTED", keyName: kmsKeyName.trim() },
-      binaryAuthorization: { evaluationMode: "PROJECT_SINGLETON_POLICY_ENFORCE" },
-      backupAgentEnabled,
-      cloudServiceMeshMode: "MANAGED",
-      dataAccessLogsActive: true
-    });
+    const res = await api.provisionCluster(token, buildGkeClusterSpec({ clusterId, projectId, location, releaseChannel, kmsKeyName, privateCluster, backupAgentEnabled }));
     setBusy(false);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
@@ -155,51 +318,53 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
+      <GcpConnectionPanel
+        connection={gcpConnection}
+        busy={busy}
+        onRefresh={() => void load()}
+        onSave={handleSaveGcpConnection}
+      />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Provision hardened Google Kubernetes Engine cluster" />
-            <form onSubmit={(e) => void handleProvisionCluster(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleProvisionCluster(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Cluster ID" description="Unique identifier for the Kubernetes cluster" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Project ID" description="Google Cloud project hosting the cluster" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Location" description="Cloud region or zone for cluster control plane and nodes" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
                   <AppSelect searchable label="Release channel" description="Managed Kubernetes upgrade cadence" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
                 </SimpleGrid>
                 <AppTextInput clearable label="Etcd Key Management Service key" description="Customer-managed encryption key protecting cluster etcd secrets" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
-                <Group justify="space-between" align="center" wrap="wrap" gap={8}>
-                  <Group wrap="wrap" gap={16}>
-                    <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
-                    <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
-                  </Group>
+                <Group wrap="wrap" gap={16}>
+                  <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
+                  <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
+                </Group>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" loading={busy}>Provision cluster</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Provision Workload Identity binding" />
-            <form onSubmit={(e) => void handleProvisionResource(e)}>
-              <Stack gap={8}>
+            <form onSubmit={(e) => void handleProvisionResource(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
                 <AppTextInput clearable label="Google Service Account email" description="Cloud Identity and Access Management service account email" required value={gsaEmail} onChange={(e) => setGsaEmail(e.currentTarget.value)} />
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Kubernetes Service Account name" description="In-cluster service account impersonating the cloud account" required value={ksaName} onChange={(e) => setKsaName(e.currentTarget.value)} />
                   <RefInput label="Namespace" description="Namespace owning the Kubernetes Service Account" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
                 </SimpleGrid>
-                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Workload ID" description="Workload linked to this identity binding" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Owner" description="Team or engineer responsible for this cloud resource" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
                   <AppTextInput clearable label="Cost center" description="Billing cost center attributed to this resource" required value={costCenter} onChange={(e) => setCostCenter(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy}>Provision cloud resource</AppButton>
                 </Group>
               </Stack>
@@ -246,8 +411,18 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         </Stack>
       </Paper>
       {posture && (
-        <Alert p={8} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
-          <Text size="sm" className="tabular-nums">Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length} · Drift count: {posture.driftCount}</Text>
+        <Alert p={12} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
+          <Group gap={8} wrap="wrap">
+            <Badge size="sm" variant="light" color={posture.compliant ? "green" : "red"}>
+              {posture.compliant ? "Compliant" : "Non-compliant"}
+            </Badge>
+            <Badge size="sm" variant="light" color="gray" className="tabular-nums">
+              Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length}
+            </Badge>
+            <Badge size="sm" variant="light" color={posture.driftCount > 0 ? "orange" : "green"} className="tabular-nums">
+              Drift count: {posture.driftCount}
+            </Badge>
+          </Group>
         </Alert>
       )}
       {manifest && (
@@ -274,7 +449,31 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
             </Grid>
           </form>
           {ledgerReport && (
-            <Text size="sm" className="tabular-nums">Managed: {ledgerReport.total_managed} · Active: {ledgerReport.active_count} · Orphaned: {ledgerReport.orphaned_count}</Text>
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Managed</Text>
+                  <Text size="lg" fw={600} className="tabular-nums">{ledgerReport.total_managed}</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Active</Text>
+                  <Text size="lg" fw={600} c={ledgerReport.active_count > 0 ? "green" : undefined} className="tabular-nums">{ledgerReport.active_count}</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                <Stack gap={4}>
+                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Orphaned</Text>
+                  <Group gap={8} align="center">
+                    <Text size="lg" fw={600} c={ledgerReport.orphaned_count > 0 ? "orange" : undefined} className="tabular-nums">{ledgerReport.orphaned_count}</Text>
+                    <Badge size="xs" variant="light" color={ledgerReport.orphaned_count > 0 ? "orange" : "green"}>
+                      {ledgerReport.orphaned_count > 0 ? "Needs cleanup" : "Clean"}
+                    </Badge>
+                  </Group>
+                </Stack>
+              </Paper>
+            </SimpleGrid>
           )}
         </Stack>
       </Paper>

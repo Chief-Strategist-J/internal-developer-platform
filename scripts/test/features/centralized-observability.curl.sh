@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Centralized observability: GET /api/v1/observability/logs and /api/v1/observability/traces/{traceId}.
+# Contract: src/api/contracts/openapi/centralized-observability/v1/openapi.yaml.
+# The per-application endpoints (/apps/{appId}/health|metrics|logs|alerts, /docker/hosts/{hostId}/metrics) belong to the Docker
+# application program and have no backend yet: not exercised.
+# Loki and Tempo are external systems; when they are not reachable the contract answers 503 and the check says so.
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/../lib/contract_curl.sh"
+cc_init centralized-observability
+
+O=/api/v1/observability
+FROM="$(iso_ago 1h)"
+TO="$(iso_in 0s)"
+
+echo "== unauthenticated and validation"
+unauth GET "${O}/logs"
+unauth GET "${O}/traces/$(printf '%032x' "${RUN}")"
+call 400 GET "${O}/logs?traceId=not-a-trace-id"
+expect_problem
+call 400 GET "${O}/logs?unknownParam=1"
+expect_problem
+call 400 GET "${O}/logs?service=orders-api&service=payments-api"
+call 400 GET "${O}/logs?from=yesterday"
+call 400 GET "${O}/logs?from=${TO}&to=${FROM}"
+call 400 GET "${O}/logs?limit=0"
+call 400 GET "${O}/logs?cursor=forged.cursor"
+call 400 GET "${O}/traces/not-hex"
+expect_problem
+
+echo "== logs (Loki)"
+external "Loki" "log backend not reachable from the API" GET "${O}/logs?service=orders-api&level=error&q=timeout&from=${FROM}&to=${TO}&limit=20" "200 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect_page
+fi
+
+echo "== traces (Tempo): look up the trace of an API call made by this run"
+call 200 GET /api/v1/auth/me
+TRACE="$(hdr X-Trace-Id)"
+sleep 3
+external "Tempo" "trace backend not reachable from the API" GET "${O}/traces/${TRACE}" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect '.data | length > 0' "trace has spans"
+fi
+call 404 GET "${O}/traces/$(printf '%032x' $((RUN + 7)))"
+cc_finish

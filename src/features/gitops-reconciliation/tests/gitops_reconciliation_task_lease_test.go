@@ -22,14 +22,15 @@ func (s *stubTaskLeasePort) EvaluateTaskLease(ctx context.Context, req ports.Tas
 
 func TestGitOpsReconciliation_TaskLeaseGuardEnforcedViaConsumerPort(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
-	argo := adapters.NewArgoCDClientAdapter("http://localhost:8085", "tok")
+	tenant := unique("tenant-lease")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	argo := newHTTPArgoAdapter(t)
 	svc := service.NewGitOpsReconciliationService(store, argo)
 	svc.SetTaskLeasePort(&stubTaskLeasePort{granted: false, reason: "lease expired for non-idempotent task"})
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-lease-block-1",
-		TenantID:           "tenant-a",
+		ID:                 unique("rec-lease-block"),
+		TenantID:           tenant,
 		ServiceID:          "svc-1",
 		AppName:            "app-1",
 		TargetRevision:     "v1.0.0",
@@ -38,7 +39,7 @@ func TestGitOpsReconciliation_TaskLeaseGuardEnforcedViaConsumerPort(t *testing.T
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "idem-lease-1",
+		IdempotencyKey:     unique("idem-lease"),
 		TaskLeaseRequired:  true,
 		TokenExpired:       true,
 		LeaseExpired:       true,
@@ -49,8 +50,8 @@ func TestGitOpsReconciliation_TaskLeaseGuardEnforcedViaConsumerPort(t *testing.T
 	}
 
 	svc.SetTaskLeasePort(&stubTaskLeasePort{granted: true, reason: "valid lease"})
-	cmd.ID = "rec-lease-allow-1"
-	cmd.IdempotencyKey = "idem-lease-2"
+	cmd.ID = unique("rec-lease-allow")
+	cmd.IdempotencyKey = unique("idem-lease")
 	cmd.TokenExpired = false
 	cmd.LeaseExpired = false
 	if _, err := svc.TriggerReconciliation(ctx, cmd); err != nil {

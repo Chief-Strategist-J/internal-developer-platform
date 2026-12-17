@@ -60,6 +60,36 @@ type PolicyExceptionBridge interface {
 	GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*ActivePolicyException, error)
 }
 
+type RegisteredCluster struct {
+	ClusterID string
+	ProjectID string
+	Location  string
+	Status    string
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type ClusterCatalogBridge interface {
+	GetRegisteredCluster(ctx context.Context, clusterID string) (*RegisteredCluster, error)
+	UnregisterCluster(ctx context.Context, clusterID string) error
+}
+
 type WorkloadBridgeProvider interface {
 	CountTenantWorkloads(ctx context.Context, tenantID string) (int, error)
+}
+
+type DockerSecretRef struct {
+	Path     string
+	PublicID string
+	Key      string
+	Version  int
+}
+
+type DockerSecretsBridge interface {
+	ResolveDockerSecret(ctx context.Context, tenantID string, ref DockerSecretRef) (string, error)
+}
+
+type DockerVolumeApprovalBridge interface {
+	IsVolumeDeletionApproved(ctx context.Context, tenantID, approvalID, hostID, volumeName string) (bool, error)
 }

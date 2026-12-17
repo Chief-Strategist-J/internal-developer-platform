@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -29,19 +28,6 @@ func TestValidateJITApprover_RejectsSelfAndForeignApproval(t *testing.T) {
 			t.Fatalf("%s: expected the grant to be refused", name)
 		}
 	}
-}
-
-type mockRBACOutbox struct {
-	events []rbacContracts.RBACAuditEvent
-	fail   bool
-}
-
-func (m *mockRBACOutbox) EnqueueAuditEvent(ctx context.Context, ev rbacContracts.RBACAuditEvent) error {
-	if m.fail {
-		return errors.New("audit outbox unavailable")
-	}
-	m.events = append(m.events, ev)
-	return nil
 }
 
 func TestRBACExplicitDenyAndRootGuardrails(t *testing.T) {
@@ -151,10 +137,9 @@ func TestRBACRoleHierarchyDAGAndEdgeCases(t *testing.T) {
 
 func TestRBACBreakGlassAuditFailSafe(t *testing.T) {
 	verifier := adapters.NewJWTTokenVerifierAdapter("secret-key", "idp")
-	revStore := adapters.NewMemoryRevocationAdapter()
+	revStore := newTestRevocationStore()
 	svc := service.NewRBACService(verifier, revStore)
-	outbox := &mockRBACOutbox{fail: true}
-	svc.SetAuditOutbox(outbox)
+	svc.SetAuditOutbox(adapters.NewPostgresRBACAuditOutboxAdapter(closedDatabase(t)))
 
 	_, err := svc.AuthorizeWithContext(context.Background(), rbacContracts.EvaluationRequest{
 		Subject:        rbacContracts.Subject{ID: "oncall-1", TenantID: "t1"},
@@ -240,25 +225,27 @@ func TestRBACEdgeCases01_02_07_08_10(t *testing.T) {
 
 func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 	verifier := adapters.NewJWTTokenVerifierAdapter("secret-key", "idp")
-	revStore := adapters.NewMemoryRevocationAdapter()
-	memBindings := adapters.NewMemoryUserBindingAdapter()
-	memOutbox := adapters.NewMemoryRBACAuditOutboxAdapter()
+	database := openDatabase(t)
+	revStore := newTestRevocationStore()
+	pgBindings := adapters.NewPostgresRBACAdapter(database)
+	pgOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(database)
+	tenantID := uniqueID("t-cache")
 
 	svc := service.NewRBACService(verifier, revStore)
-	svc.SetUserBindingRepository(memBindings)
-	svc.SetAuditOutbox(memOutbox)
+	svc.SetUserBindingRepository(pgBindings)
+	svc.SetAuditOutbox(pgOutbox)
 
 	ctx := context.Background()
 	sub := rbacContracts.Subject{
-		ID:          "dev-cache-1",
-		TenantID:    "t1",
+		ID:          uniqueID("dev-cache"),
+		TenantID:    tenantID,
 		Roles:       []rbacContracts.RoleName{rbacContracts.RoleDeveloper},
 		MFAVerified: true,
 	}
 
 	res, err := svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
 		Subject:           sub,
-		TargetTenantID:    "t1",
+		TargetTenantID:    tenantID,
 		Resource:          rbacContracts.ResourceServiceCatalog,
 		Action:            rbacContracts.ActionRead,
 		TargetEnvironment: rbacContracts.EnvStaging,
@@ -272,7 +259,7 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 
 	_, err = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
 		Subject:           sub,
-		TargetTenantID:    "t1",
+		TargetTenantID:    tenantID,
 		Resource:          rbacContracts.ResourceServiceCatalog,
 		Action:            rbacContracts.ActionWrite,
 		TargetEnvironment: rbacContracts.EnvProduction,
@@ -286,7 +273,7 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 
 	_, err = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
 		Subject:           sub,
-		TargetTenantID:    "t1",
+		TargetTenantID:    tenantID,
 		Resource:          rbacContracts.ResourceSecrets,
 		Action:            rbacContracts.ActionDelete,
 		TargetEnvironment: rbacContracts.EnvStaging,
@@ -298,12 +285,12 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 		t.Fatalf("Tier 6: DENY must never be cached, got size %d", svc.PermitCacheSize())
 	}
 
-	_ = memBindings.BindUserRole(ctx, rbacContracts.UserBindingRecord{
+	_ = pgBindings.BindUserRole(ctx, rbacContracts.UserBindingRecord{
 		SubjectID: sub.ID,
-		TenantID:  "t1",
+		TenantID:  tenantID,
 		RoleName:  rbacContracts.RoleDeveloper,
 	})
-	if err := svc.UnbindUserRole(ctx, "t1", sub.ID, rbacContracts.RoleDeveloper); err != nil {
+	if err := svc.UnbindUserRole(ctx, tenantID, sub.ID, rbacContracts.RoleDeveloper); err != nil {
 		t.Fatalf("unbind failed: %v", err)
 	}
 	if svc.PermitCacheSize() != 0 {
@@ -312,7 +299,7 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 
 	_, _ = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
 		Subject:           sub,
-		TargetTenantID:    "t1",
+		TargetTenantID:    tenantID,
 		Resource:          rbacContracts.ResourceServiceCatalog,
 		Action:            rbacContracts.ActionRead,
 		TargetEnvironment: rbacContracts.EnvStaging,
@@ -327,12 +314,15 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 		t.Fatalf("expected cache invalidated on RevokeSubject, got size %d", svc.PermitCacheSize())
 	}
 
-	events := memOutbox.ListEvents()
-	if len(events) < 4 {
-		t.Fatalf("expected at least 4 audit outbox events, got %d", len(events))
+	var eventCount int
+	if err := database.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_based_access_control.rbac_audit_outbox WHERE tenant_id = $1`, tenantID).Scan(&eventCount); err != nil {
+		t.Fatalf("count audit outbox events failed: %v", err)
 	}
-	pgOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(nil)
-	if err := pgOutbox.EnqueueAuditEvent(ctx, events[0]); err == nil {
+	if eventCount < 4 {
+		t.Fatalf("expected at least 4 audit outbox events, got %d", eventCount)
+	}
+	nilDBOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(nil)
+	if err := nilDBOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{ID: uniqueID("evt"), TenantID: tenantID}); err == nil {
 		t.Fatal("expected error from PostgresRBACAuditOutboxAdapter with nil DB")
 	}
 }

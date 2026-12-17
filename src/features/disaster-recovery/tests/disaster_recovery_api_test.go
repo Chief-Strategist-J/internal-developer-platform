@@ -33,8 +33,10 @@ import (
 )
 
 func TestDisasterRecoveryAPIRoutes(t *testing.T) {
-	store := adapters.NewMemoryDRStoreAdapter()
-	cloud := adapters.NewCloudProviderDRAdapter()
+	store := adapters.NewPostgresDRRepositoryAdapter(openDatabase(t))
+	tenant := uniqueTenant()
+	plan := unique("payment-api-dr")
+	cloud := newDRCloudDouble()
 	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
 		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
 	})
@@ -45,8 +47,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	router.RegisterRoutes(mux)
 
 	planCmd := contracts.CreateDRPlanCommand{
-		TenantID:         "tenant-api",
-		PlanName:         "payment-api-dr",
+		TenantID:         tenant,
+		PlanName:         plan,
 		IncidentTier:     "TIER_0",
 		PrimaryRegion:    "us-central1",
 		DRRegion:         "us-east4",
@@ -57,13 +59,13 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		SecretSyncSource: contracts.SecretSourceGoogleSecretManager,
 		PrimaryClusterID: "gke-pri",
 		DRClusterID:      "gke-sec",
-		IdempotencyKey:   "idem-api-001",
+		IdempotencyKey:   unique("idem-api"),
 	}
 
 	body, _ := json.Marshal(planCmd)
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointDRPlans, bytes.NewReader(body))
 	req.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	req.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	req.Header.Set(constants.HeaderXTenantID, tenant)
 	w := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(w, req)
 
@@ -76,9 +78,14 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	if !resp.Success {
 		t.Fatalf("expected success true, got false")
 	}
+	created, _ := resp.Data.(map[string]any)
+	planID, _ := created["id"].(string)
+	if planID == "" {
+		t.Fatalf("expected created plan id in response, got %s", w.Body.String())
+	}
 
 	reqGet := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlans, nil)
-	reqGet.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqGet.Header.Set(constants.HeaderXTenantID, tenant)
 	wGet := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wGet, reqGet)
 
@@ -86,8 +93,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected 200 OK on GET /api/v1/dr/plans, got %d", wGet.Code)
 	}
 
-	reqCheck := httptest.NewRequest(http.MethodPost, constants.EndpointDRPlansPrefix+"payment-api-dr:checkReadiness", nil)
-	reqCheck.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqCheck := httptest.NewRequest(http.MethodPost, constants.EndpointDRPlansPrefix+planID+":checkReadiness", nil)
+	reqCheck.Header.Set(constants.HeaderXTenantID, tenant)
 	wCheck := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wCheck, reqCheck)
 
@@ -96,15 +103,15 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	}
 
 	fenceCmd := contracts.FenceDatasetCommand{
-		TenantID:  "tenant-api",
-		DatasetID: "payment-api-dr",
+		TenantID:  tenant,
+		DatasetID: planID,
 		Authority: "DR_REPLICA",
 		Actor:     "sre-lead",
 	}
 	fenceBody, _ := json.Marshal(fenceCmd)
-	reqFence := httptest.NewRequest(http.MethodPost, constants.EndpointDRDatasetsPrefix+"payment-api-dr:fence", bytes.NewReader(fenceBody))
+	reqFence := httptest.NewRequest(http.MethodPost, constants.EndpointDRDatasetsPrefix+planID+":fence", bytes.NewReader(fenceBody))
 	reqFence.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	reqFence.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqFence.Header.Set(constants.HeaderXTenantID, tenant)
 	wFence := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wFence, reqFence)
 
@@ -112,8 +119,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected 200 OK on dataset fence, got %d: %s", wFence.Code, wFence.Body.String())
 	}
 
-	reqEpoch := httptest.NewRequest(http.MethodGet, constants.EndpointDRDatasetsPrefix+"payment-api-dr/epoch", nil)
-	reqEpoch.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqEpoch := httptest.NewRequest(http.MethodGet, constants.EndpointDRDatasetsPrefix+planID+"/epoch", nil)
+	reqEpoch.Header.Set(constants.HeaderXTenantID, tenant)
 	wEpoch := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wEpoch, reqEpoch)
 
@@ -122,8 +129,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	}
 
 	drillCmd := contracts.RunDrillCommand{
-		TenantID:      "tenant-api",
-		PlanID:        "payment-api-dr",
+		TenantID:      tenant,
+		PlanID:        planID,
 		Scope:         "REGION",
 		Initiator:     "dr-coordinator",
 		SyntheticOnly: true,
@@ -131,17 +138,19 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	drillBody, _ := json.Marshal(drillCmd)
 	reqDrill := httptest.NewRequest(http.MethodPost, constants.EndpointDRDrills, bytes.NewReader(drillBody))
 	reqDrill.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	reqDrill.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqDrill.Header.Set(constants.HeaderXTenantID, tenant)
 	wDrill := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wDrill, reqDrill)
 
 	if wDrill.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on drill execution, got %d: %s", wDrill.Code, wDrill.Body.String())
 	}
+	drillID := responseID(t, wDrill.Body.Bytes(), "id")
+	evidenceID := responseID(t, wDrill.Body.Bytes(), "evidenceBundleId")
 
 	restoreCmd := contracts.InitiateRestoreCommand{
-		TenantID:       "tenant-api",
-		PlanID:         "payment-api-dr",
+		TenantID:       tenant,
+		PlanID:         planID,
 		BackupID:       "bkp-gke-001",
 		TargetCluster:  "gke-dr-cluster",
 		Namespace:      "payments",
@@ -151,16 +160,17 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	restoreBody, _ := json.Marshal(restoreCmd)
 	reqRestore := httptest.NewRequest(http.MethodPost, constants.EndpointDRRestores, bytes.NewReader(restoreBody))
 	reqRestore.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	reqRestore.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqRestore.Header.Set(constants.HeaderXTenantID, tenant)
 	wRestore := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wRestore, reqRestore)
 
 	if wRestore.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 Accepted on restore, got %d: %s", wRestore.Code, wRestore.Body.String())
 	}
+	restoreID := responseID(t, wRestore.Body.Bytes(), "id")
 
 	breakglassCmd := contracts.ActivateBreakglassCommand{
-		TenantID:      "tenant-api",
+		TenantID:      tenant,
 		Requester:     "operator-1",
 		Approver:      "director-2",
 		DurationMins:  60,
@@ -169,7 +179,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 	breakglassBody, _ := json.Marshal(breakglassCmd)
 	reqBreak := httptest.NewRequest(http.MethodPost, constants.EndpointDRBreakglassActivate, bytes.NewReader(breakglassBody))
 	reqBreak.Header.Set(constants.HeaderContentType, constants.ContentTypeJSON)
-	reqBreak.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqBreak.Header.Set(constants.HeaderXTenantID, tenant)
 	wBreak := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wBreak, reqBreak)
 
@@ -177,8 +187,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected 200 OK on breakglass activation, got %d: %s", wBreak.Code, wBreak.Body.String())
 	}
 
-	reqRPO := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlansPrefix+"payment-api-dr/rpo", nil)
-	reqRPO.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqRPO := httptest.NewRequest(http.MethodGet, constants.EndpointDRPlansPrefix+planID+"/rpo", nil)
+	reqRPO.Header.Set(constants.HeaderXTenantID, tenant)
 	wRPO := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wRPO, reqRPO)
 
@@ -192,8 +202,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected success true on RPO response, got false")
 	}
 
-	reqGetDrill := httptest.NewRequest(http.MethodGet, constants.EndpointDRDrillsPrefix+"payment-api-dr", nil)
-	reqGetDrill.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqGetDrill := httptest.NewRequest(http.MethodGet, constants.EndpointDRDrillsPrefix+drillID, nil)
+	reqGetDrill.Header.Set(constants.HeaderXTenantID, tenant)
 	wGetDrill := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wGetDrill, reqGetDrill)
 
@@ -201,8 +211,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected 200 OK on GET drill run, got %d: %s", wGetDrill.Code, wGetDrill.Body.String())
 	}
 
-	reqGetEvidence := httptest.NewRequest(http.MethodGet, constants.EndpointDREvidencePrefix+"payment-api-dr", nil)
-	reqGetEvidence.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqGetEvidence := httptest.NewRequest(http.MethodGet, constants.EndpointDREvidencePrefix+evidenceID, nil)
+	reqGetEvidence.Header.Set(constants.HeaderXTenantID, tenant)
 	wGetEvidence := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wGetEvidence, reqGetEvidence)
 
@@ -210,8 +220,8 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 		t.Fatalf("expected 200 OK on GET evidence bundle, got %d: %s", wGetEvidence.Code, wGetEvidence.Body.String())
 	}
 
-	reqGetRestore := httptest.NewRequest(http.MethodGet, constants.EndpointDRRestoresPrefix+"payment-api-dr", nil)
-	reqGetRestore.Header.Set(constants.HeaderXTenantID, "tenant-api")
+	reqGetRestore := httptest.NewRequest(http.MethodGet, constants.EndpointDRRestoresPrefix+restoreID, nil)
+	reqGetRestore.Header.Set(constants.HeaderXTenantID, tenant)
 	wGetRestore := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(wGetRestore, reqGetRestore)
 
@@ -222,7 +232,7 @@ func TestDisasterRecoveryAPIRoutes(t *testing.T) {
 
 func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	pgStore := adapters.NewPostgresDRRepositoryAdapter(nil)
-	cloud := adapters.NewCloudProviderDRAdapter()
+	cloud := newDRCloudDouble()
 	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
 		Store: pgStore, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
 	})
@@ -251,4 +261,17 @@ func TestDisasterRecoveryAPI_InvalidTenantAndErrorSanitization(t *testing.T) {
 	if errResp.Code != "INTERNAL_ERROR" || strings.Contains(strings.ToLower(errResp.Detail), "database") {
 		t.Fatalf("expected sanitized 500 message, got %+v", errResp)
 	}
+}
+
+// responseID returns data.<field> of a success envelope; later calls address the record by it.
+func responseID(t *testing.T, body []byte, field string) string {
+	t.Helper()
+	var resp types.ApiResponse
+	_ = json.Unmarshal(body, &resp)
+	data, _ := resp.Data.(map[string]any)
+	id, _ := data[field].(string)
+	if id == "" {
+		t.Fatalf("expected data.%s in response, got %s", field, body)
+	}
+	return id
 }

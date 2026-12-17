@@ -35,9 +35,9 @@ function Flow({ task, token, onSignIn, views }: { task: Task; token: string | un
   const last = targets.length - 1;
 
   return (
-    <Flex direction={{ base: "column", md: "row-reverse" }} gap={16} align="stretch">
-      <Paper withBorder p={16} w={{ base: "100%", md: 300, lg: 340 }} style={{ flexShrink: 0 }}>
-        <Stepper active={at} onStepClick={setAt} orientation="vertical" pos={{ base: "static", md: "sticky" }} top={72}>
+    <Flex direction={{ base: "column", lg: "row-reverse" }} gap={16} align="stretch">
+      <Paper withBorder p={16} w={{ base: "100%", lg: 320 }} style={{ flexShrink: 0 }}>
+        <Stepper active={at} onStepClick={setAt} orientation="vertical" pos={{ base: "static", lg: "sticky" }} top={72}>
           {targets.map((target, i) => (
             <Stepper.Step
               key={i}
@@ -74,7 +74,7 @@ export function HowTo({ tasks, token, onSignIn, views }: { tasks: Task[]; token:
   const task = tasks.find((t) => t.goal === goal) ?? tasks[0]!;
   return (
     <Stack gap={16}>
-      {token === "" && <Alert p={8}><Text size="sm">Please sign in first, using the button at the top right.</Text></Alert>}
+      {token === "" && <Alert p={8} variant="light" color="olive" role="status"><Text size="sm">Please sign in first, using the button at the top right.</Text></Alert>}
       {tasks.length > 1 && (
         <Paper p={16}>
           <Stack gap={8}>

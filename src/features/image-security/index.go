@@ -19,10 +19,21 @@ type AdmissionCheckRequest struct {
 	Exposure        string
 }
 
+type AdmissionFinding struct {
+	ID               string
+	Package          string
+	InstalledVersion string
+	FixedVersion     string
+	Severity         string
+	HasFix           bool
+}
+
 type AdmissionCheckResult struct {
 	Admitted    bool
 	ScanStatus  string
 	BlockReason string
+	Violations  []string
+	Findings    []AdmissionFinding
 }
 
 type ImageSecurityBridgeProvider interface {

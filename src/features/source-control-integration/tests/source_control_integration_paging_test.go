@@ -7,6 +7,7 @@ import (
 	restv1 "internal-developer-platform/src/features/source-control-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -53,16 +54,17 @@ func pagingGitHub(t *testing.T) *httptest.Server {
 func TestPaging_SyncAllAndPageWalkReturnEveryRepository(t *testing.T) {
 	ctx := context.Background()
 	gh := pagingGitHub(t)
-	cfg, _ := testHostConfig(t, gh.URL)
+	tenant := sciUniqueTenant(t, "tenant-a")
+	cfg, _ := testHostConfig(t, gh.URL, tenant)
 	cfg.MaxListLimit = 3
 	secrets := newMemSecretStore()
-	_, _ = secrets.Store(ctx, "tenant-a", "gh-tok", contracts.NewCredential("valid-token"))
+	_, _ = secrets.Store(ctx, tenant, "gh-tok", contracts.NewCredential("valid-token"))
 	ghAdapter := adapters.NewGitHubAdapter(cfg, githubclient.NewClient(githubclient.Config{AllowInsecureLoopback: true, Timeout: contracts.Seconds(5)}))
 	svc := service.NewSourceControlService(service.Deps{
-		Repo: adapters.NewMemoryAdapter(), Providers: adapters.NewRegistryAdapter(cfg, ghAdapter), Secrets: secrets,
+		Repo: adapters.NewPostgresAdapter(sciOpenReady(t)), Providers: adapters.NewRegistryAdapter(cfg, ghAdapter), Secrets: secrets,
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
-	mux := newPagingMux(svc, cfg)
+	mux := newPagingMux(svc, cfg, tenant)
 
 	var reg struct {
 		Data struct {
@@ -113,12 +115,11 @@ func TestPaging_SyncAllAndPageWalkReturnEveryRepository(t *testing.T) {
 	}
 }
 
-func newPagingMux(svc *service.SourceControlService, cfg contracts.Config) *http.ServeMux {
+func newPagingMux(svc *service.SourceControlService, cfg contracts.Config, tenant string) *http.ServeMux {
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	mux := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: "tenant-a", allowExec: true}), middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)).RegisterRoutes(mux)
+	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: true}), middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)).RegisterRoutes(mux)
 	return mux
 }

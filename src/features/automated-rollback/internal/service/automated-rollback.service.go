@@ -596,6 +596,9 @@ func (s *AutomatedRollbackService) ReconcileGit(ctx context.Context, in contract
 		if gErr != nil {
 			return gErr
 		}
+		if ev.Status.IsTerminal() {
+			return contracts.ErrRollbackTerminal
+		}
 		synced, syncErr := s.deps.GitOps.VerifyRevisionSynced(ctx, clean.TenantID, ev.ServiceName, clean.ArgoCDSyncedSHA)
 		if syncErr != nil {
 			return syncErr

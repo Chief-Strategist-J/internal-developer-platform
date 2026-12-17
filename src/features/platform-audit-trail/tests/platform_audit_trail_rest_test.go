@@ -108,15 +108,13 @@ func patConformListAPI(t *testing.T, b patBackend) {
 	}
 }
 
-func TestAP50_AuditListMemory(t *testing.T) { patConformListAPI(t, patMemoryBackend()) }
-
 func TestAP50_AuditListPostgres(t *testing.T) {
 	patConformListAPI(t, patPostgresBackend(patOpenDB(t)))
 }
 
 func TestAP98_AuditRouteFailsClosedWithoutRBAC(t *testing.T) {
 	mux := http.NewServeMux()
-	restv1.NewAuditRouter(restv1.NewAuditHandler(patService(patMemoryBackend())), nil).RegisterRoutes(mux)
+	restv1.NewAuditRouter(restv1.NewAuditHandler(patService(patPostgresBackend(nil))), nil).RegisterRoutes(mux)
 	for method, want := range map[string]int{http.MethodGet: http.StatusServiceUnavailable, http.MethodPost: http.StatusMethodNotAllowed} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(method, constants.EndpointAuditEvents, nil))

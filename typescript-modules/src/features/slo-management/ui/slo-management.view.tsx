@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
-import { IconActivityHeartbeat, IconChartBar, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
-import { AppButton } from "../../../shared/ui/action-button";
+import { Alert, Badge, Code, CopyButton, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
+import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert, ProblemCodeBadge } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -200,7 +201,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
 
   return (
     <Stack gap={16} w="100%">
-      {notice && <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>{notice.text}</Alert>}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <Stack gap={16}>
@@ -213,7 +214,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
                 <RefInput label="Namespace" description="Kubernetes namespace running the service" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
                 <AppTextInput clearable label="Owner group" description="Team accountable for maintaining the error budget" required value={ownerGroup} onChange={(e) => setOwnerGroup(e.currentTarget.value)} />
               </SimpleGrid>
-              <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing={8} verticalSpacing={8}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
                 <AppSelect searchable label="Service Level Indicator kind" description="Reliability signal measured by the queries" data={["AVAILABILITY", "LATENCY"]} value={sliKind} onChange={(v) => setSliKind((v as SLIKind) ?? "AVAILABILITY")} />
                 <AppNumberInput showStepper label="Target (parts per million)" description="Success threshold expressed in parts per million" min={1} max={1000000} value={targetPpm} onChange={(v) => setTargetPpm(typeof v === "number" ? v : 999000)} />
                 <AppNumberInput showStepper label="Window (days)" description="Rolling compliance evaluation window in days" min={1} max={90} value={windowDays} onChange={(v) => setWindowDays(typeof v === "number" ? v : 28)} />
@@ -309,41 +310,59 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
       )}
 
       <SimpleGrid w="100%" cols={{ base: 1, md: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder w="100%" p={16}>
-          <Stack gap={16}>
+        <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Error budget gate" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
-            <Stack gap={8}>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
+            <Stack gap={16} style={{ flex: 1 }}>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                 <RefInput label="Service name" description="Target service evaluated against remaining error budget" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
                 <AppSelect searchable label="Deployment type" description="Change classification determining whether budget gates block" data={["FEATURE", "RELIABILITY", "HOTFIX", "BUGFIX", "ROLLBACK"]} value={gateType} onChange={(v) => setGateType((v as DeploymentType) ?? "FEATURE")} />
-              </SimpleGrid>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Deployment ID" description="Optional deployment identifier recorded in gate audits" value={gateDeploymentId} onChange={(e) => setGateDeploymentId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Override token (optional)" description="One-time emergency token bypassing an exhausted error budget" value={gateOverrideToken} onChange={(e) => setGateOverrideToken(e.currentTarget.value)} />
               </SimpleGrid>
-              <Group justify="flex-end" wrap="wrap" gap={8}>
+              <Group justify="flex-end" wrap="wrap" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                 <AppButton intent="secondary" loading={busy} onClick={() => void handleBudgetGate(false)}>Check gate</AppButton>
                 <AppButton loading={busy} onClick={() => void handleBudgetGate(true)}>Enforce gate</AppButton>
               </Group>
             </Stack>
             {gateDecision && (
               <Alert p={8} color={gateDecision.allowed ? "green" : "red"} title={gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked"}>
-                <Text size="sm" className="tabular-nums">{gateDecision.reason} ({gateDecision.reasonCode}) · Remaining: {gateDecision.remainingBudgetPpm} ppm</Text>
+                <Stack gap={8}>
+                  <Text size="sm" className="tabular-nums">{gateDecision.reason} · Remaining: {gateDecision.remainingBudgetPpm} ppm</Text>
+                  {gateDecision.reasonCode && (
+                    <Group gap={8}>
+                      <ProblemCodeBadge code={gateDecision.reasonCode} severity={gateDecision.allowed ? "success" : "error"} />
+                    </Group>
+                  )}
+                </Stack>
               </Alert>
             )}
           </Stack>
         </Paper>
 
-        <Paper withBorder w="100%" p={16}>
-          <Stack gap={16}>
+        <Paper withBorder w="100%" p={16} h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Issue budget override" icon={<IconKey size={15} aria-hidden="true" />} />
-            <form onSubmit={(e) => void handleCreateOverride(e)}>
-              <Stack gap={8}>
+            <form onSubmit={(e) => void handleCreateOverride(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
                 <AppTextInput clearable label="Service Level Objective ID" description="Identifier of the frozen objective requiring an override" required value={overrideSloId} onChange={(e) => setOverrideSloId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Justification" description="Operational reason authorizing a temporary budget bypass" required value={overrideJustification} onChange={(e) => setOverrideJustification(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the one-time override token expires" min={60} max={86400} value={overrideTtl} onChange={(v) => setOverrideTtl(typeof v === "number" ? v : 1800)} />
-                <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
-                {issuedToken && <Alert p={8} color="yellow" title="One-time override token"><Code>{issuedToken}</Code></Alert>}
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
+                {issuedToken && (
+                  <Alert p={8} color="yellow" title="One-time override token">
+                    <Group gap={8} wrap="nowrap" align="center">
+                      <Text size="xs" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere", flex: 1 }}>{issuedToken}</Text>
+                      <CopyButton value={issuedToken}>
+                        {({ copied, copy }) => (
+                          <AppActionIcon compact size="xs" variant="subtle" color="gray" aria-label={copied ? "Copied token" : "Copy token"} onClick={copy}>
+                            {copied ? <IconCheck size={12} aria-hidden="true" /> : <IconCopy size={12} aria-hidden="true" />}
+                          </AppActionIcon>
+                        )}
+                      </CopyButton>
+                    </Group>
+                  </Alert>
+                )}
               </Stack>
             </form>
           </Stack>

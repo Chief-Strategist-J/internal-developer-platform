@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlanChange",
+  "description": "One resource change inside a plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenantId",
+    "changeId",
+    "planId",
+    "address",
+    "resourceType",
+    "resourceName",
+    "action",
+    "attributes"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128,
+      "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+      "readOnly": true
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "planId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "maxLength": 128
+    },
+    "address": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "resourceType": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "resourceName": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "moduleAddress": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "action": {
+      "$ref": "common.json#/$defs/ChangeAction"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "attributes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sensitive",
+          "forcesReplacement"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "before": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "When true before/after are omitted."
+          },
+          "forcesReplacement": {
+            "type": "boolean"
+          }
+        }
+      },
+      "maxItems": 200
+    }
+  },
+  "x-tenant-isolation": {
+    "storage": "PostgreSQL row-level security",
+    "column": "tenant_id",
+    "primaryKey": "(tenant_id, id)",
+    "sessionSetting": "app.current_tenant_id",
+    "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+    "forceRowLevelSecurity": true,
+    "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+  }
+}

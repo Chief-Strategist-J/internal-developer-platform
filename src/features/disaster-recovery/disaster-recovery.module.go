@@ -73,7 +73,7 @@ func (b *drBridgeProviderImpl) GetFencingEpoch(ctx context.Context, datasetID st
 
 func BuildModule(deps ModuleDeps) *DisasterRecoveryModule {
 	store := adapters.NewPostgresDRRepositoryAdapter(deps.DB)
-	cloud := adapters.NewCloudProviderDRAdapter()
+	cloud := resolveCloudDR(deps.Config)
 	svc := service.NewDisasterRecoveryService(service.ServiceDeps{
 		Store: store, DB: cloud, Traffic: cloud, Cluster: cloud, Secret: cloud, Probe: cloud,
 	})
@@ -98,6 +98,17 @@ func BuildModule(deps ModuleDeps) *DisasterRecoveryModule {
 		cliHandler: cliHandler,
 		lifecycles: lifecycles,
 	}
+}
+
+func resolveCloudDR(cfg *config.AppConfig) adapters.CloudDRProvider {
+	if cfg == nil || cfg.GCP.ProjectID == "" {
+		return adapters.NewUnconfiguredCloudDRAdapter()
+	}
+	return adapters.NewGoogleCloudDRAdapterWithConfig(adapters.GoogleCloudDRConfig{
+		ProjectID: cfg.GCP.ProjectID, SQLAdminBaseURL: cfg.GCP.CloudSQLAdminURL, DNSBaseURL: cfg.GCP.CloudDNSURL,
+		OAuthAccessToken: cfg.GCP.OAuthAccessToken, CloudDNSZone: cfg.GCP.CloudDNSZone, CloudDNSRecordName: cfg.GCP.CloudDNSRecordName,
+		StandbyLBIP: cfg.GCP.StandbyLBIP, PrimaryLBIP: cfg.GCP.PrimaryLBIP,
+	})
 }
 
 func (m *DisasterRecoveryModule) Name() string                         { return "disaster-recovery" }

@@ -58,7 +58,7 @@ function DiffLinesTable({ file, mode, wrap }: { file: ParsedDiffFile; mode: "uni
 
   if (mode === "split") {
     return (
-      <ScrollArea type="auto">
+      <Table.ScrollContainer minWidth={640}>
         <Table withTableBorder withColumnBorders style={monoStyle}>
           <Table.Thead>
             <Table.Tr>
@@ -85,7 +85,7 @@ function DiffLinesTable({ file, mode, wrap }: { file: ParsedDiffFile; mode: "uni
             })}
           </Table.Tbody>
         </Table>
-      </ScrollArea>
+      </Table.ScrollContainer>
     );
   }
 

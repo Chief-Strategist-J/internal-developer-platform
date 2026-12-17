@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Results",
+  "description": "Read-model and result schemas of the cloud infrastructure provisioning API.",
+  "$defs": {
+    "InputPropertySchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "array"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "default": {
+          "$ref": "common.json#/$defs/VariableValue"
+        },
+        "enum": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/VariableValue"
+          },
+          "maxItems": 256
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pattern": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "string",
+                "number",
+                "integer",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "x-sensitive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "InputsJsonSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "type",
+        "additionalProperties",
+        "required",
+        "properties"
+      ],
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "const": "https://json-schema.org/draft/2020-12/schema"
+        },
+        "type": {
+          "type": "string",
+          "const": "object"
+        },
+        "additionalProperties": {
+          "type": "boolean",
+          "const": false
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 256
+        },
+        "properties": {
+          "type": "object",
+          "maxProperties": 256,
+          "additionalProperties": {
+            "$ref": "#/$defs/InputPropertySchema"
+          }
+        }
+      }
+    },
+    "TemplateInputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "templateId",
+        "version",
+        "schema"
+      ],
+      "properties": {
+        "templateId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "version": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "schema": {
+          "$ref": "#/$defs/InputsJsonSchema"
+        }
+      }
+    },
+    "TemplateValidationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "templateId",
+        "version",
+        "valid",
+        "issues"
+      ],
+      "properties": {
+        "templateId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "version": {
+          "$ref": "common.json#/$defs/SemVer"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/ValidationIssue"
+          },
+          "maxItems": 256
+        }
+      }
+    },
+    "ConnectionValidationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "connectionId",
+        "status",
+        "valid",
+        "checks",
+        "validatedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "status": {
+          "$ref": "common.json#/$defs/ConnectionStatus"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "passed",
+              "message"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "CREDENTIAL_RESOLUTION",
+                  "TOKEN_EXCHANGE",
+                  "IDENTITY_MATCH",
+                  "REQUIRED_PERMISSIONS",
+                  "REGION_ACCESS"
+                ]
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 512
+              }
+            }
+          },
+          "maxItems": 10
+        },
+        "validatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ConnectionIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "connectionId",
+        "provider",
+        "accountOrProjectId",
+        "principal",
+        "resolvedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "provider": {
+          "$ref": "common.json#/$defs/CloudProvider"
+        },
+        "accountOrProjectId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "principal": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "resolvedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudRegion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "regionCode",
+        "displayName",
+        "enabled"
+      ],
+      "properties": {
+        "provider": {
+          "$ref": "common.json#/$defs/CloudProvider"
+        },
+        "regionCode": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CloudQuota": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "service",
+        "quotaCode",
+        "name",
+        "limit",
+        "usage",
+        "unit"
+      ],
+      "properties": {
+        "provider": {
+          "$ref": "common.json#/$defs/CloudProvider"
+        },
+        "service": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "quotaCode": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "limit": {
+          "type": "number"
+        },
+        "usage": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "region": {
+          "$ref": "common.json#/$defs/Region"
+        }
+      }
+    },
+    "CloudServiceAvailability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "serviceId",
+        "displayName",
+        "enabled",
+        "supportedTemplateKinds"
+      ],
+      "properties": {
+        "provider": {
+          "$ref": "common.json#/$defs/CloudProvider"
+        },
+        "serviceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "supportedTemplateKinds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/TemplateKind"
+          },
+          "maxItems": 32
+        }
+      }
+    },
+    "ProjectOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "workspaceId",
+        "environmentId",
+        "name",
+        "type",
+        "sensitive",
+        "updatedAt"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "workspaceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "environmentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "type": {
+          "$ref": "common.json#/$defs/TerraformValueType"
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "common.json#/$defs/VariableValue"
+        },
+        "updatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "ProjectHistoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "entryId",
+        "projectId",
+        "occurredAt",
+        "kind",
+        "actorId",
+        "summary"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "entryId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "occurredAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "PROJECT_CREATED",
+            "PROJECT_UPDATED",
+            "PROJECT_ARCHIVED",
+            "ENVIRONMENT_CREATED",
+            "WORKSPACE_CREATED",
+            "PLAN_COMPLETED",
+            "PLAN_APPROVED",
+            "PLAN_REJECTED",
+            "APPLY_COMPLETED",
+            "APPLY_PARTIALLY_FAILED",
+            "DESTROY_COMPLETED",
+            "DRIFT_DETECTED",
+            "DRIFT_RECONCILED"
+          ]
+        },
+        "actorId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "workspaceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "planId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "LogLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "sequence",
+        "timestamp",
+        "step",
+        "level",
+        "message"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timestamp": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "INIT",
+            "VALIDATE",
+            "PLAN",
+            "APPLY",
+            "DESTROY",
+            "REFRESH"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "INFO",
+            "WARN",
+            "ERROR"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Redacted server-side; secret values never appear."
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

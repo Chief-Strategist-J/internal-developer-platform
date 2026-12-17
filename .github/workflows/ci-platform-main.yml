@@ -46,6 +46,19 @@ jobs:
     if: github.event.pull_request.draft != true
     name: Full Test Suite & Manifest Verification
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: idp_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d idp_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      DB_PASSWORD: ci_password
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -61,6 +74,9 @@ jobs:
 
       - name: Repo-Wide Contract Gates & Static Analysis
         run: bash scripts/check/check-all-contracts.sh
+
+      - name: Apply Database Roles & Feature Migrations
+        run: bash scripts/migrate/migrate.sh
 
       - name: Full Test Suite
         run: go test -v -race -timeout 300s ./...

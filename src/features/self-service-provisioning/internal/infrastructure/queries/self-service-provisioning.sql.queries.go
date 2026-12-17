@@ -163,4 +163,57 @@ const (
 		GROUP BY resource_kind, target_id
 		HAVING COUNT(1) > 1
 	`
+
+	InsertRegisteredClusterSQL = `
+		INSERT INTO self_service_provisioning.registered_clusters (
+			cluster_id, project_id, spec_json, status, posture_json, version, created_at, updated_at
+		) VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $7, $8)
+		ON CONFLICT (cluster_id) DO UPDATE SET
+			spec_json = EXCLUDED.spec_json, status = EXCLUDED.status, posture_json = EXCLUDED.posture_json,
+			version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+		WHERE self_service_provisioning.registered_clusters.project_id = EXCLUDED.project_id
+			AND self_service_provisioning.registered_clusters.unregistered_at IS NULL
+	`
+
+	SelectRegisteredClusterSQL = `
+		SELECT project_id, spec_json, status, posture_json, version, created_at, updated_at
+		FROM self_service_provisioning.registered_clusters
+		WHERE cluster_id = $1 AND unregistered_at IS NULL AND (project_id = $2 OR $3::boolean)
+	`
+
+	UnregisterRegisteredClusterSQL = `
+		UPDATE self_service_provisioning.registered_clusters
+		SET unregistered_at = NOW(), updated_at = NOW()
+		WHERE cluster_id = $1 AND unregistered_at IS NULL AND (project_id = $2 OR $3::boolean)
+	`
+
+	UpsertGCPConnectionSQL = `
+		INSERT INTO self_service_provisioning.gcp_connections (
+			tenant_id, project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds
+		) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id, api_base_url = EXCLUDED.api_base_url, credential_ref = EXCLUDED.credential_ref,
+			poll_interval_seconds = EXCLUDED.poll_interval_seconds, operation_timeout_seconds = EXCLUDED.operation_timeout_seconds,
+			updated_at = NOW()
+		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+	`
+
+	SelectGCPConnectionSQL = `
+		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+		FROM self_service_provisioning.gcp_connections
+		WHERE tenant_id = $1
+	`
+
+	InsertClusterOutboxSQL = `
+		INSERT INTO self_service_provisioning.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+	`
+
+	ClusterRelayReadScope   = `SET LOCAL ROLE cdc_self_service_provisioning`
+	ClusterRelayResetScope  = `RESET ROLE`
+	ClusterRelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, 'cluster/' || aggregate_id, payload::text, occurred_at
+	FROM self_service_provisioning.outbox
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	ClusterRelayMark = `UPDATE self_service_provisioning.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2`
 )

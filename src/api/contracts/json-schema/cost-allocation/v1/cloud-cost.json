@@ -1,0 +1,487 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloudCost",
+  "description": "Cloud cost views. All figures are derived from provider billing exports (AWS Cost and Usage Report, GCP Billing export) and are not the existing cost-allocation run/statement model.",
+  "$defs": {
+    "CloudCostOverview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "period",
+        "currency",
+        "totalCost",
+        "previousPeriodCost",
+        "changePercent",
+        "byProvider",
+        "dataFreshness"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "period": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ],
+          "properties": {
+            "from": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+            },
+            "to": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+            }
+          }
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "totalCost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        },
+        "previousPeriodCost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        },
+        "changePercent": {
+          "type": "number"
+        },
+        "byProvider": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "cost"
+            ],
+            "properties": {
+              "provider": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+              },
+              "cost": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+              }
+            }
+          },
+          "maxItems": 2
+        },
+        "forecastEndOfPeriod": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        },
+        "dataFreshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lastBillingExportAt",
+            "source"
+          ],
+          "properties": {
+            "lastBillingExportAt": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "AWS_COST_AND_USAGE_REPORT",
+                "GCP_BILLING_EXPORT",
+                "BOTH"
+              ]
+            }
+          },
+          "description": "Costs come from provider billing exports, not live API estimates; they lag by billing export latency."
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostByAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "provider",
+        "accountId",
+        "cost"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "provider": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "cost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostByProject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "projectId",
+        "projectName",
+        "cost"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "projectName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "cost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostByResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "providerResourceId",
+        "resourceType",
+        "provider",
+        "cost"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "providerResourceId": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "resourceType": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudResourceType"
+        },
+        "provider": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "cost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostByService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "provider",
+        "serviceName",
+        "cost"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "provider": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CloudProvider"
+        },
+        "serviceName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cost": {
+          "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostTrend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "period",
+        "granularity",
+        "currency",
+        "points",
+        "dataFreshness"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "period": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ],
+          "properties": {
+            "from": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+            },
+            "to": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+            }
+          }
+        },
+        "granularity": {
+          "type": "string",
+          "enum": [
+            "DAILY",
+            "MONTHLY"
+          ]
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "periodStart",
+              "cost"
+            ],
+            "properties": {
+              "periodStart": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+              },
+              "cost": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+              }
+            }
+          },
+          "maxItems": 400
+        },
+        "dataFreshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lastBillingExportAt",
+            "source"
+          ],
+          "properties": {
+            "lastBillingExportAt": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "AWS_COST_AND_USAGE_REPORT",
+                "GCP_BILLING_EXPORT",
+                "BOTH"
+              ]
+            }
+          },
+          "description": "Costs come from provider billing exports, not live API estimates; they lag by billing export latency."
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "CloudCostForecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "horizonDays",
+        "method",
+        "currency",
+        "confidencePercent",
+        "points",
+        "dataFreshness"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "horizonDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "LINEAR_TREND",
+            "SEASONAL_TREND"
+          ]
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "confidencePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "periodStart",
+              "forecastCost",
+              "lowerBound",
+              "upperBound"
+            ],
+            "properties": {
+              "periodStart": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/CalendarDate"
+              },
+              "forecastCost": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+              },
+              "lowerBound": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+              },
+              "upperBound": {
+                "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Money"
+              }
+            }
+          },
+          "maxItems": 400
+        },
+        "dataFreshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lastBillingExportAt",
+            "source"
+          ],
+          "properties": {
+            "lastBillingExportAt": {
+              "$ref": "../../infrastructure-as-code/v1/common.json#/$defs/Timestamp"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "AWS_COST_AND_USAGE_REPORT",
+                "GCP_BILLING_EXPORT",
+                "BOTH"
+              ]
+            }
+          },
+          "description": "Costs come from provider billing exports, not live API estimates; they lag by billing export latency."
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    }
+  }
+}

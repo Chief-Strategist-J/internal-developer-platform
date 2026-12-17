@@ -2,8 +2,8 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY MODULE (V.3 role 15, X-05, G-11)
 
  1. Role:
-    - Assembles ImageSecurityService with Postgres/memory stores, HTTP/memory scanner,
-      REST router, and X-03 bridge provider, satisfying kernel.Module.
+    - Assembles ImageSecurityService with Postgres stores, HTTP scanner,
+    REST router, and X-03 bridge provider, satisfying kernel.Module.
  2. Invariants:
     - Zero goroutines or tickers in constructors (G-11).
     - Zero inline comments below this header.
@@ -14,7 +14,6 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -100,14 +99,10 @@ func resolveScannerPair(deps ModuleDeps, timeout time.Duration) (ports.ImageSecu
 	}
 	scanner, verifier := deps.Scanner, deps.Verifier
 	if scanner == nil {
-		if scannerURL != "" || (deps.Config != nil && strings.EqualFold(deps.Config.Environment, "production")) {
-			httpAdapter := adapters.NewHTTPScannerAdapter(scannerURL, timeout)
-			scanner = httpAdapter
-			if verifier == nil {
-				verifier = httpAdapter
-			}
-		} else {
-			scanner = adapters.NewMemoryImageScannerAdapter()
+		httpAdapter := adapters.NewHTTPScannerAdapter(scannerURL, timeout)
+		scanner = httpAdapter
+		if verifier == nil {
+			verifier = httpAdapter
 		}
 	}
 	if verifier == nil && deps.Config != nil && deps.Config.ImageSecurity.VerifierBaseURL != "" {
@@ -118,18 +113,11 @@ func resolveScannerPair(deps ModuleDeps, timeout time.Duration) (ports.ImageSecu
 
 func wireImageStores(deps ModuleDeps) imageStoreSet {
 	waivers := deps.Waivers
-	if deps.DB != nil {
-		pgRepo := adapters.NewPostgresRepositoryAdapter(deps.DB)
-		if waivers == nil {
-			waivers = pgRepo
-		}
-		return imageStoreSet{waivers: waivers, scans: pgRepo, inventory: pgRepo, vex: pgRepo, quarantine: pgRepo}
-	}
-	memRepo := adapters.NewMemoryRepositoryAdapter()
+	pgRepo := adapters.NewPostgresRepositoryAdapter(deps.DB)
 	if waivers == nil {
-		waivers = memRepo
+		waivers = pgRepo
 	}
-	return imageStoreSet{waivers: waivers, scans: memRepo, inventory: memRepo, vex: memRepo, quarantine: memRepo}
+	return imageStoreSet{waivers: waivers, scans: pgRepo, inventory: pgRepo, vex: pgRepo, quarantine: pgRepo}
 }
 
 func configureImageService(svc *service.ImageSecurityService, deps ModuleDeps, verifier ports.AttestationVerifierPort, stores imageStoreSet, timeout time.Duration) {
@@ -260,5 +248,15 @@ func (p *imageSecurityBridgeProvider) AssessWorkloadImage(ctx context.Context, r
 		Admitted:    verdict.Admitted,
 		ScanStatus:  string(verdict.ScanStatus),
 		BlockReason: verdict.BlockReason,
+		Violations:  verdict.SlotViolations,
+		Findings:    toAdmissionFindings(verdict.Findings),
 	}, err
+}
+
+func toAdmissionFindings(in []contracts.AdmissionFinding) []AdmissionFinding {
+	out := make([]AdmissionFinding, 0, len(in))
+	for _, f := range in {
+		out = append(out, AdmissionFinding{ID: f.ID, Package: f.Package, InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion, Severity: f.Severity, HasFix: f.HasFix})
+	}
+	return out
 }

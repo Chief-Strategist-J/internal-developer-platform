@@ -1,10 +1,9 @@
-// Package adapters provides the concrete PostgreSQL and in-memory outbox adapters for GitOps Reconciliation.
+// Package adapters provides the concrete PostgreSQL outbox adapter for GitOps Reconciliation.
 package adapters
 
 import (
 	"context"
 	"database/sql"
-	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -125,68 +124,6 @@ func (a *PostgresOutboxAdapter) MarkPublished(ctx context.Context, eventID strin
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "UPDATE"),
 		attribute.String("db.sql.table", "gitops_outbox_events"),
-		attribute.String("outbox.event_id", eventID),
-	)
-}
-
-type MemoryOutboxAdapter struct {
-	mu        sync.Mutex
-	Events    []contracts.OutboxEvent
-	Published map[string]bool
-}
-
-func NewMemoryOutboxAdapter() *MemoryOutboxAdapter {
-	return &MemoryOutboxAdapter{
-		Events:    make([]contracts.OutboxEvent, 0),
-		Published: make(map[string]bool),
-	}
-}
-
-func (a *MemoryOutboxAdapter) Enqueue(ctx context.Context, event contracts.OutboxEvent) error {
-	return observability.WithClientSpan(ctx, "gitops.outbox.memory.enqueue", func(ctx context.Context) error {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.Events = append(a.Events, event)
-		return nil
-	},
-		attribute.String("db.system", "memory"),
-		attribute.String("outbox.event_id", event.ID),
-		attribute.String("outbox.event_type", string(event.EventType)),
-	)
-}
-
-func (a *MemoryOutboxAdapter) FetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
-	return observability.RunTracedClient(ctx, "gitops.outbox.memory.fetch_unpublished", func(ctx context.Context) ([]contracts.OutboxEvent, error) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if limit <= 0 {
-			limit = 50
-		}
-		res := make([]contracts.OutboxEvent, 0)
-		for _, ev := range a.Events {
-			if !a.Published[ev.ID] {
-				res = append(res, ev)
-				if len(res) >= limit {
-					break
-				}
-			}
-		}
-		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("db.rows_returned", len(res)))
-		return res, nil
-	},
-		attribute.String("db.system", "memory"),
-		attribute.Int("db.limit", limit),
-	)
-}
-
-func (a *MemoryOutboxAdapter) MarkPublished(ctx context.Context, eventID string) error {
-	return observability.WithClientSpan(ctx, "gitops.outbox.memory.mark_published", func(ctx context.Context) error {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.Published[eventID] = true
-		return nil
-	},
-		attribute.String("db.system", "memory"),
 		attribute.String("outbox.event_id", eventID),
 	)
 }

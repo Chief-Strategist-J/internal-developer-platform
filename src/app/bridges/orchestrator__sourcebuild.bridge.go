@@ -73,7 +73,18 @@ func (b *OrchestratorImageBuilder) FetchSource(ctx context.Context, in deploymen
 }
 
 func (b *OrchestratorImageBuilder) imageTag(in deploymentorchestrator.BuildInput) string {
-	return b.Cfg.ImageRepositoryPrefix + "/" + in.ServiceName + ":" + strings.ToLower(in.RunID)
+	return imageRepository(cmpOr(in.ImagePrefix, b.Cfg.ImageRepositoryPrefix), in.ServiceName) + ":" + strings.ToLower(in.RunID)
+}
+
+func cmpOr(first, fallback string) string {
+	if first != "" {
+		return first
+	}
+	return fallback
+}
+
+func imageRepository(prefix, service string) string {
+	return prefix + "/" + strings.ToLower(service)
 }
 
 func (b *OrchestratorImageBuilder) Build(ctx context.Context, in deploymentorchestrator.BuildInput, workDir string) (deploymentorchestrator.BuiltImage, string, error) {
@@ -124,7 +135,7 @@ func (b *OrchestratorCIBuilder) Dispatch(ctx context.Context, in deploymentorche
 		IdempotencyKey: ciDispatchKeyFmt + in.RunID,
 		Inputs: map[string]string{
 			"idp_run_id": in.RunID, "commit_sha": in.CommitSHA, "dockerfile_path": in.Dockerfile, "context_dir": in.ContextDir,
-			"build_target": in.Target, "image_repository": b.Cfg.ImageRepositoryPrefix + "/" + in.ServiceName,
+			"build_target": in.Target, "image_repository": imageRepository(b.Cfg.ImageRepositoryPrefix, in.ServiceName),
 		},
 	})
 	return err
@@ -171,7 +182,7 @@ func (b *OrchestratorCIBuilder) ReadImage(ctx context.Context, in deploymentorch
 	if err != nil {
 		return deploymentorchestrator.BuiltImage{}, err
 	}
-	return ParseCIImageDocument(text, b.Cfg.ImageRepositoryPrefix+"/"+in.ServiceName)
+	return ParseCIImageDocument(text, imageRepository(b.Cfg.ImageRepositoryPrefix, in.ServiceName))
 }
 
 func ParseCIImageDocument(text string, expectedRepository string) (deploymentorchestrator.BuiltImage, error) {

@@ -60,20 +60,20 @@ func TestEnvironmentManagementArchitecture_NoInlineCommentsOrCrossFeatureImports
 }
 
 func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
-	prov := newMemoryProjectProvisionerAdapter()
+	sfx := testSuffix(t)
+	prov := newProjectProvisionerDouble()
 	prov.Existing["existing-proj-1"] = true
 
 	mod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
-		ProjectRepo:  newMemoryRepositoryAdapter(),
-		RegistryRepo: newMemoryRegistryAdapter(),
+		DB:           openRequiredTestDB(t),
 		Provisioner:  prov,
-		ControlPlane: newMemoryControlPlaneAdapter(),
+		ControlPlane: newControlPlaneDouble(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
 	createBody, _ := json.Marshal(contracts.InitializeProjectCommand{
-		TenantID:         "tenant-1",
+		TenantID:         "tenant-1" + sfx,
 		GCPProjectID:     "new-proj-1",
 		ParentResource:   "folders/123456",
 		BillingAccountID: "012345-6789AB-CDEF01",
@@ -86,7 +86,7 @@ func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
 	}
 
 	attachBody, _ := json.Marshal(contracts.InitializeProjectCommand{
-		TenantID:     "tenant-1",
+		TenantID:     "tenant-1" + sfx,
 		GCPProjectID: "existing-proj-1",
 		Mode:         contracts.OnboardingModeAttachExisting,
 	})
@@ -97,7 +97,7 @@ func TestEnvironmentManagementREST_CreateNewAndAttachExisting(t *testing.T) {
 	}
 
 	listRec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/projects?tenantId=tenant-1", nil))
+	middlewaretest.As(mux).ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/projects?tenantId=tenant-1"+sfx, nil))
 	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "new-proj-1") || !strings.Contains(listRec.Body.String(), "existing-proj-1") {
 		t.Fatalf("expected both projects listed, got %d body=%s", listRec.Code, listRec.Body.String())
 	}
@@ -163,12 +163,13 @@ func TestEnvironmentManagementPostgres_LiveSchemaAndRLS(t *testing.T) {
 		t.Skipf("db unreachable: %v", err)
 	}
 
+	sfx := testSuffix(t)
 	repo := adapters.NewPostgresRepositoryAdapter(db)
 	ctx := context.Background()
 	err = repo.SaveProject(ctx, contracts.TenantProjectRecord{
-		ID:               "proj-pg-01",
-		TenantID:         "tenant-pg",
-		GCPProjectID:     "gcp-pg-01",
+		ID:               "proj-pg-01" + sfx,
+		TenantID:         "tenant-pg" + sfx,
+		GCPProjectID:     "gcp-pg-01" + sfx,
 		BillingAccountID: "012345-6789AB-CDEF01",
 		Mode:             contracts.OnboardingModeCreateNew,
 		Status:           contracts.OnboardingStatusActive,
@@ -177,11 +178,11 @@ func TestEnvironmentManagementPostgres_LiveSchemaAndRLS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveProject failed: %v", err)
 	}
-	got, err := repo.GetProject(ctx, "tenant-pg", "gcp-pg-01")
+	got, err := repo.GetProject(ctx, "tenant-pg"+sfx, "gcp-pg-01"+sfx)
 	if err != nil || got == nil || got.Status != contracts.OnboardingStatusActive {
 		t.Fatalf("GetProject failed: got=%+v err=%v", got, err)
 	}
-	other, err := repo.GetProject(ctx, "tenant-other", "gcp-pg-01")
+	other, err := repo.GetProject(ctx, "tenant-other"+sfx, "gcp-pg-01"+sfx)
 	if err != nil || other != nil {
 		t.Fatalf("expected RLS isolation, got=%+v err=%v", other, err)
 	}

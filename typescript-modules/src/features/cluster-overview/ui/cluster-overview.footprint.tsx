@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Alert, Group, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -9,7 +9,7 @@ import { DESCRIPTIONS, SECTIONS, TEXT } from "../constants/cluster-overview.cons
 import { footprintQueryError, readyText, sortEvents } from "../controller/cluster-overview.helpers";
 import type { ClusterFocus, FootprintQuery, FootprintWire } from "../models/cluster-overview.model";
 import { DataTable, Hint, ResourceSection, StatusBadge, useResource } from "./cluster-overview.resource";
-import { autoscalerColumns, claimColumns, eventColumns, ingressColumns, resourceText, type TabProps } from "./cluster-overview.tabs";
+import { autoscalerColumns, claimColumns, EndpointBadges, eventColumns, ingressColumns, ResourceQuantities, type TabProps } from "./cluster-overview.tabs";
 
 export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | null }) {
   const [runId, setRunId] = useState(focus?.runId ?? "");
@@ -45,13 +45,38 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
         <ResourceSection title={SECTIONS.footprint} hint="footprint" resource={resource} auto={{ value: auto, onChange: setAuto }}>
           {(f) => !f ? null : (
             <Stack gap={16}>
-              <Group gap={16} wrap="wrap">
-                <Text size="sm">{TEXT.footprintNamespace} {f.namespace}</Text>
-                {f.service && <Text size="sm">{TEXT.footprintService} {f.service}</Text>}
-                {f.resolvedBy && <Text size="sm">{TEXT.footprintResolvedBy} {f.resolvedBy}</Text>}
-                {f.deployRunId && <Text size="sm">{TEXT.footprintRun} {f.deployRunId}</Text>}
-                {f.commitSha && <Text size="sm" className="tabular-nums">{TEXT.footprintCommit} {f.commitSha.slice(0, 8)}</Text>}
-              </Group>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
+                <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                  <Stack gap={4}>
+                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintNamespace}</Text>
+                    <Text size="sm" fw={600}>{f.namespace || TEXT.emptyValue}</Text>
+                  </Stack>
+                </Paper>
+                <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                  <Stack gap={4}>
+                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintService}</Text>
+                    <Text size="sm" fw={600}>{f.service || TEXT.emptyValue}</Text>
+                  </Stack>
+                </Paper>
+                <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                  <Stack gap={4}>
+                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintResolvedBy}</Text>
+                    <Badge size="sm" variant="light" color="gray" w="fit-content">{f.resolvedBy || TEXT.emptyValue}</Badge>
+                  </Stack>
+                </Paper>
+                <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                  <Stack gap={4}>
+                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintRun}</Text>
+                    {f.deployRunId ? <Code className="tabular-nums">{f.deployRunId}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
+                  </Stack>
+                </Paper>
+                <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+                  <Stack gap={4}>
+                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintCommit}</Text>
+                    {f.commitSha ? <Code className="tabular-nums">{f.commitSha.slice(0, 8)}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
+                  </Stack>
+                </Paper>
+              </SimpleGrid>
               {f.workloads.length === 0 && f.pods.length === 0 && <Alert p={8} variant="light" color="gray">{TEXT.footprintEmpty}</Alert>}
               <DataTable caption={SECTIONS.workloads} rows={f.workloads} rowKey={(w) => `${w.kind}/${w.name}`} columns={[
                 { header: "Workload", hint: "workloads", cell: (w) => `${w.kind} ${w.name}` },
@@ -63,13 +88,13 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
                 { header: "Phase", cell: (p) => <StatusBadge status={p.phase} /> },
                 { header: "Restarts", hint: "restarts", cell: (p) => p.restarts },
                 { header: "Node", cell: (p) => p.node || TEXT.none },
-                { header: "Requests and limits", hint: "resources", cell: (p) => resourceText(p.requests, p.limits) }
+                { header: "Requests and limits", hint: "resources", cell: (p) => <ResourceQuantities requests={p.requests} limits={p.limits} /> }
               ]} />
               <DataTable caption={SECTIONS.services} rows={f.services} rowKey={(s) => s.name} columns={[
                 { header: "Service", hint: "services", cell: (s) => s.name },
                 { header: "Type", cell: (s) => s.type },
                 { header: "DNS name", hint: "dns", cell: (s) => s.dnsName },
-                { header: "Endpoints", hint: "endpoints", cell: (s) => `${s.endpointsReady} ${TEXT.ready.toLowerCase()}, ${s.endpointsNotReady} ${TEXT.notReady.toLowerCase()}` }
+                { header: "Endpoints", hint: "endpoints", cell: (s) => <EndpointBadges ready={s.endpointsReady} notReady={s.endpointsNotReady} /> }
               ]} />
               <DataTable caption={SECTIONS.footprintUrls} rows={f.ingresses} rowKey={(i) => i.name} columns={ingressColumns(false)} />
               <DataTable caption={SECTIONS.footprintVolumes} rows={f.claims} rowKey={(c) => c.name} columns={claimColumns()} />

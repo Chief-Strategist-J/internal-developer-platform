@@ -8,7 +8,12 @@
     "dev": "next dev -H localhost -p 7007",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/shared/tests/*.ts src/features/*/tests/*.ts src/features/*/tests/*.tsx",
+    "test": "tsx --test src/shared/tests/*.ts src/shared/tests/*.tsx src/features/*/tests/*.ts src/features/*/tests/*.tsx",
+    "test:visual": "playwright test --config tests/playwright.config.ts tests/visual/visual-regression.spec.ts",
+    "test:visual:all": "playwright test --config tests/playwright.config.ts tests/visual/portal-all-screens-and-components.spec.ts",
+    "test:visual:update": "playwright test --config tests/playwright.config.ts tests/visual/visual-regression.spec.ts --update-snapshots",
+    "test:bdd": "playwright test --config tests/playwright.config.ts --project=desktop tests/automation/e2e/runners/portal-all-modules.journey.spec.ts",
+    "test:e2e": "playwright test --config tests/playwright.config.ts",
     "start": "next start -p 7007"
   },
   "dependencies": {
@@ -33,6 +38,7 @@
     "postcss": "^8.5.23"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.8.7",
     "tsx": "^4.23.15",
     "typescript": "^5.6.3"

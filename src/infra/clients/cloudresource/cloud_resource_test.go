@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/infra/clients/cloudresource"
 	"internal-developer-platform/src/infra/clients/resilience"
 )
@@ -20,7 +22,7 @@ func defaultMetadata(workloadID string) cloudresource.ResourceMetadata {
 }
 
 func TestWorkloadIdentityManifestGeneration(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.WorkloadIdentityBindingSpec{
@@ -63,7 +65,7 @@ func TestWorkloadIdentityManifestGeneration(t *testing.T) {
 }
 
 func TestWorkloadIdentityOverbroadRoleRejection(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.WorkloadIdentityBindingSpec{
@@ -85,7 +87,7 @@ func TestWorkloadIdentityOverbroadRoleRejection(t *testing.T) {
 }
 
 func TestDNSRecordManifestGeneration(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.DNSRecordSpec{
@@ -111,7 +113,7 @@ func TestDNSRecordManifestGeneration(t *testing.T) {
 }
 
 func TestCloudSQLBindingManifestGeneration(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.CloudSQLBindingSpec{
@@ -138,7 +140,7 @@ func TestCloudSQLBindingManifestGeneration(t *testing.T) {
 }
 
 func TestMetadataValidationFailure(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.WorkloadIdentityBindingSpec{
@@ -159,7 +161,7 @@ func TestMetadataValidationFailure(t *testing.T) {
 }
 
 func TestTeardownDeletionProtection(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec := cloudresource.CloudSQLBindingSpec{
@@ -195,7 +197,7 @@ func TestTeardownDeletionProtection(t *testing.T) {
 }
 
 func TestLedgerReconciliationOrphans(t *testing.T) {
-	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig())
+	client := cloudresource.NewCloudResourceClient(resilience.DefaultResilienceConfig(), fake.NewSimpleClientset())
 	ctx := context.Background()
 
 	spec1 := cloudresource.WorkloadIdentityBindingSpec{

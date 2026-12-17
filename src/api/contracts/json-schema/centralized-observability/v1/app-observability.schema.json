@@ -1,0 +1,217 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://idp.internal/contracts/json-schema/centralized-observability/v1/app-observability.schema.json",
+    "title": "Data contract: application and Docker host health, metrics and alerts",
+    "$defs": {
+        "HealthStatus": {
+            "type": "string",
+            "enum": [
+                "HEALTHY",
+                "DEGRADED",
+                "UNHEALTHY",
+                "UNKNOWN"
+            ]
+        },
+        "HealthCheckResult": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "name",
+                "status",
+                "lastCheckedAt"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "status": {
+                    "$ref": "#/$defs/HealthStatus"
+                },
+                "message": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "x-untrusted-content": true
+                },
+                "lastCheckedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "AppHealth": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "appId",
+                "status",
+                "environments",
+                "observedAt"
+            ],
+            "properties": {
+                "appId": {
+                    "type": "string",
+                    "pattern": "^app_[0-9a-f]{26}$"
+                },
+                "status": {
+                    "$ref": "#/$defs/HealthStatus"
+                },
+                "environments": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "name",
+                            "status"
+                        ],
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                            },
+                            "status": {
+                                "$ref": "#/$defs/HealthStatus"
+                            },
+                            "checks": {
+                                "type": "array",
+                                "maxItems": 50,
+                                "items": {
+                                    "$ref": "#/$defs/HealthCheckResult"
+                                }
+                            }
+                        }
+                    }
+                },
+                "observedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "AppMetrics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "appId",
+                "environment",
+                "window",
+                "series"
+            ],
+            "properties": {
+                "appId": {
+                    "type": "string",
+                    "pattern": "^app_[0-9a-f]{26}$"
+                },
+                "environment": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                },
+                "window": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/MetricWindow"
+                },
+                "series": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                        "$ref": "../../common/v1/common.schema.json#/$defs/MetricSeries"
+                    }
+                }
+            }
+        },
+        "HostMetrics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "hostId",
+                "window",
+                "series"
+            ],
+            "properties": {
+                "hostId": {
+                    "type": "string",
+                    "pattern": "^host_[0-9a-f]{26}$"
+                },
+                "window": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/MetricWindow"
+                },
+                "series": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                        "$ref": "../../common/v1/common.schema.json#/$defs/MetricSeries"
+                    }
+                }
+            }
+        },
+        "AppAlert": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "tenantId",
+                "id",
+                "appId",
+                "name",
+                "severity",
+                "status",
+                "firedAt"
+            ],
+            "properties": {
+                "tenantId": {
+                    "$ref": "../../common/v1/common.schema.json#/$defs/TenantId"
+                },
+                "id": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "appId": {
+                    "type": "string",
+                    "pattern": "^app_[0-9a-f]{26}$"
+                },
+                "environment": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "severity": {
+                    "type": "string",
+                    "enum": [
+                        "INFO",
+                        "WARNING",
+                        "CRITICAL"
+                    ]
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "FIRING",
+                        "RESOLVED",
+                        "SILENCED"
+                    ]
+                },
+                "summary": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "x-untrusted-content": true
+                },
+                "firedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "resolvedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "incidentId": {
+                    "type": "string",
+                    "maxLength": 128
+                }
+            },
+            "x-tenancy": "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+        }
+    }
+}

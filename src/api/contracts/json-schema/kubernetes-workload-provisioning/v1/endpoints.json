@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kubernetes-workload-provisioning.endpoints.v1",
+  "description": "Endpoints of a Service (EndpointInfo).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "namespace",
+    "name",
+    "serviceName",
+    "addressType",
+    "readyAddresses",
+    "notReadyAddresses",
+    "ports"
+  ],
+  "properties": {
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "serviceName": {
+      "type": "string"
+    },
+    "addressType": {
+      "type": "string",
+      "examples": [
+        "IPv4",
+        "IPv6",
+        "FQDN"
+      ]
+    },
+    "readyAddresses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notReadyAddresses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EndpointPort"
+      }
+    }
+  },
+  "$defs": {
+    "EndpointPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "port",
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "format": "int32"
+        },
+        "protocol": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "x-tenant-scoped": "Tenant isolation: this record belongs to the tenant of the cluster owner that the verified credential resolves to. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only); an object of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never 403). Live Kubernetes objects are not stored; their tenant is the one owning the clusterId they were read through."
+}

@@ -12,6 +12,7 @@ type PolicyRepositoryPort interface {
 	GetPolicyByID(ctx context.Context, tenantID string, id string) (*contracts.PolicyRecord, error)
 	GetPolicyByPublicID(ctx context.Context, tenantID string, publicID string) (*contracts.PolicyRecord, error)
 	ListPoliciesKeyset(ctx context.Context, filter contracts.KeysetFilterCriteria) ([]contracts.PolicyRecord, error)
+	ListPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error)
 	ListActiveCELPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error)
 	UpdatePolicy(ctx context.Context, policy contracts.PolicyRecord, expectedVersion int64) error
 	UpdatePolicyLifecycle(ctx context.Context, tenantID string, id string, newState contracts.PolicyLifecycleState, expectedVersion int64) error

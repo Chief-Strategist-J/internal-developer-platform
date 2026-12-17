@@ -208,6 +208,9 @@ func dispatchCommand(ctx context.Context, sub string, args []string) error {
 	case "help":
 		return runHelpCommand(args)
 	default:
+		if isResourceCommand(sub) {
+			return runResourceCommand(ctx, sub, args)
+		}
 		printUsage()
 		return fmt.Errorf("unknown command: %s", sub)
 	}

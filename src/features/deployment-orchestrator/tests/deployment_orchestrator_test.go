@@ -13,12 +13,15 @@ package tests
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
@@ -76,7 +79,10 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	fakeCS := k8sfake.NewSimpleClientset()
 	kubeClient := k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig())
 
+	db := openDatabase(t)
+	tenant := "do-e2e-" + hex8()
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:           db,
 		KubeClient:   kubeClient,
 		SecurityGate: stubSecurityGate{admitted: true},
 		PolicyGate:   stubPolicyGate{allowed: true},
@@ -86,7 +92,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	mod.RegisterRoutes(mux)
 
 	payload := map[string]any{
-		"tenant_id":        "default",
+		"tenant_id":        tenant,
 		"service_name":     "demo-orders-service",
 		"environment":      "staging",
 		"image_repository": "ghcr.io/org/demo-orders-service",
@@ -144,7 +150,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 		t.Fatalf("expected Service port 8080, got %d", svc.Spec.Ports[0].Port)
 	}
 
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+createResp.Data.ID+"?tenant_id=default", nil)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+createResp.Data.ID+"?tenant_id="+tenant, nil)
 	getRec := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK {
@@ -152,6 +158,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	}
 
 	blockedMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:           db,
 		KubeClient:   kubeClient,
 		SecurityGate: stubSecurityGate{admitted: false, reason: "critical CVE-2026-0001 detected"},
 		PolicyGate:   stubPolicyGate{allowed: true},
@@ -167,6 +174,7 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	}
 
 	noClusterMod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:           db,
 		SecurityGate: stubSecurityGate{admitted: true},
 		PolicyGate:   stubPolicyGate{allowed: true},
 	})
@@ -182,14 +190,15 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	if err := mod.VerifyChainOrder(); err != nil {
 		t.Fatalf("H-63 step chain order verification failed: %v", err)
 	}
-	assertTemporalEngineEndToEnd(t, raw)
+	assertTemporalEngineEndToEnd(t, db, tenant, raw)
 }
 
-func assertTemporalEngineEndToEnd(t *testing.T, raw []byte) {
+func assertTemporalEngineEndToEnd(t *testing.T, db *sql.DB, tenant string, raw []byte) {
 	t.Helper()
 	fakeCS := k8sfake.NewSimpleClientset()
 	engine := &testTemporalProcessEngine{}
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:            db,
 		KubeClient:    k8sclient.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()),
 		SecurityGate:  stubSecurityGate{admitted: true},
 		PolicyGate:    stubPolicyGate{allowed: true},
@@ -206,10 +215,10 @@ func assertTemporalEngineEndToEnd(t *testing.T, raw []byte) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 via injected Temporal ProcessEngine, got %d: %s", rec.Code, rec.Body.String())
 	}
-	assertPersistedRunReady(t, mux, rec.Body.Bytes())
+	assertPersistedRunReady(t, mux, tenant, rec.Body.Bytes())
 }
 
-func assertPersistedRunReady(t *testing.T, mux *http.ServeMux, created []byte) {
+func assertPersistedRunReady(t *testing.T, mux *http.ServeMux, tenant string, created []byte) {
 	t.Helper()
 	var resp struct {
 		Data struct {
@@ -220,7 +229,7 @@ func assertPersistedRunReady(t *testing.T, mux *http.ServeMux, created []byte) {
 		t.Fatalf("decode created run: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+resp.Data.ID+"?tenant_id=default", nil))
+	middlewaretest.As(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/deployments/"+resp.Data.ID+"?tenant_id="+tenant, nil))
 	var got struct {
 		Data struct {
 			Status string `json:"status"`
@@ -304,6 +313,10 @@ func TestDeploymentOrchestrator_StrictRequiredFieldsDC03(t *testing.T) {
 	}
 }
 
+func hex8() string {
+	return strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
+}
+
 func isValidationError(err error) bool {
 	appErr, ok := sharedErrors.AsApplicationError(err)
 	return ok && appErr.StatusCode == http.StatusBadRequest && appErr.CanonicalCode == "VALIDATION_FAILED"
@@ -329,7 +342,7 @@ func assertDC03RulesAndServiceRejection(t *testing.T) {
 	if err != nil || norm.Namespace != "prod" || norm.Port != 8080 || norm.Replicas != 1 || norm.Strategy != "rolling" {
 		t.Fatalf("expected optional defaults preserved, got norm=%+v err=%v", norm, err)
 	}
-	svc := service.NewDeploymentOrchestratorService(adapters.NewMemoryOrchestratorRepository(), nil, nil, nil)
+	svc := service.NewDeploymentOrchestratorService(adapters.NewPostgresOrchestratorRepository(nil), nil, nil, nil)
 	if _, err := svc.GetRun(context.Background(), "", "drun_1"); !isValidationError(err) {
 		t.Fatalf("expected ValidationError on GetRun with empty tenant_id, got %v", err)
 	}

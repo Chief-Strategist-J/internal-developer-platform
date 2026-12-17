@@ -33,7 +33,7 @@ func (a *ClusterInfoAdapter) CreateNamespace(ctx context.Context, spec contracts
 	if err != nil {
 		return err
 	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Labels: spec.Labels}}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Labels: spec.Labels, Annotations: spec.Annotations}}
 	err = a.call(ctx, false, func(c context.Context) error {
 		_, e := cs.CoreV1().Namespaces().Create(c, ns, createOptions(dryRun))
 		return e

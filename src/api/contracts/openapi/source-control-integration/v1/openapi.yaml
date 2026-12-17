@@ -2730,8 +2730,9 @@ components:
       type: object
       additionalProperties: false
       required:
-        - requestId
         - traceId
+        - requestId
+        - correlationId
         - timestamp
         - executionTimeMs
         - apiVersion
@@ -2781,6 +2782,8 @@ components:
         - code
         - retryable
         - traceId
+        - requestId
+        - correlationId
       properties:
         type:
           type: string

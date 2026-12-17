@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261217110000"
+feature: kubernetes-workload-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: kubernetes_workload_provisioning.docker_hosts
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Per-tenant Docker host registry; version column is the If-Match/ETag optimistic-concurrency token; credentials are SecretRef pointers only."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

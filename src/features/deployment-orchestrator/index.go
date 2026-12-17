@@ -19,10 +19,21 @@ type SecurityGateRequest struct {
 	Exposure        string
 }
 
+type SecurityGateFinding struct {
+	ID               string
+	Package          string
+	InstalledVersion string
+	FixedVersion     string
+	Severity         string
+	HasFix           bool
+}
+
 type SecurityGateResult struct {
 	Admitted    bool
 	ScanStatus  string
 	BlockReason string
+	Violations  []string
+	Findings    []SecurityGateFinding
 }
 
 type SecurityGateBridge interface {

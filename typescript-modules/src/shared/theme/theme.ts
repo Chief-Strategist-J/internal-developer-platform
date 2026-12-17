@@ -24,18 +24,18 @@ export const theme = createTheme({
   colors: { olive, sand },
   fontFamily: "var(--font-sans), Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif",
   fontFamilyMonospace: "var(--font-mono), 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-  fontSizes: { xs: "0.8125rem", sm: "0.875rem", md: "0.9375rem", lg: "1.125rem", xl: "1.375rem" },
+  fontSizes: { xs: "11px", sm: "12px", md: "13px", lg: "15px", xl: "17px" },
   headings: {
     fontFamily: "var(--font-display), 'Plus Jakarta Sans', var(--font-sans), Roboto, sans-serif",
     fontWeight: "500",
     sizes: {
-      h1: { fontSize: "1.75rem", lineHeight: "1.25", fontWeight: "500" },
-      h2: { fontSize: "1.5rem", lineHeight: "1.3", fontWeight: "500" },
-      h3: { fontSize: "1.125rem", lineHeight: "1.35", fontWeight: "500" },
-      h4: { fontSize: "1rem", lineHeight: "1.4", fontWeight: "500" }
+      h1: { fontSize: "20px", lineHeight: "1.25", fontWeight: "500" },
+      h2: { fontSize: "17px", lineHeight: "1.3", fontWeight: "500" },
+      h3: { fontSize: "14px", lineHeight: "1.35", fontWeight: "500" },
+      h4: { fontSize: "13px", lineHeight: "1.4", fontWeight: "500" }
     }
   },
-  spacing: { xs: "0.5rem", sm: "0.5rem", md: "0.5rem", lg: "1rem", xl: "1rem" },
+  spacing: { xs: "4px", sm: "8px", md: "8px", lg: "16px", xl: "16px" },
   radius: { xs: "8px", sm: "8px", md: "8px", lg: "16px", xl: "16px" },
   defaultRadius: "sm",
   cursorType: "pointer",
@@ -119,8 +119,8 @@ export const theme = createTheme({
           fontSize: "0.75rem",
           textTransform: "uppercase",
           letterSpacing: "0.04em",
-          color: "var(--mantine-color-dimmed)",
-          fontWeight: 500,
+          color: "var(--text-primary)",
+          fontWeight: 600,
           whiteSpace: "nowrap",
           backgroundColor: "var(--bg-surface-elevated)",
           borderBottom: "1px solid var(--border-subtle)"
@@ -131,19 +131,27 @@ export const theme = createTheme({
       }
     },
     Modal: {
-      defaultProps: { radius: "lg", shadow: "none" },
+      defaultProps: { radius: "lg", shadow: "none", centered: true },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        header: {
+          borderBottom: "1px solid var(--border-subtle)",
+          backgroundColor: "var(--bg-surface-elevated)",
+          padding: UI_SPACE.lg
+        },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 500 }
+        title: { fontWeight: 600, color: "var(--text-primary)" }
       }
     },
     Drawer: {
       defaultProps: { radius: "lg", shadow: "none" },
       styles: {
-        header: { borderBottom: "1px solid var(--border-subtle)", padding: UI_SPACE.lg },
+        header: {
+          borderBottom: "1px solid var(--border-subtle)",
+          backgroundColor: "var(--bg-surface-elevated)",
+          padding: UI_SPACE.lg
+        },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 500 }
+        title: { fontWeight: 600, color: "var(--text-primary)" }
       }
     },
     Badge: {

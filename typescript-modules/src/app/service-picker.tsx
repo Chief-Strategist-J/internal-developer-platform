@@ -1,18 +1,23 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Box, Divider, Group, Paper, SimpleGrid, Stack, Table, Text, ThemeIcon } from "@mantine/core";
 import {
   SEARCH_DEBOUNCE_MS, SERVICE_KIND_LABELS, dockerfileDetailEntries, filterServices, isComposeProblem, serviceCountNote, serviceKey,
   serviceSummaryLines, sourceFieldsFromService, type Source
 } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
+import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "../features/deployment-orchestrator/ui/orchestrator-panel";
 import { SourceControlHttpAdapter, type DockerfileInspection, type RepositoryService } from "../features/source-control-integration/index";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle, IconBrandDocker, IconCircle, IconCircleCheckFilled } from "@tabler/icons-react";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_SEARCH_NOTICE } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../shared/theme/theme";
 import { InfoHint, LabelWithHint } from "../shared/ui/info-hint";
 import { AppTextInput } from "../shared/ui/inputs";
 
 const FULL_ROW = { gridColumn: "1 / -1" } as const;
+const SUMMARY_LABEL_WIDTH = 72;
+const SELECTED_BORDER_OUTLINE = "1px solid var(--color-primary)";
+const CARD_TRANSITION = "border-color 150ms var(--ease-ui), background-color 150ms var(--ease-ui)";
 
 export function ServicePicker({ token, value, onChange }: { token: string; value: Source; onChange: (next: Source) => void }) {
   const api = useMemo(() => new SourceControlHttpAdapter(""), []);
@@ -115,83 +120,132 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
 
   return (
     <>
-      {error && <Alert p={8} color="red" role="alert" style={FULL_ROW}>{error}</Alert>}
+      {error && <Alert color={THEME_STATUS_COLOR.danger} role="alert" icon={<IconAlertTriangle size={16} aria-hidden="true" />} style={FULL_ROW}>{error}</Alert>}
       {problems.map((p) => (
-        <Alert key={serviceKey(p)} p={8} color="yellow" role="status" style={FULL_ROW}>Warning - Compose file {p.name}: {p.warnings.join("; ")}. Its services cannot be deployed.</Alert>
+        <Alert key={serviceKey(p)} color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} style={FULL_ROW}>Warning - Compose file {p.name}: {p.warnings.join("; ")}. Its services cannot be deployed.</Alert>
       ))}
       {loaded && partial && (
-        <Alert p={8} color="yellow" role="status" icon={<IconAlertTriangle size={16} aria-hidden />} title={DEPLOYMENT_SEARCH_NOTICE.title} style={FULL_ROW}>
+        <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title={DEPLOYMENT_SEARCH_NOTICE.title} style={FULL_ROW}>
           <Text size="sm">{DEPLOYMENT_SEARCH_NOTICE.detail}</Text>
           {warnings.length > 0 && <ul style={{ margin: 0, paddingInlineStart: 20 }}>{warnings.map((w) => <li key={w}><Text size="sm" span>{w}</Text></li>)}</ul>}
         </Alert>
       )}
       {loaded && !partial && deployable.length === 0 && (
-        <Alert p={8} color="yellow" role="status" style={FULL_ROW}>No Dockerfile or Compose service was found at this commit. Choose another commit or branch.</Alert>
+        <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} style={FULL_ROW}>No Dockerfile or Compose service was found at this commit. Choose another commit or branch.</Alert>
       )}
       {deployable.length > 0 && (
-        <Stack gap={8} style={FULL_ROW}>
+        <Stack gap={UI_SPACE.sm} style={FULL_ROW}>
           <AppTextInput
+            isSearch
             clearable
             label={<LabelWithHint label="Search services" hint={DEPLOYMENT_HINTS.services} />}
             description="Filter the services found in this commit by name, path or image."
+            placeholder="Type a name, folder or image, for example demo-service"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
           />
-          {countNote && <Text size="sm" role="status">{countNote}</Text>}
-          {visible.length === 0 && <Text size="sm" role="status">No services match your search.</Text>}
-          <Stack gap={8} role="radiogroup" aria-label="Services found in this commit">
+          {countNote && <Text size="xs" c="dimmed" role="status">{countNote}</Text>}
+          {visible.length === 0 && <Text size="sm" c="dimmed" role="status">No services match your search.</Text>}
+          <SimpleGrid cols={{ base: 1, md: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg} role="radiogroup" aria-label="Services found in this commit">
             {visible.map((s) => {
               const key = serviceKey(s);
               const selected = key === selectedKey;
+              const variant = s.dockerfilePath && visible.filter((o) => o.name === s.name).length > 1 ? s.dockerfilePath.split("/").pop() : "";
               return (
                 <Paper
                   key={key}
                   withBorder
-                  p={8}
+                  radius="lg"
+                  p={UI_SPACE.lg}
                   component="button"
                   type="button"
                   role="radio"
                   aria-checked={selected}
                   disabled={!s.buildable}
                   onClick={() => void choose(s, ++latest.current)}
-                  style={{ textAlign: "left", width: "100%", cursor: s.buildable ? "pointer" : "not-allowed", borderWidth: selected ? 2 : 1 }}
+                  bg={selected ? "var(--bg-surface-elevated)" : "var(--bg-surface)"}
+                  style={{
+                    textAlign: "left",
+                    width: "100%",
+                    cursor: s.buildable ? "pointer" : "not-allowed",
+                    borderColor: selected ? "var(--color-primary)" : "var(--border-subtle)",
+                    outline: selected ? SELECTED_BORDER_OUTLINE : undefined,
+                    transition: CARD_TRANSITION,
+                    opacity: s.buildable ? 1 : 0.6
+                  }}
                 >
-                  <Group gap={8} wrap="wrap">
-                    <Text fw={600} size="sm">{s.name}</Text>
-                    <Badge size="xs" variant="light">{SERVICE_KIND_LABELS[s.kind]}</Badge>
-                    {selected && <Badge size="xs" variant="filled">Selected</Badge>}
-                    {!s.buildable && <Badge size="xs" variant="outline">Not buildable</Badge>}
-                  </Group>
-                  {serviceSummaryLines(s).map(([label, text]) => (
-                    <Text key={label} size="xs"><Text span c="dimmed">{label}: </Text>{label === "Warnings" ? `Warning - ${text}` : text}</Text>
-                  ))}
+                  <Stack gap={UI_SPACE.sm}>
+                    <Group justify="space-between" wrap="nowrap" align="flex-start">
+                      <Group gap={UI_SPACE.sm} wrap="nowrap" miw={0}>
+                        <ThemeIcon variant="light" color={selected ? THEME_STATUS_COLOR.active : THEME_STATUS_COLOR.neutral} size="lg" radius="md">
+                          <IconBrandDocker size={18} aria-hidden="true" />
+                        </ThemeIcon>
+                        <Stack gap={0} miw={0}>
+                          <Text fw={600} size="sm" truncate>{s.name}</Text>
+                          {variant && <Text size="xs" c="dimmed" truncate>{variant}</Text>}
+                        </Stack>
+                      </Group>
+                      {selected
+                        ? <IconCircleCheckFilled size={20} color="var(--color-primary)" aria-label="Selected" style={{ flexShrink: 0 }} />
+                        : <IconCircle size={20} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0 }} />}
+                    </Group>
+                    <Group gap={6}>
+                      <Badge size="xs" variant="light" color={selected ? THEME_STATUS_COLOR.active : THEME_STATUS_COLOR.neutral}>{SERVICE_KIND_LABELS[s.kind]}</Badge>
+                      {!s.buildable && <Badge size="xs" variant="light" color={THEME_STATUS_COLOR.neutral}>Not buildable</Badge>}
+                    </Group>
+                    <Divider color="var(--border-subtle)" />
+                    <Stack gap={4}>
+                      {serviceSummaryLines(s).map(([label, text]) => (
+                        <Group key={label} gap={UI_SPACE.sm} wrap="nowrap" align="flex-start">
+                          <Text size="xs" c="dimmed" w={SUMMARY_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
+                          <Text size="xs" ff="monospace" c={label === "Warnings" ? THEME_STATUS_COLOR.warn : undefined} style={{ overflowWrap: "anywhere", minWidth: 0 }}>{label === "Warnings" ? `Warning - ${text}` : text}</Text>
+                        </Group>
+                      ))}
+                    </Stack>
+                  </Stack>
                 </Paper>
               );
             })}
-          </Stack>
+          </SimpleGrid>
         </Stack>
       )}
       {value.dockerfilePath && (inspecting || inspectError || inspection) && (
-        <Paper withBorder p={8} component="section" aria-label="Dockerfile details" aria-busy={inspecting} style={FULL_ROW}>
-          <Stack gap={8}>
-            <Group gap={4} wrap="nowrap"><Text fw={600} size="sm">Dockerfile details</Text><InfoHint subject="Dockerfile details" text={DEPLOYMENT_HINTS.dockerfile} /></Group>
+        <Box style={FULL_ROW} aria-busy={inspecting}>
+          <OrchestratorSectionCard
+            title="Dockerfile details"
+            icon={<IconBrandDocker size={14} aria-hidden="true" />}
+            badge={<InfoHint subject="Dockerfile details" text={DEPLOYMENT_HINTS.dockerfile} />}
+            paddedBody={Boolean(inspecting || inspectError)}
+          >
             {inspecting && <Text size="sm" c="dimmed" role="status">Reading Dockerfile details...</Text>}
-            {inspectError && <Alert p={8} color="red" role="alert">{inspectError}</Alert>}
+            {inspectError && <Alert color={THEME_STATUS_COLOR.danger} role="alert" icon={<IconAlertTriangle size={16} aria-hidden="true" />}>{inspectError}</Alert>}
             {inspection && (
-              <>
-                <SimpleGrid component="dl" m={0} cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
-                  {dockerfileDetailEntries(inspection).map(([label, text]) => (
-                    <Stack key={label} gap={0}>
-                      <Text component="dt" size="xs" c="dimmed">{label}</Text>
-                      <Text component="dd" m={0} size="sm" style={{ overflowWrap: "anywhere" }}>{text}</Text>
-                    </Stack>
-                  ))}
-                </SimpleGrid>
-                {inspection.truncated && <Text size="sm" role="note">Note: this Dockerfile was too large to read completely, so the details above may be incomplete.</Text>}
-              </>
+              <Stack gap={0}>
+                <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th w="32%" style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
+                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Value</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {dockerfileDetailEntries(inspection).map(([label, text]) => (
+                      <Table.Tr key={label}>
+                        <Table.Td c="dimmed" fw={500}>{label}</Table.Td>
+                        <Table.Td ff="monospace" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{text}</Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+                {inspection.truncated && (
+                  <Text size="xs" c="dimmed" px={UI_SPACE.lg} py={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }} role="note">
+                    Note: this Dockerfile was too large to read completely, so the details above may be incomplete.
+                  </Text>
+                )}
+              </Stack>
             )}
-          </Stack>
-        </Paper>
+          </OrchestratorSectionCard>
+        </Box>
       )}
     </>
   );

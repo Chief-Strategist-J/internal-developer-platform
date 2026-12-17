@@ -19,7 +19,24 @@ export const DEPLOYMENT_HINTS = {
   runSource: "Where the deployed code came from: repository, branch, commit and the build file used.",
   runBuild: "How the image was produced and which image was deployed.",
   runDeployment: "Where and how the image was rolled out, who started it and how long it took.",
-  runStatus: "The overall result and the progress of each step of the deployment."
+  runStatus: "The overall result and the progress of each step of the deployment.",
+  buildProcess: "End-to-end 4-stage pipeline from source and Dockerfile through image build, security and policy gates, and cluster rollout."
+} as const;
+
+export const DEPLOYMENT_TABS = {
+  deploy: "Deploy",
+  process: "Build & Run Process",
+  history: "Run History"
+} as const;
+
+export const DEPLOYMENT_PIPELINE = {
+  title: "Build & run process",
+  emptyTitle: "No deployment run selected",
+  emptyDetail: "Start a deployment from the Deploy tab or pick a past run from Run History to inspect its 4-stage pipeline.",
+  goToDeploy: "Go to Deploy",
+  goToHistory: "View Run History",
+  viewProcess: "View process & details",
+  showActiveRun: "Show active run"
 } as const;
 
 export const DEPLOYMENT_CREATE_LABELS = {

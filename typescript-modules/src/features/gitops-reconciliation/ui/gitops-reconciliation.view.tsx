@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -131,39 +132,35 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Trigger GitOps reconciliation" />
-            <form onSubmit={(e) => void handleTriggerSync(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleTriggerSync(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Service ID" description="Catalog service identifier owning the manifests" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Application name" description="Argo CD application name to reconcile" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
                   <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash to sync" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group justify="space-between" align="center" wrap="wrap" gap={8}>
-                  <Group wrap="wrap" gap={16}>
-                    <AppSwitch label="Prune orphaned resources" description="Delete live cluster resources removed from Git" checked={prune} onChange={(e) => setPrune(e.currentTarget.checked)} />
-                    <AppSwitch label="Dry run" description="Simulate reconciliation changes without modifying the cluster" checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
-                  </Group>
+                <Group wrap="wrap" gap={16}>
+                  <AppSwitch label="Prune orphaned resources" description="Delete live cluster resources removed from Git" checked={prune} onChange={(e) => setPrune(e.currentTarget.checked)} />
+                  <AppSwitch label="Dry run" description="Simulate reconciliation changes without modifying the cluster" checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
+                </Group>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" loading={busy}>Trigger sync</AppButton>
                 </Group>
               </Stack>
             </form>
           </Stack>
         </Paper>
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
+        <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
+          <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Fleet ring rollout" />
-            <form onSubmit={(e) => void handleFleetRollout(e)}>
-              <Stack gap={8}>
-                <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing={8} verticalSpacing={8}>
+            <form onSubmit={(e) => void handleFleetRollout(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <Stack gap={16} style={{ flex: 1 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing={16} verticalSpacing={16}>
                   <AppTextInput clearable label="Application name" description="Argo CD application targeted across the ring" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
                   <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash for this wave" required value={fleetRevision} onChange={(e) => setFleetRevision(e.currentTarget.value)} />
                   <AppTextInput clearable label="Cluster" description="Destination cluster identifier inside the ring" required value={fleetCluster} onChange={(e) => setFleetCluster(e.currentTarget.value)} />
@@ -178,7 +175,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
                   <RefInput label="Namespace" description="Kubernetes namespace receiving the synced manifests" required value={fleetNamespace} onChange={(e) => setFleetNamespace(e.currentTarget.value)} />
                   <AppTextInput clearable label="Project" description="Argo CD project scoping permissions and sources" required value={fleetProject} onChange={(e) => setFleetProject(e.currentTarget.value)} />
                 </SimpleGrid>
-                <Group justify="flex-end" gap={8}>
+                <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="submit" intent="secondary" loading={busy}>Run fleet rollout</AppButton>
                 </Group>
               </Stack>

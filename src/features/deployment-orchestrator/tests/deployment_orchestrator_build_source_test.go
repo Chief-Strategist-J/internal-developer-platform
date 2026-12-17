@@ -21,7 +21,6 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
@@ -122,13 +121,15 @@ func TestDOBuildSourceAcceptsDotsInsideSegmentsAndMetadataDOBuildSource(t *testi
 }
 
 func TestDOBuildSourcePersistenceRoundTripDOBuildSource(t *testing.T) {
-	repo := adapters.NewMemoryOrchestratorRepository()
-	for _, tenant := range []string{"tenant-a", "tenant-b"} {
-		run := contracts.DeploymentRun{
-			ID: "drun_" + tenant, TenantID: tenant, BuildMode: contracts.BuildModeLocal, DockerfilePath: "svc/Dockerfile", ContextDir: "svc",
-			RepositoryID: "repo-1", RepositoryOwner: "acme", RepositoryName: "orders", RepositoryURL: buildSourceURL, Ref: "main",
-			CommitSHA: "abc123", CommitMessage: "fix: bug", CommitAuthor: "dev", BuildDurationMs: buildSourceDurMs, TriggeredBy: "user-1",
-		}
+	env := newEnv(t)
+	repo := env.repo
+	tenantA, tenantB := env.tenant("a"), env.tenant("b")
+	for n, tenant := range []string{tenantA, tenantB} {
+		run := env.run(tenant, n+1, contracts.RunStatusPending, func(r *contracts.DeploymentRun) {
+			r.DockerfilePath, r.ContextDir = "svc/Dockerfile", "svc"
+			r.RepositoryID, r.RepositoryOwner, r.RepositoryName, r.RepositoryURL, r.Ref = "repo-1", "acme", "orders", buildSourceURL, "main"
+			r.CommitSHA, r.CommitMessage, r.CommitAuthor, r.BuildDurationMs, r.TriggeredBy = "abc123", "fix: bug", "dev", buildSourceDurMs, "user-1"
+		})
 		if err := repo.SaveRun(context.Background(), run); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +138,7 @@ func TestDOBuildSourcePersistenceRoundTripDOBuildSource(t *testing.T) {
 			t.Fatalf("tenant %s: round trip mismatch got=%+v err=%v", tenant, got, err)
 		}
 	}
-	if other, _ := repo.GetRunByID(context.Background(), "tenant-b", "drun_tenant-a"); other != nil {
+	if other, _ := repo.GetRunByID(context.Background(), tenantB, env.runID(1)); other != nil {
 		t.Fatal("run leaked across tenants")
 	}
 }
@@ -164,9 +165,9 @@ func postDeployment(t *testing.T, payload map[string]any) *httptest.ResponseReco
 	return rec
 }
 
-func buildSourcePayload(extra map[string]any) map[string]any {
+func buildSourcePayload(tenant string, extra map[string]any) map[string]any {
 	p := map[string]any{
-		"tenant_id": "acme-corp", "service_name": "demo-orders-service", "environment": buildSourceEnv,
+		"tenant_id": tenant, "service_name": "demo-orders-service", "environment": buildSourceEnv,
 		"image_repository": buildSourceImage, "image_digest": buildSourceDigest,
 	}
 	for k, v := range extra {
@@ -187,7 +188,7 @@ func TestDOBuildSourceWireErrorsDO_BUILD_MODE_PREMIUM_AP_31(t *testing.T) {
 		{"unknown field", map[string]any{"bogus": 1}, http.StatusBadRequest},
 	}
 	for _, c := range cases {
-		rec := postDeployment(t, buildSourcePayload(c.extra))
+		rec := postDeployment(t, buildSourcePayload("acme-corp", c.extra))
 		if rec.Code != c.want {
 			t.Errorf("%s: expected %d, got %d %s", c.name, c.want, rec.Code, rec.Body.String())
 		}
@@ -220,22 +221,23 @@ func TestDOBuildSourceRepositoryURLMustMatchOwnerAndNameDO_REPOSITORY_URL(t *tes
 
 func TestDOBuildSourceIdempotencyBodyChangeIsReusedKeyIDEMPOTENCY_KEY_REUSED(t *testing.T) {
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
+	tenant := "do-idem-" + hex8()
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+		DB:                    openDatabase(t),
 		KubeClient:            k8sclient.NewKubernetesClient(k8sfake.NewSimpleClientset(), resilience.DefaultResilienceConfig()),
 		SecurityGate:          stubSecurityGate{admitted: true},
 		PolicyGate:            stubPolicyGate{allowed: true},
-		IdempotencyMiddleware: middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 	send := func(extra map[string]any) *httptest.ResponseRecorder {
-		raw, _ := json.Marshal(buildSourcePayload(extra))
+		raw, _ := json.Marshal(buildSourcePayload(tenant, extra))
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(idempotencyKeyHeader, idempotencyTestKey)
+		req.Header.Set(idempotencyKeyHeader, idempotencyTestKey+"-"+tenant)
 		rec := httptest.NewRecorder()
 		middlewaretest.As(mux).ServeHTTP(rec, req)
 		return rec

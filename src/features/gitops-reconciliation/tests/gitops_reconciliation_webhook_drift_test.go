@@ -84,7 +84,7 @@ func (m *MockFullArgoClient) RefreshAppsForRepo(ctx context.Context, repoURL str
 }
 
 func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	argoClient := NewMockFullArgoClient()
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	secret := "webhook-test-secret"
@@ -143,13 +143,15 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 
 func TestGitOpsDriftInspectionEndpoint(t *testing.T) {
 	ctx := context.Background()
-	store := adapters.NewMemoryGitOpsRepositoryAdapter()
+	tenant := unique("tenant")
+	recID := unique("rec-drift")
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	argoClient := NewMockFullArgoClient()
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 
 	cmd := contracts.SyncCommand{
-		ID:                 "rec-drift-01",
-		TenantID:           "fintech",
+		ID:                 recID,
+		TenantID:           tenant,
 		ServiceID:          "payments",
 		AppName:            "payments-service",
 		TargetRevision:     "v1.2.0",
@@ -158,7 +160,7 @@ func TestGitOpsDriftInspectionEndpoint(t *testing.T) {
 		AllowedSigningKey:  true,
 		RoleReviewed:       true,
 		InAllowWindow:      true,
-		IdempotencyKey:     "drift-key-01",
+		IdempotencyKey:     unique("drift-key"),
 	}
 
 	res, err := svc.TriggerReconciliation(ctx, cmd)
@@ -171,8 +173,8 @@ func TestGitOpsDriftInspectionEndpoint(t *testing.T) {
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/reconciliations/rec-drift-01/diff", nil)
-	req.Header.Set("x-tenant-id", "fintech")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/reconciliations/"+recID+"/diff", nil)
+	req.Header.Set("x-tenant-id", tenant)
 	w := httptest.NewRecorder()
 
 	middlewaretest.As(mux).ServeHTTP(w, req)

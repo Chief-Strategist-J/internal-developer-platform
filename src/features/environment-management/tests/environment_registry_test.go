@@ -44,15 +44,16 @@ import (
 )
 
 func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := tenantCtx("tenant-a" + sfx)
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	ttlMax := int64(3600)
 	nonprodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
 		ID:                     "class-nonprod",
-		Name:                   "nonprod",
+		Name:                   "nonprod", // flow rules key on the literal class names, so the names stay unsuffixed
 		FolderID:               "folders/111",
 		AllowedRegions:         []string{"us-central1", "us-east1"},
 		PerimeterID:            "accessPolicies/1/servicePerimeters/nonprod",
@@ -76,33 +77,33 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID:       "type-dev",
-		Name:     "dev",
+		ID:       "type-dev" + sfx,
+		Name:     "dev" + sfx,
 		ClassRef: nonprodClass.ID,
 	})
 	require.NoError(t, err)
 
 	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID:            "type-prod",
-		Name:          "prod",
+		ID:            "type-prod" + sfx,
+		Name:          "prod" + sfx,
 		ClassRef:      prodClass.ID,
-		PromotionFrom: []string{"dev"},
+		PromotionFrom: []string{"dev" + sfx},
 	})
 	require.NoError(t, err)
 
 	_, err = regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a",
+		TenantRef: "tenant-a" + sfx,
 		AppRef:    "app-1",
-		TypeRef:   "type-dev",
+		TypeRef:   "type-dev" + sfx,
 		Mode:      contracts.EnvironmentModeCreate,
 		Regions:   []string{"eu-west1"},
 	})
 	require.Error(t, err)
 
 	devEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a",
+		TenantRef: "tenant-a" + sfx,
 		AppRef:    "app-1",
-		TypeRef:   "type-dev",
+		TypeRef:   "type-dev" + sfx,
 		Mode:      contracts.EnvironmentModeCreate,
 		Regions:   []string{"us-central1"},
 	})
@@ -110,9 +111,9 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 	require.Equal(t, contracts.EnvironmentStateReady, devEnv.State)
 
 	prodEnv, err := regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a",
+		TenantRef: "tenant-a" + sfx,
 		AppRef:    "app-1",
-		TypeRef:   "type-prod",
+		TypeRef:   "type-prod" + sfx,
 		Mode:      contracts.EnvironmentModeCreate,
 		Regions:   []string{"us-central1"},
 	})
@@ -152,10 +153,10 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 	require.Equal(t, contracts.PromotionStateApproved, approvedPromo.State)
 
 	preview, err := regSvc.CreatePreview(ctx, contracts.CreatePreviewRequest{
-		TenantRef:  "tenant-a",
+		TenantRef:  "tenant-a" + sfx,
 		AppRef:     "app-1",
 		PRRef:      "pr-42",
-		TypeRef:    "type-dev",
+		TypeRef:    "type-dev" + sfx,
 		TTLSeconds: 7200,
 	})
 	require.NoError(t, err)
@@ -176,21 +177,21 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 }
 
 func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
+	sfx := testSuffix(t)
 	_, bootErr := envmgmt.BuildModuleWithError(envmgmt.ModuleDeps{})
 	require.Error(t, bootErr)
 
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
-		ProjectRepo:  newMemoryRepositoryAdapter(),
-		RegistryRepo: newMemoryRegistryAdapter(),
-		Provisioner:  newMemoryProjectProvisionerAdapter(),
-		ControlPlane: newMemoryControlPlaneAdapter(),
+		DB:           openRequiredTestDB(t),
+		Provisioner:  newProjectProvisionerDouble(),
+		ControlPlane: newControlPlaneDouble(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
 	body, _ := json.Marshal(contracts.EnvironmentClass{
-		ID:                     "class-nonprod",
-		Name:                   "nonprod",
+		ID:                     "class-nonprod" + sfx,
+		Name:                   "nonprod" + sfx,
 		FolderID:               "folders/111",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "p-1",
@@ -208,9 +209,9 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, getRec.Code)
 
 	typeBody, _ := json.Marshal(contracts.EnvironmentType{
-		ID:            "type-dev",
-		Name:          "dev",
-		ClassRef:      "class-nonprod",
+		ID:            "type-dev" + sfx,
+		Name:          "dev" + sfx,
+		ClassRef:      "class-nonprod" + sfx,
 		PromotionFrom: []string{},
 	})
 	typeReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewReader(typeBody))
@@ -220,9 +221,9 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, typeRec.Code)
 
 	planBody, _ := json.Marshal(contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a",
+		TenantRef: "tenant-a" + sfx,
 		AppRef:    "app-1",
-		TypeRef:   "type-dev",
+		TypeRef:   "type-dev" + sfx,
 		Mode:      contracts.EnvironmentModeCreate,
 		Regions:   []string{"us-central1"},
 	})
@@ -274,7 +275,7 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, retireRec.Code)
 
 	tfCfg, err := rules.RenderTerraformConfig(createdEnv, contracts.EnvironmentClass{
-		ID:            "class-nonprod",
+		ID:            "class-nonprod" + sfx,
 		FolderID:      "folders/111",
 		PerimeterID:   "p-1",
 		TFStateBucket: "tfstate-test-bucket",
@@ -286,20 +287,21 @@ func TestEnvironmentRegistryHTTPRoutes(t *testing.T) {
 }
 
 func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
+	sfx := testSuffix(t)
 	sr := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
 	prev := otel.GetTracerProvider()
 	otel.SetTracerProvider(tp)
 	defer otel.SetTracerProvider(prev)
 
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	ctx := platformCtx()
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 
 	_, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID:                     "class-nonprod",
-		Name:                   "nonprod",
+		ID:                     "class-nonprod" + sfx,
+		Name:                   "nonprod" + sfx,
 		FolderID:               "folders/111",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "p-1",
@@ -308,16 +310,16 @@ func TestEnvironmentRegistryTracing_EmitsSpans(t *testing.T) {
 	})
 	require.NoError(t, err)
 	_, err = regSvc.UpsertEnvType(ctx, contracts.EnvironmentType{
-		ID:       "type-dev",
-		Name:     "dev",
-		ClassRef: "class-nonprod",
+		ID:       "type-dev" + sfx,
+		Name:     "dev" + sfx,
+		ClassRef: "class-nonprod" + sfx,
 	})
 	require.NoError(t, err)
 
 	_, err = regSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a",
+		TenantRef: "tenant-a" + sfx,
 		AppRef:    "app-1",
-		TypeRef:   "type-dev",
+		TypeRef:   "type-dev" + sfx,
 		Mode:      contracts.EnvironmentModeCreate,
 		Regions:   []string{"us-central1"},
 	})
@@ -373,25 +375,27 @@ func (s *stubAuthorizer) VerifyDelegationScope(_ context.Context, _ bool, _ stri
 	return nil
 }
 
-func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.EnvironmentRegistryService, *memoryRegistryAdapter) {
+func setupSeededRegistry(t *testing.T, ctx context.Context) (*service.EnvironmentRegistryService, *adapters.PostgresRegistryAdapter) {
+	sfx := testSuffix(t)
 	t.Helper()
-	repo := newMemoryRegistryAdapter()
-	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, newMemoryControlPlaneAdapter(), adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
+	repo := newPostgresRegistry(t)
+	svc := service.NewEnvironmentRegistryServiceWithDeps(repo, newControlPlaneDouble(), adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "class-nonprod", Name: "nonprod", FolderID: "folders/111",
+		ID: "class-nonprod" + sfx, Name: "nonprod" + sfx, FolderID: "folders/111",
 		AllowedRegions: []string{"us-central1", "us-east1"}, PerimeterID: "p-1", TFStateBucket: "tfstate-update-test", GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "type-dev", Name: "dev", ClassRef: "class-nonprod"})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "type-dev" + sfx, Name: "dev" + sfx, ClassRef: "class-nonprod" + sfx})
 	require.NoError(t, err)
 	return svc, repo
 }
 
 func TestUpdateEnvironment_AndRetireProjectIDNonReuse(t *testing.T) {
-	ctx := context.Background()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
 	svc, repo := setupSeededRegistry(t, ctx)
 	env, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a", AppRef: "app-1", TypeRef: "type-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "tenant-a" + sfx, AppRef: "app-1", TypeRef: "type-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	_, err = svc.UpdateEnvironment(ctx, env.EnvUID, contracts.UpdateEnvironmentRequest{AddRegions: []string{"eu-west1"}})
@@ -406,7 +410,7 @@ func TestUpdateEnvironment_AndRetireProjectIDNonReuse(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, isRetired)
 	_, err = svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-a", AppRef: "app-2", TypeRef: "type-dev", Mode: contracts.EnvironmentModeAdopt,
+		TenantRef: "tenant-a" + sfx, AppRef: "app-2", TypeRef: "type-dev" + sfx, Mode: contracts.EnvironmentModeAdopt,
 		ExistingProjectIDs: map[string]string{"us-central1": updated.ProjectIDs["us-central1"]},
 	})
 	require.Error(t, err)
@@ -415,12 +419,11 @@ func TestUpdateEnvironment_AndRetireProjectIDNonReuse(t *testing.T) {
 func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 	stub := &stubAuthorizer{}
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
-		ProjectRepo:           newMemoryRepositoryAdapter(),
-		RegistryRepo:          newMemoryRegistryAdapter(),
-		Provisioner:           newMemoryProjectProvisionerAdapter(),
-		ControlPlane:          newMemoryControlPlaneAdapter(),
+		DB:                    openRequiredTestDB(t),
+		Provisioner:           newProjectProvisionerDouble(),
+		ControlPlane:          newControlPlaneDouble(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
-		IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
@@ -448,31 +451,33 @@ func TestEnvironmentManagementRouter_RBACAndIdempotency(t *testing.T) {
 }
 
 func TestServiceOrchestration_PR_Drift_FlowExpiry_Outbox_And_Rollout(t *testing.T) {
-	ctx := context.Background()
-	regRepo := newMemoryRegistryAdapter()
-	cp := newMemoryControlPlaneAdapter()
+	sfx := testSuffix(t)
+	ctx := tenantCtx("t-orch" + sfx)
+	regRepo := newPostgresRegistry(t)
+	cp := newControlPlaneDouble()
 	svc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	_, err := svc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "cls-prod", Name: "prod", FolderID: "folders/p", AllowedRegions: []string{"us-central1"},
+		ID: "cls-prod" + sfx, Name: "prod" + sfx, FolderID: "folders/p", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "perm-prod", TFStateBucket: "tfstate-orch-test", GuardrailBundleVersion: "v1", ApproverRoles: []string{"sec-lead"},
 	})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev", Name: "dev", ClassRef: "cls-prod"})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-dev" + sfx, Name: "dev" + sfx, ClassRef: "cls-prod" + sfx})
 	require.NoError(t, err)
-	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-prd", Name: "prod", ClassRef: "cls-prod", PromotionFrom: []string{"dev"}})
+	_, err = svc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-prd" + sfx, Name: "prod" + sfx, ClassRef: "cls-prod" + sfx, PromotionFrom: []string{"dev" + sfx}})
 	require.NoError(t, err)
 	devEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-orch", AppRef: "app-1", TypeRef: "typ-dev", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-orch" + sfx, AppRef: "app-1", TypeRef: "typ-dev" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, cp.CommittedPRs[devEnv.TerraformStack])
 	verifyOrchestratedPromotionAndDrift(t, ctx, svc, cp, regRepo, devEnv)
 }
 
-func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc *service.EnvironmentRegistryService, cp *memoryControlPlaneAdapter, repo *memoryRegistryAdapter, devEnv contracts.Environment) {
+func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc *service.EnvironmentRegistryService, cp *controlPlaneDouble, repo *adapters.PostgresRegistryAdapter, devEnv contracts.Environment) {
+	sfx := testSuffix(t)
 	t.Helper()
 	prdEnv, err := svc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "t-orch", AppRef: "app-1", TypeRef: "typ-prd", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "t-orch" + sfx, AppRef: "app-1", TypeRef: "typ-prd" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	promo, err := svc.CreatePromotion(ctx, prdEnv.EnvUID, contracts.CreatePromotionRequest{
@@ -494,23 +499,22 @@ func verifyOrchestratedPromotionAndDrift(t *testing.T, ctx context.Context, svc 
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, relayed, 2)
 	require.NotEmpty(t, cp.PublishedEvents)
-	expiredFlow := contracts.CrossEnvFlow{ID: "fl-exp", SourceEnv: devEnv.EnvUID, TargetEnv: prdEnv.EnvUID, State: contracts.FlowStateActive, ExpiresAt: time.Now().UTC().Add(-time.Minute)}
+	expiredFlow := contracts.CrossEnvFlow{ID: "fl-exp" + sfx, TenantRef: "t-orch" + sfx, Kind: contracts.FlowKindSharedService, SourceEnv: devEnv.EnvUID, TargetEnv: prdEnv.EnvUID, State: contracts.FlowStateActive, ExpiresAt: time.Now().UTC().Add(-time.Minute)}
 	require.NoError(t, repo.SaveFlow(ctx, expiredFlow))
 	expCnt, err := svc.ExpireElapsedFlows(ctx, time.Now().UTC())
 	require.NoError(t, err)
 	require.Equal(t, 1, expCnt)
-	require.True(t, cp.RevokedFlows["fl-exp"])
+	require.True(t, cp.RevokedFlows["fl-exp"+sfx])
 }
 
 func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t *testing.T) {
 	stub := &stubAuthorizer{}
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
-		ProjectRepo:           newMemoryRepositoryAdapter(),
-		RegistryRepo:          newMemoryRegistryAdapter(),
-		Provisioner:           newMemoryProjectProvisionerAdapter(),
-		ControlPlane:          newMemoryControlPlaneAdapter(),
+		DB:                    openRequiredTestDB(t),
+		Provisioner:           newProjectProvisionerDouble(),
+		ControlPlane:          newControlPlaneDouble(),
 		RBACMiddleware:        middleware.NewRBACMiddleware(stub),
-		IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
+		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
@@ -537,24 +541,25 @@ func TestAPIContractV2_Envelope_ProblemDetails_StrictJSON_IfMatch_Idempotency(t 
 
 func verifyTenantMismatchAndIfMatch(t *testing.T, mux *http.ServeMux) {
 	t.Helper()
-	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-v2","name":"nonprod","folder_id":"f/1","allowed_regions":["us-central1","us-east1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
+	sfx := testSuffix(t)
+	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-v2`+sfx+`","name":"nonprod`+sfx+`","folder_id":"f/1","allowed_regions":["us-central1","us-east1"],"perimeter_id":"p","guardrail_bundle_version":"v1"}`))
 	clsReq.Header.Set("Content-Type", "application/json")
 	clsReq.Header.Set("Authorization", "Bearer tok")
 	clsReq.Header.Set("Idempotency-Key", "k-v2-cls")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, clsReq).Code)
-	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-v2","name":"dev","class_ref":"c-v2"}`))
+	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-v2`+sfx+`","name":"dev`+sfx+`","class_ref":"c-v2`+sfx+`"}`))
 	typReq.Header.Set("Content-Type", "application/json")
 	typReq.Header.Set("Authorization", "Bearer tok")
 	typReq.Header.Set("Idempotency-Key", "k-v2-typ")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, typReq).Code)
-	badTenantReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-evil","app_ref":"app","type_ref":"t-v2","mode":"create","regions":["us-central1"]}`))
+	badTenantReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-evil","app_ref":"app","type_ref":"t-v2`+sfx+`","mode":"create","regions":["us-central1"]}`))
 	badTenantReq.Header.Set("Content-Type", "application/json")
 	badTenantReq.Header.Set("Authorization", "Bearer tok")
 	badTenantReq.Header.Set("Idempotency-Key", "k-v2-badt")
 	badTenantRec := doMuxReq(mux, badTenantReq)
 	require.Equal(t, http.StatusForbidden, badTenantRec.Code)
 	require.Contains(t, badTenantRec.Body.String(), `"TENANT_MISMATCH"`)
-	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"app","type_ref":"t-v2","mode":"create","regions":["us-central1"]}`))
+	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"app","type_ref":"t-v2`+sfx+`","mode":"create","regions":["us-central1"]}`))
 	envReq.Header.Set("Content-Type", "application/json")
 	envReq.Header.Set("Authorization", "Bearer tok")
 	envReq.Header.Set("Idempotency-Key", "k-v2-env")
@@ -594,18 +599,19 @@ func doMuxReq(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder 
 }
 
 func TestCreateEnvironment_AsyncProvisioningAndPostureGates(t *testing.T) {
-	ctx := context.Background()
-	repo := newMemoryRegistryAdapter()
+	sfx := testSuffix(t)
+	ctx := platformCtx()
+	repo := newPostgresRegistry(t)
 	noCPSvc := service.NewEnvironmentRegistryService(repo)
 	_, err := noCPSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID: "cls-gate", Name: "nonprod", FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
+		ID: "cls-gate" + sfx, Name: "nonprod" + sfx, FolderID: "folders/1", AllowedRegions: []string{"us-central1"},
 		PerimeterID: "p-1", TFStateBucket: "tfstate-gate-test", GuardrailBundleVersion: "v1",
 	})
 	require.NoError(t, err)
-	_, err = noCPSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-gate", Name: "dev", ClassRef: "cls-gate"})
+	_, err = noCPSvc.UpsertEnvType(ctx, contracts.EnvironmentType{ID: "typ-gate" + sfx, Name: "dev" + sfx, ClassRef: "cls-gate" + sfx})
 	require.NoError(t, err)
 	envNoCP, err := noCPSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-g", AppRef: "app-g", TypeRef: "typ-gate", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "tenant-g" + sfx, AppRef: "app-g", TypeRef: "typ-gate" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, contracts.EnvironmentStateProvisioning, envNoCP.State)
@@ -613,11 +619,11 @@ func TestCreateEnvironment_AsyncProvisioningAndPostureGates(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, string(contracts.EnvironmentStateProvisioning), opNoCP.Status)
 
-	failCP := newMemoryControlPlaneAdapter()
+	failCP := newControlPlaneDouble()
 	failCP.PostureOverride = &contracts.PostureCheckInput{ProjectExists: true, BillingLinked: true, SharedVPCAttached: false}
 	failSvc := service.NewEnvironmentRegistryServiceWithDeps(repo, failCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
 	failedEnv, err := failSvc.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
-		TenantRef: "tenant-g", AppRef: "app-g2", TypeRef: "typ-gate", Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
+		TenantRef: "tenant-g" + sfx, AppRef: "app-g2", TypeRef: "typ-gate" + sfx, Mode: contracts.EnvironmentModeCreate, Regions: []string{"us-central1"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, contracts.EnvironmentStateFailedNeedsHuman, failedEnv.State)
@@ -628,30 +634,31 @@ func TestCreateEnvironment_AsyncProvisioningAndPostureGates(t *testing.T) {
 }
 
 func TestDownloadConfigBundle_JSONAndZip_ReadAuthz_AndOrphanReaper(t *testing.T) {
+	sfx := testSuffix(t)
 	cfg, cfgErr := config.LoadConfig("../../../../config/default.yaml")
 	require.NoError(t, cfgErr)
 	stub := &stubAuthorizer{}
-	regRepo := newMemoryRegistryAdapter()
+	regRepo := newPostgresRegistry(t)
 	mod := envmgmt.BuildModule(envmgmt.ModuleDeps{
-		Config: cfg, ProjectRepo: newMemoryRepositoryAdapter(), RegistryRepo: regRepo,
-		Provisioner: newMemoryProjectProvisionerAdapter(), ControlPlane: newMemoryControlPlaneAdapter(),
-		RBACMiddleware: middleware.NewRBACMiddleware(stub), IdempotencyMiddleware: middleware.NewIdempotencyMiddleware(),
+		Config: cfg, ProjectRepo: newPostgresProjectRepo(t), RegistryRepo: regRepo,
+		Provisioner: newProjectProvisionerDouble(), ControlPlane: newControlPlaneDouble(),
+		RBACMiddleware: middleware.NewRBACMiddleware(stub), IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
 
-	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-dl","name":"nonprod","folder_id":"folders/dl","allowed_regions":["us-central1"],"perimeter_id":"ap-dl","guardrail_bundle_version":"v1"}`))
+	clsReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvClasses, bytes.NewBufferString(`{"id":"c-dl`+sfx+`","name":"nonprod`+sfx+`","folder_id":"folders/dl","allowed_regions":["us-central1"],"perimeter_id":"ap-dl","guardrail_bundle_version":"v1"}`))
 	clsReq.Header.Set("Content-Type", "application/json")
 	clsReq.Header.Set("Authorization", "Bearer tok")
 	clsReq.Header.Set("Idempotency-Key", "k-dl-cls")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, clsReq).Code)
-	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-dl","name":"dev","class_ref":"c-dl"}`))
+	typReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvTypes, bytes.NewBufferString(`{"id":"t-dl`+sfx+`","name":"dev`+sfx+`","class_ref":"c-dl`+sfx+`"}`))
 	typReq.Header.Set("Content-Type", "application/json")
 	typReq.Header.Set("Authorization", "Bearer tok")
 	typReq.Header.Set("Idempotency-Key", "k-dl-typ")
 	require.Equal(t, http.StatusOK, doMuxReq(mux, typReq).Code)
 
-	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"orders","type_ref":"t-dl","mode":"create","regions":["us-central1"]}`))
+	envReq := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironments, bytes.NewBufferString(`{"tenant_ref":"tenant-a","app_ref":"orders","type_ref":"t-dl`+sfx+`","mode":"create","regions":["us-central1"]}`))
 	envReq.Header.Set("Content-Type", "application/json")
 	envReq.Header.Set("Authorization", "Bearer tok")
 	envReq.Header.Set("Idempotency-Key", "k-dl-env")
@@ -697,7 +704,7 @@ func TestDownloadConfigBundle_JSONAndZip_ReadAuthz_AndOrphanReaper(t *testing.T)
 	svc := service.NewEnvironmentRegistryService(regRepo)
 	reaper := lifecycle.NewPreviewReaperLifecycle(svc, time.Minute)
 	reaper.SetInfraClients(kubernetes.NewKubernetesClient(fakeCS, resilience.DefaultResilienceConfig()), nil)
-	reaper.RunOnce(context.Background())
-	_, nsErr := fakeCS.CoreV1().Namespaces().Get(context.Background(), "preview-orphan-99", metav1.GetOptions{})
+	reaper.RunOnce(platformCtx())
+	_, nsErr := fakeCS.CoreV1().Namespaces().Get(platformCtx(), "preview-orphan-99", metav1.GetOptions{})
 	require.Error(t, nsErr)
 }

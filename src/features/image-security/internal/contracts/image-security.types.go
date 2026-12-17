@@ -128,39 +128,49 @@ type SecurityExceptionWaiver struct {
 }
 
 type ImageScanCommand struct {
-	ImageDigest     string                   `json:"imageDigest"`
-	ImageRepository string                   `json:"imageRepository"`
-	TenantID        string                   `json:"tenantId"`
-	Namespace       string                   `json:"namespace"`
-	Vulnerabilities []VulnerabilityItem      `json:"vulnerabilities"`
-	SecretsFound    []EmbeddedSecretFinding  `json:"secretsFound,omitempty"`
-	SBOM            *SBOMAttestation         `json:"sbom,omitempty"`
-	ActiveWaiver    *SecurityExceptionWaiver `json:"activeWaiver,omitempty"`
-	PodSlots        []PodSlotImageRef        `json:"podSlots,omitempty"`
-	Provenance      *ProvenanceAttestation   `json:"provenance,omitempty"`
-	VEXStatements   []VEXStatement           `json:"vexStatements,omitempty"`
-	Exposure        WorkloadExposure         `json:"exposure,omitempty"`
+	ImageDigest           string                   `json:"imageDigest"`
+	ImageRepository       string                   `json:"imageRepository"`
+	TenantID              string                   `json:"tenantId"`
+	Namespace             string                   `json:"namespace"`
+	Vulnerabilities       []VulnerabilityItem      `json:"vulnerabilities"`
+	SecretsFound          []EmbeddedSecretFinding  `json:"secretsFound,omitempty"`
+	SBOM                  *SBOMAttestation         `json:"sbom,omitempty"`
+	ActiveWaiver          *SecurityExceptionWaiver `json:"activeWaiver,omitempty"`
+	PodSlots              []PodSlotImageRef        `json:"podSlots,omitempty"`
+	Provenance            *ProvenanceAttestation   `json:"provenance,omitempty"`
+	VEXStatements         []VEXStatement           `json:"vexStatements,omitempty"`
+	Exposure              WorkloadExposure         `json:"exposure,omitempty"`
 	TrustedBuilders       []string                 `json:"trustedBuilders,omitempty"`
 	RepoAllowlist         []string                 `json:"repoAllowlist,omitempty"`
 	HighFixSLADays        int                      `json:"highFixSlaDays,omitempty"`
 	UnknownTriageSLAHours int                      `json:"unknownTriageSlaHours,omitempty"`
 }
 
+type AdmissionFinding struct {
+	ID               string `json:"id"`
+	Package          string `json:"package"`
+	InstalledVersion string `json:"installedVersion"`
+	FixedVersion     string `json:"fixedVersion,omitempty"`
+	Severity         string `json:"severity"`
+	HasFix           bool   `json:"hasFix"`
+}
+
 type ImageAdmissionVerdict struct {
-	Admitted         bool          `json:"admitted"`
-	ScanStatus       ScanStatus    `json:"scanStatus"`
-	BlockReason      string        `json:"blockReason,omitempty"`
-	CriticalCVECount int           `json:"criticalCveCount"`
-	HighCVECount     int           `json:"highCveCount"`
-	SecretsCount     int           `json:"secretsCount"`
-	HasValidSBOM     bool          `json:"hasValidSbom"`
-	WaiverApplied    bool          `json:"waiverApplied"`
-	HighestPriority  PriorityClass `json:"highestPriority,omitempty"`
-	SlotViolations   []string      `json:"slotViolations,omitempty"`
-	Prio0Count       int           `json:"prio0Count"`
-	Prio1Count       int           `json:"prio1Count"`
-	Prio2Count       int           `json:"prio2Count"`
-	PrioUCount       int           `json:"prioUCount"`
+	Admitted         bool               `json:"admitted"`
+	ScanStatus       ScanStatus         `json:"scanStatus"`
+	BlockReason      string             `json:"blockReason,omitempty"`
+	CriticalCVECount int                `json:"criticalCveCount"`
+	HighCVECount     int                `json:"highCveCount"`
+	SecretsCount     int                `json:"secretsCount"`
+	HasValidSBOM     bool               `json:"hasValidSbom"`
+	WaiverApplied    bool               `json:"waiverApplied"`
+	HighestPriority  PriorityClass      `json:"highestPriority,omitempty"`
+	SlotViolations   []string           `json:"slotViolations,omitempty"`
+	Prio0Count       int                `json:"prio0Count"`
+	Prio1Count       int                `json:"prio1Count"`
+	Prio2Count       int                `json:"prio2Count"`
+	PrioUCount       int                `json:"prioUCount"`
+	Findings         []AdmissionFinding `json:"findings,omitempty"`
 }
 
 type StoredScanRecord struct {

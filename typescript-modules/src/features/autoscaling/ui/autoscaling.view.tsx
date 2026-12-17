@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -179,11 +180,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
 
   return (
     <Stack gap={16} w="100%">
-      {notice && (
-        <Alert p={8} color={notice.ok ? "green" : "red"} withCloseButton onClose={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
-      )}
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       <Paper withBorder p={16} w="100%">
         <Stack gap={8}>
           <SectionHeader title="Evaluate scaling plan against Autoscaling Invariants 01 to 21" />
