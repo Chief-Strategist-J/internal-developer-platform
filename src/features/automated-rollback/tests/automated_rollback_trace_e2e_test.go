@@ -31,7 +31,6 @@ import (
 
 	restv1 "internal-developer-platform/src/features/automated-rollback/internal/api/rest/v1"
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
-	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 )
 
@@ -59,7 +58,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
-	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	wrapped := observability.IngressTelemetryMiddleware(mux)
@@ -154,7 +153,7 @@ func TestAutomatedRollback_PostgresFullSpanTreeWithOutbox(t *testing.T) {
 	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
 		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
 	})
-	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewAutomatedRollbackRouter(restv1.NewAutomatedRollbackHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	wrapped := observability.IngressTelemetryMiddleware(mux)

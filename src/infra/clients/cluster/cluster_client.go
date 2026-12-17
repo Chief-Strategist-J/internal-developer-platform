@@ -283,8 +283,7 @@ func specToGKE(spec GKEClusterSpec) gkeCluster {
 	}
 }
 
-func gkeToRecord(live gkeCluster, base GKEClusterSpec) *GKEClusterRecord {
-	spec := base
+func applyLiveGKEConfig(live gkeCluster, spec GKEClusterSpec) GKEClusterSpec {
 	if live.ReleaseChannel != nil {
 		spec.ReleaseChannel = ReleaseChannel(live.ReleaseChannel.Channel)
 	}
@@ -306,6 +305,11 @@ func gkeToRecord(live gkeCluster, base GKEClusterSpec) *GKEClusterRecord {
 	if live.AddonsConfig != nil && live.AddonsConfig.GkeBackupAgentConfig != nil {
 		spec.BackupAgentEnabled = live.AddonsConfig.GkeBackupAgentConfig.Enabled
 	}
+	return spec
+}
+
+func gkeToRecord(live gkeCluster, base GKEClusterSpec) *GKEClusterRecord {
+	spec := applyLiveGKEConfig(live, base)
 	posture := ValidateClusterPosture(spec)
 	now := time.Now().UTC()
 	created, err := time.Parse(time.RFC3339, live.CreateTime)

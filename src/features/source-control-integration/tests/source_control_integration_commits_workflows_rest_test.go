@@ -35,6 +35,7 @@ import (
 	githubclient "internal-developer-platform/src/infra/clients/github"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -290,7 +291,6 @@ func newExplorerMockServers(t *testing.T) (*httptest.Server, *httptest.Server, *
 func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 	t.Helper()
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 
@@ -326,7 +326,7 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
 	rbacMW := middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: allowExec})
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 

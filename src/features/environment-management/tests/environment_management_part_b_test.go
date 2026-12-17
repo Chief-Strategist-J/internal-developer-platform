@@ -33,7 +33,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/config"
-	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -354,7 +354,7 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 	require.Contains(t, blockedEnv.AuditFindings, "terraform:existing_state_conflict")
 
 	cp.AuditOverride = nil
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 
@@ -540,7 +540,7 @@ func TestPartC_GCPBootstrapAPI_DualAndNineRoleETagRetry(t *testing.T) {
 		BearerToken: "adc-admin-tok", BootstrapProfiles: bootProfiles, Endpoints: loadTestExternalEndpoints(t),
 	})
 	svc := service.NewEnvironmentRegistryServiceWithDeps(newPostgresRegistry(t), httpCP, adapters.SystemClock{}, adapters.UUIDGenerator{}, contracts.DefaultRegistrySettings())
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 

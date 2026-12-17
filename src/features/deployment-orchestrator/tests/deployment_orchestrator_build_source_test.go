@@ -221,7 +221,6 @@ func TestDOBuildSourceRepositoryURLMustMatchOwnerAndNameDO_REPOSITORY_URL(t *tes
 
 func TestDOBuildSourceIdempotencyBodyChangeIsReusedKeyIDEMPOTENCY_KEY_REUSED(t *testing.T) {
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	tenant := "do-idem-" + hex8()
@@ -230,7 +229,7 @@ func TestDOBuildSourceIdempotencyBodyChangeIsReusedKeyIDEMPOTENCY_KEY_REUSED(t *
 		KubeClient:            k8sclient.NewKubernetesClient(k8sfake.NewSimpleClientset(), resilience.DefaultResilienceConfig()),
 		SecurityGate:          stubSecurityGate{admitted: true},
 		PolicyGate:            stubPolicyGate{allowed: true},
-		IdempotencyMiddleware: middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg),
+		IdempotencyMiddleware: middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg),
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)

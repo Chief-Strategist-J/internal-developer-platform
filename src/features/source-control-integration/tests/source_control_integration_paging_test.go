@@ -7,6 +7,7 @@ import (
 	restv1 "internal-developer-platform/src/features/source-control-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -116,10 +117,9 @@ func TestPaging_SyncAllAndPageWalkReturnEveryRepository(t *testing.T) {
 
 func newPagingMux(svc *service.SourceControlService, cfg contracts.Config, tenant string) *http.ServeMux {
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	mux := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: true}), middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)).RegisterRoutes(mux)
+	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: true}), middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)).RegisterRoutes(mux)
 	return mux
 }

@@ -24,6 +24,7 @@ import (
 	githubclient "internal-developer-platform/src/infra/clients/github"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -56,7 +57,6 @@ type restFixture struct {
 func newRESTFixture(t *testing.T, rejectUpstream bool) restFixture {
 	t.Helper()
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 	srv := newMockGitHubServer(t, rejectUpstream)
@@ -72,7 +72,7 @@ func newRESTFixture(t *testing.T, rejectUpstream bool) restFixture {
 	})
 	_ = host
 	rbacMW := middleware.NewRBACMiddleware(allowAllAuthz{tenantID: tenant})
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 	return restFixture{mux: mux, secrets: secrets, baseURL: srv.URL}

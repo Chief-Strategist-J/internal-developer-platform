@@ -162,17 +162,20 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 }
 
 func (s *DisasterRecoveryService) runCoreReadinessProbes(ctx context.Context, plan *contracts.DRPlanRecord) ([]contracts.DependencyProbeResult, bool) {
+	clusterStart := time.Now()
 	clusterOk, err := s.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID)
 	clusterReady := clusterOk && err == nil
-	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", 12)
+	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", time.Since(clusterStart).Milliseconds())
+	secStart := time.Now()
 	secOk, sErr := s.secretPort.VerifySecretParity(ctx, plan.SecretSyncSource, plan.PrimaryRegion, plan.DRRegion)
 	secReady := secOk && sErr == nil
-	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", 18)
+	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", time.Since(secStart).Milliseconds())
+	dbStart := time.Now()
 	lag, lErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
 	dbOk := lErr == nil && lag <= plan.TargetRPOSeconds
 	dbRes := buildCoreProbe("DATA_STORE_REPLICATION", dbOk,
 		fmt.Sprintf("Database replication lag: %d seconds (target RPO: %d s)", lag, plan.TargetRPOSeconds),
-		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), 25)
+		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), time.Since(dbStart).Milliseconds())
 	return []contracts.DependencyProbeResult{clusterRes, secRes, dbRes}, clusterReady && secReady && dbOk
 }
 
@@ -473,33 +476,42 @@ func buildFailbackRecord(cmd contracts.ExecuteFailbackCommand, planID string) co
 func (s *DisasterRecoveryService) RunDrill(ctx context.Context, cmd contracts.RunDrillCommand) (*contracts.DrillRunRecord, error) {
 	var drillRec *contracts.DrillRunRecord
 	err := observability.WithSpan(ctx, "disaster_recovery.service.run_drill", func(spanCtx context.Context) error {
-		plan, err := s.storePort.GetPlanByID(spanCtx, cmd.TenantID, cmd.PlanID)
-		if err != nil {
-			return err
-		}
-		start := time.Now()
-		lag, lagErr := s.dbPort.GetReplicationLag(spanCtx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
-		if lagErr != nil {
-			return lagErr
-		}
-		core, _ := s.runCoreReadinessProbes(spanCtx, plan)
-		extended, _ := s.runExtendedReadinessProbes(spanCtx, plan)
-		rec, evRec := buildDrillAndEvidence(cmd, plan, append(core, extended...), int(time.Since(start).Seconds()), lag)
-		if err := s.storePort.SaveDrillRun(spanCtx, rec); err != nil {
-			return err
-		}
-		if err := s.storePort.SaveEvidenceBundle(spanCtx, evRec); err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		plan.LastDrillAt, plan.LastDrillResult = &now, drillResultLabel(rec.Passed)
-		if err := s.storePort.UpdatePlan(spanCtx, *plan); err != nil {
-			return err
-		}
-		drillRec = &rec
-		return nil
+		rec, err := s.executeDrill(spanCtx, cmd)
+		drillRec = rec
+		return err
 	})
 	return drillRec, err
+}
+
+func (s *DisasterRecoveryService) executeDrill(ctx context.Context, cmd contracts.RunDrillCommand) (*contracts.DrillRunRecord, error) {
+	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, cmd.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	lag, lagErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	if lagErr != nil {
+		return nil, lagErr
+	}
+	core, _ := s.runCoreReadinessProbes(ctx, plan)
+	extended, _ := s.runExtendedReadinessProbes(ctx, plan)
+	rec, evRec := buildDrillAndEvidence(cmd, plan, append(core, extended...), int(time.Since(start).Seconds()), lag)
+	if err := s.persistDrillOutcome(ctx, plan, rec, evRec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func (s *DisasterRecoveryService) persistDrillOutcome(ctx context.Context, plan *contracts.DRPlanRecord, rec contracts.DrillRunRecord, evRec contracts.EvidenceBundleRecord) error {
+	if err := s.storePort.SaveDrillRun(ctx, rec); err != nil {
+		return err
+	}
+	if err := s.storePort.SaveEvidenceBundle(ctx, evRec); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	plan.LastDrillAt, plan.LastDrillResult = &now, drillResultLabel(rec.Passed)
+	return s.storePort.UpdatePlan(ctx, *plan)
 }
 
 func drillResultLabel(passed bool) string {

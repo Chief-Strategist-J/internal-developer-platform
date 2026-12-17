@@ -26,8 +26,8 @@ const NamespacePick = ({ namespaces, value, onChange }: { namespaces: readonly s
 );
 
 /** Plain save flow for PATCH style edits: one submit, the problem shown inline, the same key reused only when a failed submit is retried. */
-function SaveDialog({ opened, title, hint, complete, submit, onClose, onDone, children }: {
-  opened: boolean; title: string; hint: string; complete: boolean; submit: (key: string) => Promise<ClusterResult<unknown>>; onClose: () => void; onDone: () => void; children: React.ReactNode;
+export function SaveDialog({ opened, title, hint, complete, submit, onClose, onDone, submitLabel, children }: {
+  opened: boolean; title: string; hint: string; complete: boolean; submitLabel?: string; submit: (key: string) => Promise<ClusterResult<unknown>>; onClose: () => void; onDone: () => void; children: React.ReactNode;
 }) {
   const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,7 @@ function SaveDialog({ opened, title, hint, complete, submit, onClose, onDone, ch
           {problem && <NoticeAlert notice={problem} />}
           <Group justify="flex-end" gap={8}>
             <AppButton compact intent="secondary" onClick={onClose}>{T.cancel}</AppButton>
-            <AppButton compact type="submit" loading={busy} disabled={!complete}>{T.save}</AppButton>
+            <AppButton compact type="submit" loading={busy} disabled={!complete}>{submitLabel ?? T.save}</AppButton>
           </Group>
         </Stack>
       </form>
@@ -57,7 +57,7 @@ function SaveDialog({ opened, title, hint, complete, submit, onClose, onDone, ch
   );
 }
 
-const MapField = ({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: boolean }) => (
+export const MapField = ({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: boolean }) => (
   <AppTextarea label={label} minRows={2} autosize value={value} onChange={(e) => onChange(e.currentTarget.value)} error={error ? T.invalidLines : undefined} />
 );
 

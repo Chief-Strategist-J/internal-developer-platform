@@ -37,7 +37,6 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 )
@@ -81,7 +80,7 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 		EnvUID: "env-dst-tr" + sfx, TenantRef: "t-tr", ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	wrapped := observability.IngressTelemetryMiddleware(mux)
@@ -219,7 +218,7 @@ func TestReaperTickStillRelaysOutboxWhenReapStepFails(t *testing.T) {
 
 func TestDeletePreviewDependencyFailureIsContract503WithoutInternalDetail(t *testing.T) {
 	svc, _, failing, _ := expiredPreviewPair(t)
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 	req := httptest.NewRequest(http.MethodDelete, constants.EndpointPreviewsPrefix+failing.ID, nil)

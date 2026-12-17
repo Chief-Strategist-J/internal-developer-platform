@@ -48,7 +48,7 @@ func (b *WorkloadClusterCatalogBridge) UnregisterCluster(ctx context.Context, cl
 		providerNil: prov == nil, providerName: "self-service-provisioning",
 		attrs: []attribute.KeyValue{attribute.String("cluster.id", clusterID)},
 	}
-	_, err := runBridgeCall(ctx, spec, nil, func(callCtx context.Context) (struct{}, error) {
+	_, err := runBridgeCall(ctx, spec, struct{}{}, func(callCtx context.Context) (struct{}, error) {
 		return struct{}{}, prov.UnregisterCluster(callCtx, clusterID)
 	})
 	return err

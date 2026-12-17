@@ -1,3 +1,4 @@
+import { DOCKER_DESCRIPTIONS } from "./docker-host.constants";
 export const AUTO_REFRESH_INTERVAL_MS = 15_000;
 /** Rows per screen page. The size asked from the API is CLUSTER_PAGE_LIMIT in the model, which mirrors the API cap (200). */
 export const PAGE_SIZE = 25;
@@ -20,7 +21,8 @@ export const TABS = [
   { id: "volumes", label: "Volumes" },
   { id: "workloads", label: "Workloads and events" },
   { id: "footprint", label: "Where is my app" },
-  { id: "manage", label: "Manage clusters" }
+  { id: "manage", label: "Manage clusters" },
+  { id: "docker", label: "Docker hosts" }
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
@@ -219,6 +221,7 @@ export const DESCRIPTIONS = {
   logs: "The most recent output of a container. Use previous to read the container that crashed before the current one.",
   podMetrics: "Live CPU and memory use of the pod, when the cluster has a metrics source.",
   registered: "Clusters registered with the platform. Pick one to manage it with the tabs beside this one.",
-  history: "Earlier revisions of the workload. Roll back returns to the one before the current revision."
+  history: "Earlier revisions of the workload. Roll back returns to the one before the current revision.",
+  ...DOCKER_DESCRIPTIONS
 } as const;
 export type DescriptionKey = keyof typeof DESCRIPTIONS;

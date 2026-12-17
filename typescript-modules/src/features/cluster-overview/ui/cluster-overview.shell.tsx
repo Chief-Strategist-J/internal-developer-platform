@@ -10,6 +10,7 @@ import { CREATE_OPTION, DESCRIPTIONS, TABS, TEXT, type TabId } from "../constant
 import type { ClusterFocus, ListWire, NamespaceWire } from "../models/cluster-overview.model";
 import { CreateNamespaceDialog } from "./cluster-overview.dialogs";
 import { ManageTab } from "./cluster-management.tab";
+import { DockerHostTab } from "./docker-host.tab";
 import { FootprintTab } from "./cluster-overview.footprint";
 import { useResource } from "./cluster-overview.resource";
 import { ClusterTab, NetworkTab, VolumesTab, WorkloadsTab } from "./cluster-overview.tabs";
@@ -46,6 +47,7 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
           <Tabs.Panel value="workloads" pt={16}><WorkloadsTab {...common} /></Tabs.Panel>
           <Tabs.Panel value="footprint" pt={16}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
           <Tabs.Panel value="manage" pt={16}><ManageTab baseUrl={baseUrl} token={token} /></Tabs.Panel>
+          <Tabs.Panel value="docker" pt={16}><DockerHostTab baseUrl={baseUrl} token={token} /></Tabs.Panel>
         </Tabs>
       </Stack>
       <CreateNamespaceDialog api={api} opened={creating} onClose={() => setCreating(false)} onCreated={(name) => { setVersion((v) => v + 1); setNamespace(name); }} />

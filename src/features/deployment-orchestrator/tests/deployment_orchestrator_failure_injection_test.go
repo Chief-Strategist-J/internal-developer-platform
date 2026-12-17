@@ -46,7 +46,7 @@ func (f *faultRolloutPort) ProvisionAndDeploy(_ context.Context, req contracts.D
 }
 
 func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) {
-	repo := mustBuildRepo()
+	repo := newEnv(t).repo
 	faultRollout := &faultRolloutPort{
 		errs: []error{
 			&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "k8s api 503", Retryable: true, AttemptsExhausted: true},
@@ -62,11 +62,11 @@ func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) 
 		Port: 8080, Replicas: 1, Strategy: "rolling",
 	})
 	key := infraorch.BuildStepKey("default", rules.ProcessIDDeployWorkload, "drun_fi1", "provision-workload")
-	firstOut, firstErr := prov(context.Background(), makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
+	firstOut, firstErr := prov(context.Background(), makeStepTask("default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
 	if firstErr != nil || firstOut.Succeeded || firstOut.Class != orchestration.ClassTransient || !firstOut.AttemptsExhausted {
 		t.Fatalf("expected transient exhausted failure, got %+v err=%v", firstOut, firstErr)
 	}
-	secondOut, secondErr := prov(context.Background(), makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
+	secondOut, secondErr := prov(context.Background(), makeStepTask("default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
 	if secondErr != nil || !secondOut.Succeeded || faultRollout.calls != 2 {
 		t.Fatalf("expected retry with same key to re-execute and succeed, got %+v calls=%d err=%v", secondOut, faultRollout.calls, secondErr)
 	}
@@ -75,7 +75,7 @@ func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) 
 func TestFailureInjection_RecordOutcomeFailureKeepsCompletingState(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.OnActivity(stepsv1.ContractRecordOutcome, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
@@ -97,10 +97,10 @@ func TestFailureInjection_RecordOutcomeFailureKeepsCompletingState(t *testing.T)
 }
 
 func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T) {
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	prov := handler.StepBindings(chain)[4].Handler
 	now := time.Now().UTC()
-	task := makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, "default:p:1:provision-workload", []byte(`{}`))
+	task := makeStepTask("default", "1", "provision-workload", stepsv1.ContractProvisionWorkload, "default:p:1:provision-workload", []byte(`{}`))
 	task.Deadline = now.Add(-time.Second)
 	dlOut, _ := prov(context.Background(), task)
 	if dlOut.Class != orchestration.ClassDeadline {
@@ -112,39 +112,23 @@ func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T)
 	if authOut.Class != orchestration.ClassCredential {
 		t.Fatalf("expected ClassCredential for untrusted actor, got %+v", authOut)
 	}
-	unkOut, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask("provision-workload", "unknown.step@v9", "k", []byte(`{}`)))
+	unkOut, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask("default", "1", "provision-workload", "unknown.step@v9", "k", []byte(`{}`)))
 	if err != nil || unkOut.Succeeded || unkOut.Class != orchestration.ClassInvalid {
 		t.Fatalf("expected M-04 to return unsuccessful ClassInvalid StepOutcome, out=%+v err=%v", unkOut, err)
 	}
 }
 
 func TestFailureInjection_NilKubernetesFailsClosedAndPostPivotNoComp(t *testing.T) {
-	repo := mustBuildRepo()
+	repo := newEnv(t).repo
 	chain := middleware.NewStepChain(infraorch.NewLeaseManager(), repo)
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{Repo: repo, Durability: repo})
 	prov := handler.StepBindings(chain)[4].Handler
 	rawReq, _ := json.Marshal(contracts.DeployRequest{TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging", ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Port: 8080, Replicas: 1})
-	out, err := prov(context.Background(), makeStepTask("provision-workload", stepsv1.ContractProvisionWorkload, "k_nil", rawReq))
+	out, err := prov(context.Background(), makeStepTask("default", "drun_nil", "provision-workload", stepsv1.ContractProvisionWorkload, "k_nil", rawReq))
 	if err != nil || out.Succeeded || out.Class != orchestration.ClassTransient || !out.AttemptsExhausted {
 		t.Fatalf("expected fail-closed ClassTransient on nil rollout, got %+v err=%v", out, err)
 	}
 	if rules.EvaluateCompensationBranch(rules.RoutingState{PivotReached: true, Cancelled: true}, time.Unix(1700000000, 0)) {
 		t.Fatalf("O-66: compensation must never run once pivot is reached")
 	}
-}
-
-func mustBuildRepo() interface {
-	SaveRun(ctx context.Context, run contracts.DeploymentRun) error
-	UpdateRun(ctx context.Context, run contracts.DeploymentRun) error
-	GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error)
-	ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error)
-	GetPreviousReadyRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)
-	GetRollbackRunFor(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)
-	SaveStepResult(ctx context.Context, rec contracts.StepResultRecord) error
-	FindStepResult(ctx context.Context, tenantID string, stepKey string) (*orchestration.StepOutcome, error)
-	SaveOutcomeAndOutbox(ctx context.Context, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord) error
-	ListOutboxEvents(ctx context.Context, tenantID string) ([]contracts.OutboxEventRecord, error)
-} {
-	repo, _, _ := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
-	return repo
 }

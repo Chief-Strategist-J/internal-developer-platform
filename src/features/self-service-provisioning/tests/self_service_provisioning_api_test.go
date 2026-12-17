@@ -28,10 +28,11 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/workflows"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/infra/clients/cloudresource"
 	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
-	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -71,7 +72,7 @@ func createTestClusterSpec(id string) cluster.GKEClusterSpec {
 func newTestHandler(t *testing.T) *restv1.SelfServiceProvisioningHandler {
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	return restv1.NewSelfServiceProvisioningHandler(svc)
 }
@@ -164,7 +165,7 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	ledger := adapters.NewPostgresProvisioningLedgerAdapter(openDatabase(t))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetLedgerPort(ledger)
@@ -256,7 +257,7 @@ func TestSelfServiceProvisioning_ErrorPathsLedgerAndMultiSpanTracing(t *testing.
 func TestSelfService_INV01_IntentFailureAbortsBeforeEffect(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(closedDatabase(t)))
 
@@ -298,7 +299,7 @@ func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 
 func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 	handler := newTestHandler(t)
-	idempMW := middleware.NewIdempotencyMiddleware()
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
 	router := restv1.NewSelfServiceProvisioningRouter(handler, nil, idempMW)
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
@@ -345,7 +346,7 @@ func TestSelfService_EC02_IdempotencyReplayAndMismatch(t *testing.T) {
 func TestSelfService_EC03_NameRaceReturns409Conflict(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(openDatabase(t)))
 	handler := restv1.NewSelfServiceProvisioningHandler(svc)
@@ -387,7 +388,7 @@ func TestSelfService_INV04_INV05_INV15_CapacityAndIPCeilings(t *testing.T) {
 
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetReservationPort(resAdapter)
 
@@ -486,7 +487,7 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 
 	resCfg := resilience.DefaultResilienceConfig()
 	clAdapter := newGKEAdapter(t, resCfg)
-	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg))
+	crAdapter := adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(resCfg, fake.NewSimpleClientset()))
 	svc := service.NewSelfServiceProvisioningService(clAdapter, crAdapter)
 	svc.SetApprovalPort(appAdapter)
 

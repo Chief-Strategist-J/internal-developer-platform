@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INFRA ORCHESTRATION TESTS (H-63, H-81, H-100, H-101, O-97)
 
  1. Role:
-    - Verifies H-81 key templates, monotonic fencing tokens in LeaseManager, TriggerInbox
+    - Verifies H-81 key templates, monotonic fencing tokens in LeaseManager, trigger dedupe keys
     deduplication, WorkerManager lifecycle, fail-closed production TemporalEngineClient,
     and Temporal workflow execution via testsuite strictly inside _test.go.
  2. Invariants:
@@ -65,11 +65,10 @@ func (m *LeaseManager) AcquireLeaseTokenCheck(lm *LeaseManager, key, owner strin
 	return ok
 }
 
-func TestTriggerInboxAndWorkerLifecycle(t *testing.T) {
-	inbox := NewTriggerInbox()
+func TestTriggerDedupeKeyAndWorkerLifecycle(t *testing.T) {
 	rec := TriggerRecord{TriggerID: "tr1", Kind: TriggerEvent, EventID: "ev-1", ProcessID: "p1", TenantID: "t1"}
-	if !inbox.RecordOrDedupe(rec) || inbox.RecordOrDedupe(rec) || !inbox.Has(TriggerEvent, "t1", "p1", "ev-1") {
-		t.Fatalf("expected trigger dedupe on duplicate event_id")
+	if buildTriggerDedupeKey(rec) != "event|t1|p1|ev-1" {
+		t.Fatalf("expected deterministic trigger dedupe key")
 	}
 	wm := NewWorkerManager(config.TemporalConfig{Enabled: true}, nil, nil)
 	if wm.QueueForPriority(kernelorch.PriorityCritical) != "idp-orchestration-critical" ||

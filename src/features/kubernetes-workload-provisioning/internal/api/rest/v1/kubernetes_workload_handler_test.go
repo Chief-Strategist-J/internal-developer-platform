@@ -20,7 +20,11 @@ import (
 	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
@@ -52,7 +56,7 @@ func uniqueName(base string) string {
 
 func setupTestHandler(t *testing.T) *KubernetesWorkloadHandler {
 	store := adapters.NewPostgresWorkloadRepositoryAdapter(openDatabase(t))
-	k8sClient := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 	return NewKubernetesWorkloadHandler(svc)
 }

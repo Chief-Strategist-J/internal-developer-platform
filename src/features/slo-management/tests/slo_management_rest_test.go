@@ -22,6 +22,7 @@ import (
 	restv1 "internal-developer-platform/src/features/slo-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -71,7 +72,7 @@ func newSLOTestMux(t *testing.T, auth *stubSLOAuthorizer) (*http.ServeMux, *sloT
 	var idempMW *middleware.IdempotencyMiddleware
 	if auth != nil {
 		rbacMW = middleware.NewRBACMiddleware(auth)
-		idempMW = middleware.NewIdempotencyMiddleware()
+		idempMW = middlewaretest.NewMemoryIdempotencyMiddleware()
 	}
 	mux := http.NewServeMux()
 	restv1.NewSLOManagementRouter(handler, rbacMW, idempMW).RegisterRoutes(mux)

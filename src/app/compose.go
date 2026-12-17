@@ -48,7 +48,6 @@ import (
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	slomanagement "internal-developer-platform/src/features/slo-management"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
-	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
@@ -138,14 +137,6 @@ func buildPlatformAddonModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddl
 	return buildSourceControlModule(db, cfg, mw, out)
 }
 
-// Without a key service secrets fail closed; the local key is never used in production.
-func devKMS(cfg *config.AppConfig) kms.KMSClientPort {
-	if cfg.SecretsManagement.DevKMSKey == "" || strings.EqualFold(strings.TrimSpace(cfg.Environment), "production") {
-		return nil
-	}
-	return kms.NewDevKMSClient(cfg.SecretsManagement.DevKMSKey)
-}
-
 func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int) secretsmanagement.Config {
 	var hosts []string
 	for _, h := range strings.Split(c.AllowedDatabaseHosts, ",") {
@@ -170,7 +161,7 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW, Events: auditEvents(mw.broker, cfg.Messaging)})
 	var err error
 	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
-		DB: db, KMS: devKMS(cfg), Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, Publisher: secretsEvents(mw.broker), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		Config: secretsConfig(cfg.SecretsManagement, cfg.Server.ShutdownDeadlineSeconds),
 	})
 	if err != nil {
@@ -216,6 +207,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		PolicyGuard: bridges.NewWorkloadPolicyBridge(out.PolicyModule.BridgeProvider()), ImageSecGuard: bridges.NewWorkloadImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
 		IdentityGuard:  bridges.NewWorkloadIdentityBridge(out.IdentityModule.BridgeProvider()),
 		ClusterCatalog: bridges.NewWorkloadClusterCatalogBridge(clusterCatalogProvider(out)),
+		DockerSecrets:  bridges.NewWorkloadDockerSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Broker:         mw.broker,
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{

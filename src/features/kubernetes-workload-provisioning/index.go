@@ -78,3 +78,18 @@ type ClusterCatalogBridge interface {
 type WorkloadBridgeProvider interface {
 	CountTenantWorkloads(ctx context.Context, tenantID string) (int, error)
 }
+
+type DockerSecretRef struct {
+	Path     string
+	PublicID string
+	Key      string
+	Version  int
+}
+
+type DockerSecretsBridge interface {
+	ResolveDockerSecret(ctx context.Context, tenantID string, ref DockerSecretRef) (string, error)
+}
+
+type DockerVolumeApprovalBridge interface {
+	IsVolumeDeletionApproved(ctx context.Context, tenantID, approvalID, hostID, volumeName string) (bool, error)
+}

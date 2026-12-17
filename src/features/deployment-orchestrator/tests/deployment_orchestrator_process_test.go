@@ -96,7 +96,7 @@ func registerAllTestActivities(env *testsuite.TestWorkflowEnvironment, handler *
 func TestDeployWorkloadProcess_TemporalHappyAndQuery(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.ExecuteWorkflow(featorch.WorkflowNameDeployWorkload, makeWorkflowInput("drun_wf01"))
@@ -124,7 +124,7 @@ func TestDeployWorkloadProcess_TemporalHappyAndQuery(t *testing.T) {
 func TestDeployWorkloadProcess_UnknownLookupAndCompensation(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.OnActivity(stepsv1.ContractProvisionWorkload, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
@@ -148,7 +148,7 @@ func assertCompensationOnExhaustedFailure(t *testing.T) {
 	t.Helper()
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.OnActivity(stepsv1.ContractProvisionWorkload, mock.Anything, mock.Anything).Return(orchestration.StepOutcome{
@@ -168,7 +168,7 @@ func assertCompensationOnExhaustedFailure(t *testing.T) {
 func TestDeployWorkloadProcess_CancelSignalBeforePivot(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
-	_, handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset())
+	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	env.RegisterWorkflowWithOptions(featorch.DeployWorkloadProcess, workflow.RegisterOptions{Name: featorch.WorkflowNameDeployWorkload})
 	registerAllTestActivities(env, handler, chain)
 	env.RegisterDelayedCallback(func() { env.SignalWorkflow("cancel", "operator abort") }, 0)

@@ -49,7 +49,7 @@ func (a *GitLabSCMAdapter) findCommit(ctx context.Context, file, key string) (st
 		ID      string `json:"id"`
 		Message string `json:"message"`
 	}
-	if _, err := a.call(ctx, http.MethodGet, a.project()+"/repository/commits?"+q.Encode(), a.headers(), nil, &commits); err != nil {
+	if _, err := a.call(ctx, scmRequest{method: http.MethodGet, target: a.project() + "/repository/commits?" + q.Encode(), headers: a.headers(), out: &commits}); err != nil {
 		return "", err
 	}
 	for _, c := range commits {
@@ -62,7 +62,7 @@ func (a *GitLabSCMAdapter) findCommit(ctx context.Context, file, key string) (st
 
 func (a *GitLabSCMAdapter) exists(ctx context.Context, file string) (bool, error) {
 	q := url.Values{"ref": {a.target.Branch}}
-	status, err := a.call(ctx, http.MethodGet, a.project()+"/repository/files/"+url.PathEscape(file)+"?"+q.Encode(), a.headers(), nil, nil)
+	status, err := a.call(ctx, scmRequest{method: http.MethodGet, target: a.project() + "/repository/files/" + url.PathEscape(file) + "?" + q.Encode(), headers: a.headers()})
 	return status != http.StatusNotFound, err
 }
 
@@ -86,7 +86,7 @@ func (a *GitLabSCMAdapter) CommitConfig(ctx context.Context, run contracts.Run, 
 	var out struct {
 		ID string `json:"id"`
 	}
-	if _, err := a.call(ctx, http.MethodPost, a.project()+"/repository/commits", a.headers(), body, &out); err != nil {
+	if _, err := a.call(ctx, scmRequest{method: http.MethodPost, target: a.project() + "/repository/commits", headers: a.headers(), in: body, out: &out}); err != nil {
 		return "", err
 	}
 	if out.ID == "" {

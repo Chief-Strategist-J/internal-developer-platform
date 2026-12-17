@@ -79,30 +79,38 @@ func escapeSegments(p string) string {
 	return strings.Join(parts, "/")
 }
 
-func (t scmTransport) call(ctx context.Context, method, target string, headers map[string]string, in, out any) (int, error) {
+type scmRequest struct {
+	method  string
+	target  string
+	headers map[string]string
+	in      any
+	out     any
+}
+
+func (t scmTransport) call(ctx context.Context, r scmRequest) (int, error) {
 	var raw []byte
-	if in != nil {
+	if r.in != nil {
 		var err error
-		if raw, err = json.Marshal(in); err != nil {
+		if raw, err = json.Marshal(r.in); err != nil {
 			return 0, &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "encode scm request", Cause: err}
 		}
 	}
 	status := 0
-	err := t.exec.Execute(ctx, method == http.MethodGet, func(callCtx context.Context) error {
+	err := t.exec.Execute(ctx, r.method == http.MethodGet, func(callCtx context.Context) error {
 		var err error
-		status, err = t.roundTrip(callCtx, method, target, headers, raw, out)
+		status, err = t.roundTrip(callCtx, r, raw)
 		return err
 	})
 	return status, err
 }
 
-func (t scmTransport) roundTrip(ctx context.Context, method, target string, headers map[string]string, raw []byte, out any) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(raw))
+func (t scmTransport) roundTrip(ctx context.Context, r scmRequest, raw []byte) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, r.method, r.target, bytes.NewReader(raw))
 	if err != nil {
 		return 0, unavailable("build scm request", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
+	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
 	resp, err := t.client.Do(req)
@@ -111,19 +119,23 @@ func (t scmTransport) roundTrip(ctx context.Context, method, target string, head
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, scmBodyLimit))
+	return decodeSCMResponse(resp.StatusCode, body, r.out)
+}
+
+func decodeSCMResponse(status int, body []byte, out any) (int, error) {
 	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return resp.StatusCode, nil
-	case resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests:
-		return resp.StatusCode, unavailable("scm unavailable", nil)
-	case resp.StatusCode >= http.StatusBadRequest:
-		return resp.StatusCode, &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "scm rejected the request"}
+	case status == http.StatusNotFound:
+		return status, nil
+	case status >= http.StatusInternalServerError || status == http.StatusTooManyRequests:
+		return status, unavailable("scm unavailable", nil)
+	case status >= http.StatusBadRequest:
+		return status, &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "scm rejected the request"}
 	}
 	if out == nil {
-		return resp.StatusCode, nil
+		return status, nil
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return resp.StatusCode, &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "decode scm response", Cause: err}
+		return status, &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "decode scm response", Cause: err}
 	}
-	return resp.StatusCode, nil
+	return status, nil
 }

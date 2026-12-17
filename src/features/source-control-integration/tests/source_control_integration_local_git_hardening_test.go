@@ -39,6 +39,7 @@ import (
 	githubclient "internal-developer-platform/src/infra/clients/github"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -173,7 +174,6 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	tenant := sciUniqueTenant(t, "tenant-a")
 	install := strconv.FormatInt(time.Now().UnixMicro(), 10)
 	apiCfg := config.DefaultAPIConfig()
-	apiCfg.Idempotency.Store = config.IdempotencyStoreMemory
 	apiCfg.Page.CursorSecret = "test-cursor-secret-minimum-32-bytes"
 	middleware.ConfigureAPIContract(apiCfg)
 
@@ -232,7 +232,7 @@ func newLocalGitHarness(t *testing.T, authSHA string) *localGitHarness {
 	})
 	sw := &subjectSwitchAuthz{tenantID: tenant, userID: "user-1", allowExec: true, allowWr: true}
 	rbacMW := middleware.NewRBACMiddleware(sw)
-	idempMW := middleware.NewIdempotencyMiddlewareWithStores(nil, apiCfg)
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddlewareWithConfig(apiCfg)
 	mux := http.NewServeMux()
 	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(svc, cfg), rbacMW, idempMW).RegisterRoutes(mux)
 

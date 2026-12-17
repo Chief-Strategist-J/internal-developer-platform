@@ -53,10 +53,28 @@ kubernetes:
       small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
       medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
       large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
+  docker: # source: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); keys marked "owner" have no source yet and keep the feature closed (503) until set
+    enabled: true # decision: kill switch; the API still answers 503 until every key below is complete
+    engine_api_version: "" # owner: Docker Engine API version prefix, for example v1.43 (no source yet)
+    request_timeout_seconds: 0 # owner: budget of one engine call (no source yet)
+    pull_timeout_seconds: 0 # owner: budget of one image pull (no source yet)
+    default_connect_timeout_seconds: 10 # source: OpenAPI ConnectDockerHostRequest.timeoutSeconds default
+    max_connect_timeout_seconds: 60 # source: OpenAPI ConnectDockerHostRequest.timeoutSeconds maximum
+    default_stop_timeout_seconds: 10 # source: OpenAPI StopContainerRequest.timeoutSeconds default
+    max_stop_timeout_seconds: 600 # source: OpenAPI StopContainerRequest.timeoutSeconds maximum
+    max_items: 200 # source: OpenAPI Limit parameter maximum
+    max_response_bytes: 0 # owner: bound of one engine response body (no source yet)
+    default_log_tail: 0 # owner: log lines returned when tail is omitted (no source yet)
+    max_log_tail: 0 # owner: largest accepted tail (no source yet)
+    app_id_label_key: "" # owner: container/volume label carrying the owning appId (no source yet; empty disables appId/deploymentId)
+    deployment_id_label_key: "" # owner: container label carrying the deployment run id (no source yet)
+    allowed_unix_sockets: [] # owner: unix socket paths tenants may register; empty rejects every UNIX_SOCKET host (a socket of the API host is root on that host)
+    allowed_tcp_hosts: [] # owner: engine hostnames or IPs tenants may register; empty rejects every TCP_TLS host (SSRF guard)
 
 argocd:
   endpoint: "https://argocd.internal:443"
   token: ""
+  timeout_seconds: 15
 
 # Automated rollback policy (cfg.rb.*). Every value below is a recorded decision with its source in
 # integrations.yml (entries automated-rollback-*) and docs/features/automated-rollback/overview.md.

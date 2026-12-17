@@ -37,6 +37,7 @@ import (
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -136,7 +137,7 @@ func setupOpsMux(t *testing.T, objs ...runtime.Object) (*http.ServeMux, *fake.Cl
 	}
 
 	rbacMW := middleware.NewRBACMiddleware(&stubAuthorizer{})
-	idempMW := middleware.NewIdempotencyMiddleware()
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
 	ciRouter := restv1.NewClusterInfoRouter(restv1.NewClusterInfoHandler(svc), rbacMW, idempMW)
 
 	mux := http.NewServeMux()

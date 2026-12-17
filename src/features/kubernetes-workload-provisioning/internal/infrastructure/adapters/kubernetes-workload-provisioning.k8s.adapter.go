@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -164,35 +163,18 @@ spec:
 )
 
 type KubernetesClientAdapter struct {
-	clusterEndpoint  string
-	client           *kubernetes.KubernetesClient
-	mu               sync.RWMutex
-	appliedBundles   map[string]contracts.ManifestBundle
-	observedReplicas map[string]int
-	quotas           map[string]contracts.ResourceQuotaSpec
-}
-
-func NewKubernetesClientAdapter(endpoint string) *KubernetesClientAdapter {
-	return &KubernetesClientAdapter{
-		clusterEndpoint:  endpoint,
-		client:           nil,
-		appliedBundles:   make(map[string]contracts.ManifestBundle),
-		observedReplicas: make(map[string]int),
-		quotas: map[string]contracts.ResourceQuotaSpec{
-			"default": {
-				HardCPU:    "10",
-				HardMemory: "20Gi",
-				UsedCPU:    "2",
-				UsedMemory: "4Gi",
-			},
-		},
-	}
+	client *kubernetes.KubernetesClient
 }
 
 func NewLiveKubernetesClientAdapter(client *kubernetes.KubernetesClient) *KubernetesClientAdapter {
-	adapter := NewKubernetesClientAdapter("in-cluster")
-	adapter.client = client
-	return adapter
+	return &KubernetesClientAdapter{client: client}
+}
+
+func (k *KubernetesClientAdapter) requireClient() error {
+	if k == nil || k.client == nil {
+		return errors.NewDownstreamUnavailableError("kubernetes client is not configured")
+	}
+	return nil
 }
 
 func buildNamespaceYAML(namespace string, labels map[string]string) string {
@@ -416,26 +398,16 @@ func generateBackupManifests(cmd contracts.WorkloadProvisionCommand) (string, st
 
 func (k *KubernetesClientAdapter) ApplyDeployment(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) error {
 	return observability.WithSpan(ctx, "k8s.adapter.apply_deployment", func(ctx context.Context) error {
-		bundle, err := k.GenerateManifestBundle(ctx, cmd, mutations)
-		if err != nil {
+		if err := k.requireClient(); err != nil {
 			return err
 		}
-		key := fmt.Sprintf("%s/%s", cmd.Namespace, cmd.WorkloadName)
-		k.mu.Lock()
-		k.appliedBundles[key] = *bundle
-		k.observedReplicas[key] = cmd.Replicas
-		k.mu.Unlock()
-
-		if k.client != nil {
-			if err := k.applyLiveNamespace(ctx, cmd.Namespace, mutations.NamespaceLabels); err != nil {
-				return err
-			}
-			if err := k.applyLiveDeployment(ctx, cmd, mutations); err != nil {
-				return err
-			}
+		if _, err := k.GenerateManifestBundle(ctx, cmd, mutations); err != nil {
+			return err
 		}
-
-		return nil
+		if err := k.applyLiveNamespace(ctx, cmd.Namespace, mutations.NamespaceLabels); err != nil {
+			return err
+		}
+		return k.applyLiveDeployment(ctx, cmd, mutations)
 	}, attribute.String("workload.name", cmd.WorkloadName), attribute.String("namespace", cmd.Namespace), attribute.String("tenant.id", cmd.TenantID))
 }
 
@@ -504,22 +476,13 @@ func buildDeploymentTemplate(cmd contracts.WorkloadProvisionCommand, mutations r
 
 func (k *KubernetesClientAdapter) ApplyPDB(ctx context.Context, namespace string, workloadName string, minAvailable int) error {
 	return observability.WithSpan(ctx, "k8s.adapter.apply_pdb", func(ctx context.Context) error {
-		key := fmt.Sprintf("%s/%s", namespace, workloadName)
-		k.mu.Lock()
-		bundle, exists := k.appliedBundles[key]
-		if !exists {
-			k.mu.Unlock()
+		if err := k.requireClient(); err != nil {
+			return err
+		}
+		if _, err := k.client.GetDeployment(ctx, namespace, workloadName); err != nil {
 			return errors.NewNotFoundError("target deployment for pdb does not exist")
 		}
-		bundle.PDBYAML = buildPDBYAML(workloadName, namespace, minAvailable)
-		k.appliedBundles[key] = bundle
-		k.mu.Unlock()
-
-		if k.client != nil {
-			return k.applyLivePDB(ctx, namespace, workloadName, minAvailable)
-		}
-
-		return nil
+		return k.applyLivePDB(ctx, namespace, workloadName, minAvailable)
 	}, attribute.String("workload.name", workloadName), attribute.String("namespace", namespace))
 }
 
@@ -555,77 +518,69 @@ func buildPDBObject(workloadName, namespace string, minAvailable int) *policyv1.
 
 func (k *KubernetesClientAdapter) GetWorkloadHealth(ctx context.Context, namespace string, workloadName string) (contracts.WorkloadStatus, error) {
 	return observability.RunTraced(ctx, "k8s.adapter.get_workload_health", func(ctx context.Context) (contracts.WorkloadStatus, error) {
-		if k.client != nil {
-			ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
-			if err == nil {
-				if ready > 0 {
-					return contracts.StatusObservedReady, nil
-				}
-				return contracts.StatusDegraded, nil
-			}
+		if err := k.requireClient(); err != nil {
+			return contracts.StatusRejected, err
 		}
-		key := fmt.Sprintf("%s/%s", namespace, workloadName)
-		k.mu.RLock()
-		defer k.mu.RUnlock()
-		replicas, exists := k.observedReplicas[key]
-		if !exists || replicas == 0 {
-			return contracts.StatusRejected, errors.NewNotFoundError("workload not found or zero replicas observed")
+		ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
+		if err != nil {
+			return contracts.StatusRejected, errors.NewNotFoundError("workload not found: " + err.Error())
 		}
-		return contracts.StatusObservedReady, nil
+		if ready > 0 {
+			return contracts.StatusObservedReady, nil
+		}
+		return contracts.StatusDegraded, nil
 	}, attribute.String("workload.name", workloadName), attribute.String("namespace", namespace))
 }
 
 func (k *KubernetesClientAdapter) GetAppliedManifests(ctx context.Context, namespace string, workloadName string) (*contracts.ManifestBundle, error) {
-	key := fmt.Sprintf("%s/%s", namespace, workloadName)
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	bundle, exists := k.appliedBundles[key]
-	if !exists {
+	if err := k.requireClient(); err != nil {
+		return nil, err
+	}
+	deploy, err := k.client.GetDeployment(ctx, namespace, workloadName)
+	if err != nil || deploy == nil {
 		return nil, errors.NewNotFoundError("manifest bundle not found for workload")
 	}
-	return &bundle, nil
+	replicas := 1
+	if deploy.Spec.Replicas != nil {
+		replicas = int(*deploy.Spec.Replicas)
+	}
+	image := ""
+	if len(deploy.Spec.Template.Spec.Containers) > 0 {
+		image = deploy.Spec.Template.Spec.Containers[0].Image
+	}
+	bundle := &contracts.ManifestBundle{
+		NamespaceYAML:  buildNamespaceYAML(namespace, deploy.Labels),
+		DeploymentYAML: fmt.Sprintf("kind: Deployment\nmetadata:\n  name: %s\n  namespace: %s\nspec:\n  replicas: %d\n  image: %s\n", deploy.Name, deploy.Namespace, replicas, image),
+	}
+	if pdb, pdbErr := k.client.Clientset().PolicyV1().PodDisruptionBudgets(namespace).Get(ctx, workloadName+constants.DefaultPDBNameSuffix, metav1.GetOptions{}); pdbErr == nil && pdb != nil && pdb.Spec.MinAvailable != nil {
+		bundle.PDBYAML = buildPDBYAML(workloadName, namespace, pdb.Spec.MinAvailable.IntValue())
+	}
+	return bundle, nil
 }
 
 func (k *KubernetesClientAdapter) GetNamespaceQuota(ctx context.Context, namespace string) (*contracts.ResourceQuotaSpec, error) {
-	if k.client != nil {
-		quota, err := k.client.GetResourceQuota(ctx, namespace, "compute-quota")
-		if err == nil && quota != nil {
-			return &contracts.ResourceQuotaSpec{
-				HardCPU:    quota.Status.Hard.Cpu().String(),
-				HardMemory: quota.Status.Hard.Memory().String(),
-				UsedCPU:    quota.Status.Used.Cpu().String(),
-				UsedMemory: quota.Status.Used.Memory().String(),
-			}, nil
-		}
+	if err := k.requireClient(); err != nil {
+		return nil, err
 	}
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	if q, exists := k.quotas[namespace]; exists {
-		return &q, nil
+	quota, err := k.client.GetResourceQuota(ctx, namespace, "compute-quota")
+	if err != nil || quota == nil {
+		return nil, errors.NewNotFoundError("namespace quota not found")
 	}
-	defaultQuota := k.quotas["default"]
-	return &defaultQuota, nil
-}
-
-func (k *KubernetesClientAdapter) SetNamespaceQuota(namespace string, quota contracts.ResourceQuotaSpec) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.quotas[namespace] = quota
+	return &contracts.ResourceQuotaSpec{
+		HardCPU:    quota.Status.Hard.Cpu().String(),
+		HardMemory: quota.Status.Hard.Memory().String(),
+		UsedCPU:    quota.Status.Used.Cpu().String(),
+		UsedMemory: quota.Status.Used.Memory().String(),
+	}, nil
 }
 
 func (k *KubernetesClientAdapter) ObserveWorkloadReadiness(ctx context.Context, namespace string, workloadName string, desiredReplicas int) (bool, error) {
-	if k.client != nil {
-		ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
-		if err == nil {
-			return int(ready) >= desiredReplicas, nil
-		}
+	if err := k.requireClient(); err != nil {
+		return false, err
 	}
-	key := fmt.Sprintf("%s/%s", namespace, workloadName)
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	observed, exists := k.observedReplicas[key]
-	if !exists {
-		return false, nil
+	ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
+	if err != nil {
+		return false, err
 	}
-	return observed >= desiredReplicas, nil
+	return int(ready) >= desiredReplicas, nil
 }

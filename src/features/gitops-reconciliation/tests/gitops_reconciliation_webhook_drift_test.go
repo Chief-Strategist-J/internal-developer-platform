@@ -143,7 +143,7 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 
 func TestGitOpsDriftInspectionEndpoint(t *testing.T) {
 	ctx := context.Background()
-	tenant := unique(tenant)
+	tenant := unique("tenant")
 	recID := unique("rec-drift")
 	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
 	argoClient := NewMockFullArgoClient()

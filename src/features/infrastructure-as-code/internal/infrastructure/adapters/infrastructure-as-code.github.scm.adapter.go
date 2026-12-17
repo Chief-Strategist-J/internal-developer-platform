@@ -45,7 +45,7 @@ type githubCommitWire struct {
 func (a *GitHubSCMAdapter) findCommit(ctx context.Context, file, key string) (string, error) {
 	q := url.Values{"sha": {a.target.Branch}, "path": {file}, "per_page": {strconv.Itoa(scmHistoryLimit)}}
 	var commits []githubCommitWire
-	if _, err := a.call(ctx, http.MethodGet, a.target.BaseURL+"/repos/"+a.target.Repository+"/commits?"+q.Encode(), a.headers(), nil, &commits); err != nil {
+	if _, err := a.call(ctx, scmRequest{method: http.MethodGet, target: a.target.BaseURL + "/repos/" + a.target.Repository + "/commits?" + q.Encode(), headers: a.headers(), out: &commits}); err != nil {
 		return "", err
 	}
 	for _, c := range commits {
@@ -60,7 +60,7 @@ func (a *GitHubSCMAdapter) fileSHA(ctx context.Context, contentsURL string) (str
 	var file struct {
 		SHA string `json:"sha"`
 	}
-	if _, err := a.call(ctx, http.MethodGet, contentsURL+"?ref="+url.QueryEscape(a.target.Branch), a.headers(), nil, &file); err != nil {
+	if _, err := a.call(ctx, scmRequest{method: http.MethodGet, target: contentsURL + "?ref=" + url.QueryEscape(a.target.Branch), headers: a.headers(), out: &file}); err != nil {
 		return "", err
 	}
 	return file.SHA, nil
@@ -85,7 +85,7 @@ func (a *GitHubSCMAdapter) CommitConfig(ctx context.Context, run contracts.Run, 
 			SHA string `json:"sha"`
 		} `json:"commit"`
 	}
-	if _, err := a.call(ctx, http.MethodPut, contentsURL, a.headers(), body, &out); err != nil {
+	if _, err := a.call(ctx, scmRequest{method: http.MethodPut, target: contentsURL, headers: a.headers(), in: body, out: &out}); err != nil {
 		return "", err
 	}
 	if out.Commit.SHA == "" {

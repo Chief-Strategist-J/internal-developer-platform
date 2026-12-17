@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"k8s.io/client-go/kubernetes"
 
 	restv1 "internal-developer-platform/src/features/self-service-provisioning/internal/api/rest/v1"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
@@ -33,6 +34,7 @@ import (
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	K8sClient             kubernetes.Interface
 	RedisAddr             string
 	ResilienceCfg         resilience.ResilienceConfig
 	GCPCredentials        GCPCredentialStore
@@ -71,7 +73,7 @@ func buildCloudResourcePort(deps ModuleDeps) ports.CloudResourceProvisionerPort 
 	if deps.DB == nil {
 		return nil
 	}
-	return adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg))
+	return adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg, deps.K8sClient))
 }
 
 func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB, credentials GCPCredentialStore) {

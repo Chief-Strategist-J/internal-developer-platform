@@ -231,12 +231,20 @@ func (a *PostgresDRRepositoryAdapter) execOne(ctx context.Context, scope infradb
 	return nil
 }
 
-func (a *PostgresDRRepositoryAdapter) queryRow(ctx context.Context, scope infradb.FeatureTxScope, notFound string, query string, args []any, scan func(scanner) error) error {
-	err := a.inTx(ctx, scope, func(tx *sql.Tx) error {
-		return scan(tx.QueryRowContext(ctx, query, args...))
+type rowQuery struct {
+	scope    infradb.FeatureTxScope
+	notFound string
+	query    string
+	args     []any
+	scan     func(scanner) error
+}
+
+func (a *PostgresDRRepositoryAdapter) queryRow(ctx context.Context, q rowQuery) error {
+	err := a.inTx(ctx, q.scope, func(tx *sql.Tx) error {
+		return q.scan(tx.QueryRowContext(ctx, q.query, q.args...))
 	})
 	if err == sql.ErrNoRows {
-		return errors.NewNotFoundError(notFound)
+		return errors.NewNotFoundError(q.notFound)
 	}
 	return err
 }
@@ -254,7 +262,7 @@ func (a *PostgresDRRepositoryAdapter) SaveIncident(ctx context.Context, inc cont
 
 func (a *PostgresDRRepositoryAdapter) GetIncidentByID(ctx context.Context, tenantID string, id string) (*contracts.DRIncidentRecord, error) {
 	var inc contracts.DRIncidentRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{TenantID: tenantID}, "incident not found", queries.FlowSelectIncidentByID, []any{tenantID, id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{TenantID: tenantID}, notFound: "incident not found", query: queries.FlowSelectIncidentByID, args: []any{tenantID, id}, scan: func(s scanner) error {
 		var scope string
 		var approver sql.NullString
 		var links []byte
@@ -263,7 +271,7 @@ func (a *PostgresDRRepositoryAdapter) GetIncidentByID(ctx context.Context, tenan
 		}
 		inc.Scope, inc.SecondApprover = contracts.DisasterScope(scope), approver.String
 		return json.Unmarshal(links, &inc.EvidenceLinks)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -288,7 +296,7 @@ func (a *PostgresDRRepositoryAdapter) SaveFailoverOp(ctx context.Context, op con
 
 func (a *PostgresDRRepositoryAdapter) GetFailoverOpByID(ctx context.Context, tenantID string, id string) (*contracts.DRFailoverOperationRecord, error) {
 	var op contracts.DRFailoverOperationRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{TenantID: tenantID}, "failover op not found", queries.FlowSelectFailoverOpByID, []any{tenantID, id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{TenantID: tenantID}, notFound: "failover op not found", query: queries.FlowSelectFailoverOpByID, args: []any{tenantID, id}, scan: func(s scanner) error {
 		var mode, state string
 		var approver sql.NullString
 		var steps []byte
@@ -298,7 +306,7 @@ func (a *PostgresDRRepositoryAdapter) GetFailoverOpByID(ctx context.Context, ten
 		}
 		op.Mode, op.State, op.Approver = contracts.FailoverMode(mode), contracts.DRPlanStatus(state), approver.String
 		return json.Unmarshal(steps, &op.StepResults)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -326,7 +334,7 @@ func (a *PostgresDRRepositoryAdapter) SaveFailbackOp(ctx context.Context, op con
 
 func (a *PostgresDRRepositoryAdapter) GetFailbackOpByID(ctx context.Context, tenantID string, id string) (*contracts.DRFailbackOperationRecord, error) {
 	var op contracts.DRFailbackOperationRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{TenantID: tenantID}, "failback op not found", queries.FlowSelectFailbackOpByID, []any{tenantID, id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{TenantID: tenantID}, notFound: "failback op not found", query: queries.FlowSelectFailbackOpByID, args: []any{tenantID, id}, scan: func(s scanner) error {
 		var state string
 		var steps []byte
 		if err := s.Scan(&op.ID, &op.PublicID, &op.TenantID, &op.PlanID, &op.Initiator, &op.Approver, &state, &steps, &op.CreatedAt, &op.UpdatedAt); err != nil {
@@ -334,7 +342,7 @@ func (a *PostgresDRRepositoryAdapter) GetFailbackOpByID(ctx context.Context, ten
 		}
 		op.State = contracts.DRPlanStatus(state)
 		return json.Unmarshal(steps, &op.StepResults)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -359,10 +367,10 @@ func (a *PostgresDRRepositoryAdapter) SaveDrillRun(ctx context.Context, d contra
 
 func (a *PostgresDRRepositoryAdapter) GetDrillRunByID(ctx context.Context, id string) (*contracts.DrillRunRecord, error) {
 	var d contracts.DrillRunRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{Platform: true}, "drill run not found", queries.FlowSelectDrillRunByID, []any{id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{Platform: true}, notFound: "drill run not found", query: queries.FlowSelectDrillRunByID, args: []any{id}, scan: func(s scanner) error {
 		return s.Scan(&d.ID, &d.PublicID, &d.TenantID, &d.PlanID, &d.Scope, &d.MeasuredRTOSecs, &d.MeasuredRPOSecs,
 			&d.TargetRTOSecs, &d.TargetRPOSecs, &d.Passed, &d.EvidenceBundleID, &d.ExecutedAt)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -382,14 +390,14 @@ func (a *PostgresDRRepositoryAdapter) SaveEvidenceBundle(ctx context.Context, b 
 
 func (a *PostgresDRRepositoryAdapter) GetEvidenceBundleByID(ctx context.Context, id string) (*contracts.EvidenceBundleRecord, error) {
 	var b contracts.EvidenceBundleRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{Platform: true}, "evidence bundle not found", queries.FlowSelectDrillEvidenceByID, []any{id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{Platform: true}, notFound: "evidence bundle not found", query: queries.FlowSelectDrillEvidenceByID, args: []any{id}, scan: func(s scanner) error {
 		var logs []byte
 		if err := s.Scan(&b.ID, &b.PublicID, &b.TenantID, &b.DrillRunID, &b.PlanID, &b.ExecutedBy, &b.Scope,
 			&b.MeasuredRTOSecs, &b.MeasuredRPOSecs, &b.Passed, &logs, &b.AuditSinkRegion, &b.ChecksumSha256, &b.CreatedAt); err != nil {
 			return err
 		}
 		return json.Unmarshal(logs, &b.VerificationLogs)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -405,10 +413,10 @@ func (a *PostgresDRRepositoryAdapter) SaveRestoreOp(ctx context.Context, op cont
 
 func (a *PostgresDRRepositoryAdapter) GetRestoreOpByID(ctx context.Context, tenantID string, id string) (*contracts.DRRestoreOperationRecord, error) {
 	var op contracts.DRRestoreOperationRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{TenantID: tenantID}, "restore op not found", queries.FlowSelectRestoreOpByID, []any{tenantID, id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{TenantID: tenantID}, notFound: "restore op not found", query: queries.FlowSelectRestoreOpByID, args: []any{tenantID, id}, scan: func(s scanner) error {
 		return s.Scan(&op.ID, &op.PublicID, &op.TenantID, &op.PlanID, &op.BackupID, &op.TargetCluster, &op.Namespace,
 			&op.State, &op.DataValidated, &op.ValidationNote, &op.CreatedAt, &op.UpdatedAt)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}
@@ -423,9 +431,9 @@ func (a *PostgresDRRepositoryAdapter) SaveBreakglassGrant(ctx context.Context, g
 
 func (a *PostgresDRRepositoryAdapter) GetBreakglassGrantByID(ctx context.Context, tenantID string, id string) (*contracts.BreakglassGrantRecord, error) {
 	var g contracts.BreakglassGrantRecord
-	err := a.queryRow(ctx, infradb.FeatureTxScope{TenantID: tenantID}, "breakglass grant not found", queries.FlowSelectBreakglassGrantByID, []any{tenantID, id}, func(s scanner) error {
+	err := a.queryRow(ctx, rowQuery{scope: infradb.FeatureTxScope{TenantID: tenantID}, notFound: "breakglass grant not found", query: queries.FlowSelectBreakglassGrantByID, args: []any{tenantID, id}, scan: func(s scanner) error {
 		return s.Scan(&g.ID, &g.PublicID, &g.TenantID, &g.Requester, &g.Approver, &g.Role, &g.ExpiresAt, &g.Justification, &g.Active, &g.CreatedAt)
-	})
+	}})
 	if err != nil {
 		return nil, mapScanError(err)
 	}

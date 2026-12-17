@@ -26,18 +26,18 @@ import {
 import { DataTable, ResourceSection, StatusBadge, useResource, type Column } from "./cluster-overview.resource";
 
 interface Common { api: ClusterManagementHttpAdapter; namespace: string | null; namespaces: readonly string[]; viewer: (v: ViewerSpec) => void }
-interface RowAction { label: string; run: () => void; danger?: boolean; confirm?: string }
+export interface RowAction { label: string; run: () => void; danger?: boolean; confirm?: string }
 
-const join = (v?: readonly string[]) => (v && v.length ? v.join(", ") : T.none);
-const yesNo = (v: boolean) => (v ? TEXT.yes : TEXT.no);
+export const join = (v?: readonly string[]) => (v && v.length ? v.join(", ") : T.none);
+export const yesNo = (v: boolean) => (v ? TEXT.yes : TEXT.no);
 const amounts = (a: AmountsWire) => `${formatMillicores(a.cpuMillis)}, ${formatBytes(a.memoryBytes)}, ${a.pods} pods`;
 const ref = (r: { namespace: string; name: string }): NamespacedRef => ({ namespace: r.namespace, name: r.name });
 const nsKey = (r: { namespace: string; name: string }) => `${r.namespace}/${r.name}`;
-const nameCell = (r: { name: string; namespace?: string }) => <><Text size="sm" fw={600}>{r.name}</Text>{r.namespace && <Text size="xs" c="dimmed">{r.namespace}</Text>}</>;
-const status = (s: string) => (s ? <StatusBadge status={s} /> : T.none);
+export const nameCell = (r: { name: string; namespace?: string }) => <><Text size="sm" fw={600}>{r.name}</Text>{r.namespace && <Text size="xs" c="dimmed">{r.namespace}</Text>}</>;
+export const status = (s: string) => (s ? <StatusBadge status={s} /> : T.none);
 
 /** Runs a write, shows its problem or the done notice (both with the trace, request and correlation ids) above the list, and reloads the list on success. */
-function useActions(reload: () => void) {
+export function useActions(reload: () => void) {
   const [notice, setNotice] = useState<NoticeLike | null>(null);
   const run = async (fn: (key: string) => Promise<ClusterResult<unknown>>) => {
     const res = await fn(newIdempotencyKey());
@@ -47,7 +47,7 @@ function useActions(reload: () => void) {
   return { run, banner: notice && <NoticeAlert notice={notice} /> };
 }
 
-function RowActions({ items }: { items: RowAction[] }) {
+export function RowActions({ items }: { items: RowAction[] }) {
   return (
     <Group gap={4} wrap="wrap">
       {items.map((a) => (
@@ -58,7 +58,7 @@ function RowActions({ items }: { items: RowAction[] }) {
 }
 
 /** One list endpoint as a section with typed columns and row actions. `hasMore` and `nextCursor` (meta.page) drive the shared Load more. */
-function ListPanel<R extends object, X extends object = object>({ title, hint, load, loadKey, rowKey, columns, header, actionsFor, banner, after }: {
+export function ListPanel<R extends object, X extends object = object>({ title, hint, load, loadKey, rowKey, columns, header, actionsFor, banner, after }: {
   title: string; hint: DescriptionKey; load: (cursor?: string) => Promise<ClusterResult<ListPageWire<R> & X>>; loadKey: string; rowKey: (r: R) => string; columns: Column<R>[];
   header?: () => React.ReactNode; actionsFor?: (r: R) => RowAction[]; banner?: React.ReactNode; after?: (d: ListPageWire<R> & X) => React.ReactNode;
 }) {

@@ -31,6 +31,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -68,7 +69,7 @@ func TestClusterRoutes_ServeMuxCoexistenceAndBridge(t *testing.T) {
 		},
 	}
 	rbacMW := middleware.NewRBACMiddleware(&coexistenceAuthz{})
-	idempMW := middleware.NewIdempotencyMiddleware()
+	idempMW := middlewaretest.NewMemoryIdempotencyMiddleware()
 	resCfg := resilience.DefaultResilienceConfig()
 
 	db := openCoexistenceDB(t)

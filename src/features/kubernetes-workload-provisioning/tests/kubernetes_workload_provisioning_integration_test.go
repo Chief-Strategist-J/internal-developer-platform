@@ -8,9 +8,13 @@ package tests
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -233,7 +237,7 @@ func TestPostgresWorkloadRepositoryLive(t *testing.T) {
 func TestWorkloadProvisioningServiceExecution(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -300,7 +304,7 @@ func TestWorkloadProvisioningServiceExecution(t *testing.T) {
 func TestWorkloadProvisioningQuotaExceeded(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -428,7 +432,7 @@ func (s *stubPolicyExceptionGuard) GetActiveExceptionForWorkload(ctx context.Con
 func TestWorkloadProvisioningWithActivePolicyException(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sAdapter := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	k8sAdapter := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sAdapter, &stubPolicyExceptionGuard{
 		exception: &ports.ActivePolicyException{
 			PublicID:   uniqueID(t, "EXC-LEGACY-ROOT-001"),
@@ -482,7 +486,7 @@ func (d *delayedK8sPort) setReady(ready bool) {
 func TestWorkloadProvisioningWithGitOpsDelivery(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	committer := gitops.NewGitManifestCommitter(nil)
 	gitopsAdapter := adapters.NewGitOpsDeliveryAdapter(committer, "main", "idp-bot", "idp@company.com")
 	svc := service.NewWorkloadProvisioningService(store, k8sClient).WithGitOpsDelivery(gitopsAdapter)
@@ -513,7 +517,7 @@ func TestWorkloadProvisioningWithGitOpsDelivery(t *testing.T) {
 func TestWorkloadProvisioningAsyncReadinessLifecycle(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	rawK8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	rawK8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	delayedClient := &delayedK8sPort{K8sClientPort: rawK8sClient, ready: false}
 	svc := service.NewWorkloadProvisioningService(store, delayedClient)
 
@@ -553,7 +557,7 @@ func TestWorkloadProvisioningAsyncReadinessLifecycle(t *testing.T) {
 func TestWorkloadProvisioningReadinessTimeoutDegrades(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	rawK8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	rawK8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	neverReadyClient := &delayedK8sPort{K8sClientPort: rawK8sClient, ready: false}
 	svc := service.NewWorkloadProvisioningService(store, neverReadyClient)
 
@@ -588,7 +592,7 @@ func TestWorkloadProvisioningReadinessTimeoutDegrades(t *testing.T) {
 func TestWorkloadProvisioningSpecHashTamperingRejected(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -612,7 +616,7 @@ func TestWorkloadProvisioningSpecHashTamperingRejected(t *testing.T) {
 func TestWorkloadProvisioningProductionNamespaceApprovalGate(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -648,7 +652,7 @@ func TestWorkloadProvisioningProductionNamespaceApprovalGate(t *testing.T) {
 func TestWorkloadProvisioningProductionBreakglassBypass(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -680,7 +684,7 @@ func TestWorkloadProvisioningProductionBreakglassBypass(t *testing.T) {
 func TestWorkloadProvisioningRollbackRevertsGitAndDegradesState(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	committer := gitops.NewGitManifestCommitter(nil)
 	gitopsAdapter := adapters.NewGitOpsDeliveryAdapter(committer, "main", "idp-bot", "idp@company.com")
 	svc := service.NewWorkloadProvisioningService(store, k8sClient).WithGitOpsDelivery(gitopsAdapter)
@@ -710,14 +714,46 @@ func TestWorkloadProvisioningRollbackRevertsGitAndDegradesState(t *testing.T) {
 	}
 }
 
+type testWorkloadKMS struct {
+	keys map[string][]byte
+}
+
+func (k *testWorkloadKMS) Encrypt(_ context.Context, keyURI string, plaintext []byte) ([]byte, error) {
+	block, err := aes.NewCipher(k.keys[keyURI])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plaintext, []byte(keyURI)), nil
+}
+
+func (k *testWorkloadKMS) Decrypt(_ context.Context, keyURI string, ciphertext []byte) ([]byte, error) {
+	block, err := aes.NewCipher(k.keys[keyURI])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	ns := gcm.NonceSize()
+	return gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], []byte(keyURI))
+}
+
 func TestWorkloadProvisioningWithKMSEnvelopeEncryption(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
-	mockKMS := kms.NewMockKMSClient()
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	kmsKeyURI := "projects/platform-security-kms/locations/global/keyRings/ring/cryptoKeys/key"
-	_ = mockKMS.RegisterKey(kmsKeyURI, make([]byte, 32))
-	engine := kms.NewEnvelopeEncryptionEngine(mockKMS)
+	testKMS := &testWorkloadKMS{keys: map[string][]byte{kmsKeyURI: make([]byte, 32)}}
+	engine := kms.NewEnvelopeEncryptionEngine(testKMS)
 	svc := service.NewWorkloadProvisioningService(store, k8sClient).WithKMSPort(adapters.NewKMSEncryptionAdapter(engine))
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -754,7 +790,7 @@ func TestWorkloadProvisioningWithKMSEnvelopeEncryption(t *testing.T) {
 func TestWorkloadProvisioning_RejectsPermissiveMtlsInProduction(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -784,7 +820,7 @@ func TestWorkloadProvisioning_RejectsPermissiveMtlsInProduction(t *testing.T) {
 func TestWorkloadProvisioning_AuditLoggingCompliance(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkloadStore(t)
-	k8sClient := adapters.NewKubernetesClientAdapter("https://k8s-api.internal:6443")
+	k8sClient := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	svc := service.NewWorkloadProvisioningService(store, k8sClient)
 
 	cmd := contracts.WorkloadProvisionCommand{
@@ -826,7 +862,7 @@ func TestWorkloadProvisioning_AuditLoggingCompliance(t *testing.T) {
 
 func TestGenerateManifestBundleCompliant(t *testing.T) {
 	ctx := context.Background()
-	client := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	client := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 
 	cmd := contracts.WorkloadProvisionCommand{
 		ID:             "wkld-manifest-01",
@@ -934,7 +970,8 @@ func TestGenerateManifestBundleCompliant(t *testing.T) {
 
 func TestKubernetesAdapterHealthCheck(t *testing.T) {
 	ctx := context.Background()
-	client := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	cs := fake.NewSimpleClientset()
+	client := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(cs, resilience.DefaultResilienceConfig()))
 
 	cmd := contracts.WorkloadProvisionCommand{
 		ID:             "wkld-health-01",
@@ -950,6 +987,15 @@ func TestKubernetesAdapterHealthCheck(t *testing.T) {
 	mutations := rules.EvaluateWorkloadMutations(cmd)
 	if err := client.ApplyDeployment(ctx, cmd, mutations); err != nil {
 		t.Fatalf("unexpected error applying deployment: %v", err)
+	}
+
+	deploy, err := cs.AppsV1().Deployments(cmd.Namespace).Get(ctx, cmd.WorkloadName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("unexpected error fetching deployment: %v", err)
+	}
+	deploy.Status.ReadyReplicas = int32(cmd.Replicas)
+	if _, err := cs.AppsV1().Deployments(cmd.Namespace).UpdateStatus(ctx, deploy, metav1.UpdateOptions{}); err != nil {
+		t.Fatalf("unexpected error updating deployment status: %v", err)
 	}
 
 	status, err := client.GetWorkloadHealth(ctx, cmd.Namespace, cmd.WorkloadName)
@@ -971,7 +1017,7 @@ func TestKubernetesAdapterHealthCheck(t *testing.T) {
 
 func TestGenerateManifestBundle_CertAndSecretManifests(t *testing.T) {
 	ctx := context.Background()
-	client := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	client := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	cmd := contracts.WorkloadProvisionCommand{
 		ID:               "wkld-manifest-sec-01",
 		TenantID:         "tenant-payments",
@@ -1011,7 +1057,7 @@ func TestGenerateManifestBundle_CertAndSecretManifests(t *testing.T) {
 
 func TestGenerateManifestBundle_PeerAuthenticationAndServiceEntry(t *testing.T) {
 	ctx := context.Background()
-	client := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	client := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	cmd := contracts.WorkloadProvisionCommand{
 		ID:             "wkld-manifest-mesh-01",
 		TenantID:       "tenant-payments",
@@ -1048,7 +1094,7 @@ func TestGenerateManifestBundle_PeerAuthenticationAndServiceEntry(t *testing.T) 
 
 func TestGenerateManifestBundle_AuditLogSinkAndBucket(t *testing.T) {
 	ctx := context.Background()
-	client := adapters.NewKubernetesClientAdapter("https://10.0.0.1:6443")
+	client := adapters.NewLiveKubernetesClientAdapter(k8sclient.NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig()))
 	cmd := contracts.WorkloadProvisionCommand{
 		ID:             "wkld-manifest-audit-01",
 		TenantID:       "tenant-payments",

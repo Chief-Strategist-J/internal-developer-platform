@@ -48,6 +48,8 @@ type ModuleDeps struct {
 	ImageSecGuard         ImageSecurityGuard
 	IdentityGuard         IdentityGuard
 	ClusterCatalog        ClusterCatalogBridge
+	DockerSecrets         DockerSecretsBridge
+	DockerVolumeApproval  DockerVolumeApprovalBridge
 	Broker                *messaging.Publisher
 }
 
@@ -114,6 +116,7 @@ type WorkloadModule struct {
 	handler    *restv1.KubernetesWorkloadHandler
 	router     *restv1.KubernetesWorkloadRouter
 	cluster    *restv1.ClusterInfoRouter
+	docker     *restv1.DockerRouter
 	lifecycles []kernel.Lifecycle
 }
 
@@ -124,7 +127,7 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	wireServiceGuards(svc, deps)
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps), lifecycles: clusterRelayLifecycles(deps)}
+	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps), docker: buildDockerRouter(deps), lifecycles: clusterRelayLifecycles(deps)}
 }
 
 func wireK8sClientAdapter(deps ModuleDeps) ports.K8sClientPort {
@@ -164,6 +167,9 @@ func (m *WorkloadModule) RegisterRoutes(mux *http.ServeMux) {
 	}
 	if m.cluster != nil {
 		m.cluster.RegisterRoutes(mux)
+	}
+	if m.docker != nil {
+		m.docker.RegisterRoutes(mux)
 	}
 }
 

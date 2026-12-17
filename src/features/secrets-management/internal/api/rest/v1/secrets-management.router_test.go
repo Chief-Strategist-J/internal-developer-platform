@@ -2,8 +2,13 @@ package restv1
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +23,6 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/service"
-	"internal-developer-platform/src/infra/clients/kms"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
@@ -56,9 +60,44 @@ type envelope struct {
 	} `json:"meta"`
 }
 
+type testLocalKMS struct {
+	master []byte
+}
+
+func (k *testLocalKMS) Encrypt(_ context.Context, keyURI string, plaintext []byte) ([]byte, error) {
+	sum := sha256.Sum256(append(append([]byte{}, k.master...), []byte(keyURI)...))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plaintext, []byte(keyURI)), nil
+}
+
+func (k *testLocalKMS) Decrypt(_ context.Context, keyURI string, ciphertext []byte) ([]byte, error) {
+	sum := sha256.Sum256(append(append([]byte{}, k.master...), []byte(keyURI)...))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	ns := gcm.NonceSize()
+	return gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], []byte(keyURI))
+}
+
 func newHandler(t *testing.T) *SecretsHandler {
 	t.Helper()
-	dev := kms.NewDevKMSClient("test-master-key-material-0123456789")
+	dev := &testLocalKMS{master: []byte("test-master-key-material-0123456789")}
 	id, err := contracts.DefaultRuntime().IDs.NewID()
 	if err != nil {
 		t.Fatal(err)

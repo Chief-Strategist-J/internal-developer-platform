@@ -20,7 +20,6 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
-	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -165,7 +164,7 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	require.NoError(t, err)
 	require.Equal(t, contracts.AccessGrantStatePendingApproval, grant.State)
 
-	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middleware.NewIdempotencyMiddleware())
+	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
 

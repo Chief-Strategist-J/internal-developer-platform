@@ -59,6 +59,26 @@ type KubernetesConfig struct {
 	InventoryTimeoutSeconds int               `yaml:"inventory_timeout_seconds"`
 	InventoryMaxItems       int               `yaml:"inventory_max_items"`
 	ClusterInfo             ClusterInfoConfig `yaml:"cluster_info"`
+	Docker                  DockerHostConfig  `yaml:"docker"`
+}
+
+type DockerHostConfig struct {
+	Enabled                      bool     `yaml:"enabled"`
+	EngineAPIVersion             string   `yaml:"engine_api_version"`
+	RequestTimeoutSeconds        int      `yaml:"request_timeout_seconds"`
+	PullTimeoutSeconds           int      `yaml:"pull_timeout_seconds"`
+	DefaultConnectTimeoutSeconds int      `yaml:"default_connect_timeout_seconds"`
+	MaxConnectTimeoutSeconds     int      `yaml:"max_connect_timeout_seconds"`
+	DefaultStopTimeoutSeconds    int      `yaml:"default_stop_timeout_seconds"`
+	MaxStopTimeoutSeconds        int      `yaml:"max_stop_timeout_seconds"`
+	MaxItems                     int      `yaml:"max_items"`
+	MaxResponseBytes             int64    `yaml:"max_response_bytes"`
+	DefaultLogTail               int      `yaml:"default_log_tail"`
+	MaxLogTail                   int      `yaml:"max_log_tail"`
+	AppIDLabelKey                string   `yaml:"app_id_label_key"`
+	DeploymentIDLabelKey         string   `yaml:"deployment_id_label_key"`
+	AllowedUnixSockets           []string `yaml:"allowed_unix_sockets"`
+	AllowedTCPHosts              []string `yaml:"allowed_tcp_hosts"`
 }
 
 type ClusterQuotaPreset struct {
@@ -97,9 +117,10 @@ type ClusterInfoConfig struct {
 }
 
 type ArgoCDConfig struct {
-	Endpoint      string `yaml:"endpoint"`
-	Token         string `yaml:"token"`
-	WebhookSecret string `yaml:"webhook_secret"`
+	Endpoint       string `yaml:"endpoint"`
+	Token          string `yaml:"token"`
+	WebhookSecret  string `yaml:"webhook_secret"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
 }
 
 type GitRevertConfig struct {
@@ -406,7 +427,7 @@ type APIIdempotencyConfig struct {
 	FingerprintKey    string `yaml:"fingerprint_key"`
 }
 
-const IdempotencyStoreMemory = "memory"
+const IdempotencyStorePostgres = "postgres"
 
 type APIRequestIDConfig struct {
 	Format string `yaml:"format"`
@@ -516,7 +537,6 @@ func (c PlatformAuditTrailConfig) IsStoreEnabled() bool {
 }
 
 type SecretsManagementConfig struct {
-	DevKMSKey string `yaml:"dev_kms_key"`
 	// Comma separated; empty refuses every dynamic database credential target.
 	AllowedDatabaseHosts string `yaml:"allowed_database_hosts"`
 
@@ -842,7 +862,6 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 
 func applySecurityEnvOverrides(cfg *AppConfig) {
 	applyEnvBindings([]strEnvBinding{
-		{"SECRETS_DEV_KMS_KEY", &cfg.SecretsManagement.DevKMSKey},
 		{"SECRETS_ALLOWED_DATABASE_HOSTS", &cfg.SecretsManagement.AllowedDatabaseHosts},
 		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
 		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
@@ -1223,8 +1242,8 @@ func validateAPISigningConfig(cfg *AppConfig, envLower string) error {
 	if strings.TrimSpace(cfg.API.Idempotency.FingerprintKey) == "" {
 		return fmt.Errorf("api.idempotency.fingerprint_key must be set via API_IDEMPOTENCY_FINGERPRINT_KEY in %s", envLower)
 	}
-	if strings.EqualFold(cfg.API.Idempotency.Store, IdempotencyStoreMemory) {
-		return fmt.Errorf("api.idempotency.store %q is only allowed in development", IdempotencyStoreMemory)
+	if strings.EqualFold(cfg.API.Idempotency.Store, "memory") {
+		return fmt.Errorf("api.idempotency.store %q is not supported; use postgres", cfg.API.Idempotency.Store)
 	}
 	return nil
 }

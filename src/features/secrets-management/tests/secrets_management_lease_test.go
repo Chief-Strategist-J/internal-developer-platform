@@ -12,7 +12,6 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/secrets-management/internal/service"
-	"internal-developer-platform/src/infra/clients/kms"
 )
 
 const (
@@ -91,7 +90,7 @@ type smtLeases struct {
 func smtLeaseFixture(t *testing.T, repo ports.Repository) smtLeases {
 	t.Helper()
 	ctx, tenant := context.Background(), smtUnique(t, "tenant")
-	keyURI, kek, client := "projects/p/cryptoKeys/"+tenant, make([]byte, 32), kms.NewMockKMSClient()
+	keyURI, kek, client := "projects/p/cryptoKeys/"+tenant, make([]byte, 32), newTestMemoryKMS()
 	_, err := rand.Read(kek)
 	smtMust(t, err)
 	smtMust(t, client.RegisterKey(keyURI, kek))

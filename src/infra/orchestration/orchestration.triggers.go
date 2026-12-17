@@ -11,7 +11,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATION TRIGGER DEDUPLICATION (H-101)
 package orchestration
 
 import (
-	"sync"
 	"time"
 )
 
@@ -33,39 +32,6 @@ type TriggerRecord struct {
 	TenantID    string
 	ScheduledAt time.Time
 	ReceivedAt  time.Time
-}
-
-type TriggerInbox struct {
-	mu      sync.Mutex
-	records map[string]TriggerRecord
-}
-
-func NewTriggerInbox() *TriggerInbox {
-	return &TriggerInbox{records: make(map[string]TriggerRecord)}
-}
-
-func (in *TriggerInbox) RecordOrDedupe(rec TriggerRecord) bool {
-	dedupeKey := buildTriggerDedupeKey(rec)
-	if dedupeKey == "" {
-		return false
-	}
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if _, exists := in.records[dedupeKey]; exists {
-		return false
-	}
-	if rec.ReceivedAt.IsZero() {
-		rec.ReceivedAt = time.Now().UTC()
-	}
-	in.records[dedupeKey] = rec
-	return true
-}
-
-func (in *TriggerInbox) Has(kind TriggerKind, tenantID, processID, keyOrEvent string) bool {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	_, exists := in.records[string(kind)+"|"+tenantID+"|"+processID+"|"+keyOrEvent]
-	return exists
 }
 
 func buildTriggerDedupeKey(rec TriggerRecord) string {
