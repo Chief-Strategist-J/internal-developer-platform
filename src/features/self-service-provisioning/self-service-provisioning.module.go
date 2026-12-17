@@ -41,6 +41,7 @@ type ModuleDeps struct {
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	Broker                *messaging.Publisher
+	GCPAllowedAPIBaseURLs []string
 }
 
 type SelfServiceProvisioningModule struct {
@@ -52,7 +53,7 @@ type SelfServiceProvisioningModule struct {
 
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	svc := service.NewSelfServiceProvisioningService(buildClusterPort(deps), buildCloudResourcePort(deps))
-	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials)
+	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials, deps.GCPAllowedAPIBaseURLs)
 	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &SelfServiceProvisioningModule{
 		svc:        svc,
@@ -65,7 +66,7 @@ func buildClusterPort(deps ModuleDeps) ports.ClusterProvisionerPort {
 	if deps.DB == nil {
 		return nil
 	}
-	inner := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(deps.DB), deps.GCPCredentials, deps.ResilienceCfg)
+	inner := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(deps.DB), deps.GCPCredentials, deps.ResilienceCfg, deps.GCPAllowedAPIBaseURLs)
 	return adapters.NewPersistentClusterProvisionerAdapter(inner, adapters.NewPostgresClusterRegistryAdapter(deps.DB))
 }
 
@@ -76,11 +77,12 @@ func buildCloudResourcePort(deps ModuleDeps) ports.CloudResourceProvisionerPort 
 	return adapters.NewCloudResourceClientAdapter(cloudresource.NewCloudResourceClient(deps.ResilienceCfg, deps.K8sClient))
 }
 
-func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB, credentials GCPCredentialStore) {
+func wireProvisioningPorts(svc *service.SelfServiceProvisioningService, db *sql.DB, credentials GCPCredentialStore, allowedAPIBaseURLs []string) {
 	if db == nil {
 		return
 	}
 	svc.SetGCPConnectionPorts(adapters.NewPostgresGCPConnectionAdapter(db), credentials)
+	svc.SetGCPAllowedAPIBaseURLs(allowedAPIBaseURLs)
 	svc.SetLedgerPort(adapters.NewPostgresProvisioningLedgerAdapter(db))
 	svc.SetReservationPort(adapters.NewPostgresProvisioningReservationAdapter(db))
 	svc.SetApprovalPort(adapters.NewPostgresProvisioningApprovalAdapter(db))

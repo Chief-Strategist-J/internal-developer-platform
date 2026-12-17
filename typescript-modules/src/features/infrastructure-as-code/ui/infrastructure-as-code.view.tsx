@@ -19,6 +19,20 @@ import {
   IaCSettingsModel,
   InfrastructureAsCodeHttpAdapter
 } from "../adapter/infrastructure-as-code.adapter";
+import {
+  SourceControlHttpAdapter,
+  type Connection,
+  type RemoteRepository,
+  type Repository,
+  type RepositoryDraft
+} from "../../source-control-integration/index";
+import {
+  IAC_SERVICE_REF,
+  IaCSourceControlPanel,
+  summarizeIaCScmAvailability
+} from "./iac-source-control.panel";
+
+export * from "./iac-source-control.panel";
 
 function runBadgeColor(status: string): string {
   if (status === "SUCCEEDED") return "green";
@@ -30,6 +44,7 @@ function runBadgeColor(status: string): string {
 
 export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new InfrastructureAsCodeHttpAdapter(baseUrl), [baseUrl]);
+  const scmApi = useMemo(() => new SourceControlHttpAdapter(baseUrl), [baseUrl]);
   const [modules, setModules] = useState<readonly IaCModuleModel[]>([]);
   const [runs, setRuns] = useState<readonly IaCRunModel[]>([]);
   const [resources, setResources] = useState<readonly IaCResourceModel[]>([]);
@@ -38,6 +53,12 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const [drift, setDrift] = useState<readonly IaCDriftFindingModel[]>([]);
   const [settings, setSettings] = useState<IaCSettingsModel | null>(null);
   const [preview, setPreview] = useState<IaCPlanPreviewModel | null>(null);
+  const [scmConnections, setScmConnections] = useState<readonly Connection[]>([]);
+  const [iacRepos, setIacRepos] = useState<readonly Repository[]>([]);
+  const [remoteRepos, setRemoteRepos] = useState<readonly RemoteRepository[]>([]);
+  const [scmBusy, setScmBusy] = useState(false);
+  const [loadingRemote, setLoadingRemote] = useState(false);
+  const [scmLoadError, setScmLoadError] = useState("");
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -50,6 +71,39 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const [budgetUsd, setBudgetUsd] = useState(5000);
   const [thresholdUsd, setThresholdUsd] = useState(500);
 
+  const loadScm = useCallback(async (showVerifyNotice = false) => {
+    if (!token) {
+      setScmConnections([]);
+      setIacRepos([]);
+      setRemoteRepos([]);
+      setScmLoadError("");
+      return;
+    }
+    setScmBusy(true);
+    const [connRes, repoRes] = await Promise.all([
+      scmApi.connections(token),
+      scmApi.repositoriesPage(token, { serviceRef: IAC_SERVICE_REF, limit: 100 })
+    ]);
+    setScmBusy(false);
+    const nextConns = connRes.success ? connRes.data : [];
+    const nextRepos = repoRes.success ? repoRes.data.items : [];
+    if (connRes.success) setScmConnections(nextConns);
+    if (repoRes.success) setIacRepos(nextRepos);
+    const scmErr = !connRes.success ? connRes.error.message : !repoRes.success ? repoRes.error.message : "";
+    setScmLoadError(scmErr);
+    if (showVerifyNotice) {
+      if (scmErr) {
+        setNotice({ ok: false, text: scmErr });
+        return;
+      }
+      const summary = summarizeIaCScmAvailability(nextConns, nextRepos);
+      setNotice({
+        ok: summary.activeConnections.length > 0,
+        text: `Verified source control: GitHub ${summary.githubActive ? "active" : "not active"}, GitLab ${summary.gitlabActive ? "active" : "not active"}, ${summary.activeIacRepositories.length} active IaC repository(s).`
+      });
+    }
+  }, [scmApi, token]);
+
   const load = useCallback(async () => {
     if (!token) {
       setModules([]);
@@ -59,6 +113,9 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       setSavings([]);
       setDrift([]);
       setSettings(null);
+      setScmConnections([]);
+      setIacRepos([]);
+      setRemoteRepos([]);
       return;
     }
     const [mRes, rRes, resRes, cRes, savRes, dRes, setRes] = await Promise.all([
@@ -68,7 +125,8 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       api.getCostSummary(token),
       api.listSavings(token),
       api.listDrift(token),
-      api.getSettings(token)
+      api.getSettings(token),
+      loadScm(false)
     ]);
     if (mRes.success) {
       setModules(mRes.data);
@@ -92,7 +150,35 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     if (failed && !failed.success) {
       setNotice({ ok: false, text: failed.error.message });
     }
-  }, [api, token, moduleName]);
+  }, [api, token, moduleName, loadScm]);
+
+  const handleSelectScmConnection = useCallback(async (connectionId: string) => {
+    const conn = scmConnections.find((c) => c.publicId === connectionId);
+    if (!token || !conn || conn.state !== "ACTIVE" || conn.providerType !== "github") {
+      setRemoteRepos([]);
+      return;
+    }
+    setLoadingRemote(true);
+    const res = await scmApi.remoteRepositoriesPage(token, connectionId, { limit: 100 });
+    setLoadingRemote(false);
+    setRemoteRepos(res.success ? res.data.items : []);
+  }, [scmApi, scmConnections, token]);
+
+  const handleRegisterIaCRepo = useCallback(async (draft: RepositoryDraft): Promise<boolean> => {
+    setScmBusy(true);
+    const res = await scmApi.registerRepository(token, draft);
+    setScmBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return false;
+    }
+    setNotice({
+      ok: true,
+      text: `Registered ${res.data.owner}/${res.data.name} for ${IAC_SERVICE_REF} (${res.data.purposes.join(", ")}).`
+    });
+    await loadScm(false);
+    return true;
+  }, [loadScm, scmApi, token]);
 
   useEffect(() => {
     void load();
@@ -163,6 +249,17 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
           </Group>
         </Alert>
       )}
+      <IaCSourceControlPanel
+        connections={scmConnections}
+        iacRepos={iacRepos}
+        remoteRepos={remoteRepos}
+        busy={scmBusy}
+        loadingRemote={loadingRemote}
+        loadError={scmLoadError}
+        onVerify={() => void loadScm(true)}
+        onSelectConnection={(id) => void handleSelectScmConnection(id)}
+        onRegister={handleRegisterIaCRepo}
+      />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%">
           <Stack gap={8}>

@@ -62,11 +62,11 @@ func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) 
 		Port: 8080, Replicas: 1, Strategy: "rolling",
 	})
 	key := infraorch.BuildStepKey("default", rules.ProcessIDDeployWorkload, "drun_fi1", "provision-workload")
-	firstOut, firstErr := prov(context.Background(), makeStepTask("default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
+	firstOut, firstErr := prov(context.Background(), makeStepTask(stepTaskSpec{"default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
 	if firstErr != nil || firstOut.Succeeded || firstOut.Class != orchestration.ClassTransient || !firstOut.AttemptsExhausted {
 		t.Fatalf("expected transient exhausted failure, got %+v err=%v", firstOut, firstErr)
 	}
-	secondOut, secondErr := prov(context.Background(), makeStepTask("default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq))
+	secondOut, secondErr := prov(context.Background(), makeStepTask(stepTaskSpec{"default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
 	if secondErr != nil || !secondOut.Succeeded || faultRollout.calls != 2 {
 		t.Fatalf("expected retry with same key to re-execute and succeed, got %+v calls=%d err=%v", secondOut, faultRollout.calls, secondErr)
 	}
@@ -100,7 +100,7 @@ func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T)
 	handler, chain := buildConformanceStepDeps(k8sfake.NewSimpleClientset(), newEnv(t).repo)
 	prov := handler.StepBindings(chain)[4].Handler
 	now := time.Now().UTC()
-	task := makeStepTask("default", "1", "provision-workload", stepsv1.ContractProvisionWorkload, "default:p:1:provision-workload", []byte(`{}`))
+	task := makeStepTask(stepTaskSpec{"default", "1", "provision-workload", stepsv1.ContractProvisionWorkload, "default:p:1:provision-workload", []byte(`{}`)})
 	task.Deadline = now.Add(-time.Second)
 	dlOut, _ := prov(context.Background(), task)
 	if dlOut.Class != orchestration.ClassDeadline {
@@ -112,7 +112,7 @@ func TestFailureInjection_M04EnforcesAuthDeadlineAndFencingOnSteps(t *testing.T)
 	if authOut.Class != orchestration.ClassCredential {
 		t.Fatalf("expected ClassCredential for untrusted actor, got %+v", authOut)
 	}
-	unkOut, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask("default", "1", "provision-workload", "unknown.step@v9", "k", []byte(`{}`)))
+	unkOut, err := handler.StepBindings(chain)[4].Handler(context.Background(), makeStepTask(stepTaskSpec{"default", "1", "provision-workload", "unknown.step@v9", "k", []byte(`{}`)}))
 	if err != nil || unkOut.Succeeded || unkOut.Class != orchestration.ClassInvalid {
 		t.Fatalf("expected M-04 to return unsuccessful ClassInvalid StepOutcome, out=%+v err=%v", unkOut, err)
 	}
@@ -124,7 +124,7 @@ func TestFailureInjection_NilKubernetesFailsClosedAndPostPivotNoComp(t *testing.
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{Repo: repo, Durability: repo})
 	prov := handler.StepBindings(chain)[4].Handler
 	rawReq, _ := json.Marshal(contracts.DeployRequest{TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging", ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Port: 8080, Replicas: 1})
-	out, err := prov(context.Background(), makeStepTask("default", "drun_nil", "provision-workload", stepsv1.ContractProvisionWorkload, "k_nil", rawReq))
+	out, err := prov(context.Background(), makeStepTask(stepTaskSpec{"default", "drun_nil", "provision-workload", stepsv1.ContractProvisionWorkload, "k_nil", rawReq}))
 	if err != nil || out.Succeeded || out.Class != orchestration.ClassTransient || !out.AttemptsExhausted {
 		t.Fatalf("expected fail-closed ClassTransient on nil rollout, got %+v err=%v", out, err)
 	}

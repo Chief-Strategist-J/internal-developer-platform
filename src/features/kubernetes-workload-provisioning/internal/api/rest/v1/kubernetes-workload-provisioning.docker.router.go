@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DOCKER HOST ROUTER (V.3 role 15)
 
  1. Role:
-    - Registers the 27 /api/v1/docker/hosts paths (34 operations); reads need infrastructure:read, writes need infrastructure:write.
+    - Registers the 27 /api/v1/docker/hosts paths (34 operations) plus /api/v1/docker/settings (3 operations); reads need infrastructure:read, writes need infrastructure:write.
     - Reuses the cluster router guard, tracing and idempotency wrappers so both route families behave identically.
  2. Invariants:
     - POST and PATCH require an Idempotency-Key; DELETE accepts one. Paths come from system constants. Zero inline comments below this header.
@@ -35,6 +35,9 @@ type dockerRoute struct {
 
 func dockerGet(fn http.HandlerFunc) dockerRoute  { return dockerRoute{method: http.MethodGet, fn: fn} }
 func dockerPost(fn http.HandlerFunc) dockerRoute { return dockerRoute{http.MethodPost, true, true, fn} }
+func dockerPut(fn http.HandlerFunc) dockerRoute {
+	return dockerRoute{http.MethodPut, true, true, fn}
+}
 func dockerPatch(fn http.HandlerFunc) dockerRoute {
 	return dockerRoute{http.MethodPatch, true, true, fn}
 }
@@ -75,6 +78,7 @@ func (r *DockerRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.handle(mux, constants.EndpointDockerHostVersion, dockerGet(h.HostVersion))
 	r.handle(mux, constants.EndpointDockerHostStats, dockerGet(h.HostStats))
 	r.handle(mux, constants.EndpointDockerHostEvents, dockerGet(h.HostEvents))
+	r.handle(mux, constants.EndpointDockerSettings, dockerGet(h.GetSettings), dockerPut(h.PutSettings), dockerDel(h.ResetSettings))
 	r.registerContainerRoutes(mux)
 	r.registerResourceRoutes(mux)
 }

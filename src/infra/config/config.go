@@ -77,8 +77,30 @@ type DockerHostConfig struct {
 	MaxLogTail                   int      `yaml:"max_log_tail"`
 	AppIDLabelKey                string   `yaml:"app_id_label_key"`
 	DeploymentIDLabelKey         string   `yaml:"deployment_id_label_key"`
+	RequestTimeoutSecondsMax     int      `yaml:"request_timeout_seconds_max"`
+	PullTimeoutSecondsMax        int      `yaml:"pull_timeout_seconds_max"`
+	MaxLogTailCeiling            int      `yaml:"max_log_tail_ceiling"`
 	AllowedUnixSockets           []string `yaml:"allowed_unix_sockets"`
 	AllowedTCPHosts              []string `yaml:"allowed_tcp_hosts"`
+}
+
+func (c DockerHostConfig) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > c.RequestTimeoutSecondsMax {
+		return fmt.Errorf("kubernetes.docker.request_timeout_seconds %d must be within [1, request_timeout_seconds_max %d]", c.RequestTimeoutSeconds, c.RequestTimeoutSecondsMax)
+	}
+	if c.PullTimeoutSeconds < 1 || c.PullTimeoutSeconds > c.PullTimeoutSecondsMax {
+		return fmt.Errorf("kubernetes.docker.pull_timeout_seconds %d must be within [1, pull_timeout_seconds_max %d]", c.PullTimeoutSeconds, c.PullTimeoutSecondsMax)
+	}
+	if c.DefaultLogTail < 1 || c.MaxLogTail < c.DefaultLogTail {
+		return fmt.Errorf("kubernetes.docker.max_log_tail %d must be at least default_log_tail %d (and default_log_tail at least 1)", c.MaxLogTail, c.DefaultLogTail)
+	}
+	if c.MaxLogTail > c.MaxLogTailCeiling {
+		return fmt.Errorf("kubernetes.docker.max_log_tail %d must not exceed max_log_tail_ceiling %d", c.MaxLogTail, c.MaxLogTailCeiling)
+	}
+	return nil
 }
 
 type ClusterQuotaPreset struct {
@@ -242,14 +264,15 @@ type RollbackBoundsConfig struct {
 }
 
 type GCPConfig struct {
-	ProjectID          string `yaml:"project_id"`
-	CloudSQLAdminURL   string `yaml:"cloud_sql_admin_url"`
-	CloudDNSURL        string `yaml:"cloud_dns_url"`
-	OAuthAccessToken   string `yaml:"oauth_access_token"`
-	CloudDNSZone       string `yaml:"cloud_dns_zone"`
-	CloudDNSRecordName string `yaml:"cloud_dns_record_name"`
-	StandbyLBIP        string `yaml:"standby_lb_ip"`
-	PrimaryLBIP        string `yaml:"primary_lb_ip"`
+	ProjectID          string   `yaml:"project_id"`
+	AllowedAPIBaseURLs []string `yaml:"allowed_api_base_urls"`
+	CloudSQLAdminURL   string   `yaml:"cloud_sql_admin_url"`
+	CloudDNSURL        string   `yaml:"cloud_dns_url"`
+	OAuthAccessToken   string   `yaml:"oauth_access_token"`
+	CloudDNSZone       string   `yaml:"cloud_dns_zone"`
+	CloudDNSRecordName string   `yaml:"cloud_dns_record_name"`
+	StandbyLBIP        string   `yaml:"standby_lb_ip"`
+	PrimaryLBIP        string   `yaml:"primary_lb_ip"`
 }
 
 type ObservabilityConfig struct {
@@ -1211,6 +1234,9 @@ func validateConfig(cfg *AppConfig) error {
 		return err
 	}
 	if err := validateEndpointAndSecretConfig(cfg); err != nil {
+		return err
+	}
+	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
 		return err
 	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {

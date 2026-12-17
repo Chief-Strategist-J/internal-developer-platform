@@ -73,8 +73,10 @@ func TestClusterRoutes_ServeMuxCoexistenceAndBridge(t *testing.T) {
 	resCfg := resilience.DefaultResilienceConfig()
 
 	db := openCoexistenceDB(t)
+	gkeURL := seedCoexistenceGCPConnection(t, db)
 	sspMod := selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
 		DB: db, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		GCPCredentials: coexCredentials{}, GCPAllowedAPIBaseURLs: []string{gkeURL},
 	})
 	wkMod := kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,

@@ -126,6 +126,7 @@ const (
 	EndpointClusterAutoscalers          = "/api/v1/cluster/autoscalers"
 	EndpointClusterEvents               = "/api/v1/cluster/events"
 	EndpointClusterFootprint            = "/api/v1/cluster/apps/footprint"
+	EndpointDockerSettings              = "/api/v1/docker/settings"
 	EndpointDockerHosts                 = "/api/v1/docker/hosts"
 	EndpointDockerHostByID              = "/api/v1/docker/hosts/{hostId}"
 	EndpointDockerHostConnect           = "/api/v1/docker/hosts/{hostId}/connect"

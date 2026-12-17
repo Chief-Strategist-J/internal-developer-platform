@@ -6,6 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GKE CLUSTER CLIENT (V.3 role 11, I-146)
  2. Invariants:
     - Every call goes through the shared resilient HTTP client and executor; creates are never retried, reads are.
     - The GCP project, base URL and token come from the calling tenant's saved connection, never from server config.
+    - The base URL is only used when it matches an origin on the configured allowlist, and the allowlist entry (not the tenant value) is what is called.
     - Fields GKE does not expose on the cluster resource (service mesh, data access logs) come from the requested spec on provision and are empty on lookup.
     - Upstream bodies are never echoed; zero inline comments below this header.
 */
@@ -40,6 +41,7 @@ const (
 
 type GKEConfig struct {
 	BaseURL          string
+	AllowedBaseURLs  []string
 	Token            string
 	ProjectID        string
 	RequestTimeout   time.Duration
@@ -53,8 +55,19 @@ type GKEClusterClient struct {
 	executor *resilience.ResilienceExecutor
 }
 
+func ResolveAllowedBaseURL(allowed []string, requested string) (string, bool) {
+	want := strings.TrimRight(strings.TrimSpace(requested), "/")
+	for _, entry := range allowed {
+		origin := strings.TrimRight(strings.TrimSpace(entry), "/")
+		if origin != "" && strings.EqualFold(origin, want) {
+			return origin, true
+		}
+	}
+	return "", false
+}
+
 func NewGKEClusterClient(cfg GKEConfig, resConfig resilience.ResilienceConfig) *GKEClusterClient {
-	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	cfg.BaseURL, _ = ResolveAllowedBaseURL(cfg.AllowedBaseURLs, cfg.BaseURL)
 	return &GKEClusterClient{
 		cfg:      cfg,
 		http:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
@@ -216,6 +229,9 @@ func (c *GKEClusterClient) awaitOperation(ctx context.Context, project, location
 }
 
 func (c *GKEClusterClient) call(ctx context.Context, method, target string, in, out any) (int, error) {
+	if c.cfg.BaseURL == "" {
+		return 0, errors.NewPreconditionFailedError("gcp api base url is not in the allowed list")
+	}
 	var raw []byte
 	if in != nil {
 		var err error

@@ -31,10 +31,11 @@ type TenantGKEClusterAdapter struct {
 	connections ports.GCPConnectionPort
 	credentials ports.GCPCredentialPort
 	resilience  resilience.ResilienceConfig
+	allowedURLs []string
 }
 
-func NewTenantGKEClusterAdapter(connections ports.GCPConnectionPort, credentials ports.GCPCredentialPort, resCfg resilience.ResilienceConfig) *TenantGKEClusterAdapter {
-	return &TenantGKEClusterAdapter{connections: connections, credentials: credentials, resilience: resCfg}
+func NewTenantGKEClusterAdapter(connections ports.GCPConnectionPort, credentials ports.GCPCredentialPort, resCfg resilience.ResilienceConfig, allowedURLs []string) *TenantGKEClusterAdapter {
+	return &TenantGKEClusterAdapter{connections: connections, credentials: credentials, resilience: resCfg, allowedURLs: allowedURLs}
 }
 
 func (a *TenantGKEClusterAdapter) ProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error) {
@@ -54,7 +55,7 @@ func (a *TenantGKEClusterAdapter) ProvisionCluster(ctx context.Context, spec con
 		return nil, sharedErrors.NewDownstreamUnavailableError(gcpCredentialMissingMessage)
 	}
 	client := cluster.NewGKEClusterClient(cluster.GKEConfig{
-		BaseURL: conn.APIBaseURL, Token: token, ProjectID: conn.ProjectID,
+		BaseURL: conn.APIBaseURL, AllowedBaseURLs: a.allowedURLs, Token: token, ProjectID: conn.ProjectID,
 		PollInterval:     time.Duration(conn.PollIntervalSeconds) * time.Second,
 		OperationTimeout: time.Duration(conn.OperationTimeoutSeconds) * time.Second,
 	}, a.resilience)

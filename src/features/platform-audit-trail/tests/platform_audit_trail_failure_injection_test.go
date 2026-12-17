@@ -70,7 +70,7 @@ func TestD03_PruneRemovesOnlyPublishedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Millisecond)
-	removed, err := svc.PruneOutbox(context.Background(), time.Nanosecond)
+	removed, err := svc.PruneOutbox(context.Background(), time.Microsecond)
 	pending := patPending(t, b, tenant)
 	if err != nil || removed < 1 || len(pending) != 1 {
 		t.Fatalf("removed=%d pending=%d err=%v", removed, len(pending), err)

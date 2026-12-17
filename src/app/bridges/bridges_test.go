@@ -264,6 +264,7 @@ func (idTestPolGate) CheckWorkloadPolicy(_ context.Context, _ deploymentorchestr
 
 func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{StepUpMaxAgeSeconds: 300},
 		},
@@ -390,6 +391,7 @@ func TestIdentityRBACRevocationBridge(t *testing.T) {
 	rev := &stubRBACRevoker{}
 	bridge := bridges.NewIdentityRBACRevocationBridge(rev)
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB:                openIdentityTestDB(t),
 		DownstreamRevoker: bridge,
 	})
 	idMux := http.NewServeMux()

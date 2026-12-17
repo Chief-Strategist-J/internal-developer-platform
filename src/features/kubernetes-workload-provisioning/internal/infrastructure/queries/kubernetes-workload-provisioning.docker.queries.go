@@ -35,4 +35,31 @@ const (
 		DELETE FROM kubernetes_workload_provisioning.docker_hosts
 		WHERE tenant_id = $1 AND id = $2 AND version = $3
 	`
+
+	dockerSettingsColumns = `tenant_id, request_timeout_seconds, pull_timeout_seconds, default_log_tail, max_log_tail, app_id_label_key, deployment_id_label_key, version, created_at, updated_at`
+
+	FLOW_SELECT_DOCKER_SETTINGS = `
+		SELECT ` + dockerSettingsColumns + `
+		FROM kubernetes_workload_provisioning.docker_settings
+		WHERE tenant_id = $1
+	`
+
+	FLOW_INSERT_DOCKER_SETTINGS = `
+		INSERT INTO kubernetes_workload_provisioning.docker_settings (` + dockerSettingsColumns + `)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING ` + dockerSettingsColumns + `
+	`
+
+	FLOW_UPDATE_DOCKER_SETTINGS = `
+		UPDATE kubernetes_workload_provisioning.docker_settings SET
+			request_timeout_seconds = $2, pull_timeout_seconds = $3, default_log_tail = $4, max_log_tail = $5,
+			app_id_label_key = $6, deployment_id_label_key = $7, version = $8, updated_at = $9
+		WHERE tenant_id = $1 AND version = $10
+		RETURNING ` + dockerSettingsColumns + `
+	`
+
+	FLOW_DELETE_DOCKER_SETTINGS = `
+		DELETE FROM kubernetes_workload_provisioning.docker_settings
+		WHERE tenant_id = $1 AND version = $2
+	`
 )

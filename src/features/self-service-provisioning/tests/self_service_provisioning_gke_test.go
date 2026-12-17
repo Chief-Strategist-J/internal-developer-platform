@@ -79,7 +79,7 @@ func newGKEAdapter(t *testing.T, resCfg resilience.ResilienceConfig) *adapters.G
 	srv := httptest.NewServer(&gkeDouble{})
 	t.Cleanup(srv.Close)
 	return adapters.NewGKEClusterClientAdapter(cluster.NewGKEClusterClient(cluster.GKEConfig{
-		BaseURL: srv.URL, Token: gkeTestToken, ProjectID: gkeTestProject,
+		BaseURL: srv.URL, AllowedBaseURLs: []string{srv.URL}, Token: gkeTestToken, ProjectID: gkeTestProject,
 		PollInterval: time.Millisecond, OperationTimeout: 5 * time.Second,
 	}, resCfg))
 }
@@ -95,7 +95,7 @@ func (refusingCredentials) Resolve(context.Context, string, string) (string, err
 }
 
 func TestTenantGKEAdapter_NoConnectionFailsClosed(t *testing.T) {
-	adapter := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(openDatabase(t)), refusingCredentials{}, resilience.DefaultResilienceConfig())
+	adapter := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(openDatabase(t)), refusingCredentials{}, resilience.DefaultResilienceConfig(), nil)
 	tenant := "tenant-no-gcp-" + uniqueSuffix()
 	ctx := db.WithScope(context.Background(), db.Scope{TenantID: tenant})
 
@@ -105,7 +105,7 @@ func TestTenantGKEAdapter_NoConnectionFailsClosed(t *testing.T) {
 }
 
 func TestTenantGKEAdapter_RequiresTenantScope(t *testing.T) {
-	adapter := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(openDatabase(t)), refusingCredentials{}, resilience.DefaultResilienceConfig())
+	adapter := adapters.NewTenantGKEClusterAdapter(adapters.NewPostgresGCPConnectionAdapter(openDatabase(t)), refusingCredentials{}, resilience.DefaultResilienceConfig(), nil)
 	_, err := adapter.ProvisionCluster(context.Background(), createTestClusterSpec("cluster-no-scope-"+uniqueSuffix()))
 	require.Error(t, err)
 }

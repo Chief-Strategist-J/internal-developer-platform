@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DockerHostHttpAdapter } from "../adapter/docker-host.adapter";
+import type { DockerSettingsWire } from "../models/docker-host.model";
 import {
-  imageRefOf, imageText, isConnected, isNotConfigured, isNotConnected, isVolumeApprovalMissing, labelLines, omitEmpty, parseContainerEnv, parseMounts, parsePortMappings, portText, pullOutcome
+  imageRefOf, imageText, isConnected, isNotConfigured, isNotConnected, isVolumeApprovalMissing, labelLines, omitEmpty, parseContainerEnv, parseMounts, parsePortMappings, portText, pullOutcome, settingsBody, settingsForm, settingsIfMatch
 } from "../controller/docker-host.helpers";
 
 type Seen = { url: string; init: RequestInit };
@@ -142,4 +143,43 @@ test("small helpers: connected check, label lines and empty-field omission", () 
   assert.equal(isConnected(null), false);
   assert.equal(labelLines({ a: "1", b: "2" }), "a=1\nb=2");
   assert.deepEqual(omitEmpty({ a: "", b: undefined, c: 0, d: {}, e: "x" }), { c: 0, e: "x" });
+});
+
+const settingsWire: DockerSettingsWire = {
+  settings: { requestTimeoutSeconds: 30, pullTimeoutSeconds: 600, defaultLogTail: 200, maxLogTail: 5000, appIdLabelKey: "io.idp.app-id", deploymentIdLabelKey: "io.idp.deployment-id" },
+  source: { requestTimeoutSeconds: "default", pullTimeoutSeconds: "default", defaultLogTail: "default", maxLogTail: "default", appIdLabelKey: "default", deploymentIdLabelKey: "default" },
+  ceilings: { requestTimeoutSecondsMax: 120, pullTimeoutSecondsMax: 3600, maxLogTailCeiling: 10000 },
+  serverOnly: { engineApiVersion: "1.44", maxResponseBytes: 4194304 },
+  version: 0
+};
+
+test("settings calls use /api/v1/docker/settings, Idempotency-Key and If-Match only when a row exists", async () => {
+  const seen = stub(200, { success: true, statusCode: 200, data: settingsWire, meta }, { ETag: "\"2\"" });
+  const read = await api.settings();
+  await api.putSettings({ maxLogTail: 2000 }, "k1");
+  await api.putSettings({ maxLogTail: 2000 }, "k2", settingsIfMatch(2));
+  await api.resetSettings("k3", settingsIfMatch(2));
+  const [get, firstPut, nextPut, del] = seen;
+  assert.equal(get?.url, "http://h/api/v1/docker/settings");
+  assert.equal(read.ok && read.etag, "\"2\"");
+  assert.equal(firstPut?.init.method, "PUT");
+  assert.equal(firstPut?.init.body, JSON.stringify({ maxLogTail: 2000 }));
+  assert.equal(hdr(firstPut)["If-Match"], undefined);
+  assert.equal(hdr(firstPut)["Idempotency-Key"], "k1");
+  assert.equal(hdr(nextPut)["If-Match"], "\"2\"");
+  assert.equal(del?.init.method, "DELETE");
+  assert.equal(del?.url, "http://h/api/v1/docker/settings");
+  assert.equal(hdr(del)["If-Match"], "\"2\"");
+  assert.equal(settingsIfMatch(0), undefined);
+});
+
+test("settings body sends only changed or already overridden fields and rejects values outside the ceilings", () => {
+  const form = settingsForm(settingsWire);
+  assert.deepEqual(settingsBody(settingsWire, form), {});
+  assert.deepEqual(settingsBody(settingsWire, { ...form, maxLogTail: "2000" }), { maxLogTail: 2000 });
+  assert.equal(settingsBody(settingsWire, { ...form, maxLogTail: "10001" }), null);
+  assert.equal(settingsBody(settingsWire, { ...form, pullTimeoutSeconds: "0" }), null);
+  assert.equal(settingsBody(settingsWire, { ...form, appIdLabelKey: "App Id" }), null);
+  const tenant: DockerSettingsWire = { ...settingsWire, source: { ...settingsWire.source, defaultLogTail: "tenant" }, version: 3 };
+  assert.deepEqual(settingsBody(tenant, settingsForm(tenant)), { defaultLogTail: 200 });
 });

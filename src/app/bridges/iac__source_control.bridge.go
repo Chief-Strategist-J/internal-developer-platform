@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE <-> SOURCE CONTROL BRIDGE (X-03, I-83, Q-08)
 
  1. Role:
-    - Implements infrastructureascode.SCMTargetPort over sourcecontrolintegration via root index imports only: the tenant's active write-enabled repositories registered for service ref infrastructure-as-code, with their connection provider, base URL, default branch and resolved token.
+    - Implements infrastructureascode.SCMTargets over sourcecontrolintegration via root index imports only: the tenant's active write-enabled repositories registered for service ref infrastructure-as-code, with their connection provider, base URL, default branch and resolved token.
  2. Invariants:
     - Only the calling tenant's own connections and repositories are read; a repository whose connection is not usable, whose purposes lack write-branch, or whose provider the IaC adapters do not speak is skipped.
     - The token is resolved through the SecretStore at call time and never stored; an unresolvable credential fails the call closed.
@@ -121,4 +121,4 @@ func (b *IaCSourceControlBridge) Targets(ctx context.Context, tenantID string) (
 	})
 }
 
-var _ infrastructureascode.SCMTargetPort = (*IaCSourceControlBridge)(nil)
+var _ infrastructureascode.SCMTargets = (*IaCSourceControlBridge)(nil)

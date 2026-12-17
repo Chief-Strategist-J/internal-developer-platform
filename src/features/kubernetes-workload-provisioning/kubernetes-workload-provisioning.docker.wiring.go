@@ -25,6 +25,7 @@ func buildDockerRouter(deps ModuleDeps) *restv1.DockerRouter {
 	}
 	params := dockerParams(deps.Config)
 	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(deps.DB), adapters.NewDockerEngineAdapter(params), params).
+		WithSettings(adapters.NewPostgresDockerSettingsAdapter(deps.DB)).
 		WithEventPort(adapters.NewPostgresClusterMetadataAdapter(deps.DB))
 	if deps.DockerSecrets != nil {
 		svc.WithSecrets(&dockerSecretPortAdapter{bridge: deps.DockerSecrets})
@@ -55,6 +56,9 @@ func dockerParams(cfg *config.AppConfig) contracts.DockerParams {
 		MaxLogTail:           c.MaxLogTail,
 		AppIDLabelKey:        c.AppIDLabelKey,
 		DeploymentIDLabelKey: c.DeploymentIDLabelKey,
+		RequestTimeoutMaxSec: c.RequestTimeoutSecondsMax,
+		PullTimeoutMaxSec:    c.PullTimeoutSecondsMax,
+		MaxLogTailCeiling:    c.MaxLogTailCeiling,
 		AllowedUnixSockets:   c.AllowedUnixSockets,
 		AllowedTCPHosts:      c.AllowedTCPHosts,
 	}
@@ -64,5 +68,6 @@ func dockerConfigComplete(c config.DockerHostConfig) bool {
 	return c.Enabled && c.EngineAPIVersion != "" && c.RequestTimeoutSeconds > 0 && c.PullTimeoutSeconds > 0 &&
 		c.DefaultConnectTimeoutSeconds > 0 && c.MaxConnectTimeoutSeconds >= c.DefaultConnectTimeoutSeconds &&
 		c.DefaultStopTimeoutSeconds > 0 && c.MaxStopTimeoutSeconds >= c.DefaultStopTimeoutSeconds &&
-		c.MaxItems > 0 && c.MaxResponseBytes > 0 && c.DefaultLogTail > 0 && c.MaxLogTail >= c.DefaultLogTail
+		c.RequestTimeoutSecondsMax >= c.RequestTimeoutSeconds && c.PullTimeoutSecondsMax >= c.PullTimeoutSeconds && c.MaxLogTailCeiling >= c.MaxLogTail &&
+		c.AppIDLabelKey != "" && c.DeploymentIDLabelKey != "" && c.MaxItems > 0 && c.MaxResponseBytes > 0 && c.DefaultLogTail > 0 && c.MaxLogTail >= c.DefaultLogTail
 }

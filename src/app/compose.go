@@ -212,8 +212,9 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
 		DB: db, RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		GCPCredentials: bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
-		Broker:         mw.broker,
+		GCPAllowedAPIBaseURLs: cfg.GCP.AllowedAPIBaseURLs,
+		GCPCredentials:        bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
+		Broker:                mw.broker,
 	})
 	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{

@@ -74,10 +74,10 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-src-tr" + sfx, TenantRef: "t-tr", ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
+		EnvUID: "env-src-tr" + sfx, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 	require.NoError(t, repo.SaveEnvironment(ctx, contracts.Environment{
-		EnvUID: "env-dst-tr" + sfx, TenantRef: "t-tr", ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
+		EnvUID: "env-dst-tr" + sfx, TenantRef: "t-tr", AppRef: "app-tr", Mode: contracts.EnvironmentModeCreate, ClassRef: "cls-trace" + sfx, TypeRef: "typ-trace" + sfx, State: contracts.EnvironmentStateReady,
 	}))
 
 	router := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(svc), nil, middlewaretest.NewMemoryIdempotencyMiddleware())

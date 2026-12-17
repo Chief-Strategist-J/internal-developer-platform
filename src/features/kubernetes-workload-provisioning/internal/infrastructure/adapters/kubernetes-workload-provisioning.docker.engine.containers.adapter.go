@@ -187,7 +187,7 @@ func (a *DockerEngineAdapter) ListContainers(ctx context.Context, t contracts.Do
 		out = append(out, contracts.DockerContainer{
 			ID: c.ID, Name: name, Image: rules.DockerParseImageReference(c.Image), State: strings.ToUpper(c.State), StatusText: dockerTruncate(c.Status, contracts.DockerMaxStatusTextLen),
 			Ports: ports, Networks: mapEndpoints(c.NetworkSettings.Networks), Mounts: mapMounts(c.Mounts), Labels: c.Labels,
-			AppID: c.Labels[a.params.AppIDLabelKey], DeploymentID: c.Labels[a.params.DeploymentIDLabelKey], CreatedAt: time.Unix(c.Created, 0).UTC(),
+			AppID: c.Labels[t.Settings.AppIDLabelKey], DeploymentID: c.Labels[t.Settings.DeploymentIDLabelKey], CreatedAt: time.Unix(c.Created, 0).UTC(),
 		})
 	}
 	return out, nil
@@ -269,7 +269,7 @@ func extractEnvKeys(env []string) []string {
 	return envKeys
 }
 
-func (a *DockerEngineAdapter) mapContainerInspect(in engineInspect) contracts.ContainerInspect {
+func mapContainerInspect(in engineInspect, labels contracts.DockerSettingsValues) contracts.ContainerInspect {
 	created := time.Time{}
 	if c := parseEngineTime(in.Created); c != nil {
 		created = *c
@@ -283,7 +283,7 @@ func (a *DockerEngineAdapter) mapContainerInspect(in engineInspect) contracts.Co
 		ID: in.ID, Name: strings.TrimPrefix(in.Name, "/"), Image: rules.DockerParseImageReference(in.Config.Image), State: strings.ToUpper(in.State.Status),
 		ExitCode: &exit, Health: health, Ports: mapInspectPorts(in), Networks: mapEndpoints(in.NetworkSettings.Networks), Mounts: mapMounts(in.Mounts),
 		RestartPolicy: rules.DockerAPIRestartPolicy(in.HostConfig.RestartPolicy.Name), Labels: in.Config.Labels,
-		AppID: in.Config.Labels[a.params.AppIDLabelKey], DeploymentID: in.Config.Labels[a.params.DeploymentIDLabelKey],
+		AppID: in.Config.Labels[labels.AppIDLabelKey], DeploymentID: in.Config.Labels[labels.DeploymentIDLabelKey],
 		CreatedAt: created, StartedAt: parseEngineTime(in.State.StartedAt), FinishedAt: parseEngineTime(in.State.FinishedAt),
 	}
 	return contracts.ContainerInspect{
@@ -298,7 +298,7 @@ func (a *DockerEngineAdapter) InspectContainer(ctx context.Context, t contracts.
 	if err != nil {
 		return contracts.ContainerInspect{}, err
 	}
-	return a.mapContainerInspect(in), nil
+	return mapContainerInspect(in, t.Settings), nil
 }
 
 func mapInspectPorts(in engineInspect) []contracts.PortMapping {

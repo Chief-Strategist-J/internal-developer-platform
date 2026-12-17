@@ -86,7 +86,7 @@ func newTestClient(t *testing.T, gke *fakeGKE) *GKEClusterClient {
 	srv := httptest.NewServer(gke)
 	t.Cleanup(srv.Close)
 	return NewGKEClusterClient(GKEConfig{
-		BaseURL: srv.URL, Token: "test-token", ProjectID: testGCPProject,
+		BaseURL: srv.URL, AllowedBaseURLs: []string{srv.URL}, Token: "test-token", ProjectID: testGCPProject,
 		PollInterval: time.Millisecond, OperationTimeout: 5 * time.Second,
 	}, resilience.DefaultResilienceConfig())
 }
@@ -167,11 +167,28 @@ func TestClusterClientDeadlineBudget(t *testing.T) {
 
 	srv := httptest.NewServer(&fakeGKE{})
 	t.Cleanup(srv.Close)
-	client := NewGKEClusterClient(GKEConfig{BaseURL: srv.URL, Token: "test-token", ProjectID: testGCPProject, PollInterval: time.Millisecond}, resCfg)
+	client := NewGKEClusterClient(GKEConfig{BaseURL: srv.URL, AllowedBaseURLs: []string{srv.URL}, Token: "test-token", ProjectID: testGCPProject, PollInterval: time.Millisecond}, resCfg)
 	expiredCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
 	if _, err := client.ProvisionCluster(expiredCtx, createHardenedClusterSpec("cluster-timeout-01")); err == nil {
 		t.Fatalf("expected deadline exceeded error")
+	}
+}
+
+func TestGKEClientRefusesBaseURLOutsideAllowlist(t *testing.T) {
+	gke := &fakeGKE{}
+	srv := httptest.NewServer(gke)
+	t.Cleanup(srv.Close)
+	client := NewGKEClusterClient(GKEConfig{
+		BaseURL: srv.URL, AllowedBaseURLs: []string{"https://allowed.example"}, Token: "test-token", ProjectID: testGCPProject,
+		PollInterval: time.Millisecond,
+	}, resilience.DefaultResilienceConfig())
+	_, err := client.GetCluster(context.Background(), "any")
+	if err == nil {
+		t.Fatal("a base url outside the allowlist must be refused")
+	}
+	if got, ok := ResolveAllowedBaseURL([]string{"https://Allowed.example/"}, "https://allowed.example"); !ok || got != "https://Allowed.example" {
+		t.Fatalf("allowlist entry must be returned, got %q %v", got, ok)
 	}
 }

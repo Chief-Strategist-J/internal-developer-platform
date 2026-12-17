@@ -3,23 +3,23 @@ import { callIds, failureOf, pageFromEnvelope, pageParams } from "../controller/
 import { ETAG_HEADER, IF_MATCH_HEADER } from "../models/cluster-management.model";
 import { IDEMPOTENCY_HEADER } from "../models/cluster-overview.model";
 import {
-  DOCKER_HOSTS_BASE, MERGE_PATCH_CONTENT_TYPE,
+  DOCKER_HOSTS_BASE, DOCKER_SETTINGS_BASE, MERGE_PATCH_CONTENT_TYPE,
   type AsyncOperationWire, type ConnectDockerHostRequest, type ConnectNetworkRequest, type ContainerInspectWire, type ContainerQuery, type ContainerStatsWire, type ContainerTopWire,
   type CreateContainerRequest, type CreateNetworkRequest, type CreateVolumeRequest, type DisconnectNetworkRequest, type DockerContainerWire, type DockerEventWire, type DockerHostInfoWire,
-  type DockerHostStatsWire, type DockerHostVersionWire, type DockerHostWire, type DockerNetworkWire, type DockerVolumeWire, type EventsQuery, type HostImageWire, type HostQuery,
+  type DockerHostStatsWire, type DockerHostVersionWire, type DockerHostWire, type DockerSettingsWire, type DockerNetworkWire, type DockerVolumeWire, type EventsQuery, type HostImageWire, type HostQuery,
   type KillContainerRequest, type ListPageWire, type LogLineWire, type LogQuery, type PullImageRequest, type RegisterDockerHostRequest, type RenameContainerRequest,
-  type StopContainerRequest, type UpdateDockerHostRequest, type VolumeDeleteQuery
+  type StopContainerRequest, type UpdateDockerHostRequest, type UpdateDockerSettingsRequest, type VolumeDeleteQuery
 } from "../models/docker-host.model";
 import type { ClusterResult } from "./cluster-overview.adapter";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
-interface Call { method?: string; query?: Query; body?: object; key?: string; ifMatch?: string; contentType?: string }
+interface Call { method?: string; query?: Query; body?: object; key?: string; ifMatch?: string; contentType?: string; base?: string }
 type Page<R> = Promise<ClusterResult<ListPageWire<R>>>;
 const enc = encodeURIComponent;
 const JSON_CONTENT_TYPE = "application/json";
 
 /**
- * One typed method per operation under /api/v1/docker/hosts. Success bodies are the contract's `{ success, statusCode, data, meta }` envelope: `data` is returned (null for 204),
+ * One typed method per operation under /api/v1/docker/hosts plus the tenant settings under /api/v1/docker/settings. Success bodies are the contract's `{ success, statusCode, data, meta }` envelope: `data` is returned (null for 204),
  * `meta.page` is merged into list pages, and the `meta` ids plus the ETag header ride on the result. Failures are RFC 9457 problems with code, status and the trace, request and correlation ids.
  * Every mutation sends Idempotency-Key; host update and delete also send the required If-Match.
  */
@@ -29,7 +29,7 @@ export class DockerHostHttpAdapter {
   private async call<T>(path: string, o: Call = {}): Promise<ClusterResult<T>> {
     const query = new URLSearchParams(Object.entries(o.query ?? {}).filter((e): e is [string, string | number | boolean] => e[1] !== null && e[1] !== undefined && e[1] !== "").map(([k, v]) => [k, String(v)]));
     const qs = query.toString() ? `?${query}` : "";
-    const res = await fetch(`${this.baseUrl}${DOCKER_HOSTS_BASE}${path}${qs}`, {
+    const res = await fetch(`${this.baseUrl}${o.base ?? DOCKER_HOSTS_BASE}${path}${qs}`, {
       method: o.method ?? "GET", cache: "no-store", body: o.body ? JSON.stringify(o.body) : undefined,
       headers: {
         Authorization: `Bearer ${this.token}`, ...(o.body ? { "Content-Type": o.contentType ?? JSON_CONTENT_TYPE } : {}),
@@ -54,6 +54,11 @@ export class DockerHostHttpAdapter {
   private static network = (host: string, id: string) => `/${enc(host)}/networks/${enc(id)}`;
   private static volume = (host: string, id: string) => `/${enc(host)}/volumes/${enc(id)}`;
   private static image = (host: string, id: string) => `/${enc(host)}/images/${enc(id)}`;
+
+  // Settings: per-tenant overrides over the server defaults; ifMatch is omitted only while the tenant has no override row (version 0).
+  settings() { return this.call<DockerSettingsWire>("", { base: DOCKER_SETTINGS_BASE }); }
+  putSettings(body: UpdateDockerSettingsRequest, key: string, ifMatch?: string) { return this.call<DockerSettingsWire>("", { base: DOCKER_SETTINGS_BASE, method: "PUT", key, body, ifMatch }); }
+  resetSettings(key: string, ifMatch?: string) { return this.call<null>("", { base: DOCKER_SETTINGS_BASE, method: "DELETE", key, ifMatch }); }
 
   // Hosts
   hosts(q: HostQuery = {}, cursor?: string) { return this.list<DockerHostWire>("", { status: q.status, label: q.label }, cursor); }

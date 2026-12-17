@@ -1,3 +1,4 @@
+import type { DockerSettingKey, DockerSettingSource } from "../models/docker-host.model";
 import type { Tone } from "./cluster-overview.constants";
 
 /** Values below mirror the contract (docker-runtime.schema.json, common.schema.json); the schema is the source of each. */
@@ -24,6 +25,9 @@ export const ENV_SECRET_PREFIX = "secret:";
 export const PORT_MIN = 1;
 export const PORT_MAX = 65535;
 export const ALIASES_MAX = 16;
+/** docker_settings.app_id_label_key and deployment_id_label_key are varchar(128). */
+export const DOCKER_LABEL_KEY_MAX = 128;
+export const DOCKER_SETTINGS_MIN = 1;
 
 /** Patterns of the schema: host name, container, network and volume names, image tag, platform. */
 export const DOCKER_PATTERNS = {
@@ -32,6 +36,7 @@ export const DOCKER_PATTERNS = {
   volumeName: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/,
   imageTag: /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/,
   envKey: /^[A-Za-z_][A-Za-z0-9_]{0,127}$/,
+  labelKey: /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/,
   platform: /^[a-z0-9]+\/[a-z0-9]+(\/[a-z0-9]+)?$/,
   port: /^(\d{1,5})(?::(\d{1,5}))?(?:\/([A-Za-z]+))?$/
 } as const;
@@ -41,7 +46,8 @@ export const DOCKER_TABS = [
   { id: "containers", label: "Containers" },
   { id: "networks", label: "Networks" },
   { id: "volumes", label: "Volumes" },
-  { id: "images", label: "Images" }
+  { id: "images", label: "Images" },
+  { id: "settings", label: "Settings" }
 ] as const;
 export type DockerTabId = (typeof DOCKER_TABS)[number]["id"];
 
@@ -177,9 +183,39 @@ export const DOCKER_COLUMNS = {
   gateway: "Gateway", containers: "Containers", flags: "Flags", size: "Size", inUse: "In use by", retained: "Retained", tags: "Tags", usedBy: "Containers using it"
 } as const;
 
+export const DOCKER_SETTING_LABELS: Record<DockerSettingKey, string> = {
+  requestTimeoutSeconds: "Request timeout (seconds)", pullTimeoutSeconds: "Image pull timeout (seconds)", defaultLogTail: "Default log lines",
+  maxLogTail: "Largest log request (lines)", appIdLabelKey: "App id label key", deploymentIdLabelKey: "Deployment id label key"
+};
+export const DOCKER_SETTING_HINTS: Record<DockerSettingKey, string> = {
+  requestTimeoutSeconds: "How long one call to a Docker engine may take before it is cancelled.",
+  pullTimeoutSeconds: "How long an image pull may take before it is cancelled.",
+  defaultLogTail: "Log lines returned when a log request does not name a tail.",
+  maxLogTail: "The largest tail a log request may ask for. It cannot be lower than the default log lines.",
+  appIdLabelKey: "Container and volume label that carries the owning app id. Lowercase, reverse-DNS style.",
+  deploymentIdLabelKey: "Container label that carries the deployment run id. Lowercase, reverse-DNS style, different from the app id label."
+};
+export const DOCKER_SOURCE_LABELS: Record<DockerSettingSource, string> = { default: "Default", tenant: "Tenant" };
+export const DOCKER_SOURCE_TONES: Record<DockerSettingSource, Tone> = { default: "gray", tenant: "blue" };
+export const DOCKER_SETTINGS_TEXT = {
+  title: "Docker settings",
+  loading: "Loading settings…",
+  save: "Save settings",
+  reset: "Reset to defaults",
+  resetConfirm: "Remove every tenant override and use the server defaults again?",
+  ceilingPrefix: "Allowed up to",
+  invalid: "Every field needs a value inside its allowed range; label keys are lowercase letters, digits, dots, dashes and underscores.",
+  serverOnlyTitle: "Set by the server",
+  engineApiVersion: "Docker Engine API version",
+  maxResponseBytes: "Largest engine response (bytes)",
+  allowListNote: "The hosts and sockets tenants may register are set by the server administrator and cannot be changed here."
+} as const;
+
 /** Plain-language explanations shown behind every info icon. */
 export const DOCKER_DESCRIPTIONS = {
-  dockerTabs: "Each tab manages one part of a registered Docker host: the host record itself, its containers, networks, volumes and images.",
+  dockerTabs: "Each tab manages one part of a registered Docker host: the host record itself, its containers, networks, volumes and images. Settings holds the limits that apply to all your hosts.",
+  dockerSettings: "Limits and label keys your tenant uses for every Docker host. A value marked Default follows the server; saving a changed value makes it a tenant override. Reset returns everything to the defaults.",
+  dockerSettingsServerOnly: "These values belong to the server and cannot be changed per tenant. Which hosts and sockets may be registered is also server-only.",
   dockerHosts: "A Docker host is a machine whose Docker engine the platform manages. Connect it once, then manage what runs on it.",
   dockerHostPicker: "Choose which registered Docker host the Containers, Networks, Volumes and Images tabs work on.",
   dockerHostDetail: "The stored record of the host: its endpoint, status, engine summary and labels. The credential is only a reference to a secret, never its value.",

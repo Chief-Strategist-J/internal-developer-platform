@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"io"
 	"net/http"
@@ -174,6 +175,7 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	reqSelf.Header.Set("Idempotency-Key", "acc-self-1")
 	reqSelf.Header.Set("X-Tenant-Id", prdEnv.TenantRef)
 	reqSelf.Header.Set(middlewaretest.HeaderPrincipal, "alice@ex.com")
+	reqSelf = reqSelf.WithContext(infradb.WithTenantScope(reqSelf.Context(), prdEnv.TenantRef))
 	require.Equal(t, http.StatusUnprocessableEntity, doMuxReq(mux, reqSelf).Code)
 
 	peerApp, _ := json.Marshal(contracts.ApproveAccessRequest{Approver: "sec-lead@ex.com"})
@@ -182,6 +184,7 @@ func TestCreateBilling_MandatoryRetention_AuditExpanded_FreezeAndPAMApproval(t *
 	reqPeer.Header.Set("Idempotency-Key", "acc-peer-1")
 	reqPeer.Header.Set("X-Tenant-Id", prdEnv.TenantRef)
 	reqPeer.Header.Set(middlewaretest.HeaderPrincipal, "sec-lead@ex.com")
+	reqPeer = reqPeer.WithContext(infradb.WithTenantScope(reqPeer.Context(), prdEnv.TenantRef))
 	require.Equal(t, http.StatusOK, doMuxReq(mux, reqPeer).Code)
 	require.Equal(t, int64(600), cp.PAMGrants[prdEnv.EnvUID+":alice@ex.com"])
 

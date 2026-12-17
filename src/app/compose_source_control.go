@@ -36,7 +36,7 @@ func buildSourceControlModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 	return nil
 }
 
-func iacSCMTargets(cfg *config.AppConfig, out *PlatformServices) infrastructureascode.SCMTargetPort {
+func iacSCMTargets(cfg *config.AppConfig, out *PlatformServices) infrastructureascode.SCMTargets {
 	if out.SourceControlModule == nil || out.SecretsModule == nil {
 		return nil
 	}

@@ -11529,6 +11529,523 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/docker/settings:
+    get:
+      summary: "Get the effective Docker settings"
+      description: "Returns the effective per-tenant Docker settings, the source of each value (default or tenant), the server ceilings that bound overrides and the server-only values (engine API version, response bound) shown read-only. The endpoint allow-lists are server-admin configuration and are never returned. The ETag is the quoted override version for If-Match; it is absent while the tenant has no override row. Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so settings of another tenant are never visible."
+      operationId: "getDockerSettings"
+      tags:
+        - "kubernetes-workload-provisioning"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: "Get a Docker host: OK."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DockerSettingsResponse"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "401":
+          description: "Not signed in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNAUTHENTICATED"
+        "403":
+          description: "Permission denied or tenant mismatch."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "FORBIDDEN"
+            - "TENANT_MISMATCH"
+        "429":
+          description: "Rate limited."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "RATE_LIMITED"
+        "500":
+          description: "Unexpected failure."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "INTERNAL_ERROR"
+        "503":
+          description: "A platform dependency is unavailable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "DEPENDENCY_UNAVAILABLE"
+    put:
+      summary: "Replace the tenant Docker settings overrides"
+      description: "Replaces all six tenant overrides (requestTimeoutSeconds, pullTimeoutSeconds, defaultLogTail, maxLogTail, appIdLabelKey, deploymentIdLabelKey); an omitted field resets that value to the server default. Values above the server ceilings are 400 VALIDATION_FAILED. The first write (no override row yet) must not send If-Match; later writes require it, a stale value is 412 PRECONDITION_FAILED and a missing value 428 PRECONDITION_REQUIRED. Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so settings of another tenant are never visible."
+      operationId: "putDockerSettings"
+      tags:
+        - "kubernetes-workload-provisioning"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDockerSettingsRequest"
+      responses:
+        "200":
+          description: "Update a Docker host: OK."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DockerSettingsResponse"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          description: "Validation failed or invalid query, header or cursor."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "IDEMPOTENCY_KEY_MISSING"
+        "401":
+          description: "Not signed in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNAUTHENTICATED"
+        "403":
+          description: "Permission denied or tenant mismatch."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "FORBIDDEN"
+            - "TENANT_MISMATCH"
+        "412":
+          description: "If-Match does not match the current version."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "PRECONDITION_FAILED"
+        "428":
+          description: "If-Match header is required."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "PRECONDITION_REQUIRED"
+        "429":
+          description: "Rate limited."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "RATE_LIMITED"
+        "500":
+          description: "Unexpected failure."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "INTERNAL_ERROR"
+        "503":
+          description: "A platform dependency is unavailable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "DEPENDENCY_UNAVAILABLE"
+    delete:
+      summary: "Reset the Docker settings to the server defaults"
+      description: "Deletes the tenant override row so every value falls back to the server default; answers 204 also when no override exists. If-Match is required while a row exists. Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so settings of another tenant are never visible."
+      operationId: "resetDockerSettings"
+      tags:
+        - "kubernetes-workload-provisioning"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "204":
+          description: "Remove a Docker host: Deleted; no body."
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+        "400":
+          description: "Validation failed or invalid query, header or cursor."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "IDEMPOTENCY_KEY_MISSING"
+        "401":
+          description: "Not signed in."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNAUTHENTICATED"
+        "403":
+          description: "Permission denied or tenant mismatch."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "FORBIDDEN"
+            - "TENANT_MISMATCH"
+        "412":
+          description: "If-Match does not match the current version."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "PRECONDITION_FAILED"
+        "428":
+          description: "If-Match header is required."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "PRECONDITION_REQUIRED"
+        "429":
+          description: "Rate limited."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "RATE_LIMITED"
+        "500":
+          description: "Unexpected failure."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "INTERNAL_ERROR"
+        "503":
+          description: "A platform dependency is unavailable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "DEPENDENCY_UNAVAILABLE"
   /api/v1/docker/hosts:
     post:
       summary: "Register a Docker host"
@@ -35270,6 +35787,135 @@ components:
           $ref: "#/components/schemas/Labels"
         disabled:
           type: "boolean"
+    DockerSettingsValues:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "requestTimeoutSeconds"
+        - "pullTimeoutSeconds"
+        - "defaultLogTail"
+        - "maxLogTail"
+        - "appIdLabelKey"
+        - "deploymentIdLabelKey"
+      properties:
+        requestTimeoutSeconds:
+          type: "integer"
+          minimum: 1
+        pullTimeoutSeconds:
+          type: "integer"
+          minimum: 1
+        defaultLogTail:
+          type: "integer"
+          minimum: 1
+        maxLogTail:
+          type: "integer"
+          minimum: 1
+        appIdLabelKey:
+          type: "string"
+          maxLength: 128
+        deploymentIdLabelKey:
+          type: "string"
+          maxLength: 128
+    UpdateDockerSettingsRequest:
+      type: "object"
+      description: "Full replacement of the tenant overrides; an omitted field means the server default applies. Bounds are the server ceilings returned by GET /api/v1/docker/settings."
+      additionalProperties: false
+      properties:
+        requestTimeoutSeconds:
+          type: "integer"
+          minimum: 1
+        pullTimeoutSeconds:
+          type: "integer"
+          minimum: 1
+        defaultLogTail:
+          type: "integer"
+          minimum: 1
+        maxLogTail:
+          type: "integer"
+          minimum: 1
+        appIdLabelKey:
+          type: "string"
+          maxLength: 128
+          pattern: "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$"
+        deploymentIdLabelKey:
+          type: "string"
+          maxLength: 128
+          pattern: "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$"
+    DockerSettings:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "settings"
+        - "source"
+        - "ceilings"
+        - "serverOnly"
+        - "version"
+      properties:
+        settings:
+          $ref: "#/components/schemas/DockerSettingsValues"
+        source:
+          type: "object"
+          description: "Per setting name: where the effective value comes from."
+          additionalProperties:
+            type: "string"
+            enum:
+              - "default"
+              - "tenant"
+        ceilings:
+          type: "object"
+          additionalProperties: false
+          required:
+            - "requestTimeoutSecondsMax"
+            - "pullTimeoutSecondsMax"
+            - "maxLogTailCeiling"
+          properties:
+            requestTimeoutSecondsMax:
+              type: "integer"
+              minimum: 1
+            pullTimeoutSecondsMax:
+              type: "integer"
+              minimum: 1
+            maxLogTailCeiling:
+              type: "integer"
+              minimum: 1
+        serverOnly:
+          type: "object"
+          description: "Read-only server configuration; never tenant-editable. The endpoint allow-lists are intentionally not exposed."
+          additionalProperties: false
+          required:
+            - "engineApiVersion"
+            - "maxResponseBytes"
+          properties:
+            engineApiVersion:
+              type: "string"
+            maxResponseBytes:
+              type: "integer"
+              minimum: 1
+        version:
+          type: "integer"
+          minimum: 0
+          description: "Override row version; 0 while the tenant has no override row."
+    DockerSettingsResponse:
+      type: "object"
+      additionalProperties: false
+      description: "Success envelope carrying DockerSettings."
+      required:
+        - "success"
+        - "statusCode"
+        - "data"
+        - "meta"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        statusCode:
+          type: "integer"
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: "#/components/schemas/DockerSettings"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
     AsyncOperation:
       type: "object"
       description: "Returned with 202 for long-running actions (build, deploy, rollback, image pull, compose up/down, certificate issue). Poll statusUrl, which is the resource-specific status endpoint named in the response Location header."
@@ -39483,6 +40129,13 @@ components:
       in: "header"
       required: true
       description: "Strong ETag of the version being changed (from the ETag header of the last read). Stale value is 412; missing value is 428."
+      schema:
+        type: "string"
+    IfMatch:
+      name: "If-Match"
+      in: "header"
+      required: false
+      description: "Strong ETag of the version being changed (from the ETag header of the last read). Optional only while the resource does not exist yet; a stale value is 412."
       schema:
         type: "string"
     Cursor:

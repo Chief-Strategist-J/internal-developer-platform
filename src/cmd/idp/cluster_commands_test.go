@@ -180,13 +180,13 @@ func TestRunResourceCommandRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if got.Method != http.MethodPost || got.URL.Path != "/api/v1/clusters/c1/nodes/n1/cordon" {
 		t.Fatalf("unexpected request %s %s", got.Method, got.URL.Path)
 	}
 	if got.Header.Get("Idempotency-Key") != "k1" || got.Header.Get("X-Tenant-Id") != "t1" || got.Header.Get("Authorization") != "Bearer tok" {
 		t.Fatalf("unexpected headers %v", got.Header)
 	}
+	mu.Unlock()
 	err := runResourceCommand(context.Background(), resNode, []string{actGet, "c1", "missing"})
 	if err == nil || !strings.Contains(err.Error(), "NOT_FOUND") || !strings.Contains(err.Error(), "trace-id=t-9") {
 		t.Fatalf("expected problem error with trace id, got %v", err)

@@ -34,8 +34,9 @@ func dockerEngineFixture(t *testing.T, mux *http.ServeMux) (*adapters.DockerEngi
 	srv.Listener = ln
 	srv.Start()
 	t.Cleanup(srv.Close)
-	params := contracts.DockerParams{EngineAPIVersion: "v1.43", MaxResponseBytes: 1 << 20, AppIDLabelKey: "app"}
-	return adapters.NewDockerEngineAdapter(params), contracts.DockerTarget{HostID: "host_x", Type: contracts.DockerEndpointUnixSocket, Address: "unix://" + sock}
+	params := contracts.DockerParams{EngineAPIVersion: "v1.43", MaxResponseBytes: 1 << 20}
+	return adapters.NewDockerEngineAdapter(params), contracts.DockerTarget{HostID: "host_x", Type: contracts.DockerEndpointUnixSocket, Address: "unix://" + sock,
+		Settings: contracts.DockerSettingsValues{RequestTimeoutSeconds: 5, PullTimeoutSeconds: 5, AppIDLabelKey: "app", DeploymentIDLabelKey: "dep"}}
 }
 
 func dockerJSON(w http.ResponseWriter, status int, body any) {

@@ -122,6 +122,8 @@ const (
 	actIngresses        = "ingresses"
 	actNetworkPolicies  = "network-policies"
 	actClaims           = "claims"
+	actCreateNamespace  = "create-namespace"
+	actCreateClaim      = "create-claim"
 	actCreateClaim      = "create-claim"
 	actPersistentVolume = "persistent-volumes"
 	actStorageClasses   = "storage-classes"
@@ -267,7 +269,11 @@ func writeCmd(res, act, path string, body []bodyField) clusterCommand {
 }
 
 func createCmd(res, path string, body []bodyField) clusterCommand {
-	c := writeCmd(res, actCreate, path, body)
+	return createAs(res, actCreate, path, body)
+}
+
+func createAs(res, act, path string, body []bodyField) clusterCommand {
+	c := writeCmd(res, act, path, body)
 	c.DryRun = true
 	return c
 }
@@ -366,12 +372,12 @@ var clusterCommands = []clusterCommand{
 	readCmd(resLocalCluster, actOverview, constants.EndpointClusterOverview, nil),
 	pagedCmd(resLocalCluster, actNodes, constants.EndpointClusterNodes, nil),
 	pagedCmd(resLocalCluster, actNamespaces, constants.EndpointClusterNamespaces, nil),
-	createCmd(resLocalCluster, constants.EndpointClusterNamespaces, bodyNamespaceNew),
+	createAs(resLocalCluster, actCreateNamespace, constants.EndpointClusterNamespaces, bodyNamespaceNew),
 	pagedCmd(resLocalCluster, actServices, constants.EndpointClusterServices, qNamespace),
 	pagedCmd(resLocalCluster, actIngresses, constants.EndpointClusterIngresses, qNamespace),
 	readCmd(resLocalCluster, actNetworkPolicies, constants.EndpointClusterNetworkPolicies, qNamespace),
 	pagedCmd(resLocalCluster, actClaims, constants.EndpointClusterClaims, qNamespace),
-	createCmd(resLocalCluster, constants.EndpointClusterClaims, bodyPVCNew),
+	createAs(resLocalCluster, actCreateClaim, constants.EndpointClusterClaims, bodyPVCNew),
 	pagedCmd(resLocalCluster, actPersistentVolume, constants.EndpointClusterVolumes, qNamespace),
 	pagedCmd(resLocalCluster, actStorageClasses, constants.EndpointClusterStorageClasses, nil),
 	pagedCmd(resLocalCluster, actWorkloads, constants.EndpointClusterWorkloads, []queryParam{{Name: queryNamespace}, {Name: queryKind, Enum: workloadKinds}}),

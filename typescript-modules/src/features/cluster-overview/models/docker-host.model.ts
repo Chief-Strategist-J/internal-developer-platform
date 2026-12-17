@@ -4,6 +4,8 @@
  * (with common/v1/common.schema.json). A field with `?` is optional in the contract; every other field is required.
  */
 export const DOCKER_HOSTS_BASE = "/api/v1/docker/hosts";
+/** GET, PUT and DELETE of the per-tenant Docker settings (openapi DockerSettings schemas). */
+export const DOCKER_SETTINGS_BASE = "/api/v1/docker/settings";
 /** Merge patch media type of PATCH /api/v1/docker/hosts/{hostId}. */
 export const MERGE_PATCH_CONTENT_TYPE = "application/merge-patch+json";
 /** The API answers 503 until the Docker server config is complete, and 409 when the host is not CONNECTED. */
@@ -123,4 +125,23 @@ export interface HostImageWire { tenantId: string; id: string; hostId: string; r
 export interface AsyncOperationWire {
   id: string; kind: string; status: AsyncOperationStatus; resource: { type: string; id: string; href?: string }; statusUrl: string; createdAt: string; updatedAt?: string; completedAt?: string;
   error?: { code: string; detail: string; retryable: boolean };
+}
+
+// ---- Per-tenant settings (GET/PUT/DELETE /api/v1/docker/settings)
+export const DOCKER_SETTING_SOURCES = ["default", "tenant"] as const;
+export type DockerSettingSource = (typeof DOCKER_SETTING_SOURCES)[number];
+export const DOCKER_SETTING_KEYS = ["requestTimeoutSeconds", "pullTimeoutSeconds", "defaultLogTail", "maxLogTail", "appIdLabelKey", "deploymentIdLabelKey"] as const;
+export type DockerSettingKey = (typeof DOCKER_SETTING_KEYS)[number];
+export interface DockerSettingsValuesWire {
+  requestTimeoutSeconds: number; pullTimeoutSeconds: number; defaultLogTail: number; maxLogTail: number; appIdLabelKey: string; deploymentIdLabelKey: string;
+}
+/** PUT replaces every override: a field that is left out goes back to the server default. */
+export type UpdateDockerSettingsRequest = Partial<DockerSettingsValuesWire>;
+export interface DockerSettingsWire {
+  settings: DockerSettingsValuesWire;
+  source: Record<DockerSettingKey, DockerSettingSource>;
+  ceilings: { requestTimeoutSecondsMax: number; pullTimeoutSecondsMax: number; maxLogTailCeiling: number };
+  serverOnly: { engineApiVersion: string; maxResponseBytes: number };
+  /** 0 while the tenant has no override row; otherwise the number behind the ETag. */
+  version: number;
 }

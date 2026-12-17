@@ -116,7 +116,7 @@ func dockerValidateUnix(u *url.URL, allowed []string) error {
 		return dockerInvalid("UNIX_SOCKET address must look like unix:///absolute/path")
 	}
 	if !containsString(allowed, u.Path) {
-		return sharedErrors.NewRuleViolationError("DOCKER_ENDPOINT_NOT_ALLOWED", "unix socket path is not on the configured allow-list")
+		return sharedErrors.NewRuleViolationError("DOCKER_ENDPOINT_NOT_ALLOWED", "unix socket path is not on the server allow-list (kubernetes.docker.allowed_unix_sockets is server-admin configuration and empty by default); ask the platform administrator to allow it")
 	}
 	return nil
 }
@@ -127,7 +127,7 @@ func dockerValidateTCP(u *url.URL, allowed []string) error {
 		return dockerInvalid("TCP_TLS address must look like tcp://host:port")
 	}
 	if !containsString(allowed, u.Hostname()) {
-		return sharedErrors.NewRuleViolationError("DOCKER_ENDPOINT_NOT_ALLOWED", "tcp host is not on the configured allow-list")
+		return sharedErrors.NewRuleViolationError("DOCKER_ENDPOINT_NOT_ALLOWED", "tcp host is not on the server allow-list (kubernetes.docker.allowed_tcp_hosts is server-admin configuration and empty by default); ask the platform administrator to allow it")
 	}
 	return nil
 }

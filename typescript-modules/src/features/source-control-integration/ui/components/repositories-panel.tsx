@@ -9,7 +9,7 @@ import {
   IconCloudDownload, IconGitBranch, IconGitCompare, IconKey, IconLock, IconPlus, IconRefresh, IconShieldCheck, IconTrash
 } from "@tabler/icons-react";
 import { AppButton } from "../../../../shared/ui/action-button";
-import { AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
+import { AppAutocomplete, AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
 import {
   hasProblems, validateCompare, validateRepository
@@ -472,35 +472,34 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             />
             <Grid gutter={8} align="flex-start">
               <Grid.Col span={{ base: 12, sm: 6 }}>
-                <AppSelect
+                <AppAutocomplete
                   label="Owner or organization"
                   required
-                  searchable
                   error={regShown ? regProblems.owner : undefined}
                   disabled={p.loadingRemote}
                   loading={p.loadingRemote}
                   placeholder={p.loadingRemote ? "Loading..." : undefined}
                   data={remoteOwners}
-                  value={regDraft.owner || null}
-                  onChange={(v) => setRegDraft({ ...regDraft, owner: v ?? "", name: "" })}
+                  value={regDraft.owner}
+                  onChange={(v) => setRegDraft({ ...regDraft, owner: v })}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 6 }}>
-                <AppSelect
+                <AppAutocomplete
                   label="Repository name"
                   required
-                  searchable
                   error={regShown ? regProblems.name : undefined}
-                  disabled={!regDraft.owner}
+                  disabled={!regDraft.owner.trim()}
                   data={remoteNames}
-                  value={regDraft.name || null}
-                  onChange={(v) => setRegDraft({ ...regDraft, name: v ?? "" })}
+                  value={regDraft.name}
+                  onChange={(v) => setRegDraft({ ...regDraft, name: v })}
                 />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 6 }}>
                 <AppTextInput
                   clearable
                   label="Service ref (optional)"
+                  description="Optional service key such as infrastructure-as-code"
                   value={regDraft.serviceRef ?? ""}
                   onChange={(e) => setRegDraft({ ...regDraft, serviceRef: e.currentTarget.value })}
                 />
@@ -541,7 +540,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                 leftSection={<IconRefresh size={12} aria-hidden="true" />}
                 onClick={() => p.onLoadRemote(regDraft.connectionId, { hard: true })}
               >
-                Rescan GitHub
+                Rescan remote
               </AppButton>
               <AppButton type="submit" compact loading={p.busy}>Register</AppButton>
             </Group>

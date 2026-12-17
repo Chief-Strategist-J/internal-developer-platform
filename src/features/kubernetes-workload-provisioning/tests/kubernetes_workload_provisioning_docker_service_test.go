@@ -33,7 +33,8 @@ func dockerTestParams() contracts.DockerParams {
 	return contracts.DockerParams{
 		Enabled: true, EngineAPIVersion: "v1.43", RequestTimeout: 5 * time.Second, PullTimeout: 5 * time.Second,
 		DefaultConnectTime: 10 * time.Second, MaxConnectTime: 60 * time.Second, DefaultStopSeconds: 10, MaxStopSeconds: 600,
-		MaxItems: 50, MaxResponseBytes: 1 << 20, DefaultLogTail: 100, MaxLogTail: 1000, AllowedUnixSockets: []string{dockerTestSocket},
+		MaxItems: 50, MaxResponseBytes: 1 << 20, DefaultLogTail: 100, MaxLogTail: 1000, AppIDLabelKey: "io.idp.app-id", DeploymentIDLabelKey: "io.idp.deployment-id",
+		RequestTimeoutMaxSec: 120, PullTimeoutMaxSec: 3600, MaxLogTailCeiling: 10000, AllowedUnixSockets: []string{dockerTestSocket},
 	}
 }
 

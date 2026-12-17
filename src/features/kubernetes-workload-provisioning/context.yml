@@ -48,6 +48,8 @@ ports:
     adapters: [log]
   - name: docker-host-store
     adapters: [postgres]
+  - name: docker-settings-store
+    adapters: [postgres]
   - name: docker-engine
     adapters: [docker-engine-http]
   - name: docker-secrets
@@ -291,3 +293,98 @@ entities:
         enforced_by: docker_hosts_tenant_isolation
       - text: "Host name is unique per tenant and every change is a compare-and-swap on version (If-Match)"
         enforced_by: docker_hosts_name_uq
+  - entity: docker_settings
+    owner_feature: kubernetes-workload-provisioning
+    criticality: standard
+    nature: entity
+    schema: kubernetes_workload_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: docker_settings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [docker_settings_pkey, docker_settings_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: request_timeout_seconds
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_request_timeout_ck]
+        mutability: mutable
+        data_class: internal
+      - name: pull_timeout_seconds
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_pull_timeout_ck]
+        mutability: mutable
+        data_class: internal
+      - name: default_log_tail
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_default_log_tail_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_log_tail
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_max_log_tail_ck]
+        mutability: mutable
+        data_class: internal
+      - name: app_id_label_key
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_app_label_ck]
+        mutability: mutable
+        data_class: internal
+      - name: deployment_id_label_key
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [docker_settings_deployment_label_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [docker_settings_version_ck]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Docker settings belong to exactly one tenant, are isolated by FORCE row level security, and a NULL column means the server default applies"
+        enforced_by: docker_settings_tenant_isolation
+      - text: "Every change is a compare-and-swap on version (If-Match); only the six tenant-editable keys are stored"
+        enforced_by: docker_settings_version_ck

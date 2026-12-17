@@ -18,7 +18,6 @@ import (
 
 	restv1 "internal-developer-platform/src/features/cost-allocation/internal/api/rest/v1"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/cost-allocation/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -40,7 +39,7 @@ type CostAllocationModule struct {
 }
 
 func BuildModule(deps ModuleDeps) *CostAllocationModule {
-	var repo ports.RepositoryPort = adapters.NewPostgresRepositoryAdapter(deps.DB)
+	repo := adapters.NewPostgresRepositoryAdapter(deps.DB)
 	svc := service.NewCostAllocationService(repo)
 	handler := restv1.NewCostAllocationHandler(svc)
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware, deps.OperatorTenantID)

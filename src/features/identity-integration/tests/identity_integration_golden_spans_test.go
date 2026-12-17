@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION GOLDEN SPAN-TREE TEST (
 
  1. Role:
     - Proves the actual D3 span tree emitted by identity-integration matches OB v4.0
-      handler -> service -> repository parentage and code location attributes (OB-20).
+    handler -> service -> repository parentage and code location attributes (OB-20).
     - Proves error-path propagation (OB-31, OB-91): exception event with stack recorded
-      once at origin span, ancestors flagged ERROR with error.type and app.error.origin_span_id,
-      and zero duplicated exceptions across parent spans.
+    once at origin span, ancestors flagged ERROR with error.type and app.error.origin_span_id,
+    and zero duplicated exceptions across parent spans.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -78,6 +78,7 @@ func TestIdentityGoldenSpanTree_HappyPathAndCodeLocations(t *testing.T) {
 	sr := setupIdentitySpanRecorder(t)
 
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{
 				UserTokenTTLSeconds: 900,
@@ -124,6 +125,7 @@ func TestIdentityGoldenSpanTree_ErrorOriginNoDuplicateExceptions(t *testing.T) {
 	sr := setupIdentitySpanRecorder(t)
 
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
+		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
 			Identity: config.IdentityConfig{
 				UserTokenTTLSeconds: 900,

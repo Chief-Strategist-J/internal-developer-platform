@@ -22,6 +22,7 @@ import {
   ConnectHostDialog, ContainerLogsDialog, CreateContainerDialog, CreateNetworkDialog, CreateVolumeDialog, DeleteVolumeDialog, EditHostDialog, KillDialog, NetworkAttachDialog,
   PullImageDialog, RegisterHostDialog, RenameDialog, TimeoutDialog, type NetworkAttachMode
 } from "./docker-host.forms";
+import { DockerSettingsPanel } from "./docker-host.settings";
 
 interface Common { api: DockerHostHttpAdapter; viewer: (v: ViewerSpec) => void }
 interface HostCommon extends Common { host: DockerHostWire }
@@ -256,6 +257,7 @@ export function DockerHostTab({ baseUrl, token }: { baseUrl: string; token: stri
         <Tabs.Panel value="containers" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <ContainersPanel {...common} host={h} />}</HostGate></Tabs.Panel>
         <Tabs.Panel value="networks" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <NetworksPanel {...common} host={h} />}</HostGate></Tabs.Panel>
         <Tabs.Panel value="volumes" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <VolumesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
+        <Tabs.Panel value="settings" pt={16}><DockerSettingsPanel api={api} /></Tabs.Panel>
         <Tabs.Panel value="images" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <ImagesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
       </Tabs>
       <ConnectHostDialog opened={connecting !== null} onClose={() => setConnecting(null)} onDone={bump} submit={(timeoutSeconds, key) => api.connectHost(connecting ?? "", key, timeoutSeconds === undefined ? undefined : { timeoutSeconds })} />

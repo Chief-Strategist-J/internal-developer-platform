@@ -6,7 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DOCKER ENGINE HTTP ADAPTER (V.3 role 11)
  2. Invariants:
     - One short-lived http.Client per call, addressed by the DockerTarget; nothing is shared between tenants or hosts.
     - Responses are size-bounded (MaxResponseBytes); engine error text is never relayed, only the mapped status.
-    - Timeouts come from the caller context; zero inline comments below this header.
+    - Deadlines come from the caller context; the client timeout is only the outer bound derived from the tenant's resolved settings carried on the DockerTarget; zero inline comments below this header.
 */
 package adapters
 
@@ -89,10 +89,10 @@ func (a *DockerEngineAdapter) client(t contracts.DockerTarget) (*http.Client, st
 		return nil, "", sharedErrors.NewRuleViolationError("DOCKER_ENDPOINT_TYPE_UNSUPPORTED", "docker host endpoint type or address is not supported")
 	}
 	return resilience.NewHTTPClient(resilience.HTTPClientConfig{
-		Timeout:        a.params.RequestTimeout,
+		Timeout:        t.Settings.RequestTimeout() + t.Settings.PullTimeout(),
 		BlockRedirects: true,
 		Transport:      transport,
-	}), base + "/" + a.params.EngineAPIVersion, nil
+	}), base + "/" + contracts.DockerAPIVersionPrefix + strings.TrimPrefix(a.params.EngineAPIVersion, contracts.DockerAPIVersionPrefix), nil
 }
 
 type engineRequest struct {

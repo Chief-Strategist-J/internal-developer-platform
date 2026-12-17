@@ -105,12 +105,12 @@ func (s *DockerService) ContainerLogs(ctx context.Context, tenant, hostID, conta
 		if req.Stream != "" && req.Stream != contracts.DockerLogStdout && req.Stream != contracts.DockerLogStderr {
 			return zero, sharedErrors.NewValidationError("stream must be STDOUT or STDERR")
 		}
-		tail := s.params.DefaultLogTail
+		tail := t.Settings.DefaultLogTail
 		if req.Tail != nil {
 			tail = *req.Tail
 		}
-		if tail < 0 || tail > s.params.MaxLogTail {
-			return zero, sharedErrors.NewValidationError("tail must be between 0 and " + strconv.Itoa(s.params.MaxLogTail))
+		if tail < 0 || tail > t.Settings.MaxLogTail {
+			return zero, sharedErrors.NewValidationError("tail must be between 0 and " + strconv.Itoa(t.Settings.MaxLogTail))
 		}
 		lines, truncated, err := s.engine.ContainerLogs(c, t, containerID, contracts.DockerLogQuery{Since: req.Since, Tail: tail, Stream: req.Stream})
 		if lines == nil {
@@ -121,8 +121,7 @@ func (s *DockerService) ContainerLogs(ctx context.Context, tenant, hostID, conta
 }
 
 func (s *DockerService) CreateContainer(ctx context.Context, who CreateActor, hostID string, req contracts.CreateContainerRequest) (contracts.DockerContainer, error) {
-	timeout := s.params.RequestTimeout + s.params.PullTimeout
-	return dockerEngineCall(s, ctx, dockerCallOpts{tenant: who.TenantID, hostID: hostID, op: "CreateContainer", timeout: timeout}, func(c context.Context, h contracts.DockerHost, t contracts.DockerTarget) (contracts.DockerContainer, error) {
+	return dockerEngineCall(s, ctx, dockerCallOpts{tenant: who.TenantID, hostID: hostID, op: "CreateContainer", budget: dockerBudgetCreate}, func(c context.Context, h contracts.DockerHost, t contracts.DockerTarget) (contracts.DockerContainer, error) {
 		if err := rules.DockerValidateCreateContainer(req); err != nil {
 			return contracts.DockerContainer{}, err
 		}

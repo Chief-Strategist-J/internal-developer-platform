@@ -2,6 +2,7 @@
 
 ## [1.4.0] - 2026-12-16
 ### Added
+- kubernetes-workload-provisioning: `GET|PUT|DELETE /docker/settings` (per-tenant Docker overrides of request/pull timeout, log tail and label keys within server ceilings; effective values with source; allow-lists stay server-only).
 - Docker application deployment and management API (100 operations, all under `/api/v1`, additive; also mirrored in `v1.yaml`). One runtime-agnostic `ApplicationDeployment` model with a discriminated `deploymentTarget` (`DOCKER` | `KUBERNETES`) and a discriminated `strategy`; secret values are write-only and never returned; volumes are never deleted without an explicit `volumeDeletionApprovalId`; long-running actions return 202 with an `AsyncOperation`.
 - kubernetes-workload-provisioning: `/docker/hosts` (register, connect, info, version, stats, events), `/docker/hosts/{hostId}/containers|networks|volumes|images` (lifecycle, logs, stats, top, inspect, pull, remove).
 - image-security: `/registries` (CRUD, test) and `/images`.

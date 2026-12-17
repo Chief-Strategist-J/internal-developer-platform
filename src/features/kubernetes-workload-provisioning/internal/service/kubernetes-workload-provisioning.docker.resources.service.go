@@ -200,7 +200,7 @@ type pullFinishOpts struct {
 }
 
 func (s *DockerService) PullImage(ctx context.Context, who CreateActor, hostID string, req contracts.PullImageRequest) (contracts.AsyncOperation, error) {
-	return dockerEngineCall(s, ctx, dockerCallOpts{tenant: who.TenantID, hostID: hostID, op: "PullImage", timeout: s.params.PullTimeout}, func(c context.Context, _ contracts.DockerHost, t contracts.DockerTarget) (contracts.AsyncOperation, error) {
+	return dockerEngineCall(s, ctx, dockerCallOpts{tenant: who.TenantID, hostID: hostID, op: "PullImage", budget: dockerBudgetPull}, func(c context.Context, _ contracts.DockerHost, t contracts.DockerTarget) (contracts.AsyncOperation, error) {
 		if err := rules.DockerValidatePull(req); err != nil {
 			return contracts.AsyncOperation{}, err
 		}

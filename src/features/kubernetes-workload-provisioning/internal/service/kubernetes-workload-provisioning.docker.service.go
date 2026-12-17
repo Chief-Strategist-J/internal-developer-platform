@@ -37,6 +37,7 @@ type DockerService struct {
 	events    ports.ClusterEventPort
 	admission ports.DockerImageAdmissionPort
 	approvals ports.DockerVolumeApprovalPort
+	settings  ports.DockerSettingsStorePort
 	params    contracts.DockerParams
 	now       func() time.Time
 }
@@ -62,11 +63,16 @@ func (s *DockerService) WithVolumeApproval(p ports.DockerVolumeApprovalPort) *Do
 	return s
 }
 
+func (s *DockerService) WithSettings(p ports.DockerSettingsStorePort) *DockerService {
+	s.settings = p
+	return s
+}
+
 func (s *DockerService) WithClock(now func() time.Time) *DockerService { s.now = now; return s }
 
 func (s *DockerService) ready() error {
 	if !s.params.Enabled || s.hosts == nil || s.engine == nil {
-		return sharedErrors.NewDownstreamUnavailableError("docker host API is not configured")
+		return sharedErrors.NewDownstreamUnavailableError("docker host API is disabled or incomplete in server configuration (kubernetes.docker)")
 	}
 	return nil
 }
@@ -104,6 +110,11 @@ func (s *DockerService) loadHost(ctx context.Context, tenant, hostID string) (co
 
 func (s *DockerService) targetFor(ctx context.Context, h contracts.DockerHost) (contracts.DockerTarget, error) {
 	t := contracts.DockerTarget{HostID: h.ID, Type: h.Endpoint.Type, Address: h.Endpoint.Address}
+	row, err := s.settingsRow(ctx, h.TenantID)
+	if err != nil {
+		return t, err
+	}
+	t.Settings = rules.DockerSettingsViewOf(s.params, row).Settings
 	if h.CredentialRef == nil {
 		return t, nil
 	}
@@ -133,11 +144,29 @@ func (s *DockerService) connectedHost(ctx context.Context, tenant, hostID string
 	return h, t, err
 }
 
+type dockerBudget int
+
+const (
+	dockerBudgetRequest dockerBudget = iota
+	dockerBudgetPull
+	dockerBudgetCreate
+)
+
+func (b dockerBudget) of(v contracts.DockerSettingsValues) time.Duration {
+	switch b {
+	case dockerBudgetPull:
+		return v.PullTimeout()
+	case dockerBudgetCreate:
+		return v.RequestTimeout() + v.PullTimeout()
+	}
+	return v.RequestTimeout()
+}
+
 type dockerCallOpts struct {
-	tenant  string
-	hostID  string
-	op      string
-	timeout time.Duration
+	tenant string
+	hostID string
+	op     string
+	budget dockerBudget
 }
 
 type dockerEventInput struct {
@@ -155,14 +184,13 @@ func dockerEngineCall[T any](s *DockerService, ctx context.Context, call dockerC
 		if err != nil {
 			return zero, err
 		}
-		cc, cancel := context.WithTimeout(c, call.timeout)
+		cc, cancel := context.WithTimeout(c, call.budget.of(t.Settings))
 		defer cancel()
 		return fn(cc, h, t)
 	})
 }
 
 func dockerRead[T any](s *DockerService, ctx context.Context, call dockerCallOpts, fn func(context.Context, contracts.DockerHost, contracts.DockerTarget) (T, error)) (T, error) {
-	call.timeout = s.params.RequestTimeout
 	return dockerEngineCall(s, ctx, call, fn)
 }
 

@@ -10,7 +10,12 @@ import { ConnectionsPanel } from "../ui/components/connections-panel";
 import { ContextHeader } from "../ui/components/context-header";
 import { KpiStrip } from "../ui/components/kpi-strip";
 import { RepositoriesPanel } from "../ui/components/repositories-panel";
-import { CONNECTION_STATES, Provider, Repository, RUN_STATES, STATE_LABEL } from "../models/source-control-integration.model";
+import {
+  CONNECTION_STATES, Provider, Repository, RUN_STATES, STATE_LABEL
+} from "../models/source-control-integration.model";
+import {
+  EMPTY_CONNECTION_DRAFT, hasProblems, selectProvider, validateConnection
+} from "../controller/source-control-integration.controller";
 
 const providers: Provider[] = [
   { type: "p", displayName: "Provider P", authSchemes: ["token"], capabilities: ["read"], ciSystems: [], baseUrlTemplate: "https://p.example", selfHosted: false }
@@ -54,7 +59,28 @@ test("every wizard field has a visible label and the provider comes from the cat
   const inputs = (wizardHtml.match(/<input\b[^>]*>/g) ?? []).filter((i) => !i.includes('type="hidden"'));
   assert.ok(inputs.length >= 5, String(inputs.length));
   for (const i of inputs) assert.match(i, /id="[^"]+"/);
-  assert.ok(!wizardHtml.includes("github"));
+  assert.ok(wizardHtml.includes("github") === false);
+});
+
+test("ConnectionWizard and provider selection support both GitHub and GitLab from the catalogue", () => {
+  const dualProviders: Provider[] = [
+    { type: "github", displayName: "GitHub", authSchemes: ["token", "oauth"], capabilities: ["read", "write-branch"], ciSystems: ["github-actions"], baseUrlTemplate: "https://api.github.com", selfHosted: false },
+    { type: "gitlab", displayName: "GitLab", authSchemes: ["token", "oauth"], capabilities: ["read", "write-branch"], ciSystems: ["gitlab-ci"], baseUrlTemplate: "https://gitlab.com/api/v4", selfHosted: false }
+  ];
+  const ghDraft = { ...selectProvider(EMPTY_CONNECTION_DRAFT, dualProviders, "github"), name: "gh", authScheme: "token", credentialRef: "source-control/github" };
+  const glDraft = { ...selectProvider(EMPTY_CONNECTION_DRAFT, dualProviders, "gitlab"), name: "gl", authScheme: "token", credentialRef: "source-control/gitlab" };
+  assert.equal(ghDraft.baseUrl, "https://api.github.com");
+  assert.equal(glDraft.baseUrl, "https://gitlab.com/api/v4");
+  assert.equal(hasProblems(validateConnection(ghDraft, dualProviders, ["source-control/github", "source-control/gitlab"])), false);
+  assert.equal(hasProblems(validateConnection(glDraft, dualProviders, ["source-control/github", "source-control/gitlab"])), false);
+
+  const dualHtml = renderToStaticMarkup(
+    <MantineProvider>
+      <ConnectionWizard providers={dualProviders} secretPaths={["source-control/github", "source-control/gitlab"]} onDetect={async () => null} onSubmit={() => undefined} />
+    </MantineProvider>
+  );
+  assert.ok(dualHtml.includes("Credential (stored secret)"));
+  assert.ok(dualHtml.includes("Verify and connect"));
 });
 
 test("state badges always include text and icon/glyph, not only colour", () => {

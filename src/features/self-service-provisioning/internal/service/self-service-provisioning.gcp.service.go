@@ -26,7 +26,21 @@ func (s *SelfServiceProvisioningService) SetGCPConnectionPorts(connections ports
 	s.gcpCredentials = credentials
 }
 
-func validateGCPConnection(req *contracts.GCPConnectionRequest) error {
+func (s *SelfServiceProvisioningService) SetGCPAllowedAPIBaseURLs(allowed []string) {
+	s.gcpAllowedAPIBaseURLs = allowed
+}
+
+func gcpAPIBaseURLAllowed(allowed []string, requested string) bool {
+	want := strings.TrimRight(requested, "/")
+	for _, entry := range allowed {
+		if origin := strings.TrimRight(strings.TrimSpace(entry), "/"); origin != "" && strings.EqualFold(origin, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SelfServiceProvisioningService) validateGCPConnection(req *contracts.GCPConnectionRequest) error {
 	req.ProjectID = strings.TrimSpace(req.ProjectID)
 	req.APIBaseURL = strings.TrimSpace(req.APIBaseURL)
 	if req.ProjectID == "" || req.Credential == "" || req.PollIntervalSeconds <= 0 || req.OperationTimeoutSeconds <= 0 {
@@ -35,6 +49,9 @@ func validateGCPConnection(req *contracts.GCPConnectionRequest) error {
 	u, err := url.Parse(req.APIBaseURL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return errors.NewValidationError("apiBaseUrl must be an http(s) URL")
+	}
+	if !gcpAPIBaseURLAllowed(s.gcpAllowedAPIBaseURLs, req.APIBaseURL) {
+		return errors.NewValidationError("apiBaseUrl is not an allowed GCP API origin")
 	}
 	return nil
 }
@@ -46,7 +63,7 @@ func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, t
 	if tenantID == "" {
 		return nil, errors.NewUnauthorizedError("tenant scope is required")
 	}
-	if err := validateGCPConnection(&req); err != nil {
+	if err := s.validateGCPConnection(&req); err != nil {
 		return nil, err
 	}
 	ref, err := s.gcpCredentials.Store(ctx, tenantID, gcpCredentialSecretName, req.Credential)

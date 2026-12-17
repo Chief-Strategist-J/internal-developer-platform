@@ -537,6 +537,7 @@ type DockerTarget struct {
 	Type      string
 	Address   string
 	TLSBundle string
+	Settings  DockerSettingsValues
 }
 
 type DockerParams struct {
@@ -554,6 +555,9 @@ type DockerParams struct {
 	MaxLogTail           int
 	AppIDLabelKey        string
 	DeploymentIDLabelKey string
+	RequestTimeoutMaxSec int
+	PullTimeoutMaxSec    int
+	MaxLogTailCeiling    int
 	AllowedUnixSockets   []string
 	AllowedTCPHosts      []string
 }

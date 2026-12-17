@@ -52,8 +52,8 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 
 	ttlMax := int64(3600)
 	nonprodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID:                     "class-nonprod" + sfx,
-		Name:                   "nonprod" + sfx,
+		ID:                     "class-nonprod",
+		Name:                   "nonprod", // flow rules key on the literal class names, so the names stay unsuffixed
 		FolderID:               "folders/111",
 		AllowedRegions:         []string{"us-central1", "us-east1"},
 		PerimeterID:            "accessPolicies/1/servicePerimeters/nonprod",
@@ -65,8 +65,8 @@ func TestEnvironmentRegistryLifecycleAndInvariants(t *testing.T) {
 	require.NoError(t, err)
 
 	prodClass, err := regSvc.UpsertEnvClass(ctx, contracts.EnvironmentClass{
-		ID:                     "class-prod" + sfx,
-		Name:                   "prod" + sfx,
+		ID:                     "class-prod",
+		Name:                   "prod",
 		FolderID:               "folders/222",
 		AllowedRegions:         []string{"us-central1"},
 		PerimeterID:            "accessPolicies/1/servicePerimeters/prod",

@@ -246,3 +246,47 @@ Risks from this pass: DR tests use non-UUID tenant ids and will fail on Postgres
 586 operations in the matrix; every operation with a backend is covered; 211 marked "backend not implemented" (all Docker host and application APIs, all Terraform and cloud APIs, cluster register-from-infrastructure, reconnect, connection-status and infrastructure, Terraform policy-check). Scripts pass `bash -n` and have never been run. Needs `curl` and `jq`; env names follow `dev-api-smoke.sh` (`API_URL` or `API_BASE`, `RBAC_BOOTSTRAP_SECRET`, `TENANT_ID`, `INCIDENT_WEBHOOK_TOKEN`). Gating: source-control full flow needs `SCM_GITHUB_TOKEN`+`SCM_GITHUB_REPO` and/or `SCM_GITLAB_TOKEN`+`SCM_GITLAB_REPO` (writes to the real repository also need `SCM_ALLOW_REPO_WRITES=1`); node cordon and uncordon need `CLUSTER_ALLOW_NODE_MUTATION=1`; service-template publish needs the `TEMPLATE_*` signed-release variables. Unconfigured external systems assert the documented 503 or 424 and print a NOTE.
 Contract gaps found (fix contracts first): IaC per-feature spec covers only the unimplemented Terraform program, the implemented `/api/v1/iac/*` is only in `openapi/v1.yaml` with loose schemas and no 503/424; only 3 of about 28 cluster mutations declare `If-Match` and DELETE lacks `Idempotency-Key`; automated-rollback paths lack `/api/v1` and `/v1/preview-edge-settings` lacks `/api`; cost-allocation requires `x-client-id` and `x-idempotency-key` instead of `Idempotency-Key`; DR `:approve` requires `x-tenant-id`; slo-management and service-templates ProblemDetails require only `detail`; several operations list no 401 or 403; SCM `credentialRefs` and `authScheme` values and cluster `quotaPreset` values are not in the contract; `POST /deployments/{id}/rollback` may have no backend.
 Unchecked: response field names such as `.data.id` and `.data.state` are guesses in places (with `//` fallbacks); the older suites are matched by path only, so their coverage may be shallow; Developer-token 403 checks assume no broader default role.
+
+## 11. Update 2026-12-17 (later): Docker, CodeQL fix, re-check of fakes and contract gaps
+
+Same rules as sections 9 and 10: nothing below was built, vetted, type-checked or run. Commit `6b07bb3` (signed, hooks skipped on the owner's instruction) was pushed to `feat/portal-ui-consistency-and-e2e` with the Docker work. The stored git login (`JaydeepBlute`) has no write access to the repository; the push used a token the owner pasted into the chat. That token and the one from section 10.4 must be revoked.
+
+### 11.1 Docker host API (committed, unverified)
+- Backend in `src/features/kubernetes-workload-provisioning` (`*.docker.*` files): 36 operations on 27 paths, table `docker_hosts` (migration `20261217110000`, RLS), Docker Engine HTTP adapter (unix socket or TCP+TLS), secrets bridge `workload__docker_secrets.bridge.go`, outbox events, tests.
+- Portal: "Docker hosts" tab in `typescript-modules/src/features/cluster-overview` (`docker-host.*` files); four existing cluster files now export helpers the tab reuses.
+- Fail-closed or partial by design: volume delete always 422 (no approval source), `registryId` 422, log `follow=true` 400, SSH and AGENT endpoint types 422, image pull is synchronous, no "host in use" 409, no log redaction, host stats only memory total and container count.
+- Not started: Docker CLI commands (36), async pull (needs an operations table), registry credentials, volume deletion approvals, tenant-sharing rule for one engine.
+- Owner decisions: endpoint allow-lists (`allowed_unix_sockets`, `allowed_tcp_hosts`; empty means every host is rejected; server-admin only, never tenant-editable), approval source, registry source, host linking, log redaction rules, SSH and AGENT scope, whether two tenants may register one engine.
+
+### 11.2 In progress, not committed
+- Docker settings: config defaults (`engine_api_version` 1.44, request timeout 30, pull timeout 600, response cap 4 MiB, log tail 200 and 5000, label keys `io.idp.app-id` and `io.idp.deployment-id`, ceilings 120, 3600 and 10000), per-tenant override table `docker_settings`, `GET/PUT/DELETE /api/v1/docker/settings`, portal Settings sub-tab. An agent was still writing this when the section was written; check `git status` for what landed. Values not from a standard: timeouts, ceilings and label key names are engineering choices; 1.44 is chosen because Docker's API is backward compatible (newest seen was 1.56, unconfirmed).
+- CodeQL `go/request-forgery` fix in the GKE client: tenant `apiBaseUrl` was sent the GCP bearer token with no host check. Now only exact origins on `gcp.allowed_api_base_urls` (default `https://container.googleapis.com`) are called, the allowlist entry is the URL used, and `PUT /clusters/gcp-connection` returns 422 for others. Files: `src/infra/clients/cluster/cluster_client.go`, the tenant GKE adapter, the self-service module and service, `compose.go`, `config.go`, `default.yaml`, `env.schema`, tests. `NewTenantGKEClusterAdapter` gained an argument; tenants with a saved URL outside the list now fail until the list is updated. Other tenant-supplied URL calls (source-control connections) may trigger the same CodeQL query; not checked.
+
+### 11.3 Production fakes re-checked against the code (section 10.6)
+Now resolved (checked in code, not run):
+- `k8s.adapter.go`: nil client returns "kubernetes client is not configured"; no memory mode.
+- `cloudresource`: the ledger is a Kubernetes ConfigMap through the real client; a nil client fails closed.
+- Idempotency memory store: `config.go` rejects `api.idempotency.store: memory` in every environment. A memory store remains in `src/infra/middleware/middlewaretest/idempotency.go`, a non-`_test.go` test helper package; decide whether that satisfies the rule.
+- `TriggerInbox`: the type no longer exists; only a stale mention in the file header comment.
+- DR probe latencies: measured with `time.Since`; the invented 12, 18 and 25 ms are gone.
+- service-templates: a response without a workload request id is now an error, not an Accepted result with a fallback id.
+- Argo CD timeout: read from `ArgoCD.TimeoutSeconds`; the client is only built when endpoint, token and timeout are set. Check that `config/default.yaml` has a value you want.
+- KMS mock: moved to `src/infra/clients/kms/mock_kms_test.go`.
+
+Still open or new:
+- KMS has no real adapter wired. `dev_kms.go` is deleted and `compose.go` no longer mentions KMS, so secrets-management has no key client outside tests and fails closed. `src/cmd/idp/local_dev.go`, `.env.example` and `deploy/k8s/overlays/dev/kustomization.yaml` still set `SECRETS_DEV_KMS_KEY`, which nothing reads now. The overlay contains a key value in plain text in git; rotate it or remove it. Decision needed: GCP KMS adapter, or a documented dev path.
+- DR real GCP backends for cluster readiness, workload scaling, restore apply, secret sync, gitops health, certificate validity, replication lag and routing lock still missing (they fail closed).
+- `docs/processes/production-fakes-audit.md` rows 9, 10, 13, 14, 15, 16 are out of date (now resolved as above).
+
+### 11.4 Contract gaps re-checked (still true)
+- Only 3 of 27 cluster mutations declare `If-Match` (`kubernetes-workload-provisioning/v1/openapi.yaml`).
+- `cost-allocation` still uses `x-client-id` and `x-idempotency-key` (7 mentions) instead of `Idempotency-Key`.
+- `disaster-recovery` still has `x-tenant-id` (19 mentions, including `:approve`).
+- `automated-rollback` paths still start at `/automated-rollback/...` without `/api/v1`.
+- Data contract: `docker_hosts` is in `context.yml`; Terraform tables do not exist yet. `docker_settings` pending the agent above.
+- Not verified: whether the harmonizer finished its 12 conflicts; IaC per-feature spec gaps; missing 401/403 declarations.
+
+### 11.5 Next steps
+1. Lift the no-build rule once and run the first pass (section 10.3); everything above sits on uncompiled code.
+2. Check what the settings agent wrote, then commit and push the CodeQL fix and settings work (PR needs CI, CodeQL, Code Quality, approvals).
+3. Decide KMS, the Docker allow-lists and approvals, then Docker CLI and async pull; Terraform program after the first build passes.

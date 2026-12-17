@@ -729,11 +729,14 @@ func renderClusterBody(spec clusterCommand, raw []byte, asJSON bool) []byte {
 	if out, ok := plainText(doc, asJSON); ok {
 		return out
 	}
-	out, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
 		return raw
 	}
-	return out
+	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
 func unwrapData(doc any, asJSON bool) any {

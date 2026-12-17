@@ -42,7 +42,13 @@ func buildConformanceStepDeps(fakeCS *k8sfake.Clientset, repo *scopedRepo) (*ste
 	return handler, chain
 }
 
-func makeStepTask(tenant, instance, stepID, contract, key string, payload []byte) orchestration.StepTask {
+type stepTaskSpec struct {
+	tenant, instance, stepID, contract, key string
+	payload                                 []byte
+}
+
+func makeStepTask(s stepTaskSpec) orchestration.StepTask {
+	tenant, instance, stepID, contract, key, payload := s.tenant, s.instance, s.stepID, s.contract, s.key, s.payload
 	now := time.Now().UTC()
 	return orchestration.StepTask{
 		ProcessID: "deployment-orchestrator.deploy-workload", ProcessVersion: "1",
@@ -71,19 +77,19 @@ func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 	}
 	rawReq, _ := json.Marshal(req)
 	provKey := infraorch.BuildStepKey(tenant, "deployment-orchestrator.deploy-workload", instance, "provision-workload")
-	out, err := bindings[4].Handler(context.Background(), makeStepTask(tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
+	out, err := bindings[4].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq}))
 	if err != nil || !out.Succeeded {
 		t.Fatalf("expected provision step to succeed, out=%+v err=%v", out, err)
 	}
-	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask(tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq))
+	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq}))
 	if err2 != nil || !replay.Succeeded || string(replay.Output) != string(out.Output) {
 		t.Fatalf("expected idempotent replay from step_results, got %+v", replay)
 	}
-	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask(tenant, instance, "lookup-workload", stepsv1.ContractLookupWorkload, provKey+":lookup", rawReq))
+	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "lookup-workload", stepsv1.ContractLookupWorkload, provKey + ":lookup", rawReq}))
 	if lkpErr != nil || !lkpOut.Succeeded {
 		t.Fatalf("expected lookup-workload to find deployed workload, got %+v err=%v", lkpOut, lkpErr)
 	}
-	compOut, compErr := bindings[5].Handler(context.Background(), makeStepTask(tenant, instance, "compensate-workload", stepsv1.ContractCompensate, infraorch.BuildCompensationKey(provKey), rawReq))
+	compOut, compErr := bindings[5].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "compensate-workload", stepsv1.ContractCompensate, infraorch.BuildCompensationKey(provKey), rawReq}))
 	if compErr != nil || !compOut.Succeeded {
 		t.Fatalf("expected compensate-workload to delete resources, got %+v err=%v", compOut, compErr)
 	}
@@ -100,7 +106,7 @@ func assertOutcomeAndOutboxSaved(t *testing.T, env *doEnv, recordFn orchestratio
 	}
 	outPayload, _ := json.Marshal(contracts.DeployWorkflowOutput{Run: run, Outcome: "completed"})
 	outKey := infraorch.BuildOutcomeKey(tenant, "deployment-orchestrator.deploy-workload", instance, "completed")
-	res, err := recordFn(context.Background(), makeStepTask(tenant, instance, "record-outcome", stepsv1.ContractRecordOutcome, outKey, outPayload))
+	res, err := recordFn(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "record-outcome", stepsv1.ContractRecordOutcome, outKey, outPayload}))
 	if err != nil || !res.Succeeded {
 		t.Fatalf("expected record-outcome to succeed, res=%+v err=%v", res, err)
 	}

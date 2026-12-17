@@ -25,6 +25,13 @@ type DockerHostStorePort interface {
 	Delete(ctx context.Context, tenantID, hostID string, expectedVersion int64, evt *contracts.ClusterEvent) error
 }
 
+type DockerSettingsStorePort interface {
+	Get(ctx context.Context, tenantID string) (*contracts.DockerSettingsRow, error)
+	Create(ctx context.Context, row contracts.DockerSettingsRow) (contracts.DockerSettingsRow, error)
+	Save(ctx context.Context, row contracts.DockerSettingsRow, expectedVersion int64) (contracts.DockerSettingsRow, error)
+	Delete(ctx context.Context, tenantID string, expectedVersion int64) error
+}
+
 type DockerSecretPort interface {
 	Resolve(ctx context.Context, tenantID string, ref contracts.SecretRef) (string, error)
 }

@@ -118,8 +118,8 @@ type engineVolume struct {
 	UsageData               *struct{ Size int64 }
 }
 
-func (a *DockerEngineAdapter) mapVolume(v engineVolume) contracts.DockerVolume {
-	out := contracts.DockerVolume{ID: v.Name, Name: v.Name, Driver: v.Driver, Retained: true, Labels: v.Labels, AppID: v.Labels[a.params.AppIDLabelKey]}
+func mapVolume(v engineVolume, appIDLabelKey string) contracts.DockerVolume {
+	out := contracts.DockerVolume{ID: v.Name, Name: v.Name, Driver: v.Driver, Retained: true, Labels: v.Labels, AppID: v.Labels[appIDLabelKey]}
 	if c := parseEngineTime(v.CreatedAt); c != nil {
 		out.CreatedAt = *c
 	}
@@ -136,7 +136,7 @@ func (a *DockerEngineAdapter) ListVolumes(ctx context.Context, t contracts.Docke
 	}
 	out := make([]contracts.DockerVolume, 0, len(in.Volumes))
 	for _, v := range in.Volumes {
-		out = append(out, a.mapVolume(v))
+		out = append(out, mapVolume(v, t.Settings.AppIDLabelKey))
 	}
 	return out, nil
 }
@@ -146,7 +146,7 @@ func (a *DockerEngineAdapter) InspectVolume(ctx context.Context, t contracts.Doc
 	if err := a.do(ctx, engineRequest{target: t, method: http.MethodGet, path: idPath("volumes", name), out: &in}); err != nil {
 		return contracts.DockerVolume{}, err
 	}
-	return a.mapVolume(in), nil
+	return mapVolume(in, t.Settings.AppIDLabelKey), nil
 }
 
 func (a *DockerEngineAdapter) CreateVolume(ctx context.Context, t contracts.DockerTarget, spec contracts.DockerVolumeSpec) (contracts.DockerVolume, error) {
@@ -159,7 +159,7 @@ func (a *DockerEngineAdapter) CreateVolume(ctx context.Context, t contracts.Dock
 	if err := a.do(ctx, engineRequest{target: t, method: http.MethodPost, path: "/volumes/create", in: body, out: &in}); err != nil {
 		return contracts.DockerVolume{}, err
 	}
-	return a.mapVolume(in), nil
+	return mapVolume(in, t.Settings.AppIDLabelKey), nil
 }
 
 func (a *DockerEngineAdapter) RemoveVolume(ctx context.Context, t contracts.DockerTarget, name string) error {

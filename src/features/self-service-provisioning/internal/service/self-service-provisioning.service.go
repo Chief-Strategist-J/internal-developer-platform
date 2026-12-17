@@ -26,14 +26,15 @@ import (
 )
 
 type SelfServiceProvisioningService struct {
-	clusterPort       ports.ClusterProvisionerPort
-	cloudResourcePort ports.CloudResourceProvisionerPort
-	ledgerPort        ports.ProvisioningLedgerPort
-	reservationPort   ports.ProvisioningReservationPort
-	approvalPort      ports.ProvisioningApprovalPort
-	governancePort    ports.ProvisioningGovernancePort
-	gcpConnections    ports.GCPConnectionPort
-	gcpCredentials    ports.GCPCredentialPort
+	clusterPort           ports.ClusterProvisionerPort
+	cloudResourcePort     ports.CloudResourceProvisionerPort
+	ledgerPort            ports.ProvisioningLedgerPort
+	reservationPort       ports.ProvisioningReservationPort
+	approvalPort          ports.ProvisioningApprovalPort
+	governancePort        ports.ProvisioningGovernancePort
+	gcpConnections        ports.GCPConnectionPort
+	gcpAllowedAPIBaseURLs []string
+	gcpCredentials        ports.GCPCredentialPort
 }
 
 func NewSelfServiceProvisioningService(clusterPort ports.ClusterProvisionerPort, cloudResourcePort ports.CloudResourceProvisionerPort) *SelfServiceProvisioningService {
