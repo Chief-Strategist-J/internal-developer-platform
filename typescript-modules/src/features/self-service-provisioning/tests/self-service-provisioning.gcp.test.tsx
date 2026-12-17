@@ -155,7 +155,11 @@ test("GcpConnectionPanel and SelfServiceProvisioningViewComponent render GCP con
   assert.ok(configuredHtml.includes("Connected"));
   assert.ok(configuredHtml.includes("Update GCP connection"));
   assert.ok(configuredHtml.includes("self-service-provisioning/gcp-connection"));
-  assert.ok(/https:\/\/container\.googleapis\.com/.test(configuredHtml));
+  const containerApiUrlMatch = configuredHtml.match(/https:\/\/[^\s"'<>]+/);
+  assert.ok(containerApiUrlMatch);
+  const containerApiUrl = new URL(containerApiUrlMatch[0]);
+  assert.equal(containerApiUrl.protocol, "https:");
+  assert.equal(containerApiUrl.host, "container.googleapis.com");
 
   const viewHtml = renderToStaticMarkup(
     <MantineProvider>

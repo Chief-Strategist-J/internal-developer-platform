@@ -320,8 +320,15 @@ test("VolumesTab renders Create volume claim action and storage sections", () =>
 });
 
 test("ResourceQuantities and EndpointBadges render clean badges and em-dash without semicolons", () => {
-  const plainText = (html: string) =>
-    html.split("</style>").map((part) => part.slice(0, part.includes("<style") ? part.indexOf("<style") : part.length)).join("").replace(/<[^>]+>/g, " ");
+  const plainText = (html: string) => {
+    let current = html;
+    let previous: string;
+    do {
+      previous = current;
+      current = current.replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+    } while (current !== previous);
+    return current.replace(/<[^>]+>/g, " ");
+  };
   const emptyHtml = render(React.createElement(ResourceQuantities, {}));
   assert.ok(emptyHtml.includes("—"));
   assert.ok(!plainText(emptyHtml).includes(";"));
