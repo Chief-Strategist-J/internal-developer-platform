@@ -15,6 +15,10 @@ persistence: none   # telemetry is stored by Loki, Tempo and Prometheus
 events: []
 lifecycles: []
 
+integrations:
+  - centralized-observability-loki
+  - centralized-observability-tempo
+
 telemetry_plane:
   deploy: deploy/k8s/base/observability/centralized-observability
 

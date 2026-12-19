@@ -279,8 +279,10 @@ func (s *PolicyAsCodeService) ExecuteAuditScan(ctx context.Context, input workfl
 		if input.TenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
+		start := time.Now()
 		enriched := s.populateAuditScanContext(ctx, input)
 		report := workflows.ExecuteAuditScan(enriched)
+		report.DurationMs = time.Since(start).Milliseconds()
 		s.persistAuditFindings(ctx, enriched, report)
 		return &report, nil
 	}, attribute.String("tenant.id", input.TenantID), attribute.Int("workloads.count", len(input.Workloads)))

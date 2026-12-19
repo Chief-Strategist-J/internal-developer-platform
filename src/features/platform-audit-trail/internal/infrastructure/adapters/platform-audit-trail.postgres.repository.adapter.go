@@ -28,16 +28,70 @@ import (
 )
 
 const (
-	auditSchema = "platform_audit_trail"
-	auditRole   = "svc_platform_audit_trail"
-	relayRole   = "svc_platform_audit_trail_relay"
-	uniqueCode  = "23505"
-	guardCode   = "P0001"
+	auditSchema   = "platform_audit_trail"
+	auditRole     = "svc_platform_audit_trail"
+	relayRole     = "svc_platform_audit_trail_relay"
+	uniqueCode    = "23505"
+	guardCode     = "P0001"
+	privilegeCode = "42501"
+)
+
+type constraintClass uint8
+
+const (
+	constraintConflict constraintClass = iota + 1
+	constraintValidation
 )
 
 var (
 	invalidClasses     = map[pq.ErrorClass]bool{"22": true, "23": true}
 	unavailableClasses = map[pq.ErrorClass]bool{"08": true, "40": true, "53": true, "55": true, "57": true}
+	namedConstraints   = map[string]constraintClass{
+		"audit_outbox_pk":                  constraintConflict,
+		"audit_outbox_relay_attempts_ck":   constraintValidation,
+		"audit_outbox_tenant_ck":           constraintValidation,
+		"audit_outbox_id_ck":               constraintValidation,
+		"audit_outbox_aggregate_type_ck":   constraintValidation,
+		"audit_outbox_aggregate_id_ck":     constraintValidation,
+		"audit_outbox_type_ck":             constraintValidation,
+		"audit_outbox_schema_version_ck":   constraintValidation,
+		"audit_outbox_tier_ck":             constraintValidation,
+		"audit_outbox_payload_ck":          constraintValidation,
+		"audit_outbox_headers_ck":          constraintValidation,
+		"audit_events_pk":                  constraintConflict,
+		"audit_events_tenant_ck":           constraintValidation,
+		"audit_events_type_ck":             constraintValidation,
+		"audit_events_id_ck":               constraintValidation,
+		"audit_events_source_ck":           constraintValidation,
+		"audit_events_actor_subject_id_ck": constraintValidation,
+		"audit_events_action_verb_ck":      constraintValidation,
+		"audit_events_target_type_ck":      constraintValidation,
+		"audit_events_target_id_ck":        constraintValidation,
+		"audit_events_tier_ck":             constraintValidation,
+		"audit_events_outcome_ck":          constraintValidation,
+		"audit_events_subject_ck":          constraintValidation,
+		"audit_events_correlation_ck":      constraintValidation,
+		"audit_events_causation_ck":        constraintValidation,
+		"audit_events_payload_ck":          constraintValidation,
+		"audit_events_headers_ck":          constraintValidation,
+		"audit_events_chain_seq_ck":        constraintValidation,
+		"audit_events_prev_hash_ck":        constraintValidation,
+		"audit_events_event_hash_ck":       constraintValidation,
+		"audit_events_chain_ck":            constraintValidation,
+		"audit_events_tenant_chain_seq_uq": constraintConflict,
+		"audit_chain_roots_pk":             constraintConflict,
+		"audit_chain_roots_tenant_ck":      constraintValidation,
+		"audit_chain_roots_id_ck":          constraintValidation,
+		"audit_chain_roots_worm_ref_ck":    constraintValidation,
+		"audit_chain_roots_range_ck":       constraintValidation,
+		"audit_chain_roots_leaf_count_ck":  constraintValidation,
+		"audit_chain_roots_root_ck":        constraintValidation,
+		"audit_chain_roots_range_uq":       constraintConflict,
+		"audit_processed_events_pk":        constraintConflict,
+		"audit_processed_events_tenant_ck": constraintValidation,
+		"audit_processed_events_id_ck":     constraintValidation,
+		"audit_processed_events_type_ck":   constraintValidation,
+	}
 )
 
 type txKey struct{}
@@ -67,11 +121,11 @@ func (a *PostgresAdapter) begin(ctx context.Context, scope db.FeatureTxScope) (*
 func finishTx(tx *sql.Tx, err error) error {
 	if err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
-			return errors.Join(err, rbErr)
+			return errors.Join(err, mapError(rbErr))
 		}
 		return err
 	}
-	return tx.Commit()
+	return mapError(tx.Commit())
 }
 
 func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -105,7 +159,7 @@ func (a *PostgresAdapter) withTenantTx(ctx context.Context, tenantID string, fn 
 	}
 	tx, err := a.begin(ctx, db.FeatureTxScope{TenantID: tenantID})
 	if err != nil {
-		return err
+		return mapError(err)
 	}
 	return finishTx(tx, fn(tx))
 }
@@ -124,25 +178,52 @@ func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) erro
 	return mapError(err)
 }
 
+func MapPostgresError(err error) error {
+	return mapError(err)
+}
+
 func mapError(err error) error {
-	var pqErr *pq.Error
-	if errors.Is(err, context.DeadlineExceeded) {
-		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store timed out", err)
+	if err == nil {
+		return nil
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store timed out", context.DeadlineExceeded)
+	}
+	var pqErr *pq.Error
 	if !errors.As(err, &pqErr) {
 		return instrument.FromExternal(err)
 	}
+	if pqErr.Constraint != "" {
+		return mapConstraint(pqErr.Constraint)
+	}
+	return mapSQLState(pqErr)
+}
+
+func mapConstraint(name string) error {
+	switch namedConstraints[name] {
+	case constraintConflict:
+		return contracts.ErrDuplicateEvent
+	case constraintValidation:
+		return contracts.ErrInvalidEvent
+	default:
+		return kernel.NewPortError(kernel.PortErrorInternal, "audit store constraint violation", nil)
+	}
+}
+
+func mapSQLState(pqErr *pq.Error) error {
 	switch {
 	case string(pqErr.Code) == uniqueCode:
 		return contracts.ErrDuplicateEvent
 	case string(pqErr.Code) == guardCode:
 		return contracts.ErrAppendOnly
+	case string(pqErr.Code) == privilegeCode:
+		return kernel.NewPortError(kernel.PortErrorRejected, "audit store privilege denied", nil)
 	case invalidClasses[pqErr.Code.Class()]:
-		return fmt.Errorf("%w: constraint %q: %w", contracts.ErrInvalidEvent, pqErr.Constraint, err)
+		return contracts.ErrInvalidEvent
 	case unavailableClasses[pqErr.Code.Class()]:
-		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store unavailable", err)
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store unavailable", nil)
 	}
-	return instrument.FromExternal(err)
+	return kernel.NewPortError(kernel.PortErrorInternal, "audit store failure", nil)
 }
 
 func (a *PostgresAdapter) Append(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {

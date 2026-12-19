@@ -15,7 +15,9 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/domain/machines"
 	"internal-developer-platform/src/features/disaster-recovery/internal/domain/rules"
+	"internal-developer-platform/src/features/disaster-recovery/internal/domain/workflows"
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
 )
 
@@ -256,5 +258,58 @@ func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 	defer cancelProbe()
 	if err := svc.ProbeAllPlansOnce(probeCtx); err != nil {
 		t.Fatalf("ProbeAllPlansOnce failed: %v", err)
+	}
+}
+
+type drStoreStub struct {
+	ports.DRPlanStorePort
+	updatedOps   []contracts.DRFailoverOperationRecord
+	updatedPlans []contracts.DRPlanRecord
+}
+
+func (s *drStoreStub) UpdateFailoverOp(_ context.Context, op contracts.DRFailoverOperationRecord) error {
+	s.updatedOps = append(s.updatedOps, op)
+	return nil
+}
+
+func (s *drStoreStub) UpdatePlan(_ context.Context, plan contracts.DRPlanRecord) error {
+	s.updatedPlans = append(s.updatedPlans, plan)
+	return nil
+}
+
+func TestDRFailoverWorkflow_DeterministicClockMeasuredRTO(t *testing.T) {
+	ctx := context.Background()
+	store := &drStoreStub{}
+	cloud := newDRCloudDouble()
+	base := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
+	ticks := []time.Time{base, base.Add(42 * time.Second)}
+	idx := 0
+	wf := workflows.NewDRFailoverWorkflow(store, cloud, cloud, cloud, func() time.Time {
+		tVal := ticks[idx]
+		if idx+1 < len(ticks) {
+			idx++
+		}
+		return tVal
+	})
+
+	plan := &contracts.DRPlanRecord{
+		PlanName:      "orders-dr",
+		DataStoreType: contracts.DataStoreCloudSQL,
+		PrimaryRegion: "us-central1",
+		DRRegion:      "us-east4",
+		DRClusterID:   "gke-dr",
+		Topology:      contracts.TopologyWarmStandby,
+	}
+	op := &contracts.DRFailoverOperationRecord{
+		Mode:        contracts.FailoverModeSwitchover,
+		StepResults: map[string]string{},
+	}
+
+	res, err := wf.ExecuteFailover(ctx, plan, op)
+	if err != nil {
+		t.Fatalf("unexpected failover error: %v", err)
+	}
+	if res.State != contracts.StatusFailedOver || res.MeasuredRTO != 42 {
+		t.Fatalf("expected FAILED_OVER with MeasuredRTO=42, got state=%s rto=%d", res.State, res.MeasuredRTO)
 	}
 }

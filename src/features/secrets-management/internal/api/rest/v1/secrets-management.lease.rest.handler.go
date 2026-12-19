@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -94,6 +95,24 @@ type passwordView struct {
 	Password string `json:"password"`
 }
 
+func leasePortProblem(port *kernel.PortError) *sharedErrors.ApplicationError {
+	switch port.Kind {
+	case kernel.PortErrorInvalid:
+		return sharedErrors.NewValidationError("database request is invalid")
+	case kernel.PortErrorRejected:
+		return sharedErrors.NewRuleViolationError(ruleTarget, "database operation rejected")
+	case kernel.PortErrorNotFound:
+		return sharedErrors.NewNotFoundError("target database resource not found")
+	case kernel.PortErrorConflict:
+		return sharedErrors.NewConflictError("target database conflict")
+	case kernel.PortErrorThrottled:
+		return sharedErrors.NewDownstreamRateLimitedError("target database rate limited")
+	case kernel.PortErrorUnavailable, kernel.PortErrorCredential, kernel.PortErrorUnknown:
+		return sharedErrors.NewDownstreamUnavailableError("target database unavailable")
+	}
+	return sharedErrors.NewInternalError("internal server error")
+}
+
 func leaseProblem(err error) *sharedErrors.ApplicationError {
 	switch {
 	case stderrors.Is(err, contracts.ErrLeaseNotActive), stderrors.Is(err, contracts.ErrLeaseAtMax):
@@ -106,6 +125,13 @@ func leaseProblem(err error) *sharedErrors.ApplicationError {
 		return sharedErrors.NewRuleViolationError(ruleGrant, "a granted database role is missing or privileged")
 	case stderrors.Is(err, contracts.ErrUpstream):
 		return sharedErrors.NewDownstreamUnavailableError("target database unavailable")
+	}
+	var port *kernel.PortError
+	if stderrors.As(err, &port) {
+		return leasePortProblem(port)
+	}
+	if stderrors.Is(err, context.DeadlineExceeded) {
+		return sharedErrors.NewDeadlineExceededError("request deadline exceeded before any effect started")
 	}
 	return sharedErrors.NewInternalError("internal server error")
 }
@@ -179,11 +205,10 @@ func (h *SecretsHandler) revokeLease(r *http.Request) func(context.Context, cont
 func (h *SecretsHandler) listLeases(w http.ResponseWriter, r *http.Request) func(context.Context, contracts.SecretRef, struct{}) (reply, error) {
 	return func(ctx context.Context, ref contracts.SecretRef, _ struct{}) (reply, error) {
 		w.Header().Set("Cache-Control", "no-store")
-		req, err := middleware.ParsePageRequest(r.WithContext(ctx), middleware.BuildFilterHash(leaseFilterName))
+		req, err := parsePage(r.WithContext(ctx), leaseFilterName, h.maxPage)
 		if err != nil {
-			return reply{}, instrument.Originate("validation", err)
+			return reply{}, err
 		}
-		req.Limit = min(req.Limit, h.maxPage)
 		found, err := h.svc.ListLeases(ctx, contracts.LeaseQuery{TenantID: ref.TenantID, AfterID: req.LastID, Limit: req.Limit + 1})
 		if err != nil {
 			return reply{}, err

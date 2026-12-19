@@ -43,10 +43,15 @@ type ServiceDeps struct {
 	Cluster ports.ClusterFailoverPort
 	Secret  ports.SecretReplicationPort
 	Probe   ports.DependencyProbePort
+	NowFunc func() time.Time
 }
 
 func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
-	wf := workflows.NewDRFailoverWorkflow(deps.Store, deps.DB, deps.Cluster, deps.Traffic)
+	nowFunc := deps.NowFunc
+	if nowFunc == nil {
+		nowFunc = func() time.Time { return time.Now().UTC() }
+	}
+	wf := workflows.NewDRFailoverWorkflow(deps.Store, deps.DB, deps.Cluster, deps.Traffic, nowFunc)
 	return &DisasterRecoveryService{
 		storePort:   deps.Store,
 		dbPort:      deps.DB,
@@ -192,13 +197,17 @@ func (s *DisasterRecoveryService) runExtendedReadinessProbes(ctx context.Context
 		return nil, true
 	}
 	checks := []namedProbe{
-		{"CAPACITY_RESERVATION", func() (bool, string, int64, error) { return s.probePort.CheckCapacityReservation(ctx, plan.DRRegion, plan.DRClusterID) }},
+		{"CAPACITY_RESERVATION", func() (bool, string, int64, error) {
+			return s.probePort.CheckCapacityReservation(ctx, plan.DRRegion, plan.DRClusterID)
+		}},
 		{"CONTAINER_REGISTRY", func() (bool, string, int64, error) { return s.probePort.CheckRegistryReachability(ctx, plan.DRRegion) }},
 		{"BINARY_AUTHORIZATION", func() (bool, string, int64, error) { return s.probePort.CheckBinaryAuthorization(ctx, plan.DRRegion) }},
 		{"KMS_KEYS_AND_CMEK", func() (bool, string, int64, error) { return s.probePort.CheckKMSKeyAvailability(ctx, plan.DRRegion) }},
 		{"GITOPS_RECONCILIATION", func() (bool, string, int64, error) { return s.probePort.CheckGitOpsHealth(ctx, plan.DRRegion) }},
 		{"TRAFFIC_ROUTING_PRECREATED", func() (bool, string, int64, error) { return s.probePort.CheckDNSRoutingPrecreated(ctx, plan.PlanName) }},
-		{"CERTIFICATES_AND_TLS", func() (bool, string, int64, error) { return s.probePort.CheckCertificateValidity(ctx, plan.PlanName, plan.DRRegion) }},
+		{"CERTIFICATES_AND_TLS", func() (bool, string, int64, error) {
+			return s.probePort.CheckCertificateValidity(ctx, plan.PlanName, plan.DRRegion)
+		}},
 		{"OBSERVABILITY_AUDIT_SINK", func() (bool, string, int64, error) { return s.probePort.CheckObservabilitySink(ctx, plan.DRRegion) }},
 	}
 	return executeProbeChecks(checks)

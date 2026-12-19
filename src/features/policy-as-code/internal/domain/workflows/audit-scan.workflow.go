@@ -59,11 +59,6 @@ type AuditScanReport struct {
 }
 
 func ExecuteAuditScan(input AuditScanInput) AuditScanReport {
-	start := time.Now()
-	if input.Timestamp.IsZero() {
-		input.Timestamp = time.Now().UTC()
-	}
-
 	activeExceptions := buildActiveExceptionSet(input.Exceptions, input.Timestamp)
 	evaluablePolicies := filterAuditPolicies(input.Policies)
 	report := AuditScanReport{
@@ -77,12 +72,14 @@ func ExecuteAuditScan(input AuditScanInput) AuditScanReport {
 		report.Findings = append(report.Findings, findings...)
 	}
 
-	report.DurationMs = time.Since(start).Milliseconds()
 	return report
 }
 
 func buildActiveExceptionSet(exceptions []contracts.PolicyExceptionRecord, ts time.Time) map[string]bool {
 	active := make(map[string]bool, len(exceptions))
+	if ts.IsZero() {
+		return active
+	}
 	for _, exc := range exceptions {
 		if (exc.Status == contracts.ExceptionStatusActive) && (exc.ExpiresAt.After(ts)) {
 			active[fmt.Sprintf("%s:%s", exc.PolicyID, exc.WorkloadID)] = true

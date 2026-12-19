@@ -13,6 +13,7 @@ package restv1
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -28,10 +29,11 @@ import (
 )
 
 const (
-	spanPrefix   = contracts.FeatureName + ".api."
-	bearerScheme = "Bearer "
-	listFilter   = "incidents"
-	ruleState    = "INC-STATE"
+	spanPrefix      = contracts.FeatureName + ".api."
+	bearerScheme    = "Bearer "
+	listFilter      = "incidents"
+	ruleState       = "INC-STATE"
+	ruleLimitBounds = "API-EC-28"
 )
 
 type IncidentPort interface {
@@ -85,6 +87,8 @@ func problem(err error) *sharedErrors.ApplicationError {
 		return appErr
 	}
 	switch {
+	case stderrors.Is(err, context.DeadlineExceeded):
+		return sharedErrors.NewDeadlineExceededError("request deadline exceeded before any effect started")
 	case stderrors.Is(err, contracts.ErrPayloadTooLarge):
 		return &sharedErrors.ApplicationError{StatusCode: http.StatusRequestEntityTooLarge, CanonicalCode: "PAYLOAD_TOO_LARGE", Message: "body exceeds the size limit"}
 	case stderrors.Is(err, contracts.ErrInvalid):
@@ -191,16 +195,55 @@ func (h *IncidentHandler) HandleResolve(w http.ResponseWriter, r *http.Request) 
 	traced(w, r, "resolve", func(req *http.Request) error { return h.change(w, req, h.svc.Resolve) })
 }
 
+func limitExceedsMaxError(maxPage int) error {
+	detail := fmt.Sprintf("limit must be at most %d", maxPage)
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func pageLimitError(err error, maxPage int) error {
+	appErr, ok := sharedErrors.AsApplicationError(err)
+	if !ok || appErr.CanonicalCode != "VALIDATION_FAILED" || len(appErr.Fields) > 0 {
+		return err
+	}
+	detail := appErr.Message
+	if maxPage > 0 {
+		detail = fmt.Sprintf("limit must be an integer between 1 and %d", maxPage)
+	}
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func parsePage(r *http.Request, maxPage int) (middleware.PageRequest, error) {
+	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(listFilter))
+	if err != nil {
+		return middleware.PageRequest{}, instrument.Originate("validation", pageLimitError(err, maxPage))
+	}
+	if maxPage > 0 && req.Limit > maxPage {
+		if strings.TrimSpace(r.URL.Query().Get("limit")) != "" {
+			return middleware.PageRequest{}, instrument.Originate("validation", limitExceedsMaxError(maxPage))
+		}
+		req.Limit = maxPage
+	}
+	return req, nil
+}
+
 func (h *IncidentHandler) list(w http.ResponseWriter, r *http.Request) error {
 	subject := middleware.GetSubjectFromContext(r.Context())
 	if subject == nil {
 		return sharedErrors.NewUnauthorizedError("missing subject")
 	}
-	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(listFilter))
+	req, err := parsePage(r, h.maxPage)
 	if err != nil {
 		return err
 	}
-	limit := min(req.Limit, h.maxPage)
+	limit := req.Limit
 	found, err := h.svc.List(r.Context(), contracts.ListQuery{TenantID: subject.TenantID, AfterID: req.LastID, Limit: limit + 1})
 	if err != nil {
 		return err

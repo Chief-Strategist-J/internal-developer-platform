@@ -83,4 +83,26 @@ const (
 		LIMIT $3
 		FOR UPDATE SKIP LOCKED)
 	RETURNING ` + incidentColumns
+
+	FLOW_CHECK_INCIDENTS_STATE_DATA_DISAGREEMENT = `SELECT tenant_id, id, severity, state, next_escalation_at, acknowledged_at, acknowledged_by, resolved_at
+	FROM incident_management.incidents
+	WHERE (state = 'acknowledged' AND (acknowledged_at IS NULL OR acknowledged_by = '' OR next_escalation_at IS NOT NULL))
+	   OR (state = 'resolved' AND (next_escalation_at IS NOT NULL OR resolved_at IS NULL))
+	   OR (state IN ('declared', 'on_call_paged') AND (acknowledged_at IS NOT NULL OR resolved_at IS NOT NULL))`
+
+	FLOW_CHECK_INCIDENTS_WITHOUT_TIMELINE = `SELECT i.tenant_id, i.id, i.state, i.version
+	FROM incident_management.incidents i
+	LEFT JOIN incident_management.incident_timeline t
+	  ON t.tenant_id = i.tenant_id AND t.incident_id = i.id
+	WHERE t.id IS NULL`
+
+	FLOW_CHECK_INCIDENTS_OPEN_FINGERPRINT_DUPLICATES = `SELECT a.tenant_id, a.id, a.fingerprint, a.state, a.opened_at
+	FROM incident_management.incidents a
+	JOIN incident_management.incidents b
+	  ON b.tenant_id = a.tenant_id AND b.fingerprint = a.fingerprint AND b.id <> a.id
+	WHERE a.state <> 'resolved' AND b.state <> 'resolved'`
+
+	FLOW_CHECK_WEBHOOK_INBOX_STATE_DATA_DISAGREEMENT = `SELECT tenant_id, id, received_at, processed_at, attempts
+	FROM incident_management.webhook_inbox
+	WHERE processed_at IS NOT NULL AND processed_at < received_at`
 )

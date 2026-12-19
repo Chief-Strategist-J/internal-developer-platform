@@ -124,11 +124,11 @@ func (h *SourceControlHandler) HandleLocalJobs(w http.ResponseWriter, r *http.Re
 			return err
 		}
 		statusFilter := req.URL.Query().Get("status")
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listLocalJobsFilter, "repo="+req.PathValue("id"), "status="+statusFilter))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listLocalJobsFilter, "repo="+req.PathValue("id"), "status="+statusFilter))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListLocalGitJobs(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, RepositoryID: req.PathValue("id"), StateFilter: statusFilter,
 		})
@@ -179,11 +179,11 @@ func (h *SourceControlHandler) HandleListWebhookDLQ(w http.ResponseWriter, r *ht
 		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listWebhookDLQFilter))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listWebhookDLQFilter))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListDeadLetters(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1,
 		})

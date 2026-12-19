@@ -27,6 +27,7 @@ type DRFailoverWorkflow struct {
 	dbPort      ports.DatabaseFailoverPort
 	clusterPort ports.ClusterFailoverPort
 	trafficPort ports.TrafficRoutingPort
+	nowFunc     func() time.Time
 }
 
 func NewDRFailoverWorkflow(
@@ -34,26 +35,35 @@ func NewDRFailoverWorkflow(
 	db ports.DatabaseFailoverPort,
 	cluster ports.ClusterFailoverPort,
 	traffic ports.TrafficRoutingPort,
+	nowFunc func() time.Time,
 ) *DRFailoverWorkflow {
 	return &DRFailoverWorkflow{
 		storePort:   store,
 		dbPort:      db,
 		clusterPort: cluster,
 		trafficPort: traffic,
+		nowFunc:     nowFunc,
 	}
+}
+
+func (w *DRFailoverWorkflow) now() time.Time {
+	if w.nowFunc == nil {
+		return time.Time{}
+	}
+	return w.nowFunc()
 }
 
 func (w *DRFailoverWorkflow) ExecuteFailover(
 	ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord,
 ) (*contracts.DRFailoverOperationRecord, error) {
-	startTime := time.Now()
+	startTime := w.now()
 	if err := w.fenceAndPromote(ctx, plan, op); err != nil {
 		return op, err
 	}
 	if err := w.scaleValidateAndRoute(ctx, plan, op); err != nil {
 		return op, err
 	}
-	op.State, op.MeasuredRTO = contracts.StatusFailedOver, int(time.Since(startTime).Seconds())
+	op.State, op.MeasuredRTO = contracts.StatusFailedOver, int(w.now().Sub(startTime).Seconds())
 	_ = w.storePort.UpdateFailoverOp(ctx, *op)
 	plan.Status = contracts.StatusFailedOver
 	_ = w.storePort.UpdatePlan(ctx, *plan)

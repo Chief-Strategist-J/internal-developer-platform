@@ -79,4 +79,38 @@ const (
 	WHERE tenant_id = $1 AND id = $2 AND published_at IS NULL`
 
 	FlowPruneOutbox = `SELECT secrets_management.secrets_outbox_prune($1::interval)`
+
+	FLOW_CHECK_SECRETS_CURRENT_VERSION_DRIFT = `SELECT s.tenant_id, s.id, s.public_id, s.state, s.current_version
+	FROM secrets_management.secrets s
+	LEFT JOIN secrets_management.secret_versions v
+	  ON v.tenant_id = s.tenant_id AND v.secret_id = s.id AND v.version = s.current_version
+	WHERE v.id IS NULL
+	   OR (s.state = 'active' AND v.state <> 'active')
+	   OR (s.state = 'revoked' AND EXISTS (
+	       SELECT 1 FROM secrets_management.secret_versions av
+	       WHERE av.tenant_id = s.tenant_id AND av.secret_id = s.id AND av.state <> 'revoked'))`
+
+	FLOW_CHECK_LEASES_CONNECTION_PATH_DRIFT = `SELECT l.tenant_id, l.id, l.public_id, l.role_name, l.connection_path, r.connection_path
+	FROM secrets_management.leases l
+	JOIN secrets_management.database_roles r
+	  ON r.tenant_id = l.tenant_id AND r.name = l.role_name
+	WHERE l.connection_path <> r.connection_path`
+
+	FLOW_CHECK_LEASES_STATE_DATA_DISAGREEMENT = `SELECT tenant_id, id, public_id, state, reason, last_error_code, expires_at, due_at
+	FROM secrets_management.leases
+	WHERE (state = 'active' AND (due_at IS NULL OR due_at > expires_at))
+	   OR (state = 'revoking' AND (due_at IS NULL OR reason = ''))
+	   OR (state = 'orphaned' AND last_error_code = '')`
+
+	FLOW_CHECK_TENANT_KEYS_MISSING_ACTIVE = `SELECT s.tenant_id, s.id, s.public_id, s.path
+	FROM secrets_management.secrets s
+	LEFT JOIN secrets_management.tenant_keys k
+	  ON k.tenant_id = s.tenant_id AND k.state = 'active'
+	WHERE s.state = 'active' AND k.id IS NULL`
+
+	FLOW_CHECK_LEASE_RETRIEVALS_TENANT_MISMATCH = `SELECT lr.tenant_id, lr.lease_public_id, l.tenant_id
+	FROM secrets_management.lease_retrievals lr
+	JOIN secrets_management.leases l
+	  ON l.public_id = lr.lease_public_id
+	WHERE lr.tenant_id <> l.tenant_id`
 )

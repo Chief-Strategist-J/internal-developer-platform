@@ -74,13 +74,13 @@ waivers:
     renewals: 0
     tracking: docs/features/incident-management/adr.md
 
-integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie]
+integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie, incident-management-postgres]
 
 entities:
   - entity: webhook_inbox
     owner_feature: incident-management
     criticality: critical
-    nature: reference
+    nature: ledger
     schema: incident_management
     tenancy: tenant-scoped
     distribution: local
@@ -141,7 +141,7 @@ entities:
   - entity: incidents
     owner_feature: incident-management
     criticality: critical
-    nature: master
+    nature: entity
     schema: incident_management
     tenancy: tenant-scoped
     distribution: local

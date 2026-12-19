@@ -391,20 +391,26 @@ func TestValidateKMSKeyCustody(t *testing.T) {
 }
 
 func TestEvaluateCertificateExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	renewBefore := 30 * 24 * time.Hour
-	expired := rules.EvaluateCertificateExpiry(time.Now().Add(-1*time.Hour), renewBefore)
-	if !expired.NeedsRenewal || expired.AlertSeverity != "CRITICAL_EXPIRED" {
-		t.Errorf("expected CRITICAL_EXPIRED for expired certificate, got %+v", expired)
+	expired := rules.EvaluateCertificateExpiry(now.Add(-25*time.Hour), renewBefore, now)
+	if !expired.NeedsRenewal || expired.AlertSeverity != "CRITICAL_EXPIRED" || expired.DaysRemaining != -1 {
+		t.Errorf("expected CRITICAL_EXPIRED with -1 days for expired certificate, got %+v", expired)
 	}
 
-	soon := rules.EvaluateCertificateExpiry(time.Now().Add(10*24*time.Hour), renewBefore)
-	if !soon.NeedsRenewal || soon.AlertSeverity != "WARNING_EXPIRING_SOON" {
-		t.Errorf("expected WARNING_EXPIRING_SOON for 10 days remaining, got %+v", soon)
+	soon := rules.EvaluateCertificateExpiry(now.Add(10*24*time.Hour), renewBefore, now)
+	if !soon.NeedsRenewal || soon.AlertSeverity != "WARNING_EXPIRING_SOON" || soon.DaysRemaining != 10 {
+		t.Errorf("expected WARNING_EXPIRING_SOON with 10 days remaining, got %+v", soon)
 	}
 
-	healthy := rules.EvaluateCertificateExpiry(time.Now().Add(60*24*time.Hour), renewBefore)
-	if healthy.NeedsRenewal || healthy.AlertSeverity != "HEALTHY" {
-		t.Errorf("expected HEALTHY for 60 days remaining, got %+v", healthy)
+	boundary := rules.EvaluateCertificateExpiry(now.Add(30*24*time.Hour), renewBefore, now)
+	if !boundary.NeedsRenewal || boundary.AlertSeverity != "WARNING_EXPIRING_SOON" || boundary.DaysRemaining != 30 {
+		t.Errorf("expected WARNING_EXPIRING_SOON at exact renewBefore boundary, got %+v", boundary)
+	}
+
+	healthy := rules.EvaluateCertificateExpiry(now.Add(60*24*time.Hour), renewBefore, now)
+	if healthy.NeedsRenewal || healthy.AlertSeverity != "HEALTHY" || healthy.DaysRemaining != 60 {
+		t.Errorf("expected HEALTHY with 60 days remaining, got %+v", healthy)
 	}
 }
 

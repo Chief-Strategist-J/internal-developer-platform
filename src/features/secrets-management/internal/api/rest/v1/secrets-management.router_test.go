@@ -229,8 +229,8 @@ func TestListPagesWithAnOpaqueCursor(t *testing.T) {
 		t.Fatalf("paging: %s then %s", first.Data, second.Data)
 	}
 	h.maxPage = 1
-	if _, capped := call(t, h.HandleList, http.MethodGet, "/api/v1/secrets?limit=150", "", ""); !capped.Meta.Page.HasMore {
-		t.Fatalf("a limit above the list cap must still say there is more: %s", capped.Data)
+	if capRec, capOut := call(t, h.HandleList, http.MethodGet, "/api/v1/secrets?limit=150", "", ""); capRec.Code != http.StatusBadRequest || capOut.Code != "VALIDATION_FAILED" {
+		t.Fatalf("a limit above the list cap must return 400 VALIDATION_FAILED: %d %s", capRec.Code, capRec.Body)
 	}
 	rec, out := call(t, h.HandleList, http.MethodGet, "/api/v1/secrets?cursor=forged.cursor", "", "")
 	if rec.Code != http.StatusBadRequest || out.Code != "CURSOR_INVALID" {

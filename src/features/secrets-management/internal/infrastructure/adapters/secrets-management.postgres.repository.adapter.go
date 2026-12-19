@@ -23,15 +23,116 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
-	schemaName = "secrets_management"
-	tenantRole = "svc_secrets_management"
-	relayRole  = "svc_secrets_management_relay"
-	uniqueCode = "23505"
-	guardCode  = "P0001"
+	schemaName        = "secrets_management"
+	tenantRole        = "svc_secrets_management"
+	relayRole         = "svc_secrets_management_relay"
+	uniqueCode        = "23505"
+	foreignKeyCode    = "23503"
+	checkCode         = "23514"
+	notNullCode       = "23502"
+	exclusionCode     = "23P01"
+	guardCode         = "P0001"
+	privilegeCode     = "42501"
+	serializationCode = "40001"
+	deadlockCode      = "40P01"
+	stmtTimeoutCode   = "57014"
+	pgClassData       = "22"
+	pgClassConn       = "08"
+	pgClassRes        = "53"
+	pgClassObj        = "55"
+	pgClassOp         = "57"
 )
+
+type constraintClass uint8
+
+const (
+	constraintConflict constraintClass = iota + 1
+	constraintValidation
+	constraintReference
+)
+
+var namedConstraints = map[string]constraintClass{
+	"tenant_keys_pk":                    constraintConflict,
+	"tenant_keys_tenant_key_uri_uk":     constraintConflict,
+	"tenant_keys_one_active_uk":         constraintConflict,
+	"tenant_keys_tenant_ck":             constraintValidation,
+	"tenant_keys_id_ck":                 constraintValidation,
+	"tenant_keys_key_uri_ck":            constraintValidation,
+	"tenant_keys_state_ck":              constraintValidation,
+	"secrets_pk":                        constraintConflict,
+	"secrets_public_id_uk":              constraintConflict,
+	"secrets_tenant_path_uk":            constraintConflict,
+	"secrets_tenant_ck":                 constraintValidation,
+	"secrets_id_ck":                     constraintValidation,
+	"secrets_public_id_ck":              constraintValidation,
+	"secrets_path_ck":                   constraintValidation,
+	"secrets_type_ck":                   constraintValidation,
+	"secrets_state_ck":                  constraintValidation,
+	"secrets_current_version_ck":        constraintValidation,
+	"secrets_revoked_ck":                constraintValidation,
+	"secret_versions_pk":                constraintConflict,
+	"secret_versions_secret_version_uk": constraintConflict,
+	"secret_versions_one_active_uk":     constraintConflict,
+	"secret_versions_secret_fk":         constraintReference,
+	"secret_versions_tenant_ck":         constraintValidation,
+	"secret_versions_id_ck":             constraintValidation,
+	"secret_versions_version_ck":        constraintValidation,
+	"secret_versions_state_ck":          constraintValidation,
+	"secret_versions_algorithm_ck":      constraintValidation,
+	"secret_versions_key_uri_ck":        constraintValidation,
+	"secret_versions_dek_ck":            constraintValidation,
+	"secret_versions_nonce_ck":          constraintValidation,
+	"secret_versions_ciphertext_ck":     constraintValidation,
+	"secret_versions_revoked_ck":        constraintValidation,
+	"secret_bindings_pk":                constraintConflict,
+	"secret_bindings_subject_uk":        constraintConflict,
+	"secret_bindings_secret_fk":         constraintReference,
+	"secret_bindings_tenant_ck":         constraintValidation,
+	"secret_bindings_id_ck":             constraintValidation,
+	"secret_bindings_subject_kind_ck":   constraintValidation,
+	"secret_bindings_subject_ref_ck":    constraintValidation,
+	"secrets_outbox_pk":                 constraintConflict,
+	"secrets_outbox_tenant_ck":          constraintValidation,
+	"secrets_outbox_id_ck":              constraintValidation,
+	"secrets_outbox_aggregate_type_ck":  constraintValidation,
+	"secrets_outbox_aggregate_id_ck":    constraintValidation,
+	"secrets_outbox_type_ck":            constraintValidation,
+	"secrets_outbox_schema_version_ck":  constraintValidation,
+	"secrets_outbox_visibility_ck":      constraintValidation,
+	"secrets_outbox_payload_ck":         constraintValidation,
+	"secrets_outbox_headers_ck":         constraintValidation,
+	"database_roles_pk":                 constraintConflict,
+	"database_roles_public_id_uk":       constraintConflict,
+	"database_roles_tenant_name_uk":     constraintConflict,
+	"database_roles_secret_fk":          constraintReference,
+	"database_roles_tenant_ck":          constraintValidation,
+	"database_roles_id_ck":              constraintValidation,
+	"database_roles_name_ck":            constraintValidation,
+	"database_roles_engine_ck":          constraintValidation,
+	"database_roles_grants_ck":          constraintValidation,
+	"database_roles_ttl_ck":             constraintValidation,
+	"leases_pk":                         constraintConflict,
+	"leases_public_id_uk":               constraintConflict,
+	"leases_username_uk":                constraintConflict,
+	"leases_request_uk":                 constraintConflict,
+	"leases_role_fk":                    constraintReference,
+	"leases_tenant_ck":                  constraintValidation,
+	"leases_id_ck":                      constraintValidation,
+	"leases_username_ck":                constraintValidation,
+	"leases_state_ck":                   constraintValidation,
+	"leases_version_ck":                 constraintValidation,
+	"leases_expiry_ck":                  constraintValidation,
+	"leases_due_ck":                     constraintValidation,
+	"leases_revoked_ck":                 constraintValidation,
+	"lease_retrievals_pk":               constraintConflict,
+	"lease_retrievals_lease_fk":         constraintReference,
+	"lease_retrievals_tenant_ck":        constraintValidation,
+	"lease_retrievals_hash_ck":          constraintValidation,
+}
 
 type txKey struct{}
 
@@ -46,15 +147,15 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 		if err != nil {
-			return originate(fmt.Errorf("begin secrets unit of work: %w", err))
+			return originate(mapError(err))
 		}
 		if err = fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
 			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				err = errors.Join(err, rollbackErr)
+				err = errors.Join(err, mapError(rollbackErr))
 			}
 			return originate(err)
 		}
-		return originate(tx.Commit())
+		return originate(mapError(tx.Commit()))
 	})
 }
 
@@ -77,21 +178,60 @@ func txFrom(ctx context.Context) (*sql.Tx, error) {
 	return tx, nil
 }
 
+func MapPostgresError(err error) error { return mapError(err) }
+
 func mapError(err error) error {
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %w", contracts.ErrNotFound, err)
+		return contracts.ErrNotFound
 	}
 	var pqErr *pq.Error
 	if !errors.As(err, &pqErr) {
 		return err
 	}
+	if pqErr.Constraint != "" {
+		return mapConstraint(pqErr.Constraint)
+	}
+	return mapSQLState(pqErr)
+}
+
+func mapConstraint(name string) error {
+	switch namedConstraints[name] {
+	case constraintConflict:
+		return contracts.ErrDuplicate
+	case constraintReference:
+		return kernel.NewPortError(kernel.PortErrorRejected, "referenced secret resource does not exist", nil)
+	case constraintValidation:
+		return contracts.ErrInvalid
+	default:
+		return kernel.NewPortError(kernel.PortErrorInternal, "secrets store constraint violation", nil)
+	}
+}
+
+func mapSQLState(pqErr *pq.Error) error {
 	switch string(pqErr.Code) {
 	case uniqueCode:
-		return fmt.Errorf("%w: %w", contracts.ErrDuplicate, err)
+		return contracts.ErrDuplicate
+	case foreignKeyCode:
+		return kernel.NewPortError(kernel.PortErrorRejected, "referenced secret resource does not exist", nil)
+	case checkCode, notNullCode, exclusionCode:
+		return contracts.ErrInvalid
 	case guardCode:
-		return fmt.Errorf("%w: %w", contracts.ErrRevoked, err)
+		return contracts.ErrRevoked
+	case privilegeCode:
+		return kernel.NewPortError(kernel.PortErrorRejected, "secrets store privilege denied", nil)
+	case serializationCode, deadlockCode, stmtTimeoutCode:
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "secrets store temporarily unavailable", nil)
 	}
-	return err
+	switch string(pqErr.Code.Class()) {
+	case pgClassData:
+		return contracts.ErrInvalid
+	case pgClassConn, pgClassRes, pgClassObj, pgClassOp:
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "secrets store unavailable", nil)
+	}
+	return kernel.NewPortError(kernel.PortErrorInternal, "secrets store failure", nil)
 }
 
 func originate(err error) error {
@@ -128,11 +268,11 @@ func selectRows[T any](ctx context.Context, name, query string, scan func(scanne
 		for rows.Next() {
 			item, scanErr := scan(rows)
 			if scanErr != nil {
-				return originate(scanErr)
+				return originate(mapError(scanErr))
 			}
 			out = append(out, item)
 		}
-		return originate(rows.Err())
+		return originate(mapError(rows.Err()))
 	})
 	return out, err
 }

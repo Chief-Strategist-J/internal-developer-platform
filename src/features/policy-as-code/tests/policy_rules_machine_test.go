@@ -15,6 +15,7 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/rules"
+	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
 )
 
 func TestPolicyLifecycleStateMachine_ValidPromotionRing(t *testing.T) {
@@ -206,5 +207,45 @@ func TestPolicyRules_ValidateCELRuleExpression(t *testing.T) {
 		if err := rules.ValidateCELRuleExpression(expr); err == nil {
 			t.Errorf("expected invalid expression '%s' to fail", expr)
 		}
+	}
+}
+
+func TestExecuteAuditScan_DeterministicTimestamp(t *testing.T) {
+	base := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	pol := contracts.PolicyRecord{
+		ID: "pol-1", ExternalID: "POD-11", Description: "ReadOnlyRootFS",
+		RuleExpression: "readOnlyRootFilesystem == true", Exceptable: true,
+		LifecycleState: contracts.LifecycleDeny,
+	}
+	exc := contracts.PolicyExceptionRecord{
+		PolicyID: "pol-1", WorkloadID: "wkld-1",
+		Status: contracts.ExceptionStatusActive, ExpiresAt: base.Add(1 * time.Hour),
+	}
+	workload := workflows.WorkloadManifest{
+		Namespace: "prod", WorkloadID: "wkld-1", ResourceJSON: `{"readOnlyRootFilesystem":false}`,
+	}
+	baseInput := workflows.AuditScanInput{
+		TenantID: "t1", Workloads: []workflows.WorkloadManifest{workload},
+		Policies: []contracts.PolicyRecord{pol}, Exceptions: []contracts.PolicyExceptionRecord{exc},
+	}
+
+	beforeExpiry := baseInput
+	beforeExpiry.Timestamp = base
+	rBefore := workflows.ExecuteAuditScan(beforeExpiry)
+	if len(rBefore.Findings) != 0 {
+		t.Fatalf("expected active exception before expiry to suppress finding, got %d", len(rBefore.Findings))
+	}
+
+	afterExpiry := baseInput
+	afterExpiry.Timestamp = base.Add(2 * time.Hour)
+	rAfter := workflows.ExecuteAuditScan(afterExpiry)
+	if len(rAfter.Findings) != 1 || rAfter.Findings[0].WorkloadID != "wkld-1" {
+		t.Fatalf("expected expired exception to emit 1 finding, got %+v", rAfter.Findings)
+	}
+
+	zeroTs := baseInput
+	rZero := workflows.ExecuteAuditScan(zeroTs)
+	if len(rZero.Findings) != 1 {
+		t.Fatalf("expected zero timestamp to fail closed without applying exceptions, got %d findings", len(rZero.Findings))
 	}
 }

@@ -15,6 +15,7 @@ package restv1
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,12 +32,13 @@ import (
 )
 
 const (
-	spanPrefix     = contracts.FeatureName + ".api."
-	spanSchema     = contracts.FeatureName + ".schema.from_api"
-	ruleTenantKey  = "SEC-TENANT-KEY"
-	ruleTarget     = "SEC-LEASE-TARGET"
-	ruleGrant      = "SEC-LEASE-GRANT"
-	listFilterName = "secrets"
+	spanPrefix      = contracts.FeatureName + ".api."
+	spanSchema      = contracts.FeatureName + ".schema.from_api"
+	ruleTenantKey   = "SEC-TENANT-KEY"
+	ruleTarget      = "SEC-LEASE-TARGET"
+	ruleGrant       = "SEC-LEASE-GRANT"
+	ruleLimitBounds = "API-EC-28"
+	listFilterName  = "secrets"
 )
 
 type SecretsPort interface {
@@ -181,13 +183,51 @@ func ifMatch(r *http.Request) (int, error) {
 	return version, nil
 }
 
+func limitExceedsMaxError(maxPage int) error {
+	detail := fmt.Sprintf("limit must be at most %d", maxPage)
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func pageLimitError(err error, maxPage int) error {
+	appErr, ok := sharedErrors.AsApplicationError(err)
+	if !ok || appErr.CanonicalCode != "VALIDATION_FAILED" || len(appErr.Fields) > 0 {
+		return err
+	}
+	detail := appErr.Message
+	if maxPage > 0 {
+		detail = fmt.Sprintf("limit must be an integer between 1 and %d", maxPage)
+	}
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func parsePage(r *http.Request, filter string, maxPage int) (middleware.PageRequest, error) {
+	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(filter))
+	if err != nil {
+		return middleware.PageRequest{}, instrument.Originate("validation", pageLimitError(err, maxPage))
+	}
+	if maxPage > 0 && req.Limit > maxPage {
+		if strings.TrimSpace(r.URL.Query().Get("limit")) != "" {
+			return middleware.PageRequest{}, instrument.Originate("validation", limitExceedsMaxError(maxPage))
+		}
+		req.Limit = maxPage
+	}
+	return req, nil
+}
+
 func (h *SecretsHandler) list(r *http.Request) func(context.Context, contracts.SecretRef, struct{}) (reply, error) {
 	return func(ctx context.Context, ref contracts.SecretRef, _ struct{}) (reply, error) {
-		req, err := middleware.ParsePageRequest(r.WithContext(ctx), middleware.BuildFilterHash(listFilterName))
+		req, err := parsePage(r.WithContext(ctx), listFilterName, h.maxPage)
 		if err != nil {
-			return reply{}, instrument.Originate("validation", err)
+			return reply{}, err
 		}
-		req.Limit = min(req.Limit, h.maxPage)
 		found, err := h.svc.ListSecrets(ctx, contracts.ListQuery{TenantID: ref.TenantID, AfterPath: req.LastID, Limit: req.Limit + 1})
 		if err != nil {
 			return reply{}, err

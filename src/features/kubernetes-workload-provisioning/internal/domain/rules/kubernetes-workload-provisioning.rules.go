@@ -207,21 +207,7 @@ func validateImageTagAndDigest(cmd contracts.WorkloadProvisionCommand) (bool, []
 
 func ValidateAdmission(cmd contracts.WorkloadProvisionCommand, mutations WorkloadMutations) (contracts.AdmissionReport, error) {
 	critical, violations := validateBaselineSecurityRules(cmd, mutations)
-	checks := [](func() (bool, []contracts.AdmissionViolation)){
-		func() (bool, []contracts.AdmissionViolation) { return ValidateImageSupplyChain(cmd) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateSecretVolumeMounts(cmd.SecretMounts) },
-		func() (bool, []contracts.AdmissionViolation) {
-			return ValidateKMSKeyCustody(cmd.TenantID, cmd.KMSKeyURI, cmd.EncryptedSecrets)
-		},
-		func() (bool, []contracts.AdmissionViolation) { return ValidateMeshSecurity(cmd.Namespace, cmd.MeshSecurity) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateMeshCRDCompatibility(cmd.UnsupportedMeshResources) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateTenantCRDAndClusterScope(cmd.RequestedResources) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateDisasterRecoveryConfig(cmd.DisasterRecovery) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateAuditLogging(cmd.Namespace, mutations.AuditLogging) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateCostAndChargebackLabels(cmd) },
-		func() (bool, []contracts.AdmissionViolation) { return ValidateKubernetesAPIVersions(cmd.RequestedResources) },
-	}
-	for _, fn := range checks {
+	for _, fn := range admissionChecks(cmd, mutations) {
 		ok, vs := fn()
 		if !ok {
 			critical = true
@@ -232,6 +218,35 @@ func ValidateAdmission(cmd contracts.WorkloadProvisionCommand, mutations Workloa
 		return contracts.AdmissionReport{Admitted: false, Violations: violations}, errors.NewValidationError("workload admission validation failed: critical security violations")
 	}
 	return contracts.AdmissionReport{Admitted: true, Violations: violations}, nil
+}
+
+func admissionChecks(cmd contracts.WorkloadProvisionCommand, mutations WorkloadMutations) []func() (bool, []contracts.AdmissionViolation) {
+	return []func() (bool, []contracts.AdmissionViolation){
+		func() (bool, []contracts.AdmissionViolation) { return ValidateImageSupplyChain(cmd) },
+		func() (bool, []contracts.AdmissionViolation) { return ValidateSecretVolumeMounts(cmd.SecretMounts) },
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateKMSKeyCustody(cmd.TenantID, cmd.KMSKeyURI, cmd.EncryptedSecrets)
+		},
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateMeshSecurity(cmd.Namespace, cmd.MeshSecurity)
+		},
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateMeshCRDCompatibility(cmd.UnsupportedMeshResources)
+		},
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateTenantCRDAndClusterScope(cmd.RequestedResources)
+		},
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateDisasterRecoveryConfig(cmd.DisasterRecovery)
+		},
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateAuditLogging(cmd.Namespace, mutations.AuditLogging)
+		},
+		func() (bool, []contracts.AdmissionViolation) { return ValidateCostAndChargebackLabels(cmd) },
+		func() (bool, []contracts.AdmissionViolation) {
+			return ValidateKubernetesAPIVersions(cmd.RequestedResources)
+		},
+	}
 }
 
 func validateBaselineSecurityRules(cmd contracts.WorkloadProvisionCommand, mutations WorkloadMutations) (bool, []contracts.AdmissionViolation) {
@@ -707,9 +722,8 @@ func ValidateKMSKeyCustody(tenantID, keyURI string, encryptedSecrets map[string]
 	return true, violations
 }
 
-func EvaluateCertificateExpiry(expiresAt time.Time, renewBefore time.Duration) contracts.CertificateExpiryStatus {
-	now := time.Now().UTC()
-	diff := expiresAt.Sub(now)
+func EvaluateCertificateExpiry(expiresAt time.Time, renewBefore time.Duration, now time.Time) contracts.CertificateExpiryStatus {
+	diff := expiresAt.Sub(now.UTC())
 	daysRemaining := int(diff.Hours() / 24)
 	if diff <= 0 {
 		return contracts.CertificateExpiryStatus{

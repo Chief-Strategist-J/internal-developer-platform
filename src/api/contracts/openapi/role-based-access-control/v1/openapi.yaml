@@ -1142,6 +1142,24 @@ components:
           $ref: '#/components/schemas/CallerIdentityResponse'
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    EnvelopeSuccess:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
     EvaluatePolicyRequest:
       type: object
       additionalProperties: false

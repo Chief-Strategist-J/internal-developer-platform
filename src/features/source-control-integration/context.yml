@@ -232,7 +232,7 @@ entities:
   - entity: tenant_ref
     owner_feature: source-control-integration
     criticality: critical
-    nature: reference
+    nature: lookup
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
@@ -261,7 +261,7 @@ entities:
   - entity: connections
     owner_feature: source-control-integration
     criticality: critical
-    nature: master
+    nature: entity
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
@@ -358,7 +358,7 @@ entities:
   - entity: repositories
     owner_feature: source-control-integration
     criticality: critical
-    nature: master
+    nature: entity
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
@@ -453,7 +453,7 @@ entities:
   - entity: ci_bindings
     owner_feature: source-control-integration
     criticality: critical
-    nature: master
+    nature: entity
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
@@ -646,7 +646,7 @@ entities:
   - entity: external_id_map
     owner_feature: source-control-integration
     criticality: critical
-    nature: reference
+    nature: lookup
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
@@ -813,7 +813,7 @@ entities:
   - entity: local_workspaces
     owner_feature: source-control-integration
     criticality: critical
-    nature: master
+    nature: entity
     schema: source_control_integration
     tenancy: tenant-scoped
     distribution: local
