@@ -78,7 +78,6 @@ as_post() {
       -H "x-tenant-id: fintech-team" \
       -H "x-request-id: ${AS_RUN}-req" \
       -H "x-correlation-id: ${AS_RUN}-corr" \
-      -H "x-client-id: curl-autoscaling" \
       -H "x-idempotency-key: ${AS_RUN}-${key}" \
       "$@" -d "${body}"
 }

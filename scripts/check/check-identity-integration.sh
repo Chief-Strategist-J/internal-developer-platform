@@ -17,7 +17,7 @@ id_entries = [
     e for e in reg["integrations"]
     if e.get("owner_feature") == "identity-integration" or e.get("provider_feature") == "identity-integration"
 ]
-assert len(id_entries) == 6, f"expected 6 identity-integration integrations, got {len(id_entries)}"
+assert len(id_entries) == 8, f"expected 8 identity-integration integrations, got {len(id_entries)}"
 for e in id_entries:
     for k, v in e.get("parameters", {}).items():
         assert v.get("formula", "").startswith("M-"), f"M-R1: {e['id']}.{k} missing M-xx formula"
