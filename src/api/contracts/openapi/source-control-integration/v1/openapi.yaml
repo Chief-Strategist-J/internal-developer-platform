@@ -2803,6 +2803,8 @@ components:
           type: string
         requestId:
           type: string
+        correlationId:
+          type: string
     ServiceEntry:
       type: object
       additionalProperties: false

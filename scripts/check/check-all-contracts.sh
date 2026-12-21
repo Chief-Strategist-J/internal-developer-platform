@@ -9,8 +9,57 @@ import glob
 import os
 import re
 import sys
+import yaml
 
 violations = []
+
+VALID_NATURES = {"entity", "value", "ledger", "lookup", "projection"}
+REQ_FIELD_KEYS = {"type", "null", "default", "normalize", "constraints", "mutability", "data_class"}
+VALID_DEGRADATIONS = {"fail-closed", "fail-open", "serve-stale", "queue-for-later", "disable-capability"}
+BRACE_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
+
+
+def load_yaml_dict(path, rule_code):
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        violations.append(f"{rule_code}: {path} missing or empty")
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh)
+    except yaml.YAMLError as exc:
+        violations.append(f"{rule_code}: {path} invalid YAML: {exc}")
+        return None
+    if not isinstance(doc, dict):
+        violations.append(f"{rule_code}: {path} must be a YAML mapping")
+        return None
+    return doc
+
+
+def has_brace_placeholder(val):
+    if isinstance(val, str):
+        return bool(BRACE_PLACEHOLDER_RE.search(val))
+    if isinstance(val, list):
+        return any(has_brace_placeholder(item) for item in val)
+    if isinstance(val, dict):
+        return any(has_brace_placeholder(item) for item in val.values())
+    return False
+
+
+def validate_param_block(owner, params):
+    if not isinstance(params, dict) or len(params) == 0:
+        violations.append(f"M-R1: {owner} missing non-empty parameters block")
+        return
+    for pk, pv in params.items():
+        if not isinstance(pv, dict):
+            violations.append(f"M-R1: {owner}.{pk} parameter must be a mapping")
+            continue
+        formula = str(pv.get("formula") or "").strip()
+        if not formula.startswith("M-"):
+            violations.append(f"M-R1: {owner}.{pk} missing M-xx formula")
+        source = str(pv.get("source") or "").strip()
+        if not source:
+            violations.append(f"I-19a: {owner}.{pk} missing source")
+
 
 active_features = sorted(
     d for d in glob.glob("src/features/*")
@@ -19,171 +68,89 @@ active_features = sorted(
 if not active_features:
     violations.append("no active Go features found under src/features/")
 
-for feat in active_features:
-    ctx_path = os.path.join(feat, "context.yml")
-    if not os.path.isfile(ctx_path) or os.path.getsize(ctx_path) == 0:
-        violations.append(f"DC-10: {ctx_path} missing or empty")
+ctx_paths = sorted(set(
+    [os.path.join(feat, "context.yml") for feat in active_features]
+    + glob.glob("src/features/*/context.yml")
+))
+for ctx_path in ctx_paths:
+    doc = load_yaml_dict(ctx_path, "DC-10")
+    if doc is None:
         continue
-    ctx_lines = open(ctx_path, encoding="utf-8").read().splitlines()
-    in_entities = False
-    cur_entity = None
-    entity_count = 0
-    ent_crit = False
-    ent_hist = ""
-    section = ""
-    cur_field = None
-    field_keys = set()
-    cur_inv_text = False
-    cur_inv_enforcer = False
-    has_inv_text = False
-    req_field_keys = {"type", "null", "default", "normalize", "constraints", "mutability", "data_class"}
-
-    def flush_field():
-        if cur_field is not None:
-            missing = sorted(req_field_keys - field_keys)
-            if missing:
-                violations.append(f"DC-11: {ctx_path} {cur_entity}.{cur_field} missing {missing}")
-
-    def flush_inv():
-        if cur_inv_text and not cur_inv_enforcer:
-            violations.append(f"DC-12: {ctx_path} entity '{cur_entity}' invariant missing enforced_by")
-
-    def flush_entity():
-        flush_field()
-        flush_inv()
-        if cur_entity is not None:
-            if not has_inv_text:
-                violations.append(f"DC-12: {ctx_path} entity '{cur_entity}' missing invariants")
-            if ent_crit and ent_hist == "current-only":
-                violations.append(f"DC-18: {ctx_path} critical entity '{cur_entity}' cannot use history: current-only")
-
-    for line in ctx_lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if indent == 0:
-            if in_entities:
-                flush_entity()
-                cur_entity = None
-                cur_field = None
-                cur_inv_text = False
-                in_entities = False
-            if stripped == "entities:":
-                in_entities = True
-            elif stripped == "entities: []":
-                violations.append(f"DC-10: {ctx_path} entities list cannot be empty")
-            continue
-        if in_entities:
-            m_ent = re.match(r"^\s{2}-\s+entity:\s*(.+)$", line)
-            if m_ent:
-                flush_entity()
-                cur_entity = m_ent.group(1).strip().strip('"\'')
-                entity_count += 1
-                ent_crit = False
-                ent_hist = ""
-                section = ""
-                cur_field = None
-                field_keys = set()
-                cur_inv_text = False
-                cur_inv_enforcer = False
-                has_inv_text = False
-                continue
-            if cur_entity is not None:
-                if indent == 4:
-                    flush_field()
-                    flush_inv()
-                    cur_field = None
-                    cur_inv_text = False
-                    if stripped.startswith("criticality:"):
-                        ent_crit = stripped.split(":", 1)[1].strip().strip('"\'') == "critical"
-                    elif stripped.startswith("history:"):
-                        ent_hist = stripped.split(":", 1)[1].strip().strip('"\'')
-                    if stripped == "fields:":
-                        section = "fields"
-                    elif stripped == "invariants:":
-                        section = "invariants"
-                    else:
-                        section = ""
-                elif section == "fields":
-                    m_fld = re.match(r"^\s{6}-\s+name:\s*(.+)$", line)
-                    if m_fld:
-                        flush_field()
-                        cur_field = m_fld.group(1).strip().strip('"\'')
-                        field_keys = set()
-                    elif cur_field is not None and indent == 8 and ":" in stripped:
-                        field_keys.add(stripped.split(":", 1)[0].strip().strip('"\''))
-                elif section == "invariants":
-                    if stripped.startswith("- text:"):
-                        flush_inv()
-                        cur_inv_text = True
-                        cur_inv_enforcer = False
-                        has_inv_text = True
-                    elif cur_inv_text and indent == 8 and stripped.startswith("enforced_by:"):
-                        if stripped.split(":", 1)[1].strip().strip('"\''):
-                            cur_inv_enforcer = True
-    if in_entities:
-        flush_entity()
-    if entity_count == 0:
+    entities = doc.get("entities")
+    if not isinstance(entities, list) or len(entities) == 0:
         violations.append(f"DC-10: {ctx_path} missing populated entities section")
-
-if not os.path.isfile("integrations.yml") or os.path.getsize("integrations.yml") == 0:
-    violations.append("I-01: integrations.yml missing or empty")
-else:
-    lines = open("integrations.yml", encoding="utf-8").read().splitlines()
-    in_params = False
-    param_indent = -1
-    cur_param = None
-    has_formula = False
-    has_source = False
-    cur_id = "<unknown>"
-
-    def flush_param():
-        if cur_param is not None:
-            if not has_formula:
-                violations.append(f"M-R1: integrations.yml {cur_id}.{cur_param} missing M-xx formula")
-            if not has_source:
-                violations.append(f"I-19a: integrations.yml {cur_id}.{cur_param} missing source")
-
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        continue
+    for ent in entities:
+        if not isinstance(ent, dict):
+            violations.append(f"DC-10: {ctx_path} entity entry must be a mapping")
             continue
-        indent = len(line) - len(line.lstrip(" "))
-        m_id = re.match(r"^\s*-\s+id:\s*(.+)$", line)
-        if m_id:
-            flush_param()
-            cur_param = None
-            in_params = False
-            cur_id = m_id.group(1).strip().strip('"\'')
-            continue
-        if stripped == "parameters:":
-            flush_param()
-            cur_param = None
-            in_params = True
-            param_indent = indent
-            continue
-        if in_params:
-            if indent <= param_indent:
-                flush_param()
-                cur_param = None
-                in_params = False
+        ename = str(ent.get("entity") or "<unknown>")
+        nature = ent.get("nature")
+        if nature not in VALID_NATURES:
+            violations.append(f"DC-10: {ctx_path} entity '{ename}' invalid nature '{nature}'")
+        if ent.get("criticality") == "critical" and ent.get("history") == "current-only":
+            violations.append(f"DC-18: {ctx_path} critical entity '{ename}' cannot use history: current-only")
+        fields = ent.get("fields")
+        if fields is not None and not isinstance(fields, list):
+            violations.append(f"DC-11: {ctx_path} entity '{ename}' fields must be a list")
+        else:
+            for fld in fields or []:
+                if not isinstance(fld, dict):
+                    violations.append(f"DC-11: {ctx_path} entity '{ename}' field must be a mapping")
+                    continue
+                fname = str(fld.get("name") or "<unknown>")
+                fkeys = {"null" if k is None else str(k) for k in fld.keys()}
+                missing = sorted(REQ_FIELD_KEYS - fkeys)
+                if missing:
+                    violations.append(f"DC-11: {ctx_path} {ename}.{fname} missing {missing}")
+        invs = ent.get("invariants")
+        if not isinstance(invs, list) or len(invs) == 0:
+            violations.append(f"DC-12: {ctx_path} entity '{ename}' missing invariants")
+        else:
+            for inv in invs:
+                if isinstance(inv, dict) and inv.get("text") and not str(inv.get("enforced_by") or "").strip():
+                    violations.append(f"DC-12: {ctx_path} entity '{ename}' invariant missing enforced_by")
+
+integ_doc = load_yaml_dict("integrations.yml", "I-01")
+if integ_doc is not None:
+    entries = integ_doc.get("integrations")
+    if not isinstance(entries, list) or len(entries) == 0:
+        violations.append("I-01: integrations.yml missing populated integrations list")
+    else:
+        for entry in entries:
+            if not isinstance(entry, dict):
+                violations.append("I-01: integrations.yml entry must be a mapping")
                 continue
-            if indent == param_indent + 2 and stripped.endswith(":"):
-                flush_param()
-                cur_param = stripped[:-1].strip()
-                has_formula = False
-                has_source = False
-            elif cur_param is not None:
-                if stripped.startswith("formula:"):
-                    val = stripped.split(":", 1)[1].strip().strip('"\'')
-                    if val.startswith("M-"):
-                        has_formula = True
-                elif stripped.startswith("source:"):
-                    val = stripped.split(":", 1)[1].strip().strip('"\'')
-                    if val:
-                        has_source = True
-    flush_param()
+            eid = str(entry.get("id") or "<unknown>")
+            validate_param_block(f"integrations.yml {eid}", entry.get("parameters"))
+            deg = entry.get("degradation")
+            if deg not in VALID_DEGRADATIONS:
+                violations.append(f"H-104: integrations.yml {eid} invalid degradation '{deg}'")
+            idem = entry.get("idempotency")
+            if idem is None or (isinstance(idem, str) and not idem.strip()):
+                violations.append(f"H-07: integrations.yml {eid} missing idempotency")
+            elif has_brace_placeholder(idem):
+                violations.append(f"H-07: integrations.yml {eid} idempotency uses forbidden {{name}} placeholder")
+    for proc in integ_doc.get("processes") or []:
+        if isinstance(proc, dict) and "parameters" in proc:
+            pid = str(proc.get("id") or "<unknown>")
+            validate_param_block(f"integrations.yml {pid}", proc.get("parameters"))
+
+policy_doc = load_yaml_dict("integration-policy.yml", "I-06")
+if policy_doc is not None:
+    policy_params = policy_doc.get("parameters")
+    if not isinstance(policy_params, dict) or len(policy_params) == 0:
+        violations.append("I-06: integration-policy.yml missing non-empty parameters block")
+    else:
+        for pk, pv in policy_params.items():
+            if not isinstance(pv, dict) or pv.get("value") is None or not str(pv.get("source") or "").strip():
+                violations.append(f"I-06: integration-policy.yml {pk} missing value or source")
+
+meta_doc = load_yaml_dict(".package-meta.yaml", "PKG-01")
+if meta_doc is not None:
+    for req_key in ("name", "language", "structure_contract"):
+        if not str(meta_doc.get(req_key) or "").strip():
+            violations.append(f"PKG-01: .package-meta.yaml missing {req_key}")
 
 if not os.path.isfile("contracts/openapi/v1.yaml") or os.path.getsize("contracts/openapi/v1.yaml") == 0:
     violations.append("OpenAPI: contracts/openapi/v1.yaml missing or empty")
@@ -248,12 +215,14 @@ for feat in active_features:
 
 sql_re = re.compile(r'"\s*(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b', re.I)
 raw_go_re = re.compile(r'(^|[\s;{}])go\s+(func\b|[a-zA-Z_][a-zA-Z0-9_.]*\s*\()')
+dm01_re = re.compile(r'(?:\b(?:time\.(?:Now|Since|Until)|uuid\.New(?:String|Random|V4|V6|V7)?|os\.(?:Getenv|LookupEnv))\b|"math/rand(?:/v2)?")')
 
 for f in sorted(glob.glob("src/**/*.go", recursive=True)):
     if f.endswith("_test.go") or f.endswith(".pb.go"):
         continue
     lines = open(f, encoding="utf-8").read().splitlines()
     allow_sql = ("/queries/" in f) or ("/database/" in f) or f.endswith(".queries.go")
+    is_domain = f.startswith("src/features/") and "/internal/domain/" in f
     depth = 0
     in_func = False
     func_start = 0
@@ -281,8 +250,12 @@ for f in sorted(glob.glob("src/**/*.go", recursive=True)):
             continue
 
         code = s.split("//")[0]
+        code_no_block = re.sub(r"/\*.*?\*/", "", code)
         if in_func and "//" in s and "http://" not in s and "https://" not in s and "://" not in s:
             violations.append(f"CMT-0: {f}:{i} inline comment in {func_name}")
+
+        if is_domain and dm01_re.search(code_no_block):
+            violations.append(f"DM-01: {f}:{i} forbidden non-deterministic or env call in domain package")
 
         if raw_go_re.search(code) and f != "src/infra/observability/instrument/launch.go":
             violations.append(f"OB-50: {f}:{i} raw goroutine must use instrument.Launch")

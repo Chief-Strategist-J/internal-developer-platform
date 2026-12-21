@@ -382,15 +382,23 @@ func asDomainError(err error) (*DomainError, bool) {
 	return de, ok
 }
 
+func kindErrorType(kind kernel.PortErrorKind) string {
+	if kind == kernel.PortErrorInvalid {
+		return "validation"
+	}
+	return string(kind)
+}
+
 func ErrorType(err error) string {
+	var port *kernel.PortError
+	if errors.As(err, &port) {
+		return kindErrorType(port.Kind)
+	}
 	de, ok := asDomainError(err)
 	if !ok {
 		return string(kernel.PortErrorInternal)
 	}
-	if de.Kind == kernel.PortErrorInvalid {
-		return "validation"
-	}
-	return string(de.Kind)
+	return kindErrorType(de.Kind)
 }
 
 func ToPortError(err error) error {

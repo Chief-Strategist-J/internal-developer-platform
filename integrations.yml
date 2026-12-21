@@ -33,6 +33,14 @@ integrations:
     freshness_slo: null
     lineage_sink: null
     retention: null
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      polling.interval: { value: "15s", formula: M-110, source: "decision: integration-policy.yml (polling.interval)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
     required_parameters:
       timeout.connect: { value: null, formula: M-42 }
       timeout.request: { value: null, formula: M-42 }
@@ -45,8 +53,8 @@ integrations:
       rto: { value: null, formula: M-123 }
       polling.interval: { value: null, formula: M-110 }
       reconciliation.interval: { value: null, formula: M-111 }
-    idempotency: "{tenant}:{run_id}:{invoice_month}"
-    degradation: null
+    idempotency: "<tenant>:<run_id>:<invoice_month>"
+    degradation: fail-closed
     user_effect: null
     kill_switch: null
     async_completion: { webhook: null, polling: null, reconciliation: null }
@@ -77,13 +85,18 @@ integrations:
     timestamp_tolerance: null
     inbox_table: null
     fetch_before_process: null
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      polling.interval: { value: "15s", formula: M-110, source: "decision: integration-policy.yml (polling.interval)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
     required_parameters:
       webhook.timestamp_tolerance: { value: null, formula: M-112 }
       webhook.vendor_ack_timeout: { value: null, formula: M-112 }
       inbox.retention: { value: null, formula: M-107 }
       dlq.retention: { value: null, formula: M-108 }
-    idempotency: "{tenant}:{budget_id}:{notification_id}"
-    degradation: null
+    idempotency: "<tenant>:<budget_id>:<notification_id>"
+    degradation: fail-closed
     runbook: null
     exit_plan: null
     review_due: null
@@ -112,12 +125,19 @@ integrations:
     gitops_excluded: null
     deletion_protection: null
     rollout_waves: null
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
     required_parameters:
       timeout.request: { value: null, formula: M-42 }
       retry.max_attempts: { value: null, formula: M-55 }
       limits.rps: { value: null, formula: M-76 }
-    idempotency: "{tenant}:{budget_id}:{revision}"
-    degradation: null
+    idempotency: "<tenant>:<budget_id>:<revision>"
+    degradation: fail-closed
     runbook: null
     exit_plan: null
     review_due: null
@@ -160,7 +180,7 @@ integrations:
         value: "50ms"
         formula: M-29
         source: "measured: src/app/bridges/bridges_test.go (<1ms in-process + local Postgres lookup)"
-    idempotency: "read-only:{tenant}:{service_id}"
+    idempotency: "read-only:<tenant>:<service_id>"
     degradation: fail-closed
     user_effect: "Blocks unverified service-owner attribution if service-catalog bridge is unavailable or kill-switched."
     kill_switch: "enable_cost_catalog_bridge"
@@ -202,7 +222,7 @@ integrations:
         value: "50ms"
         formula: M-29
         source: "measured: src/app/bridges/bridges_test.go (<1ms in-process + local Postgres lookup)"
-    idempotency: "read-only:{tenant}:{workload_id}"
+    idempotency: "read-only:<tenant>:<workload_id>"
     degradation: fail-closed
     user_effect: "Canary progression aborts safely at 0% traffic if DR fencing state cannot be verified."
     kill_switch: "enable_dr_fencing_bridge"
@@ -264,7 +284,7 @@ integrations:
         value: "500ms"
         formula: M-29
         source: "decision: config/default.yaml"
-    idempotency: "k8s-ssa:{tenant}:{workload_id}:{step_index}"
+    idempotency: "k8s-ssa:<tenant>:<workload_id>:<step_index>"
     degradation: fail-closed
     user_effect: "Blocks traffic shift and aborts canary safely before exposing unready pods (Invariant P0-03)."
     kill_switch: "enable_canary_rollouts"
@@ -323,7 +343,7 @@ integrations:
         value: "250ms"
         formula: M-29
         source: "decision: docs/features/deployment-strategies/overview.md"
-    idempotency: "vs-weight:{tenant}:{workload_id}:{weight_pct}"
+    idempotency: "vs-weight:<tenant>:<workload_id>:<weight_pct>"
     degradation: fail-closed
     user_effect: "Aborts canary progression and holds stable at 100% if mesh route update fails."
     kill_switch: "enable_mesh_routing"
@@ -378,7 +398,7 @@ integrations:
         value: "500ms"
         formula: M-29
         source: "decision: docs/features/deployment-strategies/adr.md#adr-003"
-    idempotency: "promql-read:{tenant}:{workload_id}:{window}"
+    idempotency: "promql-read:<tenant>:<workload_id>:<window>"
     degradation: fail-closed
     user_effect: "Fails closed: pauses step and aborts canary to 0% if Prometheus is unreachable or returns error payloads (EC-01)."
     kill_switch: "enable_prometheus_analysis_gate"
@@ -410,7 +430,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/gitops__rbac.bridge.go" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
-    idempotency: "lease-eval:{tenant}:{subject_id}"
+    idempotency: "lease-eval:<tenant>:<subject_id>"
     degradation: fail-closed
     kill_switch: "enable_gitops_rbac_bridge"
     runbook: "docs/exit/platform-integrations.md#bridges"
@@ -441,7 +461,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__policy.bridge.go" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
-    idempotency: "policy-exc:{tenant}:{namespace}:{workload_name}"
+    idempotency: "policy-exc:<tenant>:<namespace>:<workload_name>"
     degradation: fail-closed
     kill_switch: "enable_workload_policy_bridge"
     runbook: "docs/exit/platform-integrations.md#bridges"
@@ -472,7 +492,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__rbac.bridge.go" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
-    idempotency: "async-drift:{subject_id}:{jti}"
+    idempotency: "async-drift:<subject_id>:<jti>"
     degradation: fail-closed
     kill_switch: "enable_workload_rbac_bridge"
     runbook: "docs/exit/platform-integrations.md#bridges"
@@ -503,7 +523,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/workload__regime.bridge.go" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "measured: src/app/bridges/bridges_test.go" }
-    idempotency: "regime:{tenant}:{namespace}"
+    idempotency: "regime:<tenant>:<namespace>"
     degradation: fail-closed
     kill_switch: "enable_workload_regime_bridge"
     runbook: "docs/exit/platform-integrations.md#bridges"
@@ -536,7 +556,7 @@ integrations:
       limits.rps: { value: 50, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "argocd-sync:{tenant}:{app_name}:{revision}"
+    idempotency: "argocd-sync:<tenant>:<app_name>:<revision>"
     degradation: fail-closed
     kill_switch: "enable_gitops_argocd_sync"
     runbook: "docs/exit/platform-integrations.md#gitops"
@@ -565,7 +585,7 @@ integrations:
       timeout.request: { value: "500ms", formula: M-42, source: "decision: src/features/role-based-access-control/internal/infrastructure/adapters/role-based-access-control.redis.repository.adapter.go" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "20ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "jti-check:{jti}"
+    idempotency: "jti-check:<jti>"
     degradation: fail-closed
     kill_switch: "enable_rbac_redis_revocation"
     runbook: "docs/exit/platform-integrations.md#rbac"
@@ -598,7 +618,7 @@ integrations:
       limits.rps: { value: 50, formula: M-76, source: "decision: config/default.yaml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "k8s-workload:{tenant}:{namespace}:{name}"
+    idempotency: "k8s-workload:<tenant>:<namespace>:<name>"
     degradation: fail-closed
     kill_switch: "enable_workload_k8s_apply"
     runbook: "docs/exit/platform-integrations.md#workload"
@@ -631,7 +651,7 @@ integrations:
       limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "cnrm-provision:{tenant}:{request_id}"
+    idempotency: "cnrm-provision:<tenant>:<request_id>"
     degradation: fail-closed
     kill_switch: "enable_self_service_cnrm"
     runbook: "docs/exit/platform-integrations.md#self-service"
@@ -664,7 +684,7 @@ integrations:
       limits.rps: { value: 10, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "dr-failover:{tenant}:{drill_or_incident_id}"
+    idempotency: "dr-failover:<tenant>:<drill_or_incident_id>"
     degradation: fail-closed
     kill_switch: "enable_dr_cloud_failover"
     runbook: "docs/features/disaster-recovery/overview.md"
@@ -691,7 +711,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "policy-store:{tenant}:{policy_id}:{version}"
+    idempotency: "policy-store:<tenant>:<policy_id>:<version>"
     degradation: fail-closed
     kill_switch: "enable_policy_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -719,7 +739,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "autoscale-eval:{tenant}:{workload_id}:{window}"
+    idempotency: "autoscale-eval:<tenant>:<workload_id>:<window>"
     degradation: fail-closed
     kill_switch: "enable_autoscaling_eval"
     runbook: "docs/exit/platform-integrations.md#autoscaling"
@@ -746,7 +766,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "catalog:{tenant}:{service_id}:{version}"
+    idempotency: "catalog:<tenant>:<service_id>:<version>"
     degradation: fail-closed
     kill_switch: "enable_service_catalog_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -773,7 +793,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "regime:{tenant}:{rule_id}"
+    idempotency: "regime:<tenant>:<rule_id>"
     degradation: fail-closed
     kill_switch: "enable_platform_regime_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -800,7 +820,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "audit:{tenant}:{event_id}"
+    idempotency: "audit:<tenant>:<event_id>"
     degradation: fail-closed
     kill_switch: "enable_platform_audit_trail_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -827,7 +847,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "health-probe:{tenant}:{service_id}"
+    idempotency: "health-probe:<tenant>:<service_id>"
     degradation: fail-closed
     kill_switch: "enable_health_checks_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -860,7 +880,7 @@ integrations:
       limits.rps: { value: 30, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "scan:{tenant}:{digest}"
+    idempotency: "scan:<tenant>:<digest>"
     degradation: fail-closed
     kill_switch: "enable_image_security_scanner"
     runbook: "docs/features/image-security/failure-cases.md#runbook-scanner-unavailable"
@@ -890,7 +910,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "verify:{digest}"
+    idempotency: "verify:<digest>"
     degradation: fail-closed
     kill_switch: "enable_image_security_verifier"
     runbook: "docs/features/image-security/failure-cases.md#runbook-scanner-unavailable"
@@ -917,7 +937,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "iscan:{tenant}:{digest}"
+    idempotency: "iscan:<tenant>:<digest>"
     degradation: fail-closed
     kill_switch: "enable_image_security_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -978,7 +998,7 @@ integrations:
       limits.rps: { value: 30, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "gcp-scan:{tenant}:{digest}"
+    idempotency: "gcp-scan:<tenant>:<digest>"
     degradation: fail-closed
     kill_switch: "enable_image_security_gcp_scanner"
     runbook: "docs/features/image-security/failure-cases.md#runbook-scanner-unavailable"
@@ -1009,7 +1029,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: src/app/bridges/workload__imagesecurity.bridge.go" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "admit:{tenant}:{digest}"
+    idempotency: "admit:<tenant>:<digest>"
     degradation: fail-closed
     kill_switch: "enable_workload_image_security_bridge"
     runbook: "docs/exit/platform-integrations.md#bridges"
@@ -1042,7 +1062,7 @@ integrations:
       limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "gcp-project:{tenant}:{gcp_project_id}"
+    idempotency: "gcp-project:<tenant>:<gcp_project_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_resourcemanager"
     budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
@@ -1072,7 +1092,7 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: config/default.yaml (environment_management.rest_max_attempts)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "serviceusage:{gcp_project_id}"
+    idempotency: "serviceusage:<gcp_project_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_serviceusage"
     budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
@@ -1102,7 +1122,7 @@ integrations:
       retry.max_attempts: { value: 3, formula: M-55, source: "decision: config/default.yaml (environment_management.rest_max_attempts)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "billing-link:{gcp_project_id}"
+    idempotency: "billing-link:<gcp_project_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_billing"
     budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
@@ -1133,7 +1153,7 @@ integrations:
       token.lifetime: { value: "3600s", formula: M-42, source: "decision: config/default.yaml (environment_management.token_lifetime_seconds)" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "300ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "sts-impersonate:{sa_email}:{request_id}"
+    idempotency: "sts-impersonate:<sa_email>:<request_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_iam_sts"
     budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
@@ -1164,7 +1184,7 @@ integrations:
       jit.max: { value: "14400s", formula: M-120, source: "decision: config/default.yaml (environment_management.jit_max_seconds)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "posture-pam:{env_uid}:{request_id}"
+    idempotency: "posture-pam:<env_uid>:<request_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_posture_pam"
     budget_on_path: { route: "POST /v1/environments/{env_uid}/access-requests", budget: "timeout.request" }
@@ -1194,7 +1214,7 @@ integrations:
       limits.rps: { value: 10, formula: M-76, source: "decision: docs/desison/platform-decision-register.md (GitHub REST content limit)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "git-tf:{env_uid}:{plan_hash}"
+    idempotency: "git-tf:<env_uid>:<plan_hash>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_git_host"
     budget_on_path: { route: "POST /v1/environments/{env_uid}/terraform:render", budget: "timeout.request" }
@@ -1223,7 +1243,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (environment_management.client_timeout_seconds)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "ci-tf:{stack}:{plan_hash}"
+    idempotency: "ci-tf:<stack>:<plan_hash>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_ci_runner"
     budget_on_path: { route: "POST /v1/environments/{env_uid}/terraform:drift", budget: "timeout.request" }
@@ -1251,7 +1271,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "tproj:{tenant}:{gcp_project_id}"
+    idempotency: "tproj:<tenant>:<gcp_project_id>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_store"
     budget_on_path: { route: "POST /api/v1/projects:initialize", budget: "timeout.request" }
@@ -1279,7 +1299,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "env:{env_uid}"
+    idempotency: "env:<env_uid>"
     degradation: fail-closed
     kill_switch: "enable_env_mgmt_registry"
     budget_on_path: { route: "POST /v1/environments", budget: "timeout.request" }
@@ -1307,7 +1327,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "deprun:{tenant}:{id}"
+    idempotency: "deprun:<tenant>:<id>"
     degradation: fail-closed
     kill_switch: "enable_deployment_orchestrator_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -1393,7 +1413,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "imgscan:{tenant}:{digest}"
+    idempotency: "imgscan:<tenant>:<digest>"
     degradation: fail-closed
     kill_switch: "enable_orchestrator_security_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1424,7 +1444,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "polchk:{tenant}:{service}:{environment}"
+    idempotency: "polchk:<tenant>:<service>:<environment>"
     degradation: fail-closed
     kill_switch: "enable_orchestrator_policy_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1455,7 +1475,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "wrk:{tenant}:{namespace}:{service}"
+    idempotency: "wrk:<tenant>:<namespace>:<service>"
     degradation: fail-closed
     kill_switch: "enable_orchestrator_workload_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1486,7 +1506,7 @@ integrations:
       timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "rollout:{tenant}:{service}:{image_digest}"
+    idempotency: "rollout:<tenant>:<service>:<image_digest>"
     degradation: fail-closed
     kill_switch: "enable_orchestrator_strategies_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1518,7 +1538,7 @@ integrations:
       limits.rps: { value: 20, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "300ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "oidc:{issuer}:{state}"
+    idempotency: "oidc:<issuer>:<state>"
     degradation: fail-closed
     kill_switch: "enable_identity_oidc_provider"
     runbook: "docs/exit/platform-integrations.md#third-party"
@@ -1550,7 +1570,7 @@ integrations:
       limits.rps: { value: 10, formula: M-76, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "recon:{tenant}"
+    idempotency: "recon:<tenant>"
     degradation: fail-closed
     kill_switch: "enable_identity_directory_client"
     runbook: "docs/exit/platform-integrations.md#third-party"
@@ -1579,7 +1599,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "500ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "wif:{tenant}:{env_uid}"
+    idempotency: "wif:<tenant>:<env_uid>"
     degradation: fail-closed
     kill_switch: "enable_identity_gcp_wif"
     runbook: "docs/exit/platform-integrations.md#infra"
@@ -1607,7 +1627,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "id:{tenant}:{idempotency_key}"
+    idempotency: "id:<tenant>:<idempotency_key>"
     degradation: fail-closed
     kill_switch: "enable_identity_store"
     runbook: "docs/exit/platform-integrations.md#data"
@@ -1638,7 +1658,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "verify:{tenant}:{session_id}"
+    idempotency: "verify:<tenant>:<session_id>"
     degradation: fail-closed
     kill_switch: "enable_orchestrator_identity_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1669,7 +1689,7 @@ integrations:
       timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "100ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "wif-resolve:{tenant}:{app}:{env}"
+    idempotency: "wif-resolve:<tenant>:<app>:<env>"
     degradation: fail-closed
     kill_switch: "enable_workload_identity_bridge"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1710,7 +1730,7 @@ integrations:
       slo.latency: { value: "500ms", formula: M-29, source: "decision: config/default.yaml" }
       cfg.rb.drain: { value: "30s", formula: M-42, source: "decision: docs/features/automated-rollback/overview.md (RB-01 abortScaleDownDelaySeconds)" }
       cfg.rb.quarantine: { value: "24h", formula: M-170, source: "decision: docs/features/automated-rollback/overview.md (D-RB-QUARANTINE provisional default)" }
-    idempotency: "k8s-abort:{tenant}:{service}:{rollout_id}:{aborted_sha}"
+    idempotency: "k8s-abort:<tenant>:<service>:<rollout_id>:<aborted_sha>"
     degradation: fail-closed
     user_effect: "Holds canary pods in place and pages platform if canary traffic weight 0 or drain cannot be confirmed (RB-01)."
     kill_switch: "enable_automated_rollback_abort"
@@ -1749,7 +1769,7 @@ integrations:
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-04)" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: config/default.yaml" }
       cfg.rb.git_sync: { value: "15m", formula: M-111, source: "decision: docs/features/automated-rollback/overview.md (RB-04 git reconciliation SLA)" }
-    idempotency: "argocd-verify:{tenant}:{app}:{target_sha}"
+    idempotency: "argocd-verify:<tenant>:<app>:<target_sha>"
     degradation: fail-closed
     user_effect: "Pages on-call for Git-vs-cluster drift if Argo CD revision does not match reverted SHA within cfg.rb.git_sync (RB-04)."
     kill_switch: "enable_automated_rollback_gitops"
@@ -1784,7 +1804,7 @@ integrations:
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-04)" }
       slo.latency: { value: "2s", formula: M-29, source: "decision: docs/features/automated-rollback/overview.md (Tier 4)" }
       cfg.rb.window: { value: 5, formula: M-142, source: "decision: docs/features/automated-rollback/overview.md (D-RB-POSTPROMO rollbackWindow revisions)" }
-    idempotency: "revert-pr:{tenant}:{service}:{aborted_sha}"
+    idempotency: "revert-pr:<tenant>:<service>:<aborted_sha>"
     degradation: fail-closed
     user_effect: "Keeps service frozen and pages on-call immediately if signed revert PR cannot be opened (RB-04, RB-05)."
     kill_switch: "enable_automated_rollback_revert_bot"
@@ -1821,7 +1841,7 @@ integrations:
       cfg.rb.err_delta: { value: 0.01, formula: M-07, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 S2 canary-vs-stable error ratio delta)" }
       cfg.rb.lat_ratio: { value: 1.5, formula: M-01, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 S3 p99 latency ratio ceiling)" }
       cfg.rb.min_sample: { value: 100, formula: M-03, source: "decision: docs/features/automated-rollback/overview.md (Tier 1 minimum sample size)" }
-    idempotency: "promql-signal:{tenant}:{service}:{canary_sha}:{step}"
+    idempotency: "promql-signal:<tenant>:<service>:<canary_sha>:<step>"
     degradation: fail-closed
     user_effect: "Missing or erroring signal returns INCONCLUSIVE/ERROR and never promotes canary (RB-03)."
     kill_switch: "enable_automated_rollback_prometheus"
@@ -1854,7 +1874,7 @@ integrations:
       slo.latency: { value: "50ms", formula: M-29, source: "decision: config/default.yaml" }
       cfg.rb.breaker_window: { value: "24h", formula: M-142, source: "decision: docs/features/automated-rollback/overview.md (RB-06 repeat-rollback window)" }
       cfg.rb.max_per_window: { value: 3, formula: M-103, source: "decision: docs/features/automated-rollback/overview.md (RB-06 breaker trip count)" }
-    idempotency: "ledger:{tenant}:{service}:{sha}:{event_id}"
+    idempotency: "ledger:<tenant>:<service>:<sha>:<event_id>"
     degradation: fail-closed
     user_effect: "Blocks deployments when freeze/breaker state cannot be verified (RB-05, RB-06)."
     kill_switch: "enable_automated_rollback_ledger"
@@ -1885,7 +1905,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "authz:{tenant}:{subject}:{action}"
+    idempotency: "authz:<tenant>:<subject>:<action>"
     degradation: fail-closed
     kill_switch: "enable_automated_rollback_authz"
     runbook: "docs/exit/platform-integrations.md#cross-feature"
@@ -1909,8 +1929,12 @@ integrations:
     secrets: ["env/ROLLBACK_FORENSICS_ACCESS_KEY", "env/ROLLBACK_FORENSICS_SECRET_KEY", "env/GOOGLE_OAUTH_ACCESS_TOKEN"]
     egress_hosts: []
     has_external_state: true
-    parameters: {}
-    idempotency: "forensic:{tenant}:{rollback_public_id}:{artifact}"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request; runtime uses rollback.forensics.timeout_seconds when configured)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "forensic:<tenant>:<rollback_public_id>:<artifact>"
     degradation: fail-closed
     user_effect: "The abort still completes; no bundle reference is recorded and the canary pod is kept so evidence is not destroyed (RB-10, RB-11)."
     runbook: "docs/features/automated-rollback/adr.md#adr-001-forensic-capture-into-tenant-scoped-object-storage-then-delete-the-pod"
@@ -1935,8 +1959,12 @@ integrations:
     secrets: []
     egress_hosts: []
     has_external_state: false
-    parameters: {}
-    idempotency: "forensic-read:{tenant}:{service}:{rollback_public_id}"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request; runtime uses rollback.forensics.timeout_seconds when configured)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "forensic-read:<tenant>:<service>:<rollback_public_id>"
     degradation: fail-closed
     user_effect: "The abort still completes; the bundle is incomplete, so the canary pod is kept (RB-10, RB-11)."
     runbook: "docs/features/automated-rollback/adr.md#adr-001-forensic-capture-into-tenant-scoped-object-storage-then-delete-the-pod"
@@ -1961,8 +1989,12 @@ integrations:
     secrets: []
     egress_hosts: []
     has_external_state: false
-    parameters: {}
-    idempotency: "flag-disable:{tenant}:{service}:{rollback_public_id}:{flag}"
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request; runtime uses rollback.feature_flags.timeout_seconds when configured)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "flag-disable:<tenant>:<service>:<rollback_public_id>:<flag>"
     degradation: fail-closed
     user_effect: "No flag is changed; the abort continues and the signed revert PR is still required. A flag flip never marks a rollback REVERTED."
     runbook: "docs/features/automated-rollback/adr.md#adr-003-feature-flag-provider-port-fail-closed-until-a-provider-is-chosen"
@@ -1993,7 +2025,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: integration-policy.yml" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/features/automated-rollback/overview.md (RB-05, RB-06)" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/features/automated-rollback/overview.md (Tier 2)" }
-    idempotency: "read-only:{tenant}:{service}:{sha}"
+    idempotency: "read-only:<tenant>:<service>:<sha>"
     degradation: fail-closed
     user_effect: "Blocks deployment promotion safely when SHA freeze or repeat-rollback breaker cannot be verified (RB-05, RB-06)."
     kill_switch: "enable_orchestrator_rollback_bridge"
@@ -2038,8 +2070,8 @@ integrations:
       port_forward.event_queue_size: { value: 64, formula: M-76, source: "decision: bounded non-blocking telemetry event channel capacity (src/infra/config/config.go)" }
       slo.success: { value: 0.995, formula: M-10, source: "decision: local developer loopback tunnel availability SLO" }
       slo.latency: { value: "300ms", formula: M-29, source: "decision: loopback probe response latency target" }
-    idempotency: "tunnel:{cluster}:{namespace}:{resource}:{local_port}"
-    degradation: fail-and-reconnect-with-backoff
+    idempotency: "tunnel:<cluster>:<namespace>:<resource>:<local_port>"
+    degradation: fail-closed
     kill_switch: "IDP_PORT_FORWARD_ENABLED"
     runbook: "docs/exit/platform-integrations.md#infra"
     exit_plan: "docs/exit/platform-integrations.md"
@@ -2070,7 +2102,7 @@ integrations:
       limits.rps: { value: 32, formula: M-76, source: "decision: config/default.yaml (slo_management.promql.max_concurrent_requests)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (1m eval loop)" }
       slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.promql.timeout_seconds)" }
-    idempotency: "read-only:{tenant}:{slo_public_id}:{window}"
+    idempotency: "read-only:<tenant>:<slo_public_id>:<window>"
     degradation: fail-closed
     user_effect: "Fails closed on Prometheus errors, NaN/Inf, or empty vectors rather than defaulting error rate to 0%."
     runbook: "docs/features/slo-management/overview.md"
@@ -2101,7 +2133,7 @@ integrations:
       limits.rps: { value: 16, formula: M-76, source: "decision: config/default.yaml (slo_management.notifier.max_concurrent_requests)" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (14.4x 5m SLA / 6x 15m SLA)" }
       slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
-    idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
+    idempotency: "<tenant_id>:<slo_public_id>:<window_bucket>:<severity>"
     degradation: fail-closed
     user_effect: "Persists slo_alert_dispatches intent before calling PagerDuty Events v2 and transitions timeouts/5xx to PENDING_CONFIRMATION."
     runbook: "docs/features/slo-management/overview.md"
@@ -2132,7 +2164,7 @@ integrations:
       limits.rps: { value: 16, formula: M-76, source: "decision: config/default.yaml (slo_management.notifier.max_concurrent_requests)" }
       slo.success: { value: 0.995, formula: M-10, source: "decision: Google SRE Workbook Ch. 5 (1x 3d/6h slow burn)" }
       slo.latency: { value: "5s", formula: M-29, source: "decision: config/default.yaml (slo_management.notifier.timeout_seconds)" }
-    idempotency: "{tenant_id}:{slo_public_id}:{window_bucket}:{severity}"
+    idempotency: "<tenant_id>:<slo_public_id>:<window_bucket>:<severity>"
     degradation: fail-closed
     user_effect: "Performs check-then-act search before creating slow-burn sprint review Jira ticket and marks timeouts as PENDING_CONFIRMATION."
     runbook: "docs/features/slo-management/overview.md"
@@ -2161,7 +2193,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: src/app/bridges/orchestrator__slo.bridge.go (defaultSLOHopTimeout)" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: in-process Layer-3 bridge SLA" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: single primary PG indexed lookup ceiling" }
-    idempotency: "budget-gate:{tenant_id}:{service_name}:{deployment_id}"
+    idempotency: "budget-gate:<tenant_id>:<service_name>:<deployment_id>"
     degradation: fail-closed
     user_effect: "Blocks non-emergency FEATURE deployments when service error budget is exhausted unless a valid VP/Director override token is consumed."
     runbook: "docs/features/slo-management/overview.md"
@@ -2195,7 +2227,7 @@ integrations:
       cache.last_known_good_max_age: { value: "24h", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
-    idempotency: "read-only: price:{cloud}:{region}:{sku}"
+    idempotency: "read-only: price:<cloud>:<region>:<sku>"
     degradation: fail-closed
     user_effect: "A plan that cannot be priced is refused with 503; it is never priced as zero."
     kill_switch: "iac.kill_switch.pricing"
@@ -2229,7 +2261,7 @@ integrations:
       cache.last_known_good_max_age: { value: "24h", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "1s", formula: M-29, source: "decision: integration-policy.yml" }
-    idempotency: "read-only: regions:{cloud}"
+    idempotency: "read-only: regions:<cloud>"
     degradation: serve-stale
     user_effect: "The last region list is shown for up to 24h; after that the list is unavailable (503)."
     kill_switch: "iac.kill_switch.regions"
@@ -2261,7 +2293,7 @@ integrations:
       limits.rps: { value: 1, formula: M-76, source: "vendor_doc: https://docs.cloud.google.com/storage/quotas (1 write/s per object); S3 allows far more, https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
-    idempotency: "state-restore:{stack_key}:{version_id}"
+    idempotency: "state-restore:<stack_key>:<version_id>"
     degradation: fail-closed
     user_effect: "Plans and restores stop; existing infrastructure is not touched."
     kill_switch: "iac.kill_switch.state"
@@ -2294,7 +2326,7 @@ integrations:
       limits.writes_per_hour: { value: 400, formula: M-76, source: "vendor_doc: https://docs.github.com/en/enterprise-cloud@latest/rest/using-the-rest-api/rate-limits-for-the-rest-api (500 content requests/h); set to 80%" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml" }
       slo.latency: { value: "2s", formula: M-29, source: "decision: proposed 2026-12-10, pending owner approval" }
-    idempotency: "iac-config:{stack_key}:{plan_hash}"
+    idempotency: "iac-config:<stack_key>:<plan_hash>"
     degradation: fail-closed
     user_effect: "The run stops before apply; nothing is changed without a committed config."
     kill_switch: "iac.kill_switch.scm"
@@ -2328,7 +2360,7 @@ integrations:
       limits.concurrency: { value: 4, formula: M-76, source: "decision: config/default.yaml (iac.runtime.per_cloud_concurrency)" }
       slo.success: { value: 0.99, formula: M-10, source: "decision: proposed 2026-12-10, pending owner approval" }
       slo.latency: { value: "600s", formula: M-29, source: "decision: config/default.yaml (iac.runner.timeout_seconds)" }
-    idempotency: "{run_id}:{step}"
+    idempotency: "<run_id>:<step>"
     degradation: fail-closed
     user_effect: "Before apply nothing is changed: if the runner cannot be reached the run stays in its current step, and if the runner reports a plan error the run is marked FAILED. A failure during apply can leave changes behind: the run is marked PARTIAL, needs a fresh plan, and apply is never retried blindly."
     kill_switch: "iac.kill_switch.engine"
@@ -2358,7 +2390,7 @@ integrations:
       timeout.request: { value: "3s", formula: M-42, source: "decision: config/default.yaml + lock_timeout 3s" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: in-cluster PostgreSQL primary durability target" }
       slo.latency: { value: "100ms", formula: M-29, source: "decision: indexed composite tenant PK/FK lookup target" }
-    idempotency: "{tenant_id}:{entity}:{id}:{version}"
+    idempotency: "<tenant_id>:<entity>:<id>:<version>"
     degradation: fail-closed
     user_effect: "Fails closed when PostgreSQL connection is unavailable or tenant RLS context is missing; stores only SHA-256 hex digests of override tokens."
     runbook: "docs/features/slo-management/overview.md"
@@ -2378,7 +2410,12 @@ integrations:
     trust_zone: Z2
     data_classes_received: [internal]
     secrets: ["incident-management/webhook-tokens"]
-    idempotency: "{tenant_id}:{sha256(body)}"
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      limits.max_body_bytes: { value: 1048576, formula: M-76, source: "decision: config/default.yaml (api.limits.max_body_bytes) & src/features/incident-management/context.yml (tunables.max_webhook_bytes)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "<tenant_id>:<sha256(body)>"
     degradation: fail-closed
     runbook: "docs/features/incident-management/failure-cases.md"
     review_due: "2027-03-12"
@@ -2398,8 +2435,15 @@ integrations:
     data_classes_sent: [internal]
     secrets: ["incident-management/pager-targets"]
     egress_hosts: ["events.pagerduty.com:443"]
-    idempotency: "{sha256(tenant,incident,tier,target)}"
-    degradation: retry-then-escalate
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: src/features/incident-management/context.yml (tunables.pager_timeout)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts) & src/features/incident-management/context.yml (tunables.page_max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-29, source: "decision: src/features/incident-management/context.yml (tunables.pager_timeout)" }
+    idempotency: "<sha256(tenant,incident,tier,target)>"
+    degradation: queue-for-later
     runbook: "docs/features/incident-management/failure-cases.md"
     review_due: "2027-03-12"
 
@@ -2418,10 +2462,183 @@ integrations:
     data_classes_sent: [internal]
     secrets: ["incident-management/pager-targets"]
     egress_hosts: ["api.opsgenie.com:443"]
-    idempotency: "{sha256(tenant,incident,tier,target)}"
-    degradation: retry-then-escalate
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "5s", formula: M-42, source: "decision: src/features/incident-management/context.yml (tunables.pager_timeout)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts) & src/features/incident-management/context.yml (tunables.page_max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-29, source: "decision: src/features/incident-management/context.yml (tunables.pager_timeout)" }
+    idempotency: "<sha256(tenant,incident,tier,target)>"
+    degradation: queue-for-later
     runbook: "docs/features/incident-management/failure-cases.md"
     review_due: "2027-03-12"
+
+  - id: incident-management-postgres
+    class: data
+    status: active
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "incident-management.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal, personal]
+    data_region: "cluster-local"
+    identity: "role:svc_incident_management, role:svc_incident_management_worker"
+    secrets: ["postgres/svc_incident_management"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      database.conn_max_lifetime: { value: "5m", formula: M-42, source: "decision: config/default.yaml (database.conn_max_lifetime_minutes) & integration-policy.yml (database.conn_max_lifetime)" }
+      lock.lease_ttl: { value: "60s", formula: M-150, source: "decision: src/features/incident-management/context.yml (tunables.page_lease)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "<tenant_id>:<entity>:<id>:<version>"
+    degradation: fail-closed
+    user_effect: "Fails closed with 500/503 when PostgreSQL or tenant RLS context is unavailable; Alertmanager retries webhook delivery."
+    runbook: "docs/features/incident-management/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-15"
+
+  - id: secrets-management-postgres
+    class: data
+    status: active
+    owner_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: share
+    port: "secrets-management.repository.port"
+    adapters: [postgres, memory]
+    trust_zone: Z0
+    data_classes_sent: [internal, secret, personal]
+    data_region: "cluster-local"
+    identity: "role:svc_secrets_management, role:svc_secrets_management_relay"
+    secrets: ["postgres/svc_secrets_management"]
+    egress_hosts: ["postgres.idp-system.svc:5432"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      database.conn_max_lifetime: { value: "5m", formula: M-42, source: "decision: config/default.yaml (database.conn_max_lifetime_minutes) & integration-policy.yml (database.conn_max_lifetime)" }
+      outbox.retention: { value: "7d", formula: M-78, source: "decision: config/default.yaml (secrets_management.outbox_retention_days) & src/features/secrets-management/context.yml (tunables.outbox_retention_days)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "<tenant_id>:<entity>:<id>:<version>"
+    degradation: fail-closed
+    user_effect: "Fails closed when PostgreSQL or tenant RLS context is unavailable."
+    runbook: "docs/features/secrets-management/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-15"
+
+  - id: secrets-management-gcp-kms
+    class: third-party
+    status: active
+    owner_feature: secrets-management
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Wraps and unwraps per-secret DEKs using tenant-isolated Customer-Managed Encryption Keys in Cloud KMS (ADR-001, P0-02)."
+    port: "secrets-management.keywrap.port"
+    adapters: [kms]
+    trust_zone: Z2
+    data_classes_sent: [secret]
+    data_region: "regional"
+    identity: "gcp:workload-identity (cloudkms.cryptoKeyVersions.useToEncrypt/Decrypt)"
+    secrets: ["gcp/workload-identity"]
+    egress_hosts: ["cloudkms.googleapis.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.backoff_base: { value: "20ms", formula: M-56, source: "decision: integration-policy.yml (retry.backoff_base)" }
+      retry.backoff_max: { value: "500ms", formula: M-56, source: "decision: integration-policy.yml (retry.backoff_max)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      circuit_breaker.failure_threshold: { value: 5, formula: M-60, source: "decision: integration-policy.yml (circuit_breaker.failure_threshold)" }
+      circuit_breaker.recovery_timeout: { value: "10s", formula: M-62, source: "decision: integration-policy.yml (circuit_breaker.recovery_timeout)" }
+      bulkhead.max_concurrent_requests: { value: 50, formula: M-76, source: "decision: integration-policy.yml (bulkhead.max_concurrent_requests)" }
+      transport.max_response_bytes: { value: 4194304, formula: M-76, source: "decision: integration-policy.yml (transport.max_response_bytes)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "kms-wrap:<tenant_id>:<key_uri>:<version>"
+    degradation: fail-closed
+    user_effect: "Fails closed with 503 SECRET_KMS_UNAVAILABLE when KMS client is missing or unreachable; never writes plaintext to DB or logs."
+    runbook: "docs/features/secrets-management/failure-cases.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-15"
+
+  - id: centralized-observability-loki
+    class: telemetry
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Queries tenant-isolated log streams from Grafana Loki on operator request."
+    port: "centralized-observability.LogStore.port"
+    adapters: [loki]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_classes_received: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: ["loki.dev.svc:3100"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds) & integration-policy.yml (timeout.request)" }
+      transport.max_response_bytes: { value: 4194304, formula: M-76, source: "decision: config/default.yaml (centralized_observability.max_response_bytes) & integration-policy.yml (transport.max_response_bytes)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "read-only:<tenant_id>:<service>:<from>:<to>"
+    degradation: fail-closed
+    user_effect: "Returns 503 when Loki is unreachable or when enable_centralized_observability is false (I-15, I-172)."
+    kill_switch: "centralized_observability.enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-15"
+
+  - id: centralized-observability-tempo
+    class: telemetry
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Retrieves tenant-filtered distributed traces from Grafana Tempo on operator request."
+    port: "centralized-observability.TraceStore.port"
+    adapters: [tempo]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    data_classes_received: [internal]
+    data_region: "cluster-local"
+    identity: "workload:idp-control-plane"
+    secrets: []
+    egress_hosts: ["tempo.dev.svc:3200"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds) & integration-policy.yml (timeout.request)" }
+      transport.max_response_bytes: { value: 4194304, formula: M-76, source: "decision: config/default.yaml (centralized_observability.max_response_bytes) & integration-policy.yml (transport.max_response_bytes)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-29, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "read-only:<tenant_id>:<trace_id>"
+    degradation: fail-closed
+    user_effect: "Returns 503 when Tempo is unreachable or when enable_centralized_observability is false (I-15, I-172)."
+    kill_switch: "centralized_observability.enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-15"
 
   - id: secrets-management-target-postgres
     class: data
@@ -2441,7 +2658,7 @@ integrations:
     has_external_state: true
     parameters:
       timeout.request: { value: "10s", formula: M-42, source: "provisional: owner confirmation pending" }
-    idempotency: "username:{lease}"
+    idempotency: "username:<lease>"
     degradation: fail-closed
     kill_switch: "empty secrets_management.allowed_database_hosts"
     runbook: "docs/features/secrets-management/failure-cases.md"
@@ -2480,7 +2697,7 @@ integrations:
       log_download_allowed_hosts: { value: "pipelines.actions.githubusercontent.com,objects.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net", formula: M-76, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "1500ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
-    idempotency: "{tenant_id}:{parent}:v:{integration}:{ordinal}"
+    idempotency: "<tenant_id>:<parent>:v:<integration>:<ordinal>"
     degradation: fail-closed
     user_effect: "Marks active connection DEGRADED on upstream 401/403 and returns 503 DEPENDENCY_UNAVAILABLE (H-31); reads of cached platform records remain available. A truncated GitHub file tree falls back to a bounded breadth-first walk of per-directory tree reads (I-06); when a bound or provider limit stops the walk, the list is returned with meta.partial=true and meta.warnings, and a failure of the first tree call is 503 DEPENDENCY_UNAVAILABLE."
     kill_switch: "source_control_integration.outbound_kill_switch"
@@ -2515,7 +2732,7 @@ integrations:
       inbox.retention: { value: "14d", formula: M-107, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "250ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
-    idempotency: "{tenant_id}:{connection_public_id}:{delivery_id}"
+    idempotency: "<tenant_id>:<connection_public_id>:<delivery_id>"
     degradation: fail-closed
     user_effect: "Rejects unverified or stale-timestamp deliveries with 401 before JSON parse; deduplicates repeated deliveries into webhook_inbox."
     kill_switch: "enable_source_control_integration"
@@ -2545,7 +2762,7 @@ integrations:
       timeout.request: { value: "3s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
-    idempotency: "{tenant_id}:{entity}:{id}:{version}"
+    idempotency: "<tenant_id>:<entity>:<id>:<version>"
     degradation: fail-closed
     user_effect: "Fails closed when PostgreSQL or RLS tenant scope is unavailable."
     kill_switch: "enable_source_control_integration"
@@ -2577,7 +2794,7 @@ integrations:
       timeout.request: { value: "2s", formula: M-42, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.9999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "50ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
-    idempotency: "secret-ref:{tenant_id}:{ref}"
+    idempotency: "secret-ref:<tenant_id>:<ref>"
     degradation: fail-closed
     user_effect: "Blocks provider calls and degrades connections when credential references cannot be resolved for the owning tenant."
     kill_switch: "enable_source_control_secrets_bridge"
@@ -2612,7 +2829,7 @@ integrations:
       local_git_poll_batch_size: { value: 10, formula: M-110, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.success: { value: 0.999, formula: M-10, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
       slo.latency: { value: "5000ms", formula: M-29, source: "decision: docs/decisions/0003-github-source-control-integration.md" }
-    idempotency: "{tenant_id}:{repository_id}:{idempotency_key}"
+    idempotency: "<tenant_id>:<repository_id>:<idempotency_key>"
     degradation: fail-closed
     user_effect: "Fails closed on workspace path traversal, protected-branch writes, or SSRF-blocked remotes; captures scrubbed execution logs."
     kill_switch: "source_control_integration.outbound_kill_switch"

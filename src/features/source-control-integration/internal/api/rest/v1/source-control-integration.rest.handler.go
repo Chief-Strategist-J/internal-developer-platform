@@ -13,6 +13,7 @@ package restv1
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ const (
 	listRunsFilter         = "sci-runs"
 	defaultExplorerPerPage = 30
 	maxExplorerPerPage     = 100
+	ruleLimitBounds        = "API-EC-28"
 )
 
 type SourceControlPort interface {
@@ -367,6 +369,45 @@ func decodeValidationErr(status int, code string, err error) error {
 	return &sharedErrors.ApplicationError{StatusCode: status, CanonicalCode: code, Message: err.Error()}
 }
 
+func limitExceedsMaxError(maxPage int) error {
+	detail := fmt.Sprintf("limit must be at most %d", maxPage)
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func pageLimitError(err error, maxPage int) error {
+	appErr, ok := sharedErrors.AsApplicationError(err)
+	if !ok || appErr.CanonicalCode != constants.ErrCodeValidationFailed || len(appErr.Fields) > 0 {
+		return err
+	}
+	detail := appErr.Message
+	if maxPage > 0 {
+		detail = fmt.Sprintf("limit must be an integer between 1 and %d", maxPage)
+	}
+	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{
+		Pointer: "#/limit",
+		Detail:  detail,
+		Rule:    ruleLimitBounds,
+	})
+}
+
+func (h *SourceControlHandler) parsePage(r *http.Request, filter string) (middleware.PageRequest, error) {
+	req, err := middleware.ParsePageRequest(r, filter)
+	if err != nil {
+		return middleware.PageRequest{}, pageLimitError(err, h.maxPage)
+	}
+	if h.maxPage > 0 && req.Limit > h.maxPage {
+		if strings.TrimSpace(r.URL.Query().Get("limit")) != "" {
+			return middleware.PageRequest{}, limitExceedsMaxError(h.maxPage)
+		}
+		req.Limit = h.maxPage
+	}
+	return req, nil
+}
+
 type providersView struct {
 	Providers []contracts.ProviderSpec `json:"providers"`
 	CISystems []contracts.CISpec       `json:"ciSystems"`
@@ -437,11 +478,11 @@ func (h *SourceControlHandler) HandleListConnections(w http.ResponseWriter, r *h
 			return err
 		}
 		state := req.URL.Query().Get("state")
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listConnectionsFilter, "state="+state))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listConnectionsFilter, "state="+state))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListConnections(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, StateFilter: state,
 		})
@@ -580,11 +621,11 @@ func (h *SourceControlHandler) HandleListRepositories(w http.ResponseWriter, r *
 			return err
 		}
 		connID, svcRef := req.URL.Query().Get("connectionId"), req.URL.Query().Get("serviceRef")
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRepositoriesFilter, "connectionId="+connID, "serviceRef="+svcRef))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listRepositoriesFilter, "connectionId="+connID, "serviceRef="+svcRef))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListRepositories(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1,
 			ParentID: connID, ServiceRef: svcRef,
@@ -699,11 +740,11 @@ func (h *SourceControlHandler) HandleListBindings(w http.ResponseWriter, r *http
 		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listBindingsFilter, "repo="+req.PathValue("id")))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listBindingsFilter, "repo="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListBindings(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, ParentID: req.PathValue("id"),
 		})
@@ -759,11 +800,11 @@ func (h *SourceControlHandler) HandleListRuns(w http.ResponseWriter, r *http.Req
 		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRunsFilter, "binding="+req.PathValue("id")))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listRunsFilter, "binding="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
-		limit := min(pageReq.Limit, h.maxPage)
+		limit := pageReq.Limit
 		items, err := h.svc.ListRuns(req.Context(), contracts.ListQuery{
 			TenantID: sub.TenantID, AfterID: pageReq.LastID, Limit: limit + 1, ParentID: req.PathValue("id"),
 		})

@@ -126,7 +126,7 @@ entities:
   - entity: tenant_keys
     owner_feature: secrets-management
     criticality: critical
-    nature: reference
+    nature: lookup
     schema: secrets_management
     tenancy: tenant-scoped
     distribution: local
@@ -179,7 +179,7 @@ entities:
   - entity: secrets
     owner_feature: secrets-management
     criticality: critical
-    nature: master
+    nature: entity
     schema: secrets_management
     tenancy: tenant-scoped
     distribution: local
@@ -389,7 +389,7 @@ entities:
   - entity: secret_bindings
     owner_feature: secrets-management
     criticality: critical
-    nature: reference
+    nature: entity
     schema: secrets_management
     tenancy: tenant-scoped
     distribution: local
@@ -555,7 +555,7 @@ entities:
   - entity: database_roles
     owner_feature: secrets-management
     criticality: critical
-    nature: reference
+    nature: lookup
     schema: secrets_management
     tenancy: tenant-scoped
     distribution: local

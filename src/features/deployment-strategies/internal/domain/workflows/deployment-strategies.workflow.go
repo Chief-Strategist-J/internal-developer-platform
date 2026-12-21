@@ -58,7 +58,7 @@ func (w *CanaryRolloutWorkflow) SetPolicy(policy contracts.CanaryPolicyConfig) {
 	w.policy = policy
 }
 
-func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tenantID, executionID string) error {
+func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tenantID, executionID string, now time.Time) error {
 	exec, plan, err := w.loadAndFenceCheck(ctx, tenantID, executionID)
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 	if err := w.routeCanaryTraffic(ctx, tenantID, exec, currentStep.WeightPct); err != nil {
 		return err
 	}
-	if err := w.evaluateStepMetrics(ctx, tenantID, exec, plan); err != nil {
+	if err := w.evaluateStepMetrics(ctx, tenantID, exec, plan, now); err != nil {
 		return err
 	}
 	nextIndex := exec.CurrentStepIndex + 1
@@ -125,7 +125,13 @@ func (w *CanaryRolloutWorkflow) routeCanaryTraffic(ctx context.Context, tenantID
 	return nil
 }
 
-func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, plan *contracts.RolloutPlan) error {
+type analysisEval struct {
+	query   string
+	samples []float64
+	now     time.Time
+}
+
+func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, plan *contracts.RolloutPlan, now time.Time) error {
 	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusAnalyzing); err != nil {
 		return err
 	}
@@ -142,18 +148,18 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	if err != nil {
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err))
 	}
-	return w.verifySamplesAndRecord(ctx, exec, plan, metricQuery, samples)
+	return w.verifySamplesAndRecord(ctx, exec, plan, analysisEval{query: metricQuery, samples: samples, now: now})
 }
 
-func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec *contracts.RolloutExecution, plan *contracts.RolloutPlan, query string, samples []float64) error {
+func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec *contracts.RolloutExecution, plan *contracts.RolloutPlan, eval analysisEval) error {
 	minSamples := plan.MinSamples
 	if minSamples <= 0 {
 		minSamples = w.policy.MinSamples
 	}
-	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(samples, plan.FailureThreshold, minSamples)
+	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(eval.samples, plan.FailureThreshold, minSamples)
 	w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
-		Query: query, MeasuredValue: measuredVal, ThresholdValue: plan.FailureThreshold, Verdict: verdict,
-	})
+		Query: eval.query, MeasuredValue: measuredVal, ThresholdValue: plan.FailureThreshold, Verdict: verdict,
+	}, eval.now)
 	if evalErr != nil {
 		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric analysis inconclusive: %v", evalErr))
 	}
@@ -163,17 +169,18 @@ func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec
 	return nil
 }
 
-func (w *CanaryRolloutWorkflow) recordAnalysis(ctx context.Context, exec *contracts.RolloutExecution, run contracts.RolloutAnalysisRun) {
+func (w *CanaryRolloutWorkflow) recordAnalysis(ctx context.Context, exec *contracts.RolloutExecution, run contracts.RolloutAnalysisRun, now time.Time) {
 	if run.Verdict == "" {
 		run.Verdict = contracts.AnalysisVerdictPass
 	}
-	run.ID = fmt.Sprintf("danly_%d", time.Now().UnixNano())
-	run.PublicID = fmt.Sprintf("danly_%026x", time.Now().UnixNano())
+	ts := now.UTC()
+	run.ID = fmt.Sprintf("danly_%d", ts.UnixNano())
+	run.PublicID = fmt.Sprintf("danly_%026x", ts.UnixNano())
 	run.TenantID = exec.TenantID
 	run.ExecutionID = exec.ID
 	run.MetricName = "error_rate"
 	run.CorrelationID = exec.CorrelationID
-	run.CreatedAt = time.Now().UTC()
+	run.CreatedAt = ts
 	_ = w.repo.RecordAnalysisRun(ctx, run)
 }
 
@@ -224,20 +231,22 @@ func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID s
 }
 
 func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID, workloadID string) bool {
-	deadline := time.Now().Add(w.policy.AbortMax)
+	if w.policy.AbortMax <= 0 {
+		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
+		return err == nil && isZeroRPS(samples)
+	}
 	pollInterval := 25 * time.Millisecond
 	if w.policy.AbortMax > 2*time.Second {
 		pollInterval = 500 * time.Millisecond
 	}
+	deadlineCtx, cancel := context.WithTimeout(ctx, w.policy.AbortMax)
+	defer cancel()
 	for {
-		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
+		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
 		if err == nil && isZeroRPS(samples) {
 			return true
 		}
-		if w.policy.AbortMax <= 0 || time.Now().After(deadline) {
-			return false
-		}
-		if waitErr := waitWithContext(ctx, pollInterval); waitErr != nil {
+		if waitErr := waitWithContext(deadlineCtx, pollInterval); waitErr != nil {
 			return false
 		}
 	}

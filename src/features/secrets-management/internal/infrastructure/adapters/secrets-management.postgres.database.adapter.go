@@ -1,12 +1,12 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT POSTGRES DATABASE PROVISIONER (V.3 role 11, P0-01, Case 03)
+ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT POSTGRES DATABASE PROVISIONER (V.3 role 11, P0-01, Case 03, H-30, H-31)
 
  1. Role:
     - Creates, extends and drops ephemeral login roles on a tenant's target Postgres.
  2. Invariants:
     - Only generated usernames are ever altered or dropped. The server receives a SCRAM verifier, never the password.
     - Grant roles that are privileged, or can become privileged, are refused.
-    - Driver errors are reduced to their SQLSTATE so no connection string or statement can leak.
+    - Driver errors are reduced to their SQLSTATE and mapped to kernel.PortError kinds so no connection string or statement can leak.
     - Objects owned by a dropped role are reassigned to the admin account, not destroyed.
     - Cleartext sslmode in target DSN is rejected except on loopback addresses.
     - The name is resolved once per dial and that address is dialled, so it cannot be rebound between check and connect (I-84).
@@ -39,12 +39,20 @@ import (
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
-	defaultPostgresPort = 5432
-	scramIterations     = 4096
-	scramSaltBytes      = 16
+	defaultPostgresPort       = 5432
+	scramIterations           = 4096
+	scramSaltBytes            = 16
+	sqlStateClassAuth         = "28"
+	sqlStateInvalidPassword   = "28P01"
+	sqlStateInvalidAuthSpec   = "28000"
+	sqlStateClassData         = "22"
+	sqlStateClassIntegrity    = "23"
+	sqlStateClassSyntaxAccess = "42"
+	sqlStateQueryCanceled     = "57014"
 )
 
 var (
@@ -97,16 +105,48 @@ func (p *PostgresProvisioner) Target(dsn contracts.SecretValue) (contracts.Datab
 	return target, nil
 }
 
+func pqErrorKind(code string) kernel.PortErrorKind {
+	switch {
+	case code == sqlStateInvalidPassword || code == sqlStateInvalidAuthSpec || strings.HasPrefix(code, sqlStateClassAuth):
+		return kernel.PortErrorCredential
+	case strings.HasPrefix(code, sqlStateClassData) || strings.HasPrefix(code, sqlStateClassIntegrity) || strings.HasPrefix(code, sqlStateClassSyntaxAccess):
+		return kernel.PortErrorInvalid
+	case code == sqlStateQueryCanceled:
+		return kernel.PortErrorUnknown
+	default:
+		return kernel.PortErrorUnavailable
+	}
+}
+
+func isDialError(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
+func isTimeoutError(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+}
+
+func SanitizeDatabaseError(err error) error {
+	return sanitize(err)
+}
+
 func sanitize(err error) error {
 	var de *contracts.DomainError
-	if err == nil || errors.As(err, &de) {
+	var port *kernel.PortError
+	if err == nil || errors.As(err, &de) || errors.As(err, &port) {
 		return err
 	}
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
-		return fmt.Errorf("%w: sqlstate %s", contracts.ErrUpstream, pqErr.Code)
+		code := string(pqErr.Code)
+		return kernel.NewPortError(pqErrorKind(code), "target database sqlstate "+code, nil)
 	}
-	return contracts.ErrUpstream
+	if !isDialError(err) && isTimeoutError(err) {
+		return kernel.NewPortError(kernel.PortErrorUnknown, "target database operation timed out", nil)
+	}
+	return kernel.NewPortError(kernel.PortErrorUnavailable, "target database unavailable", nil)
 }
 
 // DialableAddress keeps private ranges because target databases live there and the host allow-list is operator-owned.
@@ -142,6 +182,9 @@ func (g guardedDialer) DialContext(ctx context.Context, network, address string)
 	var conn net.Conn
 	for _, a := range addrs {
 		if conn, err = g.dialer.DialContext(ctx, network, net.JoinHostPort(a.Unmap().String(), port)); err == nil {
+			if dl, ok := ctx.Deadline(); ok {
+				_ = conn.SetDeadline(dl)
+			}
 			break
 		}
 	}
@@ -158,7 +201,7 @@ func openGuarded(dsn contracts.SecretValue) (*sql.DB, error) {
 	u.RawQuery = options.Encode()
 	connector, err := pq.NewConnector(u.String())
 	if err != nil {
-		return nil, contracts.ErrUpstream
+		return nil, sanitize(err)
 	}
 	connector.Dialer(guardedDialer{})
 	return sql.OpenDB(connector), nil
@@ -168,6 +211,9 @@ func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contrac
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		if _, err := p.Target(dsn); err != nil {
 			return originate(err)
+		}
+		if ctx.Err() != nil {
+			return originate(kernel.NewPortError(kernel.PortErrorUnavailable, "target database context closed before send", nil))
 		}
 		ctx, cancel := context.WithTimeout(ctx, p.timeout)
 		defer cancel()

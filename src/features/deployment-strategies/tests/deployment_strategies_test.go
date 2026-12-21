@@ -11,6 +11,7 @@ package tests
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/workflows"
+	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -176,7 +178,8 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 		t.Fatalf("failed to create execution: %v", err)
 	}
 
-	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID); err != nil {
+	baseNow := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, baseNow); err != nil {
 		t.Fatalf("step 0 progression failed: %v", err)
 	}
 	w0, _ := traffic.GetTrafficWeight(ctx, tenantID, "workload-payment")
@@ -184,7 +187,7 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 		t.Fatalf("expected step 0 weight 10, got %d", w0)
 	}
 
-	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID); err != nil {
+	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, baseNow.Add(1*time.Second)); err != nil {
 		t.Fatalf("step 1 progression failed: %v", err)
 	}
 	w1, _ := traffic.GetTrafficWeight(ctx, tenantID, "workload-payment")
@@ -192,7 +195,7 @@ func TestCanaryRolloutWorkflow_EndToEnd(t *testing.T) {
 		t.Fatalf("expected step 1 weight 25, got %d", w1)
 	}
 
-	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID); err != nil {
+	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, baseNow.Add(2*time.Second)); err != nil {
 		t.Fatalf("final step 2 and promotion progression failed: %v", err)
 	}
 
@@ -296,7 +299,7 @@ func TestCanaryRolloutWorkflow_DRFencingAbortsRollout(t *testing.T) {
 	}
 	_ = repo.CreateExecution(ctx, exec)
 
-	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID)
+	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC))
 	if err == nil {
 		t.Fatalf("expected step progression to fail due to DR fencing, but got nil")
 	}
@@ -350,7 +353,7 @@ func TestCanaryRolloutWorkflow_NilDRGuardFailsClosed(t *testing.T) {
 	}
 	_ = repo.CreateExecution(ctx, exec)
 
-	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID); err == nil {
+	if err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)); err == nil {
 		t.Fatal("expected nil DRGuard to fail closed and abort rollout")
 	}
 	updatedExec, _ := repo.GetExecution(ctx, tenantID, exec.ID)
@@ -455,7 +458,7 @@ func TestCanaryRolloutWorkflow_P03AbortDrainAndCase03MinSamples(t *testing.T) {
 		t.Fatalf("create execution: %v", err)
 	}
 
-	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID)
+	err := wf.ExecuteStepProgression(ctx, tenantID, exec.ID, time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC))
 	if err == nil {
 		t.Fatal("expected Case 03 minSamples=5 with 2 samples to fail as inconclusive")
 	}
@@ -483,5 +486,63 @@ func TestListPlans_ReturnsOnlyTheCallersPlans(t *testing.T) {
 	plans, err := svc.ListPlans(ctx, tenants[0])
 	if err != nil || len(plans) != 1 || plans[0].ID != planIDs[0] {
 		t.Fatalf("want only the first tenant plan, got %+v err %v", plans, err)
+	}
+}
+
+type recordingRepoDouble struct {
+	ports.RepositoryPort
+	plan     *contracts.RolloutPlan
+	exec     *contracts.RolloutExecution
+	analyses []contracts.RolloutAnalysisRun
+}
+
+func (r *recordingRepoDouble) GetPlan(context.Context, string, string) (*contracts.RolloutPlan, error) {
+	return r.plan, nil
+}
+
+func (r *recordingRepoDouble) GetExecution(context.Context, string, string) (*contracts.RolloutExecution, error) {
+	return r.exec, nil
+}
+
+func (r *recordingRepoDouble) UpdateExecutionStatus(_ context.Context, upd contracts.ExecutionStatusUpdate) error {
+	r.exec.Status = upd.Status
+	r.exec.CurrentStepIndex = upd.StepIndex
+	r.exec.CurrentWeightPct = upd.WeightPct
+	return nil
+}
+
+func (r *recordingRepoDouble) RecordAnalysisRun(_ context.Context, run contracts.RolloutAnalysisRun) error {
+	r.analyses = append(r.analyses, run)
+	return nil
+}
+
+func TestCanaryRolloutWorkflow_DeterministicAnalysisTimestamp(t *testing.T) {
+	ctx := context.Background()
+	fixedNow := time.Date(2026, 12, 19, 15, 30, 0, 123456000, time.UTC)
+	repo := &recordingRepoDouble{
+		plan: &contracts.RolloutPlan{
+			ID: "plan-1", TenantID: "t1", StrategyType: contracts.StrategyTypeCanary, FailureThreshold: 1.0,
+			Steps: []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10}, {StepIndex: 1, WeightPct: 100}},
+		},
+		exec: &contracts.RolloutExecution{
+			ID: "exec-1", TenantID: "t1", PlanID: "plan-1", WorkloadID: "svc-a",
+			Status: contracts.RolloutStatusInitializing, Version: 1, CorrelationID: "corr-1",
+		},
+	}
+	analysis := newAnalysisDouble()
+	analysis.SetMetricSamples("t1", "svc-a", "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100", []float64{0.1, 0.2})
+
+	wf := workflows.NewCanaryRolloutWorkflow(newTrafficDouble(), newOrchestratorDouble(), analysis, repo, newDRGuardDouble())
+	if err := wf.ExecuteStepProgression(ctx, "t1", "exec-1", fixedNow); err != nil {
+		t.Fatalf("unexpected step error: %v", err)
+	}
+	if len(repo.analyses) != 1 {
+		t.Fatalf("expected 1 recorded analysis run, got %d", len(repo.analyses))
+	}
+	got := repo.analyses[0]
+	wantID := fmt.Sprintf("danly_%d", fixedNow.UnixNano())
+	wantPub := fmt.Sprintf("danly_%026x", fixedNow.UnixNano())
+	if got.ID != wantID || got.PublicID != wantPub || !got.CreatedAt.Equal(fixedNow) {
+		t.Fatalf("unexpected deterministic analysis metadata: id=%s pub=%s createdAt=%v", got.ID, got.PublicID, got.CreatedAt)
 	}
 }

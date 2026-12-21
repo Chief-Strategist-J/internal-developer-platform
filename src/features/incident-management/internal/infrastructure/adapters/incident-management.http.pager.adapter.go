@@ -1,10 +1,11 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT HTTP PAGER ADAPTER (V.3 role 11, I-05, I-146)
+ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT HTTP PAGER ADAPTER (V.3 role 11, I-05, I-146, H-30, H-31)
 
  1. Role:
     - PagerDuty Events API v2 and Opsgenie Alert API, chosen by the target's provider.
  2. Invariants:
     - Redirects are blocked; errors never carry the routing key or the response body.
+    - HTTP outcomes map to kernel.PortError kinds: 400 -> invalid, 401/403 -> credential, 429 -> throttled (preserving Retry-After), 5xx/pre-send -> unavailable, post-send timeout -> unknown.
     - Zero inline comments below this header.
 */
 package adapters
@@ -13,11 +14,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
@@ -70,14 +78,82 @@ func opsgenieBody(page contracts.Page) map[string]any {
 	}
 }
 
+func pagerPortError(kind kernel.PortErrorKind, message string) error {
+	portErr := kernel.NewPortError(kind, message, nil)
+	return instrument.Originate(contracts.ErrorType(portErr), portErr)
+}
+
+func pagerStatusKind(status int) kernel.PortErrorKind {
+	switch {
+	case status == http.StatusBadRequest:
+		return kernel.PortErrorInvalid
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return kernel.PortErrorCredential
+	case status == http.StatusNotFound:
+		return kernel.PortErrorNotFound
+	case status == http.StatusConflict:
+		return kernel.PortErrorConflict
+	case status == http.StatusTooManyRequests:
+		return kernel.PortErrorThrottled
+	case status == http.StatusRequestTimeout || status >= http.StatusInternalServerError:
+		return kernel.PortErrorUnavailable
+	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
+		return kernel.PortErrorUnavailable
+	default:
+		return kernel.PortErrorRejected
+	}
+}
+
+func parseRetryAfter(raw string) time.Duration {
+	trimmed := strings.TrimSpace(raw)
+	if seconds, err := strconv.Atoi(trimmed); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(trimmed); err == nil {
+		if delay := time.Until(at); delay > 0 {
+			return delay
+		}
+	}
+	return 0
+}
+
+func pagerStatusError(res *http.Response) error {
+	kind := pagerStatusKind(res.StatusCode)
+	portErr := kernel.NewPortError(kind, fmt.Sprintf("pager answered %d", res.StatusCode), nil)
+	if kind == kernel.PortErrorThrottled {
+		portErr.RetryAfter = parseRetryAfter(res.Header.Get("Retry-After"))
+	}
+	return instrument.Originate(contracts.ErrorType(portErr), portErr)
+}
+
+func isDialError(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
+func isTimeoutError(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+}
+
+func pagerTransportError(err error) error {
+	if !isDialError(err) && isTimeoutError(err) {
+		return pagerPortError(kernel.PortErrorUnknown, "pager request timed out")
+	}
+	return pagerPortError(kernel.PortErrorUnavailable, "pager transport failed")
+}
+
 func (p *HTTPPager) post(ctx context.Context, url, authorization string, body any) error {
+	if ctx.Err() != nil {
+		return pagerPortError(kernel.PortErrorUnavailable, "pager context closed before send")
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return pagerPortError(kernel.PortErrorInvalid, "pager payload encoding failed")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("%w: %w", contracts.ErrPagerFailed, err)
+		return pagerPortError(kernel.PortErrorUnavailable, "pager request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if authorization != "" {
@@ -85,11 +161,11 @@ func (p *HTTPPager) post(ctx context.Context, url, authorization string, body an
 	}
 	res, err := p.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", contracts.ErrPagerFailed, err)
+		return pagerTransportError(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("%w: status %d", contracts.ErrPagerFailed, res.StatusCode)
+		return pagerStatusError(res)
 	}
 	return nil
 }

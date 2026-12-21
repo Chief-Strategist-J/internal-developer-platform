@@ -207,10 +207,16 @@ func smtLeaseOrphanAndRequeue(t *testing.T, repo ports.Repository) {
 		lease = f.sweepAt(t, attempt*smtHour)
 	}
 	smtWantState(t, f, lease, contracts.LeaseOrphaned, 1)
+	if lease.LastErrorCode != contracts.ErrorCode(contracts.ErrUpstream) {
+		t.Fatalf("orphaned LastErrorCode = %q, want %q", lease.LastErrorCode, contracts.ErrorCode(contracts.ErrUpstream))
+	}
 	f.db.failRevoke = false
 	done, err := f.svc.RevokeLease(context.Background(), f.change(lease))
 	smtMust(t, err)
 	smtWantState(t, f, done, contracts.LeaseRevoked, 0)
+	if done.LastErrorCode != "" {
+		t.Fatalf("revoked lease must clear LastErrorCode, got %q", done.LastErrorCode)
+	}
 }
 
 func smtLeaseAbandonedIssue(t *testing.T, repo ports.Repository) {

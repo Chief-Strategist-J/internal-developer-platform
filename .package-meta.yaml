@@ -1,6 +1,6 @@
 name: internal-developer-platform
 language: go
-structure_contract: 3.0.0
+structure_contract: 4.0.0
 contract_set:
   harmonization: "1.0.0"
   structure: "4.0.0"

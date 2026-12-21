@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OPENAPI, ARAZZO & PROBLEM CATALOG PARITY TES
 
 1. Purpose:
   - Enforces contract-parity invariants (API-INV-01, AP-31, AP-91, AG-01, AG-08):
-  - Unified OpenAPI v1.yaml and all 16 per-feature OpenAPI v1 specs validate cleanly.
+  - Unified OpenAPI v1.yaml and all 25 per-feature OpenAPI v1 specs validate cleanly.
   - Every 4xx/5xx error response uses application/problem+json and ProblemDetails schema.
   - Every operation carries operationId, summary, and description.
   - Problem types in problem-types.yaml align with runtime ApplicationError catalog entries.
@@ -17,6 +17,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -48,16 +49,76 @@ type openAPIDoc struct {
 
 func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	root := filepath.Join("..", "..")
-	validateOpenAPIFile(t, filepath.Join(root, "contracts", "openapi", "v1.yaml"))
-	features := []string{
-		"automated-rollback", "autoscaling", "centralized-observability", "cost-allocation", "deployment-orchestrator", "deployment-strategies",
-		"disaster-recovery", "environment-management", "gitops-reconciliation", "health-checks",
-		"identity-integration", "image-security", "incident-management", "kubernetes-workload-provisioning", "platform-audit-trail", "platform-regime",
-		"policy-as-code", "role-based-access-control", "secrets-management", "self-service-provisioning", "service-catalog",
-		"slo-management", "source-control-integration",
+	v1Path := filepath.Join(root, "contracts", "openapi", "v1.yaml")
+	validateOpenAPIFile(t, v1Path)
+	validateLocalSchemaRefs(t, v1Path, false)
+	specs, err := filepath.Glob(filepath.Join(root, "contracts", "openapi", "*", "v1", "openapi.yaml"))
+	if err != nil || len(specs) < 25 {
+		t.Fatalf("expected >= 25 per-feature openapi specs, got %d err=%v", len(specs), err)
 	}
-	for _, feat := range features {
-		validateOpenAPIFile(t, filepath.Join(root, "contracts", "openapi", feat, "v1", "openapi.yaml"))
+	for _, spec := range specs {
+		validateOpenAPIFile(t, spec)
+		validateLocalSchemaRefs(t, spec, true)
+	}
+}
+
+func validateLocalSchemaRefs(t *testing.T, path string, failOnMissing bool) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var doc openAPIDoc
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		t.Fatalf("parse yaml node %s: %v", path, err)
+	}
+	missing := make(map[string]struct{})
+	collectMissingSchemaRefs(&root, doc.Components.Schemas, missing)
+	if len(missing) == 0 {
+		return
+	}
+	names := make([]string, 0, len(missing))
+	for name := range missing {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if failOnMissing {
+		t.Fatalf("%s unresolved local schema $refs: %v", path, names)
+	}
+	t.Logf("WARN: %s has unresolved local schema $refs: %v", path, names)
+}
+
+func collectMissingSchemaRefs(node *yaml.Node, schemas map[string]yaml.Node, missing map[string]struct{}) {
+	if node == nil {
+		return
+	}
+	if node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			k, v := node.Content[i], node.Content[i+1]
+			if k.Value == "$ref" && v.Kind == yaml.ScalarNode {
+				recordIfMissingSchemaRef(v.Value, schemas, missing)
+			}
+			collectMissingSchemaRefs(v, schemas, missing)
+		}
+		return
+	}
+	for _, child := range node.Content {
+		collectMissingSchemaRefs(child, schemas, missing)
+	}
+}
+
+func recordIfMissingSchemaRef(ref string, schemas map[string]yaml.Node, missing map[string]struct{}) {
+	const prefix = "#/components/schemas/"
+	if !strings.HasPrefix(ref, prefix) {
+		return
+	}
+	name := strings.TrimPrefix(ref, prefix)
+	if _, ok := schemas[name]; !ok {
+		missing[name] = struct{}{}
 	}
 }
 
@@ -79,8 +140,25 @@ func validateOpenAPIFile(t *testing.T, path string) {
 			t.Fatalf("%s missing schema %s", path, reqSchema)
 		}
 	}
+	validateProblemDetailsSchema(t, path, doc.Components.Schemas["ProblemDetails"])
 	for p, methods := range doc.Paths {
 		validateOpenAPIPathMethods(t, path, p, methods)
+	}
+}
+
+func validateProblemDetailsSchema(t *testing.T, path string, node yaml.Node) {
+	t.Helper()
+	var pd struct {
+		Required   []string             `yaml:"required"`
+		Properties map[string]yaml.Node `yaml:"properties"`
+	}
+	if err := node.Decode(&pd); err != nil {
+		t.Fatalf("%s decode ProblemDetails: %v", path, err)
+	}
+	for _, req := range pd.Required {
+		if _, ok := pd.Properties[req]; !ok {
+			t.Fatalf("%s ProblemDetails required field %q missing from properties", path, req)
+		}
 	}
 }
 

@@ -10,7 +10,9 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +22,11 @@ import (
 	restv1 "internal-developer-platform/src/features/incident-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/adapters"
+	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
+	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 func imtMux(t *testing.T) *http.ServeMux {
@@ -90,7 +96,74 @@ func TestI05_PagerRequestsCarryTheDedupKey(t *testing.T) {
 	}
 	tr.status = http.StatusTooManyRequests
 	err := pager.Page(context.Background(), contracts.Target{Provider: contracts.ProviderPagerDuty, Key: "rk"}, page)
-	if !errors.Is(err, contracts.ErrPagerFailed) || strings.Contains(err.Error(), "rk") {
+	var port *kernel.PortError
+	if !errors.As(err, &port) || port.Kind != kernel.PortErrorThrottled || strings.Contains(err.Error(), "rk") {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+type imtStubPort struct {
+	listErr error
+	ackErr  error
+}
+
+func (s *imtStubPort) Authenticate(string) (string, error)           { return "t-1", nil }
+func (s *imtStubPort) Receive(context.Context, string, []byte) error { return nil }
+func (s *imtStubPort) Resolve(context.Context, contracts.Command) (contracts.Incident, error) {
+	return contracts.Incident{}, nil
+}
+func (s *imtStubPort) Acknowledge(context.Context, contracts.Command) (contracts.Incident, error) {
+	return contracts.Incident{}, s.ackErr
+}
+func (s *imtStubPort) List(context.Context, contracts.ListQuery) ([]contracts.Incident, error) {
+	return nil, s.listErr
+}
+
+func imtCallSubject(handler http.HandlerFunc, method, target, body, ifMatch string) (*httptest.ResponseRecorder, sharedErrors.ProblemDetails) {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	sub := &authz.SubjectContext{ID: "op-1", TenantID: "t-1"}
+	req = req.WithContext(context.WithValue(req.Context(), middleware.SubjectContextKey, sub))
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	var prob sharedErrors.ProblemDetails
+	_ = json.Unmarshal(rec.Body.Bytes(), &prob)
+	return rec, prob
+}
+
+func TestAPIEC28_ListIncidentsLimitValidation(t *testing.T) {
+	cfg := contracts.Config{MaxListLimit: 100}.WithDefaults()
+	h := restv1.NewIncidentHandler(&imtStubPort{}, cfg)
+	for _, okTarget := range []string{constants.EndpointIncidents, constants.EndpointIncidents + "?limit=100"} {
+		rec, _ := imtCallSubject(h.HandleList, http.MethodGet, okTarget, "", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: want 200, got %d %s", okTarget, rec.Code, rec.Body.String())
+		}
+	}
+	for _, limit := range []string{"101", "150", "250", "0"} {
+		rec, prob := imtCallSubject(h.HandleList, http.MethodGet, constants.EndpointIncidents+"?limit="+limit, "", "")
+		if rec.Code != http.StatusBadRequest || prob.Code != "VALIDATION_FAILED" {
+			t.Fatalf("limit=%s: want 400 VALIDATION_FAILED, got %d %s (%s)", limit, rec.Code, prob.Code, rec.Body.String())
+		}
+		if len(prob.Errors) == 0 || prob.Errors[0].Pointer != "#/limit" {
+			t.Fatalf("limit=%s: want errors[].pointer=#/limit, got %+v", limit, prob.Errors)
+		}
+	}
+}
+
+func TestAP32_IncidentDeadlineExceededMapsTo504(t *testing.T) {
+	cfg := contracts.Config{}.WithDefaults()
+	hList := restv1.NewIncidentHandler(&imtStubPort{listErr: context.DeadlineExceeded}, cfg)
+	rec, prob := imtCallSubject(hList.HandleList, http.MethodGet, constants.EndpointIncidents, "", "")
+	if rec.Code != http.StatusGatewayTimeout || prob.Code != "DEADLINE_EXCEEDED" || !prob.Retryable {
+		t.Fatalf("list deadline: want 504 DEADLINE_EXCEEDED, got %d %s (%s)", rec.Code, prob.Code, rec.Body.String())
+	}
+	hAck := restv1.NewIncidentHandler(&imtStubPort{ackErr: fmt.Errorf("tx timeout: %w", context.DeadlineExceeded)}, cfg)
+	rec, prob = imtCallSubject(hAck.HandleAcknowledge, http.MethodPost, constants.EndpointIncidentsAcknowledge, `{"incidentId":"inc-1"}`, `"1"`)
+	if rec.Code != http.StatusGatewayTimeout || prob.Code != "DEADLINE_EXCEEDED" || !prob.Retryable {
+		t.Fatalf("ack wrapped deadline: want 504 DEADLINE_EXCEEDED, got %d %s (%s)", rec.Code, prob.Code, rec.Body.String())
 	}
 }

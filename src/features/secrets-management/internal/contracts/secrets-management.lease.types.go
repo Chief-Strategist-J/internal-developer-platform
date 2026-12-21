@@ -11,6 +11,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT LEASE TYPES (V.3 role 04,
 package contracts
 
 import (
+	"errors"
 	"net"
 	"strconv"
 	"time"
@@ -175,6 +176,10 @@ var (
 func ErrorCode(err error) string {
 	if de, ok := asDomainError(err); ok {
 		return de.Code
+	}
+	var port *kernel.PortError
+	if errors.As(err, &port) {
+		return string(port.Kind)
 	}
 	return string(kernel.PortErrorInternal)
 }

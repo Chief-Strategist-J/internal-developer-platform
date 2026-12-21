@@ -124,7 +124,7 @@ func (h *SourceControlHandler) HandleListOrgs(w http.ResponseWriter, r *http.Req
 		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listOrgsFilter, "conn="+req.PathValue("id")))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listOrgsFilter, "conn="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func (h *SourceControlHandler) HandleListOrgs(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return err
 		}
-		trimmed, page := paginateOrgsSlice(orgs, pageReq, min(pageReq.Limit, h.maxPage))
+		trimmed, page := paginateOrgsSlice(orgs, pageReq, pageReq.Limit)
 		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, page), http.StatusOK, trimmed, 0)
 		return nil
 	})
@@ -149,11 +149,11 @@ func (h *SourceControlHandler) HandleListRemoteRepos(w http.ResponseWriter, r *h
 		}
 		ctx := snapshot.FromRefresh(req.Context(), req.URL.Query().Get("refresh"))
 		org := req.URL.Query().Get("org")
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listRemoteReposFilter, "conn="+req.PathValue("id"), "org="+org))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listRemoteReposFilter, "conn="+req.PathValue("id"), "org="+org))
 		if err != nil {
 			return err
 		}
-		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
+		pageNum, limit := pageFromCursor(pageReq.LastID), pageReq.Limit
 		repos, err := h.svc.ListRemoteRepositories(ctx, contracts.Ref{TenantID: sub.TenantID, Actor: sub.ID, PublicID: req.PathValue("id")}, org, contracts.ExplorerPage{Page: pageNum, PerPage: limit})
 		if err != nil {
 			return err
@@ -202,11 +202,11 @@ func (h *SourceControlHandler) HandleListBranches(w http.ResponseWriter, r *http
 		if err := validateQueryParams(req, "limit", "cursor"); err != nil {
 			return err
 		}
-		pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listBranchesFilter, "repo="+req.PathValue("id")))
+		pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listBranchesFilter, "repo="+req.PathValue("id")))
 		if err != nil {
 			return err
 		}
-		pageNum, limit := pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage)
+		pageNum, limit := pageFromCursor(pageReq.LastID), pageReq.Limit
 		branches, err := h.svc.ListBranches(req.Context(), contracts.BranchQuery{
 			TenantID: sub.TenantID, RepositoryID: req.PathValue("id"), Page: contracts.ExplorerPage{Page: pageNum, PerPage: limit},
 		})
@@ -262,17 +262,17 @@ func (h *SourceControlHandler) HandleGetBranchProtection(w http.ResponseWriter, 
 	})
 }
 
-func buildCommitQuery(req *http.Request, tenantID string, pageNum, limit int) (contracts.CommitQuery, middleware.PageRequest, error) {
+func (h *SourceControlHandler) buildCommitQuery(req *http.Request, tenantID string) (contracts.CommitQuery, middleware.PageRequest, error) {
 	qv := req.URL.Query()
 	id := req.PathValue("id")
-	pageReq, err := middleware.ParsePageRequest(req, middleware.BuildFilterHash(listCommitsFilter, "repo="+id, "branch="+qv.Get("branch"), "author="+qv.Get("author"), "path="+qv.Get("path"), "since="+qv.Get("since"), "until="+qv.Get("until")))
+	pageReq, err := h.parsePage(req, middleware.BuildFilterHash(listCommitsFilter, "repo="+id, "branch="+qv.Get("branch"), "author="+qv.Get("author"), "path="+qv.Get("path"), "since="+qv.Get("since"), "until="+qv.Get("until")))
 	if err != nil {
 		return contracts.CommitQuery{}, pageReq, err
 	}
 	return contracts.CommitQuery{
 		TenantID: tenantID, RepositoryID: id, Branch: qv.Get("branch"), Author: qv.Get("author"),
 		Path: qv.Get("path"), Since: qv.Get("since"), Until: qv.Get("until"),
-		Page: contracts.ExplorerPage{Page: pageFromCursor(pageReq.LastID), PerPage: min(pageReq.Limit, limit)},
+		Page: contracts.ExplorerPage{Page: pageFromCursor(pageReq.LastID), PerPage: pageReq.Limit},
 	}, pageReq, nil
 }
 
@@ -285,7 +285,7 @@ func (h *SourceControlHandler) HandleListCommits(w http.ResponseWriter, r *http.
 		if err := validateQueryParams(req, "limit", "cursor", "branch", "author", "path", "since", "until"); err != nil {
 			return err
 		}
-		query, pageReq, err := buildCommitQuery(req, sub.TenantID, 0, h.maxPage)
+		query, pageReq, err := h.buildCommitQuery(req, sub.TenantID)
 		if err != nil {
 			return err
 		}
@@ -293,7 +293,7 @@ func (h *SourceControlHandler) HandleListCommits(w http.ResponseWriter, r *http.
 		if err != nil {
 			return err
 		}
-		trimmed, page := trimUpstreamPage(commits, pageReq, pageFromCursor(pageReq.LastID), min(pageReq.Limit, h.maxPage))
+		trimmed, page := trimUpstreamPage(commits, pageReq, pageFromCursor(pageReq.LastID), pageReq.Limit)
 		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, page), http.StatusOK, trimmed, 0)
 		return nil
 	})

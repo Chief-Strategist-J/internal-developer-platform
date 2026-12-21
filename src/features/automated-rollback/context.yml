@@ -195,7 +195,7 @@ entities:
   - entity: rollback_reasons
     owner_feature: automated-rollback
     criticality: standard
-    nature: reference
+    nature: lookup
     schema: automated_rollback
     tenancy: global-reference
     distribution: local

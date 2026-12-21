@@ -109,14 +109,6 @@ paths:
         schema:
           type: string
       - $ref: '#/components/parameters/IdempotencyKey'
-      - name: x-idempotency-key
-        in: header
-        required: false
-        deprecated: true
-        description: Deprecated alias of Idempotency-Key; ignored when Idempotency-Key
-          is present.
-        schema:
-          type: string
       requestBody:
         required: true
         content:

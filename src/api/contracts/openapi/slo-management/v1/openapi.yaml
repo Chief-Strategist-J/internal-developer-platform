@@ -812,6 +812,8 @@ components:
           type: string
         requestId:
           type: string
+        correlationId:
+          type: string
         existing:
           type: string
         truncated:

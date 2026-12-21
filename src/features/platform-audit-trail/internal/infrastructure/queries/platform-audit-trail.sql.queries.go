@@ -64,4 +64,35 @@ const (
 	ON CONFLICT (tenant_id, event_id) DO NOTHING`
 
 	FlowPruneProcessedEvents = `SELECT platform_audit_trail.processed_events_prune($1::interval)`
+
+	FLOW_CHECK_AUDIT_EVENTS_CHAIN_CONTINUITY = `SELECT cur.tenant_id, cur.id, cur.chain_seq, cur.prev_hash, cur.event_hash
+	FROM platform_audit_trail.audit_events cur
+	LEFT JOIN platform_audit_trail.audit_events prev
+	  ON prev.tenant_id = cur.tenant_id AND prev.chain_seq = cur.chain_seq - 1
+	WHERE cur.chain_seq IS NOT NULL
+	  AND (
+	    (cur.chain_seq = 1 AND cur.prev_hash IS DISTINCT FROM decode(repeat('00', 32), 'hex'))
+	    OR (cur.chain_seq > 1 AND (prev.id IS NULL OR cur.prev_hash IS DISTINCT FROM prev.event_hash))
+	  )`
+
+	FLOW_CHECK_AUDIT_CHAIN_ROOTS_COVERAGE = `SELECT r.tenant_id, r.id, r.from_seq, r.to_seq, r.leaf_count
+	FROM platform_audit_trail.audit_chain_roots r
+	WHERE r.leaf_count <> (r.to_seq - r.from_seq + 1)
+	   OR EXISTS (
+	       SELECT 1
+	       FROM generate_series(r.from_seq, r.to_seq) AS gs(seq)
+	       LEFT JOIN platform_audit_trail.audit_events e
+	         ON e.tenant_id = r.tenant_id AND e.chain_seq = gs.seq
+	       WHERE e.id IS NULL
+	   )`
+
+	FLOW_CHECK_AUDIT_OUTBOX_PUBLISHED_MISSING_EVENT = `SELECT o.tenant_id, o.id, o.event_type, o.occurred_at, o.published_at
+	FROM platform_audit_trail.audit_outbox o
+	LEFT JOIN platform_audit_trail.audit_events e
+	  ON e.tenant_id = o.tenant_id AND e.id = o.id
+	WHERE o.published_at IS NOT NULL AND e.id IS NULL`
+
+	FLOW_CHECK_AUDIT_OUTBOX_STATE_DATA_DISAGREEMENT = `SELECT tenant_id, id, event_type, occurred_at, published_at, relay_attempts
+	FROM platform_audit_trail.audit_outbox
+	WHERE published_at IS NOT NULL AND published_at < occurred_at`
 )

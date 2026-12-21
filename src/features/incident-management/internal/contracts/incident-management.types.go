@@ -405,15 +405,23 @@ var (
 	ErrPagerFailed     = domainError("INCIDENT_PAGER_UNAVAILABLE", kernel.PortErrorUnavailable, "paging provider unavailable")
 )
 
+func kindErrorType(kind kernel.PortErrorKind) string {
+	if kind == kernel.PortErrorInvalid {
+		return "validation"
+	}
+	return string(kind)
+}
+
 func ErrorType(err error) string {
+	var port *kernel.PortError
+	if errors.As(err, &port) {
+		return kindErrorType(port.Kind)
+	}
 	var de *DomainError
 	if !errors.As(err, &de) {
 		return string(kernel.PortErrorInternal)
 	}
-	if de.Kind == kernel.PortErrorInvalid {
-		return "validation"
-	}
-	return string(de.Kind)
+	return kindErrorType(de.Kind)
 }
 
 func ToPortError(err error) error {

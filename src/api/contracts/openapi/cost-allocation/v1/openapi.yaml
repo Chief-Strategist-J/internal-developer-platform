@@ -29,21 +29,12 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-client-id
-        in: header
-        required: true
-        schema:
-          type: string
       - name: Authorization
         in: header
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
-        in: header
-        required: true
-        schema:
-          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -117,11 +108,6 @@ paths:
         schema:
           type: string
       - name: x-tenant-id
-        in: header
-        required: true
-        schema:
-          type: string
-      - name: x-client-id
         in: header
         required: true
         schema:
@@ -206,21 +192,12 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-client-id
-        in: header
-        required: true
-        schema:
-          type: string
       - name: Authorization
         in: header
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
-        in: header
-        required: true
-        schema:
-          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
       - name: id
         in: path
         required: true
@@ -298,21 +275,12 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-client-id
-        in: header
-        required: true
-        schema:
-          type: string
       - name: Authorization
         in: header
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
-        in: header
-        required: true
-        schema:
-          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
       - name: id
         in: path
         required: true

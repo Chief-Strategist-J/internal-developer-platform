@@ -29,6 +29,7 @@ type DeploymentStrategiesService struct {
 	traffic  ports.TrafficPort
 	workflow *workflows.CanaryRolloutWorkflow
 	runs     ports.DeployRunLookupPort
+	nowFunc  func() time.Time
 }
 
 func (s *DeploymentStrategiesService) SetDeployRunLookup(runs ports.DeployRunLookupPort) {
@@ -68,7 +69,19 @@ func NewDeploymentStrategiesService(
 		repo:     repo,
 		traffic:  traffic,
 		workflow: workflow,
+		nowFunc:  func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (s *DeploymentStrategiesService) SetClock(nowFunc func() time.Time) {
+	s.nowFunc = nowFunc
+}
+
+func (s *DeploymentStrategiesService) now() time.Time {
+	if s.nowFunc == nil {
+		return time.Now().UTC()
+	}
+	return s.nowFunc().UTC()
 }
 
 func (s *DeploymentStrategiesService) SetCanaryPolicy(policy contracts.CanaryPolicyConfig) {
@@ -118,7 +131,7 @@ func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input co
 	if err := s.repo.CreateExecution(ctx, execution); err != nil {
 		return nil, err
 	}
-	_ = s.workflow.ExecuteStepProgression(ctx, input.TenantID, execution.ID)
+	_ = s.workflow.ExecuteStepProgression(ctx, input.TenantID, execution.ID, s.now())
 	return s.repo.GetExecution(ctx, input.TenantID, execution.ID)
 }
 
@@ -168,7 +181,7 @@ func buildNewExecution(input contracts.StartRolloutInput, planID string) contrac
 }
 
 func (s *DeploymentStrategiesService) AdvanceRolloutStep(ctx context.Context, tenantID, executionID string) error {
-	return s.workflow.ExecuteStepProgression(ctx, tenantID, executionID)
+	return s.workflow.ExecuteStepProgression(ctx, tenantID, executionID, s.now())
 }
 
 func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input contracts.AbortRolloutInput) error {

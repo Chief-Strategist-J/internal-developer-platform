@@ -13,7 +13,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -22,13 +21,53 @@ import (
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
-	schemaName = "incident_management"
-	tenantRole = "svc_incident_management"
-	workerRole = "svc_incident_management_worker"
+	schemaName          = "incident_management"
+	tenantRole          = "svc_incident_management"
+	workerRole          = "svc_incident_management_worker"
+	pgCodeUnique        = "23505"
+	pgCodeForeignKey    = "23503"
+	pgCodeCheck         = "23514"
+	pgCodeNotNull       = "23502"
+	pgCodeExclusion     = "23P01"
+	pgCodeGuard         = "P0001"
+	pgCodePrivilege     = "42501"
+	pgCodeSerialization = "40001"
+	pgCodeDeadlock      = "40P01"
+	pgCodeStmtTimeout   = "57014"
+	pgClassData         = "22"
+	pgClassConn         = "08"
+	pgClassRes          = "53"
+	pgClassObj          = "55"
+	pgClassOp           = "57"
 )
+
+type constraintClass uint8
+
+const (
+	constraintConflict constraintClass = iota + 1
+	constraintValidation
+	constraintReference
+)
+
+var namedConstraints = map[string]constraintClass{
+	"webhook_inbox_pk":              constraintConflict,
+	"incidents_pk":                  constraintConflict,
+	"incident_timeline_pk":          constraintConflict,
+	"incident_timeline_incident_fk": constraintReference,
+	"webhook_inbox_tenant_ck":       constraintValidation,
+	"webhook_inbox_attempts_ck":     constraintValidation,
+	"incidents_tenant_ck":           constraintValidation,
+	"incidents_severity_ck":         constraintValidation,
+	"incidents_state_ck":            constraintValidation,
+	"incidents_counters_ck":         constraintValidation,
+	"incidents_resolved_ck":         constraintValidation,
+	"incidents_postmortem_ck":       constraintValidation,
+	"incident_timeline_detail_ck":   constraintValidation,
+}
 
 type txKey struct{}
 
@@ -38,20 +77,76 @@ type PostgresAdapter struct {
 
 func NewPostgresAdapter(pool *sql.DB) *PostgresAdapter { return &PostgresAdapter{db: pool} }
 
+func MapPostgresError(err error) error { return mapError(err) }
+
+func mapError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return contracts.ErrNotFound
+	}
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) {
+		return err
+	}
+	if pqErr.Constraint != "" {
+		return mapConstraint(pqErr.Constraint)
+	}
+	return mapSQLState(pqErr)
+}
+
+func mapConstraint(name string) error {
+	switch namedConstraints[name] {
+	case constraintConflict:
+		return kernel.NewPortError(kernel.PortErrorConflict, "incident record already exists", nil)
+	case constraintReference:
+		return kernel.NewPortError(kernel.PortErrorRejected, "referenced incident record does not exist", nil)
+	case constraintValidation:
+		return contracts.ErrInvalid
+	default:
+		return kernel.NewPortError(kernel.PortErrorInternal, "incident store constraint violation", nil)
+	}
+}
+
+func mapSQLState(pqErr *pq.Error) error {
+	switch string(pqErr.Code) {
+	case pgCodeUnique:
+		return kernel.NewPortError(kernel.PortErrorConflict, "incident record already exists", nil)
+	case pgCodeForeignKey:
+		return kernel.NewPortError(kernel.PortErrorRejected, "referenced incident record does not exist", nil)
+	case pgCodeCheck, pgCodeNotNull, pgCodeExclusion:
+		return contracts.ErrInvalid
+	case pgCodeGuard:
+		return contracts.ErrTransition
+	case pgCodePrivilege:
+		return kernel.NewPortError(kernel.PortErrorRejected, "incident store privilege denied", nil)
+	case pgCodeSerialization, pgCodeDeadlock, pgCodeStmtTimeout:
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "incident store temporarily unavailable", nil)
+	}
+	switch string(pqErr.Code.Class()) {
+	case pgClassData:
+		return contracts.ErrInvalid
+	case pgClassConn, pgClassRes, pgClassObj, pgClassOp:
+		return kernel.NewPortError(kernel.PortErrorUnavailable, "incident store unavailable", nil)
+	}
+	return kernel.NewPortError(kernel.PortErrorInternal, "incident store failure", nil)
+}
+
 func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.FeatureTxScope, fn func(context.Context) error) error {
 	scope.Schema = schemaName
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 		if err != nil {
-			return originate(fmt.Errorf("begin incident unit of work: %w", err))
+			return originate(mapError(err))
 		}
 		if err = fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
 			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				err = errors.Join(err, rollbackErr)
+				err = errors.Join(err, mapError(rollbackErr))
 			}
 			return originate(err)
 		}
-		return originate(tx.Commit())
+		return originate(mapError(tx.Commit()))
 	})
 }
 
@@ -75,7 +170,7 @@ func exec(ctx context.Context, name, query string, args ...any) error {
 	}
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		_, err := tx.ExecContext(ctx, query, args...)
-		return originate(err)
+		return originate(mapError(err))
 	})
 }
 
@@ -92,17 +187,17 @@ func selectRows[T any](ctx context.Context, name, query string, scan func(scanne
 	err := instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		rows, qErr := tx.QueryContext(ctx, query, args...)
 		if qErr != nil {
-			return originate(qErr)
+			return originate(mapError(qErr))
 		}
 		defer rows.Close()
 		for rows.Next() {
 			item, scanErr := scan(rows)
 			if scanErr != nil {
-				return originate(scanErr)
+				return originate(mapError(scanErr))
 			}
 			out = append(out, item)
 		}
-		return originate(rows.Err())
+		return originate(mapError(rows.Err()))
 	})
 	return out, err
 }
