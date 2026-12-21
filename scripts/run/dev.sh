@@ -225,6 +225,16 @@ prepare_local_dependencies() {
   local argocd_port="${LOCAL_ARGOCD_PORT:-8082}"
   local_build_settings
   forward_observability
+  if [[ -z "${KUBECONFIG:-}" && -f "${HOME}/.kube/config" ]]; then
+    export KUBECONFIG="${HOME}/.kube/config"
+  fi
+  if [[ -z "${KUBERNETES_API_URL:-}" ]] && command -v kubectl >/dev/null 2>&1; then
+    local k8s_server
+    k8s_server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)"
+    if [[ -n "${k8s_server}" ]]; then
+      export KUBERNETES_API_URL="${k8s_server}"
+    fi
+  fi
   if [[ -z "${DATABASE_URL:-}" ]]; then
     local_dependency "PostgreSQL" "${NAMESPACE}" "postgres" 5432 5432 1 "${PROBE_POSTGRES}"
   fi

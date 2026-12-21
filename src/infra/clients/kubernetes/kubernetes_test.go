@@ -3,6 +3,8 @@ package kubernetes
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -179,5 +181,18 @@ func TestKubernetesClientTooManyRequestsAndFailClosedConfig(t *testing.T) {
 	statusErr := k8serrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "p1")
 	if mappedNF := c.mapKubernetesError(statusErr); !apperrors.IsNotFoundError(mappedNF) {
 		t.Fatalf("expected 404 NotFound, got %v", mappedNF)
+	}
+	kcPath := filepath.Join(t.TempDir(), "kubeconfig")
+	kcYAML := "apiVersion: v1\nkind: Config\nclusters:\n- name: kind\n  cluster:\n    server: https://127.0.0.1:6443\ncontexts:\n- name: kind\n  context:\n    cluster: kind\n    user: kind\ncurrent-context: kind\nusers:\n- name: kind\n  user:\n    token: test-token\n"
+	if err := os.WriteFile(kcPath, []byte(kcYAML), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	rc, err := resolveRestConfig(kcPath, "https://k8s-api.internal:6443")
+	if err != nil || rc.Host != "https://127.0.0.1:6443" {
+		t.Fatalf("expected kubeconfig server preserved when masterURL is in-cluster placeholder, got host=%q err=%v", rc.Host, err)
+	}
+	rcExplicit, err := resolveRestConfig(kcPath, "https://10.0.0.2:6443")
+	if err != nil || rcExplicit.Host != "https://10.0.0.2:6443" {
+		t.Fatalf("expected explicit masterURL override preserved, got host=%q err=%v", rcExplicit.Host, err)
 	}
 }

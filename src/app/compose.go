@@ -168,11 +168,33 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 	}
 }
 
+func isLocalKubeFallbackAllowed(environment string) bool {
+	e := strings.ToLower(strings.TrimSpace(environment))
+	return e == "" || e == "dev" || e == "development" || e == "local"
+}
+
+func detectUserKubeconfig() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	candidate := filepath.Join(home, ".kube", "config")
+	if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
+}
+
 func resolveLocalKubeClientset(cfg *config.AppConfig, resCfg resilience.ResilienceConfig) k8s.Interface {
 	if cfg == nil {
 		return nil
 	}
 	client, err := k8sclient.NewKubernetesClientFromConfig(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint, resCfg)
+	if (err != nil || client == nil) && cfg.Kubernetes.KubeconfigPath == "" && isLocalKubeFallbackAllowed(cfg.Environment) {
+		if kubePath := detectUserKubeconfig(); kubePath != "" {
+			client, err = k8sclient.NewKubernetesClientFromConfig(kubePath, "", resCfg)
+		}
+	}
 	if err != nil || client == nil {
 		return nil
 	}

@@ -56,7 +56,11 @@ func isInClusterEndpoint(masterURL string) bool {
 
 func resolveRestConfig(kubeconfigPath string, masterURL string) (*rest.Config, error) {
 	if kubeconfigPath != "" {
-		return clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
+		serverOverride := masterURL
+		if isInClusterEndpoint(masterURL) {
+			serverOverride = ""
+		}
+		return clientcmd.BuildConfigFromFlags(serverOverride, kubeconfigPath)
 	}
 	if isInClusterEndpoint(masterURL) {
 		if restConfig, err := rest.InClusterConfig(); err == nil {
