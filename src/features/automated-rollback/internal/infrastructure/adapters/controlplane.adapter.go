@@ -101,9 +101,6 @@ type K8sArgoRolloutsAdapter struct {
 }
 
 func NewK8sArgoRolloutsAdapter(dyn dynamic.Interface, namespace string, drain time.Duration) *K8sArgoRolloutsAdapter {
-	if strings.TrimSpace(namespace) == "" {
-		namespace = "default"
-	}
 	return &K8sArgoRolloutsAdapter{dyn: dyn, namespace: strings.TrimSpace(namespace), drain: drain}
 }
 
@@ -211,34 +208,45 @@ func (a *K8sArgoRolloutsAdapter) IsolateQuarantinedPod(ctx context.Context, _, _
 type HTTPPrometheusSignalsAdapter struct {
 	baseURL   string
 	client    *http.Client
+	executor  *resilience.ResilienceExecutor
 	peerQuery string
 }
 
 func NewHTTPPrometheusSignalsAdapter(baseURL string, timeout time.Duration) *HTTPPrometheusSignalsAdapter {
 	return &HTTPPrometheusSignalsAdapter{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		client:  resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-prometheus"),
 	}
 }
 
 func (p *HTTPPrometheusSignalsAdapter) VerifyCanaryRPSZero(ctx context.Context, tenantID, serviceName, rolloutID string) (bool, error) {
 	start := time.Now()
 	ok, err := instrument.ClientSpanResult(ctx, "GET prometheus verify_rps_zero", func(cctx context.Context) (bool, error) {
-		q := queries.BuildCanaryRPSQuery(tenantID, serviceName, rolloutID)
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodGet, p.baseURL+"/api/v1/query?query="+q, nil)
-		if reqErr != nil {
-			return false, instrument.FromExternal(reqErr)
+		if uErr := validateOutboundURL(p.baseURL); uErr != nil {
+			return false, uErr
 		}
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		resp, doErr := p.client.Do(req)
-		if doErr != nil {
-			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("prometheus drain query failed"))
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			return false, instrument.NewError("unavailable", "prometheus drain query returned a non-200 status")
-		}
-		return canaryRPSIsZero(io.LimitReader(resp.Body, maxControlPlaneBody))
+		var out bool
+		execErr := p.executor.Execute(cctx, true, func(execCtx context.Context) error {
+			q := queries.BuildCanaryRPSQuery(tenantID, serviceName, rolloutID)
+			req, reqErr := http.NewRequestWithContext(execCtx, http.MethodGet, p.baseURL+"/api/v1/query?query="+q, nil)
+			if reqErr != nil {
+				return instrument.FromExternal(reqErr)
+			}
+			instrument.InjectHTTPHeaders(execCtx, req.Header)
+			resp, doErr := p.client.Do(req)
+			if doErr != nil {
+				return instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("prometheus drain query failed"))
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusOK {
+				return instrument.NewError("unavailable", "prometheus drain query returned a non-200 status")
+			}
+			v, cErr := canaryRPSIsZero(io.LimitReader(resp.Body, maxControlPlaneBody))
+			out = v
+			return cErr
+		})
+		return out, execErr
 	})
 	return ok, recordCPMetric("automated-rollback-prometheus-signals", "verify_rps_zero", start, err)
 }
@@ -282,44 +290,59 @@ func canaryRPSIsZero(body io.Reader) (bool, error) {
 }
 
 type HTTPArgoCDGitOpsAdapter struct {
-	baseURL string
-	token   string
-	client  *http.Client
+	baseURL  string
+	token    string
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
 }
 
 func NewHTTPArgoCDGitOpsAdapter(baseURL, token string, timeout time.Duration) *HTTPArgoCDGitOpsAdapter {
 	return &HTTPArgoCDGitOpsAdapter{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		client:  resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		token:    token,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-argocd"),
 	}
 }
 
 func (a *HTTPArgoCDGitOpsAdapter) VerifyRevisionSynced(ctx context.Context, _, serviceName, targetSHA string) (bool, error) {
 	start := time.Now()
 	ok, err := instrument.ClientSpanResult(ctx, "GET argocd verify_sync", func(cctx context.Context) (bool, error) {
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodGet, a.baseURL+"/api/v1/applications/"+url.PathEscape(serviceName), nil)
-		if reqErr != nil {
-			return false, instrument.FromExternal(reqErr)
+		if uErr := validateOutboundURL(a.baseURL); uErr != nil {
+			return false, uErr
 		}
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		if a.token != "" {
-			req.Header.Set("Authorization", "Bearer "+a.token)
-		}
-		resp, doErr := a.client.Do(req)
-		if doErr != nil {
-			return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("argocd verification failed"))
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			return false, instrument.NewError("unavailable", "argocd application query returned a non-200 status")
-		}
-		if targetSHA == "" {
-			return false, nil
-		}
-		return applicationConverged(io.LimitReader(resp.Body, maxControlPlaneBody), targetSHA)
+		var out bool
+		execErr := a.executor.Execute(cctx, true, func(execCtx context.Context) error {
+			v, sErr := a.doVerifySync(execCtx, serviceName, targetSHA)
+			out = v
+			return sErr
+		})
+		return out, execErr
 	})
 	return ok, recordCPMetric("automated-rollback-argocd-gitops", "verify_sync", start, err)
+}
+
+func (a *HTTPArgoCDGitOpsAdapter) doVerifySync(ctx context.Context, serviceName, targetSHA string) (bool, error) {
+	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, a.baseURL+"/api/v1/applications/"+url.PathEscape(serviceName), nil)
+	if reqErr != nil {
+		return false, instrument.FromExternal(reqErr)
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
+	resp, doErr := a.client.Do(req)
+	if doErr != nil {
+		return false, instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("argocd verification failed"))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false, instrument.NewError("unavailable", "argocd application query returned a non-200 status")
+	}
+	if targetSHA == "" {
+		return false, nil
+	}
+	return applicationConverged(io.LimitReader(resp.Body, maxControlPlaneBody), targetSHA)
 }
 
 type argoApplicationStatus struct {
@@ -348,6 +371,7 @@ type HTTPGitRevertAdapter struct {
 	repository string
 	baseBranch string
 	client     *http.Client
+	executor   *resilience.ResilienceExecutor
 }
 
 func NewHTTPGitRevertAdapter(baseURL, token, repository, baseBranch string, timeout time.Duration) *HTTPGitRevertAdapter {
@@ -357,6 +381,7 @@ func NewHTTPGitRevertAdapter(baseURL, token, repository, baseBranch string, time
 		repository: strings.Trim(repository, "/"),
 		baseBranch: baseBranch,
 		client:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor:   newAdapterExecutor("automated-rollback-git-revert"),
 	}
 }
 
@@ -367,27 +392,40 @@ type gitPullRequestResponse struct {
 func (g *HTTPGitRevertAdapter) OpenSignedRevertPR(ctx context.Context, in contracts.TriggerRollbackInput) (string, error) {
 	start := time.Now()
 	prURL, err := instrument.ClientSpanResult(ctx, "POST git_provider open_revert_pr", func(cctx context.Context) (string, error) {
+		if uErr := validateOutboundURL(g.baseURL); uErr != nil {
+			return "", uErr
+		}
 		payload, marshalErr := json.Marshal(map[string]string{"title": "revert(" + in.ServiceName + "): " + in.AbortedSHA, "head": "revert-" + in.AbortedSHA, "base": g.baseBranch})
 		if marshalErr != nil {
 			return "", instrument.FromExternal(marshalErr)
 		}
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, g.baseURL+"/repos/"+g.repository+"/pulls", bytes.NewReader(payload))
-		if reqErr != nil {
-			return "", instrument.FromExternal(reqErr)
-		}
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		req.Header.Set("Authorization", "Bearer "+g.token)
-		resp, doErr := g.client.Do(req)
-		if doErr != nil {
-			return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("git revert PR API failed"))
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
-			return "", instrument.NewError(kind, fmt.Sprintf("git revert PR API returned status %d", resp.StatusCode))
-		}
-		return decodePullRequestURL(io.LimitReader(resp.Body, maxControlPlaneBody))
+		var out string
+		execErr := g.executor.Execute(cctx, false, func(execCtx context.Context) error {
+			u, rErr := g.doOpenRevertPR(execCtx, payload)
+			out = u
+			return rErr
+		})
+		return out, execErr
 	})
 	return prURL, recordCPMetric("automated-rollback-git-revert-bot", "open_revert_pr", start, err)
+}
+
+func (g *HTTPGitRevertAdapter) doOpenRevertPR(ctx context.Context, payload []byte) (string, error) {
+	req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+"/repos/"+g.repository+"/pulls", bytes.NewReader(payload))
+	if reqErr != nil {
+		return "", instrument.FromExternal(reqErr)
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	req.Header.Set("Authorization", "Bearer "+g.token)
+	resp, doErr := g.client.Do(req)
+	if doErr != nil {
+		return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("git revert PR API failed"))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
+		return "", instrument.NewError(kind, fmt.Sprintf("git revert PR API returned status %d", resp.StatusCode))
+	}
+	return decodePullRequestURL(io.LimitReader(resp.Body, maxControlPlaneBody))
 }
 
 func gitProviderErrorKind(status int) string {

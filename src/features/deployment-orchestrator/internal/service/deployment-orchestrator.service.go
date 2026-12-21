@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ type DeploymentOrchestratorService struct {
 	finalizeTimeout time.Duration
 	recoveryWindow  time.Duration
 	recoveryBatch   int
+	activityPolicy  *contracts.WorkflowActivityPolicy
 	build           buildDeps
 	plans           ports.StrategyPlanPort
 }
@@ -67,6 +69,12 @@ func (s *DeploymentOrchestratorService) WithProcessEngine(engine ProcessExecutor
 	s.engine = engine
 	s.hasIdentityGate = hasIdentityGate
 	s.hasPostDeploy = hasPostDeploy
+	return s
+}
+
+func (s *DeploymentOrchestratorService) WithActivityPolicy(policy contracts.WorkflowActivityPolicy) *DeploymentOrchestratorService {
+	p := policy
+	s.activityPolicy = &p
 	return s
 }
 
@@ -126,10 +134,14 @@ func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 }
 
 func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contracts.DeploymentRun, status contracts.RunStatus, reason string, err error) (contracts.DeploymentRun, error) {
-	_ = machines.Transition(run, status)
+	if transErr := machines.Transition(run, status); transErr != nil {
+		return *run, fmt.Errorf("%w (transition failed: %v)", err, transErr)
+	}
 	run.FailureReason = reason
 	run.UpdatedAt = time.Now().UTC()
-	_ = s.persistTerminalRun(ctx, *run)
+	if saveErr := s.persistTerminalRun(ctx, *run); saveErr != nil {
+		return *run, fmt.Errorf("%w (persist failed: %v)", err, saveErr)
+	}
 	return *run, err
 }
 
@@ -177,13 +189,14 @@ func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Cont
 		Run: run, Request: req, HasIdentityGate: s.hasIdentityGate,
 		HasPostDeploy: s.hasPostDeploy, ProcessID: rules.ProcessIDDeployWorkload,
 		Actor: "workload:idp-deployment-orchestrator", Subject: req.DelegatingSubject,
+		Policy: s.activityPolicy,
 	}
 	payload, err := json.Marshal(wfIn)
 	if err != nil {
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, err.Error(), err)
 	}
 	startReq := orchestration.StartProcessRequest{
-		ProcessID: rules.ProcessIDDeployWorkload, BusinessKey: run.ServiceName + ":" + run.Environment + ":" + run.ID,
+		ProcessID: rules.ProcessIDDeployWorkload, BusinessKey: run.ID,
 		TenantID: run.TenantID, Principal: kernel.Principal{Subject: wfIn.Subject, TenantID: run.TenantID},
 		Priority: orchestration.PriorityCritical, Input: payload,
 	}
@@ -260,7 +273,9 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 		postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
 		run.Stages = append(run.Stages, postStages...)
 	}
-	_ = machines.Transition(&run, contracts.RunStatusReady)
+	if transErr := machines.Transition(&run, contracts.RunStatusReady); transErr != nil {
+		return run, transErr
+	}
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
 	return run, s.persistTerminalRun(ctx, run)

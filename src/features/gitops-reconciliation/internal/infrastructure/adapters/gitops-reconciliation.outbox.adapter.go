@@ -9,8 +9,14 @@ import (
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	gitopsDBSchema = "gitops_reconciliation"
+	gitopsDBRole   = "svc_gitops_reconciliation"
 )
 
 type PostgresOutboxAdapter struct {
@@ -19,6 +25,10 @@ type PostgresOutboxAdapter struct {
 
 func NewPostgresOutboxAdapter(db *sql.DB) *PostgresOutboxAdapter {
 	return &PostgresOutboxAdapter{db: db}
+}
+
+func beginGitOpsTx(ctx context.Context, pool *sql.DB, tenantID string, platform bool) (*sql.Tx, error) {
+	return db.BeginFeatureTx(ctx, pool, db.FeatureTxScope{Schema: gitopsDBSchema, Role: gitopsDBRole, TenantID: tenantID, Platform: platform})
 }
 
 func (a *PostgresOutboxAdapter) Enqueue(ctx context.Context, event contracts.OutboxEvent) error {
@@ -40,13 +50,19 @@ func (a *PostgresOutboxAdapter) execEnqueue(ctx context.Context, event contracts
 		logger.Error(ctx, "postgres outbox enqueue failed: nil db connection", observability.String("error", err.Error()))
 		return err
 	}
-	_, err := a.db.ExecContext(ctx, queries.FLOW_INSERT_OUTBOX_EVENT,
+	tx, err := beginGitOpsTx(ctx, a.db, event.TenantID, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, queries.FLOW_INSERT_OUTBOX_EVENT,
 		event.ID, event.TenantID, event.AggregateID, string(event.EventType), event.AppName, event.Revision, event.OccurredAt,
 	)
 	if err != nil {
 		logger.Error(ctx, "postgres outbox enqueue query failed", observability.String("db.system", "postgresql"), observability.String("db.operation", "INSERT"), observability.String("error", err.Error()))
+		return err
 	}
-	return err
+	return tx.Commit()
 }
 
 func (a *PostgresOutboxAdapter) FetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
@@ -70,7 +86,12 @@ func (a *PostgresOutboxAdapter) queryUnpublished(ctx context.Context, limit int)
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := a.db.QueryContext(ctx, queries.FLOW_FETCH_UNPUBLISHED_OUTBOX_EVENTS, limit)
+	tx, err := beginGitOpsTx(ctx, a.db, "", true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, queries.FLOW_FETCH_UNPUBLISHED_OUTBOX_EVENTS, limit)
 	if err != nil {
 		logger.Error(ctx, "postgres outbox fetch query failed", observability.String("db.system", "postgresql"), observability.String("db.operation", "SELECT"), observability.String("error", err.Error()))
 		return nil, err
@@ -79,6 +100,7 @@ func (a *PostgresOutboxAdapter) queryUnpublished(ctx context.Context, limit int)
 	events, scanErr := scanOutboxRows(ctx, rows, logger)
 	if scanErr == nil {
 		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("db.rows_returned", len(events)))
+		return events, tx.Commit()
 	}
 	return events, scanErr
 }
@@ -104,26 +126,30 @@ func scanOutboxRows(ctx context.Context, rows *sql.Rows, logger *observability.L
 
 func (a *PostgresOutboxAdapter) MarkPublished(ctx context.Context, eventID string) error {
 	return observability.WithClientSpan(ctx, "gitops.outbox.postgres.mark_published", func(ctx context.Context) error {
-		logger := observability.GetLogger()
-		if a.db == nil {
-			err := errors.NewInternalError("outbox database connection is nil")
-			logger.Error(ctx, "postgres outbox mark_published failed: nil db connection", observability.String("error", err.Error()))
-			return err
-		}
-		_, err := a.db.ExecContext(ctx, queries.FLOW_MARK_OUTBOX_EVENT_PUBLISHED, eventID)
-		if err != nil {
-			logger.Error(ctx, "postgres outbox mark_published query failed",
-				observability.String("db.system", "postgresql"),
-				observability.String("db.operation", "UPDATE"),
-				observability.String("outbox.event_id", eventID),
-				observability.String("error", err.Error()),
-			)
-		}
-		return err
+		return a.execMarkPublished(ctx, eventID)
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "UPDATE"),
 		attribute.String("db.sql.table", "gitops_outbox_events"),
 		attribute.String("outbox.event_id", eventID),
 	)
+}
+
+func (a *PostgresOutboxAdapter) execMarkPublished(ctx context.Context, eventID string) error {
+	logger := observability.GetLogger()
+	if a.db == nil {
+		err := errors.NewInternalError("outbox database connection is nil")
+		logger.Error(ctx, "postgres outbox mark_published failed: nil db connection", observability.String("error", err.Error()))
+		return err
+	}
+	tx, err := beginGitOpsTx(ctx, a.db, "", true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, queries.FLOW_MARK_OUTBOX_EVENT_PUBLISHED, eventID); err != nil {
+		logger.Error(ctx, "postgres outbox mark_published query failed", observability.String("outbox.event_id", eventID), observability.String("error", err.Error()))
+		return err
+	}
+	return tx.Commit()
 }

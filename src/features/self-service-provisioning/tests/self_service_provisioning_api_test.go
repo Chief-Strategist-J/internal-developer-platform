@@ -33,6 +33,7 @@ import (
 	"internal-developer-platform/src/infra/clients/cloudresource"
 	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
+	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -274,12 +275,14 @@ func TestSelfService_INV01_IntentFailureAbortsBeforeEffect(t *testing.T) {
 func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 	ledger := adapters.NewPostgresProvisioningLedgerAdapter(openDatabase(t))
 	suffix := uniqueSuffix()
+	fenceTenant := "tenant-fence-" + suffix
+	fenceCtx := infradb.WithTenantScope(context.Background(), fenceTenant)
 	intentID := "intent-fence-" + suffix
 	targetID := "cluster-fence-" + suffix
-	err := ledger.RecordIntent(context.Background(), contracts.ProvisioningIntent{
+	err := ledger.RecordIntent(fenceCtx, contracts.ProvisioningIntent{
 		ID:           intentID,
 		PublicID:     fmt.Sprintf("sspi_%026x", time.Now().UnixNano()),
-		TenantID:     "tenant-fence-" + suffix,
+		TenantID:     fenceTenant,
 		ResourceKind: "CLUSTER",
 		TargetID:     targetID,
 		Attempt:      2,
@@ -288,11 +291,11 @@ func TestSelfService_INV03_StaleAttemptFenced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected RecordIntent error: %v", err)
 	}
-	staleErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 1, Status: "READY", OutcomeID: targetID})
+	staleErr := ledger.RecordOutcome(fenceCtx, contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 1, Status: "READY", OutcomeID: targetID})
 	if !errors.IsConflictError(staleErr) {
 		t.Fatalf("expected conflict error for stale attempt 1, got: %v", staleErr)
 	}
-	if okErr := ledger.RecordOutcome(context.Background(), contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 2, Status: "READY", OutcomeID: targetID}); okErr != nil {
+	if okErr := ledger.RecordOutcome(fenceCtx, contracts.OutcomeRecordSpec{IntentID: intentID, Attempt: 2, Status: "READY", OutcomeID: targetID}); okErr != nil {
 		t.Fatalf("expected attempt 2 to succeed, got: %v", okErr)
 	}
 }
@@ -467,11 +470,12 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("unexpected RecordApproval error: %v", err)
 	}
-	if expErr := appAdapter.VerifyAndConsumeApproval(context.Background(), "app-expired-"+suffix, plan, 10); !errors.IsConflictError(expErr) {
+	pinCtx := infradb.WithTenantScope(context.Background(), pinTenant)
+	if expErr := appAdapter.VerifyAndConsumeApproval(pinCtx, "app-expired-"+suffix, plan, 10); !errors.IsConflictError(expErr) {
 		t.Fatalf("expected conflict error for expired approval, got: %v", expErr)
 	}
 
-	if err := appAdapter.RecordApproval(context.Background(), contracts.ApprovalRecord{
+	if err := appAdapter.RecordApproval(pinCtx, contracts.ApprovalRecord{
 		ID:          "app-valid-" + suffix,
 		TenantID:    pinTenant,
 		RequesterID: "alice",
@@ -493,17 +497,17 @@ func TestSelfService_INV09_INV10_EC09_ApprovalAndPlanPinning(t *testing.T) {
 
 	driftedPlan := plan
 	driftedPlan.TemplateSHA = "tpl-sha-v2"
-	driftedCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, driftedPlan, 5)
+	driftedCtx := service.WithApprovalPin(pinCtx, "app-valid-"+suffix, driftedPlan, 5)
 	if _, driftErr := svc.ProvisionCluster(driftedCtx, createTestClusterSpec(pinName)); !errors.IsConflictError(driftErr) {
 		t.Fatalf("expected conflict error when template SHA drifts mid-saga, got: %v", driftErr)
 	}
 
-	overBudgetCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, plan, 1)
+	overBudgetCtx := service.WithApprovalPin(pinCtx, "app-valid-"+suffix, plan, 1)
 	if _, budgetErr := svc.ProvisionCluster(overBudgetCtx, createTestClusterSpec(pinName)); !errors.IsConflictError(budgetErr) {
 		t.Fatalf("expected conflict error when aggregate period budget exceeded, got: %v", budgetErr)
 	}
 
-	validCtx := service.WithApprovalPin(context.Background(), "app-valid-"+suffix, plan, 5)
+	validCtx := service.WithApprovalPin(pinCtx, "app-valid-"+suffix, plan, 5)
 	if _, okErr := svc.ProvisionCluster(validCtx, createTestClusterSpec(pinName)); okErr != nil {
 		t.Fatalf("expected valid pinned plan to provision, got: %v", okErr)
 	}
@@ -575,10 +579,11 @@ func TestSelfService_GovernanceRules_StateMachine_And_Saga(t *testing.T) {
 	gov := adapters.NewPostgresProvisioningGovernanceAdapter(openDatabase(t))
 	suffix := uniqueSuffix()
 	govTenant := "tenant-gov-" + suffix
-	if err := gov.EnterDNSCooldown(context.Background(), govTenant, "Api-"+suffix+".Example.COM", time.Minute); err != nil {
+	govCtx := infradb.WithTenantScope(context.Background(), govTenant)
+	if err := gov.EnterDNSCooldown(govCtx, govTenant, "Api-"+suffix+".Example.COM", time.Minute); err != nil {
 		t.Fatalf("unexpected EnterDNSCooldown error: %v", err)
 	}
-	inCooldown, _ := gov.IsDNSInCooldown(context.Background(), "api-"+suffix+".example.com")
+	inCooldown, _ := gov.IsDNSInCooldown(govCtx, "api-"+suffix+".example.com")
 	if !inCooldown {
 		t.Fatal("INV-07: expected normalized DNS name to be in cooldown")
 	}

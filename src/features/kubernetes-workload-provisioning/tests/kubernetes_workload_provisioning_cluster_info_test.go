@@ -89,7 +89,7 @@ func ciService(params contracts.ClusterInfoParams, objs ...runtime.Object) (*ser
 	})
 	adapter := adapters.NewClusterInfoAdapter(k8sclient.NewKubernetesClient(cs, resilience.DefaultResilienceConfig()), params)
 	audit := &ciAudit{}
-	return service.NewClusterInfoService(adapter, adapter, audit, params), cs, audit
+	return service.NewClusterInfoService(adapter, adapter, audit, params).WithClock(time.Now), cs, audit
 }
 
 func ciNamespace(name, tenant string) *corev1.Namespace {
@@ -458,7 +458,7 @@ func TestClusterInfo_CI11_OverviewPreservesIdentityForPlatformAdminRole(t *testi
 		Name: "gke-prod-us", ServerVersion: "v1.30.2-gke.1", Platform: "linux/amd64", Provider: "GKE", Reachable: true,
 	}
 	reader := identityOverrideReader{ClusterReadPort: base, identity: want}
-	h := restv1.NewClusterInfoHandler(service.NewClusterInfoService(reader, base, &ciAudit{}, params))
+	h := restv1.NewClusterInfoHandler(service.NewClusterInfoService(reader, base, &ciAudit{}, params).WithClock(time.Now))
 
 	adminReq := httptest.NewRequest(http.MethodGet, "/api/v1/cluster/overview", nil)
 	adminSub := &authz.SubjectContext{ID: "u-admin", TenantID: "tenant-a", Roles: []string{authz.RolePlatformAdmin}}

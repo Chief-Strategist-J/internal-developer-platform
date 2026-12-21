@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -132,16 +133,76 @@ func Recover(next http.Handler) http.Handler {
 func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	ConfigureAPIContract(cfg)
 	configurePostAuthLimiters(cfg.RateLimit)
-	reqPattern := compileRequestIDPattern(cfg.RequestID.Format)
-	requestIDRegexp.Store(reqPattern)
+	requestIDRegexp.Store(compileRequestIDPattern(cfg.RequestID.Format))
 	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
 	return recoverMiddleware(corsMiddleware(cfg.CORS, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rejectChainViolations(w, r, cfg, preAuthLimiter, reqPattern) {
+		ctx, cancel := attachIngressContext(r, deadlineForRequest(cfg.Deadlines, r))
+		defer cancel()
+		req := r.WithContext(ctx)
+		if rejectChainViolations(w, req, cfg, preAuthLimiter) {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, cfg.Limits.MaxBodyBytes)
-		next.ServeHTTP(w, r)
+		req.Body = http.MaxBytesReader(w, req.Body, cfg.Limits.MaxBodyBytes)
+		next.ServeHTTP(w, req)
 	})))
+}
+
+func WebhookChain(cfg config.APIConfig, verifier func(*http.Request) error, next http.Handler) http.Handler {
+	ConfigureAPIContract(cfg)
+	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
+	webhookDL := time.Duration(cfg.Deadlines.WebhookSeconds) * time.Second
+	return recoverMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := attachIngressContext(r, webhookDL)
+		defer cancel()
+		req := r.WithContext(ctx)
+		if rejectChainViolations(w, req, cfg, preAuthLimiter) {
+			return
+		}
+		req.Body = http.MaxBytesReader(w, req.Body, cfg.Limits.MaxBodyBytes)
+		if verifier != nil {
+			if err := verifier(req); err != nil {
+				writeWebhookAuthError(w, req, err)
+				return
+			}
+		}
+		next.ServeHTTP(w, req)
+	}))
+}
+
+func writeWebhookAuthError(w http.ResponseWriter, r *http.Request, err error) {
+	if appErr, ok := sharedErrors.AsApplicationError(err); ok {
+		WriteApplicationProblem(w, r, appErr)
+		return
+	}
+	WriteApplicationProblem(w, r, sharedErrors.NewUnauthorizedError("webhook signature verification failed"))
+}
+
+func attachIngressContext(r *http.Request, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx := withIngressStartTime(r.Context())
+	if timeout <= 0 {
+		return ctx, func() {}
+	}
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+func deadlineForRequest(deadlines config.APIDeadlinesConfig, r *http.Request) time.Duration {
+	sec := deadlines.DefaultSeconds
+	if r != nil {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			if deadlines.ReadSeconds > 0 {
+				sec = deadlines.ReadSeconds
+			}
+		default:
+			if deadlines.WriteSeconds > 0 {
+				sec = deadlines.WriteSeconds
+			}
+		}
+	}
+	return time.Duration(sec) * time.Second
 }
 
 func isHealthProbePath(path string) bool {
@@ -151,7 +212,7 @@ func isHealthProbePath(path string) bool {
 		path == constants.EndpointHealthReady
 }
 
-func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter, pattern *regexp.Regexp) bool {
+func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter) bool {
 	if r.Context().Err() == context.DeadlineExceeded {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeDeadlineExceeded))
 		WriteApplicationProblem(w, r, sharedErrors.NewDeadlineExceededError("The request deadline had already passed on arrival. Resend the request with a longer deadline."))
@@ -165,11 +226,6 @@ func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.AP
 	if !isHealthProbePath(r.URL.Path) && !limiter.allow(rateLimitKey(r, cfg.RateLimit.TrustForwardedFor)) {
 		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeRateLimited))
 		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "The client rate limit was exceeded. Slow down, wait for the Retry-After interval, then resend.")
-		return true
-	}
-	if !validDiagnosticHeaders(r, pattern) {
-		instrument.AddEvent(r.Context(), "contract_chain.rejected", attribute.String("reason", constants.ErrCodeValidationFailed))
-		WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "X-Request-Id, X-Correlation-Id or X-Causation-Id has an invalid format. Use 1 to 128 characters from A-Z a-z 0-9 . _ : - (see api.request_id.format) or omit the header.")
 		return true
 	}
 	return false
@@ -214,7 +270,11 @@ func hasValidMutationContentType(r *http.Request) bool {
 	if ct == "" {
 		return r.ContentLength <= 0
 	}
-	return strings.HasPrefix(strings.ToLower(ct), constants.ContentTypeJSON)
+	lower := strings.ToLower(ct)
+	if r.Method == http.MethodPatch && strings.HasPrefix(lower, "application/merge-patch+json") {
+		return true
+	}
+	return strings.HasPrefix(lower, constants.ContentTypeJSON)
 }
 
 func recoverMiddleware(next http.Handler) http.Handler {
@@ -329,4 +389,126 @@ func matchesPathAPIVersion(r *http.Request) bool {
 		return strings.EqualFold(hdrVer, "v1")
 	}
 	return true
+}
+
+type probeWriter struct {
+	hdr  http.Header
+	code int
+}
+
+func (p *probeWriter) Header() http.Header { return p.hdr }
+func (p *probeWriter) Write(b []byte) (int, error) {
+	if p.code == 0 {
+		p.code = http.StatusOK
+	}
+	return len(b), nil
+}
+func (p *probeWriter) WriteHeader(code int) { p.code = code }
+
+func newProbeRequest(ctx context.Context, method, path string) *http.Request {
+	return (&http.Request{
+		Method:     method,
+		URL:        &url.URL{Path: path},
+		Header:     make(http.Header),
+		RemoteAddr: "127.0.0.1:1234",
+	}).WithContext(ctx)
+}
+
+func VerifyHTTPChain(cfg config.APIConfig) error {
+	prev := CurrentAPIConfig()
+	defer ConfigureAPIContract(prev)
+	probeCfg := cfg
+	probeCfg.Limits.MaxHeaderBytes = 128
+	probeCfg.RateLimit.PreAuthRPS = 1
+	probeCfg.RateLimit.PreAuthBurst = 1
+	h := ContractChain(probeCfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/panic" {
+			panic("probe")
+		}
+		if _, ok := ingressStartTimeFromContext(r.Context()); !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	return verifyChainProbes(h, true)
+}
+
+func VerifyWebhookChain(cfg config.APIConfig) error {
+	prev := CurrentAPIConfig()
+	defer ConfigureAPIContract(prev)
+	probeCfg := cfg
+	probeCfg.Limits.MaxHeaderBytes = 128
+	probeCfg.RateLimit.PreAuthRPS = 1
+	probeCfg.RateLimit.PreAuthBurst = 1
+	h := WebhookChain(probeCfg, probeWebhookVerifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/panic" {
+			panic("probe")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	if err := verifyChainProbes(h, false); err != nil {
+		return err
+	}
+	return verifyWebhookRejectedProbe(h)
+}
+
+func probeWebhookVerifier(r *http.Request) error {
+	if r.Header.Get("X-Webhook-Verified") != "true" {
+		return sharedErrors.NewUnauthorizedError("missing probe signature")
+	}
+	return nil
+}
+
+func verifyWebhookRejectedProbe(h http.Handler) error {
+	unauth := newProbeRequest(context.Background(), http.MethodPost, "/webhooks/probe")
+	unauth.RemoteAddr = "127.0.0.4:9001"
+	pw := &probeWriter{hdr: make(http.Header)}
+	h.ServeHTTP(pw, unauth)
+	if pw.code != http.StatusUnauthorized {
+		return fmt.Errorf("m-03 webhook chain failed to reject unverified webhook: got %d", pw.code)
+	}
+	return nil
+}
+
+type chainProbe struct {
+	name string
+	req  func() *http.Request
+	want int
+}
+
+func buildChainProbes(dlCtx context.Context) []chainProbe {
+	return []chainProbe{
+		{"deadline", func() *http.Request { return newProbeRequest(dlCtx, http.MethodGet, "/v1/probe") }, http.StatusGatewayTimeout},
+		{"header", func() *http.Request {
+			r := newProbeRequest(context.Background(), http.MethodGet, "/v1/probe")
+			r.Header.Set("X-Big", strings.Repeat("a", 256))
+			return r
+		}, http.StatusRequestHeaderFieldsTooLarge},
+		{"panic", func() *http.Request {
+			r := newProbeRequest(context.Background(), http.MethodPost, "/panic")
+			r.RemoteAddr = "127.0.0.2:9002"
+			r.Header.Set("X-Webhook-Verified", "true")
+			return r
+		}, http.StatusInternalServerError},
+		{"valid", func() *http.Request {
+			r := newProbeRequest(context.Background(), http.MethodPost, "/v1/probe")
+			r.RemoteAddr = "127.0.0.3:9003"
+			r.Header.Set("X-Webhook-Verified", "true")
+			return r
+		}, http.StatusOK},
+	}
+}
+
+func verifyChainProbes(h http.Handler, isHTTP bool) error {
+	dlCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	for _, tc := range buildChainProbes(dlCtx) {
+		pw := &probeWriter{hdr: make(http.Header)}
+		h.ServeHTTP(pw, tc.req())
+		if pw.code != tc.want {
+			return fmt.Errorf("chain probe %s (http=%v): got %d want %d", tc.name, isHTTP, pw.code, tc.want)
+		}
+	}
+	return nil
 }

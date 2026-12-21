@@ -17,9 +17,12 @@ APP="orders-api"
 IMAGE="ghcr.io/stefanprodan/podinfo:6.7.1"
 
 echo "== 1. unauthenticated, forbidden, wrong tenant, unknown cluster"
+unauth GET /api/v1/clusters
 unauth GET /api/v1/cluster/overview
 unauth GET "${B}/health"
 unauth POST "${B}/namespaces" "{\"name\":\"${NS}\"}"
+call 200 GET /api/v1/clusters
+expect_envelope
 call 403 GET "${B}/health" "" "" auth "" "X-Tenant-Id: some-other-tenant"
 expect '.code == "TENANT_MISMATCH"' "tenant header differing from the credential is TENANT_MISMATCH"
 call "403" POST "${B}/namespaces" "{\"name\":\"${NS}\"}" "" developer

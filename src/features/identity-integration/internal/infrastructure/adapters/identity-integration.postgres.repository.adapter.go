@@ -22,6 +22,7 @@ import (
 
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -63,14 +64,15 @@ func mapPGError(err error) error {
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+		Schema:   "identity_integration",
+		Role:     "svc_identity_integration",
+		TenantID: tenantID,
+	})
 	if err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.SetTenantContext, tenantID); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
-	}
 	if _, err := tx.ExecContext(ctx, queries.EnsureTenantRef, tenantID); err != nil {
 		return mapPGError(err)
 	}
@@ -136,9 +138,16 @@ func (a *PostgresRepositoryAdapter) GetIssuerByURL(ctx context.Context, tenantID
 }
 
 func (a *PostgresRepositoryAdapter) ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error) {
+	return a.ListIssuersPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	var out []contracts.IdentityIssuer
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListIssuers, tenantID)
+		rows, qErr := tx.QueryContext(ctx, queries.ListIssuers, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -245,9 +254,16 @@ func (a *PostgresRepositoryAdapter) SaveUser(ctx context.Context, user contracts
 }
 
 func (a *PostgresRepositoryAdapter) ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
+	return a.ListActiveUsersPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	var out []contracts.IdentityUser
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListActiveUsers, tenantID)
+		rows, qErr := tx.QueryContext(ctx, queries.ListActiveUsers, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -307,9 +323,16 @@ func (a *PostgresRepositoryAdapter) GetSession(ctx context.Context, tenantID, se
 }
 
 func (a *PostgresRepositoryAdapter) ListUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error) {
+	return a.ListUserSessionsPage(ctx, tenantID, userID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	var out []contracts.IdentitySession
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListUserSessions, tenantID, userID)
+		rows, qErr := tx.QueryContext(ctx, queries.ListUserSessions, tenantID, userID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -395,9 +418,16 @@ func (a *PostgresRepositoryAdapter) GetGroupMapping(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) ListGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error) {
+	return a.ListGroupMappingsPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	var out []contracts.GroupRoleMapping
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListGroupMappings, tenantID)
+		rows, qErr := tx.QueryContext(ctx, queries.ListGroupMappings, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -535,9 +565,16 @@ func (a *PostgresRepositoryAdapter) RecordAuditEvent(ctx context.Context, ev con
 }
 
 func (a *PostgresRepositoryAdapter) ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error) {
+	return a.ListAuditEventsPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	var out []contracts.IdentityAuditEvent
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListAuditEvents, tenantID)
+		rows, qErr := tx.QueryContext(ctx, queries.ListAuditEvents, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}

@@ -127,3 +127,19 @@ type EventHandler struct {
 	EventType string
 	Handler   any
 }
+
+type Clock interface {
+	Now() time.Time
+}
+
+type IDGenerator interface {
+	NewID() string
+}
+
+type UnitOfWork interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+type OutboxWriter[T any] interface {
+	Append(ctx context.Context, event EventEnvelope[T]) error
+}

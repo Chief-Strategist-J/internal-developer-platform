@@ -18,11 +18,14 @@ import (
 	apperrors "internal-developer-platform/src/shared/errors"
 )
 
+const defaultMaxResponseBytes int64 = 4 << 20
+
 type ArgoCDClient struct {
-	httpClient *http.Client
-	baseURL    string
-	authToken  string
-	executor   *resilience.ResilienceExecutor
+	httpClient       *http.Client
+	baseURL          string
+	authToken        string
+	maxResponseBytes int64
+	executor         *resilience.ResilienceExecutor
 }
 
 func NewArgoCDClient(config ArgoCDClientConfig, resConfig resilience.ResilienceConfig) *ArgoCDClient {
@@ -30,23 +33,38 @@ func NewArgoCDClient(config ArgoCDClientConfig, resConfig resilience.ResilienceC
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-
+	maxBytes := config.MaxResponseBytes
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxResponseBytes
+	}
 	transport := &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 20,
 		IdleConnTimeout:     90 * time.Second,
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: config.InsecureSkipVerify},
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 
 	return &ArgoCDClient{
 		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
-			Transport: transport,
-			Timeout:   timeout,
+			Transport:      transport,
+			Timeout:        timeout,
+			BlockRedirects: true,
 		}),
-		baseURL:   strings.TrimRight(config.BaseURL, "/"),
-		authToken: config.AuthToken,
-		executor:  resilience.NewResilienceExecutor(resConfig),
+		baseURL:          strings.TrimRight(config.BaseURL, "/"),
+		authToken:        config.AuthToken,
+		maxResponseBytes: maxBytes,
+		executor:         resilience.NewResilienceExecutor(withArgoKillSwitch(resConfig)),
 	}
+}
+
+func withArgoKillSwitch(cfg resilience.ResilienceConfig) resilience.ResilienceConfig {
+	if cfg.IntegrationID == "" {
+		cfg.IntegrationID = "gitops-reconciliation-argocd"
+	}
+	if cfg.KillSwitchKey == "" {
+		cfg.KillSwitchKey = "enable_gitops_argocd_sync"
+	}
+	return cfg
 }
 
 func (c *ArgoCDClient) TriggerSync(ctx context.Context, appName string, revision string, prune bool, dryRun bool) (*ApplicationStatusResponse, error) {
@@ -91,7 +109,7 @@ func buildSyncPayloadAndKey(appName string, revision string, prune bool, dryRun 
 
 func (c *ArgoCDClient) doStatusRequest(ctx context.Context, method string, url string, idempotencyKey string, rawBody []byte) (*ApplicationStatusResponse, error) {
 	var statusResp ApplicationStatusResponse
-	execErr := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
+	execErr := c.executor.Execute(ctx, method == http.MethodGet, func(opCtx context.Context) error {
 		req, reqErr := c.newRequest(opCtx, method, url, idempotencyKey, rawBody)
 		if reqErr != nil {
 			return reqErr
@@ -120,6 +138,21 @@ func (c *ArgoCDClient) newRequest(ctx context.Context, method string, url string
 	return req, nil
 }
 
+func (c *ArgoCDClient) readBoundedBody(body io.Reader) ([]byte, error) {
+	limit := c.maxResponseBytes
+	if limit <= 0 {
+		limit = defaultMaxResponseBytes
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, apperrors.NewDownstreamUnavailableError("failed to read response body: " + err.Error())
+	}
+	if int64(len(raw)) > limit {
+		return nil, apperrors.NewDownstreamUnavailableError("argocd response exceeded size limit")
+	}
+	return raw, nil
+}
+
 func (c *ArgoCDClient) executeAndDecode(req *http.Request, statusResp *ApplicationStatusResponse, allowEmpty bool) error {
 	resp, respErr := c.httpClient.Do(req)
 	if respErr != nil {
@@ -131,9 +164,9 @@ func (c *ArgoCDClient) executeAndDecode(req *http.Request, statusResp *Applicati
 		return c.mapHTTPError(resp)
 	}
 
-	bodyBytes, readErr := io.ReadAll(resp.Body)
+	bodyBytes, readErr := c.readBoundedBody(resp.Body)
 	if readErr != nil {
-		return apperrors.NewDownstreamUnavailableError("failed to read response body: " + readErr.Error())
+		return readErr
 	}
 
 	if allowEmpty && len(bodyBytes) == 0 {
@@ -158,7 +191,7 @@ func (c *ArgoCDClient) attachHeaders(req *http.Request, idempotencyKey string) {
 }
 
 func (c *ArgoCDClient) mapHTTPError(resp *http.Response) error {
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := c.readBoundedBody(resp.Body)
 	msg := fmt.Sprintf("argocd api error HTTP %d: %s", resp.StatusCode, string(body))
 
 	switch resp.StatusCode {

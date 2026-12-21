@@ -152,10 +152,30 @@ func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec
 	return &composedApp[S]{config: cfg, db: dbConn, services: services, tpCancel: tpShutdown}, ExitSuccess
 }
 
+func isDevChassisEnv(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "", "dev", "development", "local", "test":
+		return true
+	}
+	return false
+}
+
 func openOptionalPostgres(ctx context.Context, cfg *config.AppConfig, needed bool, logger *observability.Logger) (*sql.DB, int) {
-	if !needed || cfg.Database.URL == "" || strings.Contains(cfg.Database.URL, "memory") {
+	if !needed {
 		return nil, ExitSuccess
 	}
+	requireDB := !isDevChassisEnv(cfg.Environment)
+	if cfg.Database.URL == "" || strings.Contains(cfg.Database.URL, "memory") {
+		if requireDB {
+			logger.Error(ctx, "database URL required in non-dev environment")
+			return nil, ExitDependency
+		}
+		return nil, ExitSuccess
+	}
+	return openLivePostgresPool(ctx, cfg, requireDB, logger)
+}
+
+func openLivePostgresPool(ctx context.Context, cfg *config.AppConfig, requireDB bool, logger *observability.Logger) (*sql.DB, int) {
 	dbConn, openErr := otelsql.Open("postgres", cfg.Database.URL,
 		otelsql.WithAttributes(attribute.String("db.system", "postgresql")),
 		otelsql.WithSpanOptions(otelsql.SpanOptions{OmitConnResetSession: true, OmitRows: true}))
@@ -167,8 +187,12 @@ func openOptionalPostgres(ctx context.Context, cfg *config.AppConfig, needed boo
 	dbConn.SetMaxIdleConns(cfg.Database.MaxIdleConns)
 	dbConn.SetConnMaxLifetime(time.Duration(cfg.Database.ConnMaxLifetimeMinutes) * time.Minute)
 	if pingErr := dbConn.Ping(); pingErr != nil {
-		logger.Warn(ctx, "database ping failed; soft dependency fallback active", observability.String("error", pingErr.Error()))
 		_ = dbConn.Close()
+		if requireDB {
+			logger.Error(ctx, "database ping failed in non-dev environment; refusing fallback", observability.String("error", pingErr.Error()))
+			return nil, ExitDependency
+		}
+		logger.Warn(ctx, "database ping failed; soft dependency fallback active", observability.String("error", pingErr.Error()))
 		return nil, ExitSuccess
 	}
 	logger.Info(ctx, "connected to live postgres database pool", observability.Int("max_open_conns", cfg.Database.MaxOpenConns))

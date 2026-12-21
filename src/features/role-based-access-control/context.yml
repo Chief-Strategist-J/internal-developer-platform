@@ -12,6 +12,7 @@ exposes:
   - EvaluateAsyncJobDrift
   - AuthenticateAndAuthorize
   - AuthenticateAndAuthorizeWithContext
+  - ForceRevokeIdentitySession
 
 asks: []
 
@@ -43,13 +44,13 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, redis, memory]
+    adapters: [postgres, redis]
   - name: token-verifier
     adapters: [jwt]
   - name: revocation-store
-    adapters: [redis, memory]
+    adapters: [redis]
   - name: audit-outbox
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: unit-of-work
     adapters: [postgres]
   - name: sidecar-pdp

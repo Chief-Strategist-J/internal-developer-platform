@@ -49,30 +49,38 @@ type ForensicStoreSettings struct {
 }
 
 type S3ForensicStoreAdapter struct {
-	s      ForensicStoreSettings
-	client *http.Client
-	now    func() time.Time
+	s        ForensicStoreSettings
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
+	now      func() time.Time
 }
 
 func NewS3ForensicStoreAdapter(s ForensicStoreSettings) *S3ForensicStoreAdapter {
 	s.Endpoint = strings.TrimRight(s.Endpoint, "/")
 	return &S3ForensicStoreAdapter{
 		s: s, now: time.Now,
-		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-forensic-store"),
 	}
 }
 
 func (a *S3ForensicStoreAdapter) PutObject(ctx context.Context, _, key string, body []byte) (string, error) {
 	start := time.Now()
 	ref, err := instrument.ClientSpanResult(ctx, "PUT s3 forensic_object", func(cctx context.Context) (string, error) {
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPut, a.s.Endpoint+"/"+a.s.Bucket+"/"+key, bytes.NewReader(body))
-		if reqErr != nil {
-			return "", instrument.FromExternal(reqErr)
+		if uErr := validateOutboundURL(a.s.Endpoint); uErr != nil {
+			return "", uErr
 		}
-		a.sign(req, body, a.now())
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		if putErr := executeStorePut(a.client, req); putErr != nil {
-			return "", putErr
+		err := a.executor.Execute(cctx, true, func(execCtx context.Context) error {
+			req, reqErr := http.NewRequestWithContext(execCtx, http.MethodPut, a.s.Endpoint+"/"+a.s.Bucket+"/"+key, bytes.NewReader(body))
+			if reqErr != nil {
+				return instrument.FromExternal(reqErr)
+			}
+			a.sign(req, body, a.now())
+			instrument.InjectHTTPHeaders(execCtx, req.Header)
+			return executeStorePut(a.client, req)
+		})
+		if err != nil {
+			return "", err
 		}
 		return s3Scheme + a.s.Bucket + "/" + key, nil
 	})

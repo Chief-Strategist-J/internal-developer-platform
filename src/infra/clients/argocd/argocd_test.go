@@ -109,3 +109,34 @@ func TestArgoCDClientResilienceBudget(t *testing.T) {
 		t.Fatalf("expected deadline exceeded error")
 	}
 }
+
+func TestArgoCDClientRejectsOversizedBodyAndNonIdempotentSyncRetry(t *testing.T) {
+	syncAttempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			syncAttempts++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"metadata":{"name":"` + string(make([]byte, 200)) + `"}}`))
+	}))
+	defer srv.Close()
+
+	client := NewArgoCDClient(ArgoCDClientConfig{
+		BaseURL:            srv.URL,
+		Timeout:            2 * time.Second,
+		MaxResponseBytes:   64,
+		InsecureSkipVerify: true,
+	}, resilience.DefaultResilienceConfig())
+
+	if _, err := client.TriggerSync(context.Background(), "app-1", "rev-1", false, false); err == nil {
+		t.Fatal("expected 503 error from TriggerSync")
+	}
+	if syncAttempts != 1 {
+		t.Fatalf("expected non-idempotent POST sync to run once without blind retry, got %d", syncAttempts)
+	}
+	if _, err := client.GetApplication(context.Background(), "app-1"); err == nil {
+		t.Fatal("expected oversized response body to fail")
+	}
+}

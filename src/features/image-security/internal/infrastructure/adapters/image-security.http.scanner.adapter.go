@@ -1,13 +1,12 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP OCI SCANNER & VERIFIER ADAPTER (V.3 role 09, I-04..I-15, I-145..I-147)
+ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP OCI SCANNER & VERIFIER ADAPTER (V.3 role 09, I-04..I-15, I-42, I-145..I-147)
 
  1. Role:
     - Production HTTP/REST client for regionalized OCI/Artifact Analysis scanning and
-      Cosign/Binary Authorization attestation verification.
+    Cosign/Binary Authorization attestation verification.
  2. Invariants:
-    - Fail-closed when unconfigured, erroring, or kill-switched (I-06, I-15).
-    - Blocks HTTP redirects (I-146) and caps response body to 4 MiB (I-147).
-    - Emits OTel client spans and integration_* Prometheus telemetry (I-120).
+    - Uses resilience.NewHTTPClient (BlockRedirects: true) and resilience.ResilienceExecutor.
+    - Enforces SSRF endpoint validation, optional host allowlist, 4 MiB response cap, and canonical error mapping.
     - Zero inline comments below this header.
 */
 package adapters
@@ -16,12 +15,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const (
@@ -42,60 +44,74 @@ const (
 )
 
 type HTTPScannerAdapter struct {
-	baseURL     string
-	bearerToken string
-	client      *http.Client
-	disabled    atomic.Bool
-	rateMu      sync.Mutex
-	tokens      float64
-	lastRefill  time.Time
-	rpsLimit    float64
-	maxAttempts int
+	baseURL      string
+	bearerToken  atomic.Value
+	allowedHosts []string
+	client       *http.Client
+	executor     *resilience.ResilienceExecutor
+	disabled     atomic.Bool
 }
 
 func NewHTTPScannerAdapter(baseURL string, timeout time.Duration) *HTTPScannerAdapter {
+	return NewHTTPScannerAdapterWithResilience(baseURL, timeout, nil, resilience.DefaultResilienceConfig())
+}
+
+func NewHTTPScannerAdapterWithResilience(baseURL string, timeout time.Duration, allowedHosts []string, resCfg resilience.ResilienceConfig) *HTTPScannerAdapter {
 	if timeout <= 0 {
 		timeout = defaultScannerHTTPTimeout
 	}
+	if resCfg.MaxConcurrentRequests <= 0 {
+		resCfg = resilience.DefaultResilienceConfig()
+	}
+	resCfg.Provider = "oci-scanner"
+	resCfg.IntegrationID = scannerIntegrationID
 	return &HTTPScannerAdapter{
-		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		baseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		allowedHosts: allowedHosts,
 		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout:            timeout,
 			BlockRedirects:     true,
 			RedirectErrMessage: "scanner HTTP redirect blocked per I-146",
 		}),
-		tokens:      30,
-		lastRefill:  time.Now(),
-		rpsLimit:    30,
-		maxAttempts: 3,
+		executor: resilience.NewResilienceExecutor(resCfg),
 	}
 }
 
 func (a *HTTPScannerAdapter) SetBearerToken(token string) {
-	a.rateMu.Lock()
-	defer a.rateMu.Unlock()
-	a.bearerToken = strings.TrimSpace(token)
-}
-
-func (a *HTTPScannerAdapter) allowRequest() bool {
-	a.rateMu.Lock()
-	defer a.rateMu.Unlock()
-	now := time.Now()
-	elapsed := now.Sub(a.lastRefill).Seconds()
-	a.tokens += elapsed * a.rpsLimit
-	if a.tokens > a.rpsLimit {
-		a.tokens = a.rpsLimit
-	}
-	a.lastRefill = now
-	if a.tokens < 1 {
-		return false
-	}
-	a.tokens--
-	return true
+	a.bearerToken.Store(strings.TrimSpace(token))
 }
 
 func (a *HTTPScannerAdapter) SetDisabled(disabled bool) {
 	a.disabled.Store(disabled)
+}
+
+func validateEndpointURL(rawURL string, allowedHosts []string) error {
+	if rawURL == "" {
+		return errors.NewDownstreamUnavailableError("endpoint not configured: fail-closed")
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return errors.NewValidationError("invalid scanner endpoint URL")
+	}
+	if ip := net.ParseIP(parsed.Hostname()); ip != nil {
+		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return errors.NewForbiddenError("scanner endpoint IP blocked by SSRF guard")
+		}
+	}
+	if len(allowedHosts) > 0 && !hostInAllowlist(parsed.Hostname(), parsed.Host, allowedHosts) {
+		return errors.NewForbiddenError("scanner endpoint host not in allowlist")
+	}
+	return nil
+}
+
+func hostInAllowlist(hostname, hostPort string, allowlist []string) bool {
+	for _, entry := range allowlist {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed != "" && (strings.EqualFold(trimmed, hostname) || strings.EqualFold(trimmed, hostPort)) {
+			return true
+		}
+	}
+	return false
 }
 
 type scannerHTTPCall struct {
@@ -104,6 +120,7 @@ type scannerHTTPCall struct {
 	method        string
 	path          string
 	rawBody       []byte
+	idempotent    bool
 }
 
 func doScannerTypedJSON[Req any, Resp any](ctx context.Context, a *HTTPScannerAdapter, call scannerHTTPCall, reqBody *Req, dest *Resp) error {
@@ -131,9 +148,11 @@ func (a *HTTPScannerAdapter) doJSON(ctx context.Context, call scannerHTTPCall) (
 		if err := a.preflightScannerCall(adapterCtx, call.integrationID); err != nil {
 			return err
 		}
-		res, execErr := a.retryScannerAttempts(adapterCtx, call)
-		out = res
-		return execErr
+		return mapCanonicalScannerErr(a.executor.Execute(adapterCtx, call.idempotent, func(execCtx context.Context) error {
+			res, execErr := a.executeScannerAttempt(execCtx, call)
+			out = res
+			return execErr
+		}))
 	})
 	if err != nil {
 		observability.RecordIntegrationCall(call.integrationID, call.op, "error", "unavailable", time.Since(start))
@@ -143,50 +162,38 @@ func (a *HTTPScannerAdapter) doJSON(ctx context.Context, call scannerHTTPCall) (
 	return out, nil
 }
 
+func mapCanonicalScannerErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var appErr *errors.ApplicationError
+	if stderrors.As(err, &appErr) {
+		return appErr
+	}
+	var portErr *kernel.PortError
+	if stderrors.As(err, &portErr) {
+		switch portErr.Kind {
+		case kernel.PortErrorThrottled:
+			return errors.NewDownstreamRateLimitedError(portErr.Message)
+		case kernel.PortErrorInvalid, kernel.PortErrorRejected:
+			return errors.NewValidationError(portErr.Message)
+		case kernel.PortErrorNotFound:
+			return errors.NewNotFoundError(portErr.Message)
+		}
+	}
+	return errors.NewDownstreamUnavailableError(err.Error())
+}
+
 func (a *HTTPScannerAdapter) preflightScannerCall(ctx context.Context, integrationID string) error {
 	instrument.SetAttrs(ctx, attribute.String("app.feature", "image-security"), attribute.String("app.role", "adapter"), attribute.String("integration.id", integrationID))
 	if a.disabled.Load() {
 		return errors.NewDownstreamUnavailableError(integrationID + " disabled by runtime kill switch")
 	}
-	if a.baseURL == "" {
-		return errors.NewDownstreamUnavailableError(integrationID + " endpoint not configured: fail-closed")
-	}
-	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-		return err
-	}
-	if !a.allowRequest() {
-		return errors.NewDownstreamUnavailableError("scanner client-side rate limit exceeded (I-13)")
-	}
-	return nil
+	return validateEndpointURL(a.baseURL, a.allowedHosts)
 }
 
-func (a *HTTPScannerAdapter) retryScannerAttempts(ctx context.Context, call scannerHTTPCall) ([]byte, error) {
-	attempts := a.maxAttempts
-	if attempts <= 0 {
-		attempts = 1
-	}
-	var payload []byte
-	var lastErr error
-	for attempt := 1; attempt <= attempts; attempt++ {
-		lastErr = instrument.ClientSpan(ctx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
-			res, err := a.executeScannerAttempt(attemptCtx, attempt, call)
-			payload = res
-			return err
-		})
-		if lastErr == nil {
-			return payload, nil
-		}
-		if attempt < attempts {
-			if wErr := waitBackoff(ctx, time.Duration(attempt*attempt)*25*time.Millisecond); wErr != nil {
-				return nil, wErr
-			}
-		}
-	}
-	return nil, lastErr
-}
-
-func (a *HTTPScannerAdapter) executeScannerAttempt(ctx context.Context, attempt int, call scannerHTTPCall) ([]byte, error) {
-	instrument.SetAttrs(ctx, attribute.Int("attempt.number", attempt), attribute.String("http.method", call.method), attribute.String("integration.id", call.integrationID))
+func (a *HTTPScannerAdapter) executeScannerAttempt(ctx context.Context, call scannerHTTPCall) ([]byte, error) {
+	instrument.SetAttrs(ctx, attribute.String("http.method", call.method), attribute.String("integration.id", call.integrationID))
 	req, err := a.buildScannerRequest(ctx, call)
 	if err != nil {
 		return nil, err
@@ -198,12 +205,35 @@ func (a *HTTPScannerAdapter) executeScannerAttempt(ctx context.Context, attempt 
 	defer func() { _ = resp.Body.Close() }()
 	instrument.SetAttrs(ctx, attribute.Int("http.status_code", resp.StatusCode))
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, errors.NewDownstreamUnavailableError("scanner rate limited (429)")
+		return nil, mapRateLimitError(resp.Header.Get("Retry-After"))
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return nil, mapScannerClientError(resp.StatusCode, resp.Status)
+	}
+	if resp.StatusCode >= 500 {
 		return nil, errors.NewDownstreamUnavailableError("scanner HTTP error: " + resp.Status)
 	}
 	return readBoundedScannerBody(resp.Body)
+}
+
+func mapRateLimitError(retryAfter string) error {
+	if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs > 0 {
+		return resilience.WithRetryAfter(errors.NewDownstreamRateLimitedError(fmt.Sprintf("scanner rate limited (429) retry-after=%d", secs)), time.Duration(secs)*time.Second)
+	}
+	return errors.NewDownstreamRateLimitedError("scanner rate limited (429)")
+}
+
+func mapScannerClientError(statusCode int, status string) error {
+	switch statusCode {
+	case http.StatusUnauthorized:
+		return errors.NewUnauthorizedError("scanner rejected credentials: " + status)
+	case http.StatusForbidden:
+		return errors.NewForbiddenError("scanner access forbidden: " + status)
+	case http.StatusNotFound:
+		return errors.NewNotFoundError("scanner resource not found: " + status)
+	default:
+		return errors.NewValidationError("scanner rejected request: " + status)
+	}
 }
 
 func (a *HTTPScannerAdapter) buildScannerRequest(ctx context.Context, call scannerHTTPCall) (*http.Request, error) {
@@ -216,10 +246,7 @@ func (a *HTTPScannerAdapter) buildScannerRequest(ctx context.Context, call scann
 		return nil, errors.NewInternalError(err.Error())
 	}
 	req.Header.Set("Content-Type", "application/json")
-	a.rateMu.Lock()
-	tok := a.bearerToken
-	a.rateMu.Unlock()
-	if tok != "" {
+	if tok, ok := a.bearerToken.Load().(string); ok && tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	instrument.InjectHTTPHeaders(ctx, req.Header)
@@ -250,7 +277,7 @@ type verifyAttestationRequest struct {
 func (a *HTTPScannerAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {
 	var resp scanImageResponse
 	path := "/v1/scans?repository=" + url.QueryEscape(repository) + "&digest=" + url.QueryEscape(digest)
-	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "scan_image", method: http.MethodGet, path: path}, (*struct{})(nil), &resp); err != nil {
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "scan_image", method: http.MethodGet, path: path, idempotent: true}, (*struct{})(nil), &resp); err != nil {
 		return nil, nil, err
 	}
 	return resp.Vulnerabilities, resp.Secrets, nil
@@ -259,7 +286,7 @@ func (a *HTTPScannerAdapter) ScanImage(ctx context.Context, repository string, d
 func (a *HTTPScannerAdapter) GetSBOMAttestation(ctx context.Context, digest string) (*contracts.SBOMAttestation, error) {
 	var sbom contracts.SBOMAttestation
 	path := "/v1/sbom?digest=" + url.QueryEscape(digest)
-	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "get_sbom", method: http.MethodGet, path: path}, (*struct{})(nil), &sbom); err != nil {
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: scannerIntegrationID, op: "get_sbom", method: http.MethodGet, path: path, idempotent: true}, (*struct{})(nil), &sbom); err != nil {
 		return nil, err
 	}
 	return &sbom, nil
@@ -268,7 +295,7 @@ func (a *HTTPScannerAdapter) GetSBOMAttestation(ctx context.Context, digest stri
 func (a *HTTPScannerAdapter) VerifyImageAttestation(ctx context.Context, repository string, digest string) (contracts.AttestationVerifyResult, error) {
 	var out contracts.AttestationVerifyResult
 	req := verifyAttestationRequest{Repository: repository, Digest: digest}
-	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: verifierIntegrationID, op: "verify_attestation", method: http.MethodPost, path: "/v1/attestations:verify"}, &req, &out); err != nil {
+	if err := doScannerTypedJSON(ctx, a, scannerHTTPCall{integrationID: verifierIntegrationID, op: "verify_attestation", method: http.MethodPost, path: "/v1/attestations:verify", idempotent: true}, &req, &out); err != nil {
 		return contracts.AttestationVerifyResult{Verified: false, Reason: err.Error()}, err
 	}
 	return out, nil

@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT OB v4.0 TELEMETRY TESTS
 
  1. Role:
     - Verifies OB v4.0 instrumentation using sdktrace/tracetest.SpanRecorder:
-      * Golden span tree parentage across REST API -> Service -> Workflow/Rules/Machine/CRD/PromQL/Notifier.
-      * Source-location attributes (code.function.name, code.file.path, code.line.number > 0).
-      * Personal-data HMAC redaction and secret omission in snapshot.override.created.
-      * OB-91 single-origin exception stacktrace recording + app.error.origin_span_id propagation.
+    * Golden span tree parentage across REST API -> Service -> Workflow/Rules/Machine/CRD/PromQL/Notifier.
+    * Source-location attributes (code.function.name, code.file.path, code.line.number > 0).
+    * Personal-data HMAC redaction and secret omission in snapshot.override.created.
+    * OB-91 single-origin exception stacktrace recording + app.error.origin_span_id propagation.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
 */
@@ -124,7 +124,12 @@ func assertGoldenCreateSLOSpanTree(t *testing.T, spans []sdktrace.ReadOnlySpan) 
 func assertGoldenEvaluateSpanTree(t *testing.T, mux *http.ServeMux, h *sloTestHarness, sloID string, hdrs map[string]string) {
 	t.Helper()
 	hdrs["Idempotency-Key"] = "t-act"
-	_ = doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "ACTIVE", Version: 1}, hdrs)
+	hdrs["If-Match"] = `"1"`
+	act := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "ACTIVE", Version: 1}, hdrs)
+	if act.Code != http.StatusOK {
+		t.Fatalf("activate slo failed: %d %s", act.Code, act.Body.String())
+	}
+	delete(hdrs, "If-Match")
 	h.prom.sample = contracts.SLIMetricSample{TotalRequests: 10000, ConsumedErrors: 10, Long1hBurnMilli: 15000, Short5mBurnMilli: 15000, EvaluatedAt: h.clock.NowUTC()}
 	sr := setupSLOSpanRecorder(t)
 	hdrs["Idempotency-Key"] = "t-eval"

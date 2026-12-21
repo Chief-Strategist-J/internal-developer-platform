@@ -117,4 +117,9 @@ const (
 		JOIN image_security.runtime_digest_inventory r
 		  ON r.tenant_id = q.tenant_id AND r.image_digest = q.image_digest
 		WHERE q.active = TRUE`
+
+	InsertImageSecurityOutbox = `
+		INSERT INTO image_security.outbox (
+			tenant_id, id, aggregate_type, aggregate_id, event_type, schema_version, payload_json
+		) VALUES ($1, $2, $3, $4, $5, 'v1', $6::jsonb)`
 )

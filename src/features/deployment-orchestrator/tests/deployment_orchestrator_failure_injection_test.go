@@ -46,7 +46,8 @@ func (f *faultRolloutPort) ProvisionAndDeploy(_ context.Context, req contracts.D
 }
 
 func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) {
-	repo := newEnv(t).repo
+	env := newEnv(t)
+	tenant, instance, repo := env.tenant("fi1"), env.runID(1), env.repo
 	faultRollout := &faultRolloutPort{
 		errs: []error{
 			&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "k8s api 503", Retryable: true, AttemptsExhausted: true},
@@ -57,16 +58,16 @@ func TestFailureInjection_RetryableFailuresDoNotPoisonStepResults(t *testing.T) 
 	handler := stepsv1.NewDeploymentStepsHandler(stepsv1.StepHandlerDeps{Repo: repo, Durability: repo, Rollout: faultRollout})
 	prov := handler.StepBindings(chain)[4].Handler
 	rawReq, _ := json.Marshal(contracts.DeployRequest{
-		TenantID: "default", ServiceName: "orders", Namespace: "staging", Environment: "staging",
+		TenantID: tenant, ServiceName: "orders", Namespace: "staging", Environment: "staging",
 		ImageRepository: "ghcr.io/org/orders", ImageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Port: 8080, Replicas: 1, Strategy: "rolling",
 	})
-	key := infraorch.BuildStepKey("default", rules.ProcessIDDeployWorkload, "drun_fi1", "provision-workload")
-	firstOut, firstErr := prov(context.Background(), makeStepTask(stepTaskSpec{"default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
+	key := infraorch.BuildStepKey(tenant, rules.ProcessIDDeployWorkload, instance, "provision-workload")
+	firstOut, firstErr := prov(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
 	if firstErr != nil || firstOut.Succeeded || firstOut.Class != orchestration.ClassTransient || !firstOut.AttemptsExhausted {
 		t.Fatalf("expected transient exhausted failure, got %+v err=%v", firstOut, firstErr)
 	}
-	secondOut, secondErr := prov(context.Background(), makeStepTask(stepTaskSpec{"default", "drun_fi1", "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
+	secondOut, secondErr := prov(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, key, rawReq}))
 	if secondErr != nil || !secondOut.Succeeded || faultRollout.calls != 2 {
 		t.Fatalf("expected retry with same key to re-execute and succeed, got %+v calls=%d err=%v", secondOut, faultRollout.calls, secondErr)
 	}

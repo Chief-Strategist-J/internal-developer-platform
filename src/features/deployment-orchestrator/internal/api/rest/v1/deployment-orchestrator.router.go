@@ -66,8 +66,7 @@ func (r *DeploymentOrchestratorRouter) registerSettings(mux *http.ServeMux) {
 		case http.MethodPut:
 			putSettings(w, req)
 		default:
-			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPut)
-			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
 		}
 	})
 }

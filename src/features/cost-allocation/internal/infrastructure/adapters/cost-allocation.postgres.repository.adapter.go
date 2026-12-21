@@ -27,8 +27,14 @@ import (
 
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	costSchema = "cost_allocation"
+	costRole   = "svc_cost_allocation"
 )
 
 type PostgresRepositoryAdapter struct {
@@ -102,18 +108,18 @@ func (a *PostgresRepositoryAdapter) insertRun(ctx context.Context, tx *sql.Tx, r
 
 func (a *PostgresRepositoryAdapter) SaveRun(ctx context.Context, run contracts.Run) error {
 	return observability.WithClientSpan(ctx, "cost_allocation.postgres.save_run", func(ctx context.Context) error {
-		tx, err := a.db.BeginTx(ctx, nil)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, Platform: true})
 		if err != nil {
 			return mapToPortError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.FlowSetStatementScopePlatform); err != nil {
-			return mapToPortError(err)
-		}
 		if err := a.insertRun(ctx, tx, run); err != nil {
 			return mapToPortError(err)
 		}
 		if err := a.insertLines(ctx, tx, run); err != nil {
+			return mapToPortError(err)
+		}
+		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: costRunTenantID(run), aggregateType: "allocation_run", aggregateID: run.Input.RunID, eventType: "AllocationRunSaved", payload: map[string]string{"run_id": run.Input.RunID, "state": string(run.Result.State)}}); err != nil {
 			return mapToPortError(err)
 		}
 		return mapToPortError(tx.Commit())
@@ -133,33 +139,52 @@ func mapRowToRun(snapshot, result []byte) (contracts.Run, error) {
 
 func (a *PostgresRepositoryAdapter) GetRun(ctx context.Context, runID string) (contracts.Run, error) {
 	return observability.RunTracedClient(ctx, "cost_allocation.postgres.get_run", func(ctx context.Context) (contracts.Run, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, Platform: true})
+		if err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
 		var snapshot, result []byte
-		if err := a.db.QueryRowContext(ctx, queries.FlowSelectAllocationRunByID, runID).Scan(&snapshot, &result); err != nil {
+		if err := tx.QueryRowContext(ctx, queries.FlowSelectAllocationRunByID, runID).Scan(&snapshot, &result); err != nil {
 			return contracts.Run{}, mapToPortError(err)
 		}
 		run, err := mapRowToRun(snapshot, result)
-		return run, mapToPortError(err)
+		if err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		return run, mapToPortError(tx.Commit())
 	})
 }
 
 func (a *PostgresRepositoryAdapter) UpdateState(ctx context.Context, runID string, from, to contracts.StatementState) (contracts.Run, error) {
 	return observability.RunTracedClient(ctx, "cost_allocation.postgres.update_state", func(ctx context.Context) (contracts.Run, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, Platform: true})
+		if err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
 		var snapshot, result []byte
-		err := a.db.QueryRowContext(ctx, queries.FlowUpdateAllocationRunStateCompareAndSet, runID, string(from), string(to)).Scan(&snapshot, &result)
+		err = tx.QueryRowContext(ctx, queries.FlowUpdateAllocationRunStateCompareAndSet, runID, string(from), string(to)).Scan(&snapshot, &result)
 		if stderrors.Is(err, sql.ErrNoRows) {
-			return contracts.Run{}, a.classifyMissingUpdate(ctx, runID)
+			return contracts.Run{}, classifyMissingRunInTx(ctx, tx, runID)
 		}
 		if err != nil {
 			return contracts.Run{}, mapToPortError(err)
 		}
 		run, mapErr := mapRowToRun(snapshot, result)
-		return run, mapToPortError(mapErr)
+		if mapErr != nil {
+			return contracts.Run{}, mapToPortError(mapErr)
+		}
+		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: costRunTenantID(run), aggregateType: "allocation_run", aggregateID: run.Input.RunID, eventType: "AllocationRunStateUpdated", payload: map[string]string{"run_id": run.Input.RunID, "from": string(from), "to": string(to)}}); err != nil {
+			return contracts.Run{}, mapToPortError(err)
+		}
+		return run, mapToPortError(tx.Commit())
 	})
 }
 
-func (a *PostgresRepositoryAdapter) classifyMissingUpdate(ctx context.Context, runID string) error {
+func classifyMissingRunInTx(ctx context.Context, tx *sql.Tx, runID string) error {
 	var exists int
-	err := a.db.QueryRowContext(ctx, queries.FlowSelectAllocationRunExistsByID, runID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, queries.FlowSelectAllocationRunExistsByID, runID).Scan(&exists)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "run not found"}
 	}
@@ -170,23 +195,48 @@ func (a *PostgresRepositoryAdapter) classifyMissingUpdate(ctx context.Context, r
 }
 
 func (a *PostgresRepositoryAdapter) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
+	return a.ListPublishedLinesPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresRepositoryAdapter) ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	return observability.RunTracedClient(ctx, "cost_allocation.postgres.list_published_lines", func(ctx context.Context) ([]contracts.StatementLine, error) {
-		tx, err := a.db.BeginTx(ctx, nil)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, TenantID: tenantID})
 		if err != nil {
 			return nil, mapToPortError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantCost, tenantID); err != nil {
-			return nil, mapToPortError(err)
-		}
-		rows, err := tx.QueryContext(ctx, queries.FlowSelectPublishedStatementLinesByTenant, tenantID)
+		rows, err := tx.QueryContext(ctx, queries.FlowSelectPublishedStatementLinesPageByTenant, tenantID, cursor, limit)
 		if err != nil {
 			return nil, mapToPortError(err)
 		}
 		defer func() { _ = rows.Close() }()
-		lines, err := mapRowsToLines(rows)
-		return lines, mapToPortError(err)
+		lines, err := mapPagedRowsToLines(rows)
+		if err != nil {
+			return nil, mapToPortError(err)
+		}
+		return lines, mapToPortError(tx.Commit())
 	})
+}
+
+func mapPagedRowsToLines(rows *sql.Rows) ([]contracts.StatementLine, error) {
+	lines := []contracts.StatementLine{}
+	for rows.Next() {
+		var line contracts.StatementLine
+		var sources []byte
+		var key string
+		if err := rows.Scan(&line.Kind, &line.TenantID, &line.ServiceID, &line.CostCenter, &line.InvoiceMonth,
+			&line.UsageMonth, &line.CostType, &line.NetMinor, &line.Currency, &sources, &key); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(sources, &line.SourceLineIDs); err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	return lines, rows.Err()
 }
 
 func mapRowsToLines(rows *sql.Rows) ([]contracts.StatementLine, error) {
@@ -208,14 +258,11 @@ func mapRowsToLines(rows *sql.Rows) ([]contracts.StatementLine, error) {
 
 func (a *PostgresRepositoryAdapter) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
 	return observability.RunTracedClient(ctx, "cost_allocation.postgres.resolve_billing_account", func(ctx context.Context) (string, error) {
-		tx, err := a.db.BeginTx(ctx, nil)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, TenantID: tenantID})
 		if err != nil {
 			return "", mapToPortError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantCost, tenantID); err != nil {
-			return "", mapToPortError(err)
-		}
 		var acct string
 		if err := tx.QueryRowContext(ctx, queries.FlowSelectTenantBillingAccount, tenantID).Scan(&acct); err != nil {
 			return "", mapToPortError(err)
@@ -230,17 +277,57 @@ func (a *PostgresRepositoryAdapter) UpsertTenantBillingAccount(ctx context.Conte
 		if err != nil {
 			return err
 		}
-		tx, err := a.db.BeginTx(ctx, nil)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: costSchema, Role: costRole, TenantID: tenantID})
 		if err != nil {
 			return mapToPortError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.FlowSetStatementScopePlatform); err != nil {
+		if _, err := tx.ExecContext(ctx, queries.FlowUpsertTenantBillingAccount, tenantID, id, billingAccountID); err != nil {
 			return mapToPortError(err)
 		}
-		if _, err := tx.ExecContext(ctx, queries.FlowUpsertTenantBillingAccount, tenantID, id, billingAccountID); err != nil {
+		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: tenantID, aggregateType: "tenant_billing_account", aggregateID: tenantID, eventType: "TenantBillingAccountUpserted", payload: map[string]string{"tenant_id": tenantID, "billing_account_id": billingAccountID}}); err != nil {
 			return mapToPortError(err)
 		}
 		return mapToPortError(tx.Commit())
 	})
+}
+
+func costRunTenantID(run contracts.Run) string {
+	for _, line := range run.Result.Lines {
+		if line.TenantID != "" {
+			return line.TenantID
+		}
+	}
+	for _, req := range run.Input.Requests {
+		if req.TenantID != "" {
+			return req.TenantID
+		}
+	}
+	for _, proj := range run.Input.Projects {
+		if proj.TenantID != "" {
+			return proj.TenantID
+		}
+	}
+	return "platform"
+}
+
+type costOutboxEvent struct {
+	tenantID      string
+	aggregateType string
+	aggregateID   string
+	eventType     string
+	payload       any
+}
+
+func insertCostOutboxTx(ctx context.Context, tx *sql.Tx, evt costOutboxEvent) error {
+	id, err := mapToPublicID()
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(evt.payload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, queries.FlowInsertCostOutbox, evt.tenantID, id, evt.aggregateType, evt.aggregateID, evt.eventType, string(payload))
+	return err
 }

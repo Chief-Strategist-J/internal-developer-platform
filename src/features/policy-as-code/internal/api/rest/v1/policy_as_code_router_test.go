@@ -36,6 +36,11 @@ type stubPolicyRepo struct {
 	violations []contracts.PolicyViolationRecord
 }
 
+func (r *stubPolicyRepo) SavePolicy(_ context.Context, p contracts.PolicyRecord) error {
+	r.policies = append(r.policies, p)
+	return nil
+}
+
 func (r *stubPolicyRepo) ListPolicies(_ context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
 	var out []contracts.PolicyRecord
 	for _, p := range r.policies {
@@ -197,5 +202,39 @@ func TestPolicyRouter_SplitsGetReadVsPostWriteAndIdempotency(t *testing.T) {
 		if writeNoKeyRec.Code != http.StatusBadRequest {
 			t.Fatalf("writer POST %s without Idempotency-Key = %d, want 400", path, writeNoKeyRec.Code)
 		}
+	}
+}
+
+func TestPolicyRouter_CreatePolicyAP82AndLocationHeaderAP32(t *testing.T) {
+	mux := newTestPolicyMux()
+	for _, forbidden := range []string{
+		`{"id":"p1","externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`,
+		`{"version":2,"externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`,
+		`{"status":"ACTIVE","externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`,
+		`{"createdAt":"2026-01-01T00:00:00Z","externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`,
+		`{"tenantId":"tenant-a","externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, constants.EndpointPolicies, strings.NewReader(forbidden))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(constants.HeaderAuthorization, constants.BearerPrefix+"writer-token")
+		req.Header.Set(constants.HeaderIdempotencyKey, "k-bad-"+forbidden[:12])
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for forbidden field in %s, got %d body=%s", forbidden, rec.Code, rec.Body.String())
+		}
+	}
+	valid := `{"externalId":"SEC-1","name":"n","enforcementPoint":"CEL","severity":"HIGH","ruleExpression":"true","detectionPair":"D1","source":"API"}`
+	req := httptest.NewRequest(http.MethodPost, constants.EndpointPolicies, strings.NewReader(valid))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(constants.HeaderAuthorization, constants.BearerPrefix+"writer-token")
+	req.Header.Set(constants.HeaderIdempotencyKey, "k-good-create")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if loc := rec.Header().Get(constants.HeaderLocation); !strings.HasPrefix(loc, constants.EndpointPoliciesPrefix) || len(loc) <= len(constants.EndpointPoliciesPrefix) {
+		t.Fatalf("expected Location starting with %q, got %q", constants.EndpointPoliciesPrefix, loc)
 	}
 }

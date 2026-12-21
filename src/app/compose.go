@@ -63,6 +63,7 @@ import (
 type PlatformServices struct {
 	Registry                   *Registry
 	Bindings                   CapabilityBindings
+	RetentionLifecycle         kernel.Lifecycle
 	WorkerManager              *infraorch.WorkerManager
 	RBACModule                 *rbac.RBACModule
 	GitOpsModule               *gitopsreconciliation.GitOpsModule
@@ -107,6 +108,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	if db == nil {
 		return nil, fmt.Errorf("database connection is required for production persistence")
 	}
+	resilience.SetGlobalKillSwitches(cfg.FeatureFlags.DisabledIntegrationsMap())
 	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.API)
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
@@ -128,10 +130,15 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
+	finalizeRegistry(db, out)
+	return out, nil
+}
+
+func finalizeRegistry(db *sql.DB, out *PlatformServices) {
 	out.Registry = buildModuleRegistry(out)
+	out.RetentionLifecycle = NewRetentionLifecycle(db, defaultRetentionInterval)
 	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
 	out.Registry.BindOrchestration(out.WorkerManager)
-	return out, nil
 }
 
 func buildPlatformAddonModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
@@ -211,7 +218,8 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
-		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
+		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
@@ -383,6 +391,9 @@ func StartAllLifecycles(ctx context.Context, s *PlatformServices) error {
 		return nil
 	}
 	var errs []error
+	if s.RetentionLifecycle != nil {
+		errs = append(errs, s.RetentionLifecycle.Start(ctx))
+	}
 	for _, lc := range s.Registry.Lifecycles() {
 		if lc != nil {
 			errs = append(errs, lc.Start(ctx))

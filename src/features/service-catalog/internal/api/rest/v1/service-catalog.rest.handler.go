@@ -16,6 +16,7 @@ import (
 	catalogService "internal-developer-platform/src/features/service-catalog/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/shared/constants"
 )
 
 type ServiceCatalogHandler struct {
@@ -32,12 +33,19 @@ func (h *ServiceCatalogHandler) ListServices(w http.ResponseWriter, r *http.Requ
 			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 			return err
 		}
-		result, err := h.service.ListServices(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		tenantID := middleware.GetSubjectFromContext(r.Context()).TenantID
+		pageReq, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
+		if pErr != nil {
+			middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+			return pErr
+		}
+		result, err := h.service.ListServicesPage(ctx, tenantID, pageReq.LastID, pageReq.Limit+1)
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, result)
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, result, func(d catalogContracts.ServiceDescriptor) string { return d.ID })
+		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, paged)
 		return nil
 	}, attribute.String("http.method", r.Method))
 }
@@ -60,6 +68,7 @@ func (h *ServiceCatalogHandler) RegisterService(w http.ResponseWriter, r *http.R
 			return err
 		}
 
+		w.Header().Set(constants.HeaderLocation, constants.EndpointServices+"/"+result.ID)
 		middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, result)
 		return nil
 	}, attribute.String("http.method", r.Method))

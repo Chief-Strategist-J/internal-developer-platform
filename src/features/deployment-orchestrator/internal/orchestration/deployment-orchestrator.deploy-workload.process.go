@@ -40,10 +40,6 @@ const (
 	stepContractPostDeploy     = "deployment-orchestrator.evaluate-postdeploy@v1"
 	stepContractRecordOutcome  = "deployment-orchestrator.record-outcome@v1"
 
-	defaultStepDeadline    = 60 * time.Second
-	defaultProcessDeadline = 10 * time.Minute
-	defaultMaxAttempts     = 3
-
 	signalCancel = "cancel"
 	signalPause  = "pause"
 	signalResume = "resume"
@@ -51,23 +47,33 @@ const (
 
 var controlSignalNames = []string{signalCancel, signalPause, signalResume}
 
-type ActivityPolicy struct {
-	StepDeadline    time.Duration
-	ProcessDeadline time.Duration
-	MaxAttempts     int32
-}
+type ActivityPolicy = contracts.WorkflowActivityPolicy
 
-func (p ActivityPolicy) withDefaults() ActivityPolicy {
-	if p.StepDeadline <= 0 {
-		p.StepDeadline = defaultStepDeadline
+func mergeActivityPolicy(base ActivityPolicy, override *contracts.WorkflowActivityPolicy) (ActivityPolicy, error) {
+	if override != nil {
+		if base.StepDeadline <= 0 {
+			base.StepDeadline = override.StepDeadline
+		}
+		if base.ProcessDeadline <= 0 {
+			base.ProcessDeadline = override.ProcessDeadline
+		}
+		if base.MaxAttempts <= 0 {
+			base.MaxAttempts = override.MaxAttempts
+		}
+		if base.InitialInterval <= 0 {
+			base.InitialInterval = override.InitialInterval
+		}
+		if base.BackoffCoefficient <= 0 {
+			base.BackoffCoefficient = override.BackoffCoefficient
+		}
+		if base.RetrySleep <= 0 {
+			base.RetrySleep = override.RetrySleep
+		}
 	}
-	if p.ProcessDeadline <= 0 {
-		p.ProcessDeadline = defaultProcessDeadline
+	if base.StepDeadline <= 0 || base.ProcessDeadline <= 0 || base.MaxAttempts <= 0 {
+		return ActivityPolicy{}, fmt.Errorf("activity policy deadlines and max attempts must be configured")
 	}
-	if p.MaxAttempts <= 0 {
-		p.MaxAttempts = defaultMaxAttempts
-	}
-	return p
+	return base, nil
 }
 
 type controlPayload struct {
@@ -111,7 +117,6 @@ func DeployWorkloadProcessBinding(taskQueue string, policies ...ActivityPolicy) 
 	if len(policies) > 0 {
 		policy = policies[0]
 	}
-	policy = policy.withDefaults()
 	return kernelorch.ProcessBinding{
 		ProcessID:    rules.ProcessIDDeployWorkload,
 		Version:      "1",
@@ -124,8 +129,12 @@ func DeployWorkloadProcessBinding(taskQueue string, policies ...ActivityPolicy) 
 	}
 }
 
-func DeployWorkloadProcessDefinition() kernelorch.Process {
-	return deployWorkloadProcessDefinition(ActivityPolicy{}.withDefaults())
+func DeployWorkloadProcessDefinition(policies ...ActivityPolicy) kernelorch.Process {
+	var policy ActivityPolicy
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
+	return deployWorkloadProcessDefinition(policy)
 }
 
 func deployWorkloadProcessDefinition(policy ActivityPolicy) kernelorch.Process {
@@ -133,7 +142,7 @@ func deployWorkloadProcessDefinition(policy ActivityPolicy) kernelorch.Process {
 		ID:                  rules.ProcessIDDeployWorkload,
 		Version:             "1",
 		Owner:               "deployment-orchestrator",
-		BusinessKeyTemplate: "{tenant}:{service_name}:{environment}:{id}",
+		BusinessKeyTemplate: "<id>",
 		PivotStepID:         "provision-workload",
 		Defaults: kernelorch.ProcessDefaults{
 			PolicyProfile: "platform-default@v1",
@@ -154,18 +163,30 @@ func buildDeployWorkloadStages() []kernelorch.Stage {
 }
 
 func DeployWorkloadProcess(ctx workflow.Context, rawInput []byte) ([]byte, error) {
-	return runDeployWorkload(ctx, rawInput, ActivityPolicy{}.withDefaults())
+	return runDeployWorkload(ctx, rawInput, ActivityPolicy{})
 }
 
-func runDeployWorkload(ctx workflow.Context, rawInput []byte, policy ActivityPolicy) ([]byte, error) {
+func prepareProcessState(ctx workflow.Context, rawInput []byte, policy ActivityPolicy) (*processState, error) {
 	var in contracts.DeployWorkflowInput
 	if err := json.Unmarshal(rawInput, &in); err != nil {
 		return nil, err
 	}
+	resolved, err := mergeActivityPolicy(policy, in.Policy)
+	if err != nil {
+		return nil, err
+	}
 	_ = workflow.GetVersion(ctx, "deploy-workload-v1", workflow.DefaultVersion, 1)
 	st := initProcessState(ctx, in, rawInput)
-	st.policy = policy
+	st.policy = resolved
 	registerWorkflowHandlers(ctx, st)
+	return st, nil
+}
+
+func runDeployWorkload(ctx workflow.Context, rawInput []byte, policy ActivityPolicy) ([]byte, error) {
+	st, err := prepareProcessState(ctx, rawInput, policy)
+	if err != nil {
+		return nil, err
+	}
 	if waitIfPausedOrCancelled(ctx, st) {
 		return finalizeCancelled(ctx, st)
 	}
@@ -279,7 +300,7 @@ func waitIfPausedOrCancelled(ctx workflow.Context, st *processState) bool {
 
 func stepDeadlineFor(ctx workflow.Context, st *processState) time.Duration {
 	if st == nil {
-		return defaultStepDeadline
+		return time.Second
 	}
 	declared := st.policy.StepDeadline
 	if st.status.StartedAt.IsZero() {
@@ -300,8 +321,8 @@ func stepActivityContext(ctx workflow.Context, st *processState) workflow.Contex
 		StartToCloseTimeout: stepDeadlineFor(ctx, st),
 		RetryPolicy: &temporal.RetryPolicy{
 			MaximumAttempts:    st.policy.MaxAttempts,
-			InitialInterval:    100 * time.Millisecond,
-			BackoffCoefficient: 2.0,
+			InitialInterval:    st.policy.InitialInterval,
+			BackoffCoefficient: st.policy.BackoffCoefficient,
 		},
 	})
 }
@@ -463,7 +484,9 @@ func dispatchProvisionWithPolicy(ctx workflow.Context, st *processState) (kernel
 		return resolveUnknownProvision(ctx, st, task)
 	}
 	if err == nil && !out.Succeeded && out.Class == kernelorch.ClassTransient && out.AttemptsExhausted {
-		_ = workflow.Sleep(ctx, 10*time.Millisecond)
+		if st.policy.RetrySleep > 0 {
+			_ = workflow.Sleep(ctx, st.policy.RetrySleep)
+		}
 		err = workflow.ExecuteActivity(actCtx, stepContractProvision, task).Get(ctx, &out)
 	}
 	return out, err
@@ -599,7 +622,9 @@ func executeRecordOutcomeWithRetry(ctx workflow.Context, st *processState, task 
 		return recOut, nil
 	}
 	if err != nil || recOut.Class == kernelorch.ClassTransient || recOut.Class == kernelorch.ClassLost {
-		_ = workflow.Sleep(ctx, 10*time.Millisecond)
+		if st.policy.RetrySleep > 0 {
+			_ = workflow.Sleep(ctx, st.policy.RetrySleep)
+		}
 		err = workflow.ExecuteActivity(actCtx, stepContractRecordOutcome, task).Get(ctx, &recOut)
 	}
 	return recOut, err

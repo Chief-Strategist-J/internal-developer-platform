@@ -37,6 +37,9 @@ func NewWebhookPublisherAdapter(url, token string, timeout time.Duration, cfg re
 }
 
 func (a *WebhookPublisherAdapter) Publish(ctx context.Context, ev contracts.OutboxEvent) error {
+	if err := validateOutboundHTTPURL(a.url); err != nil {
+		return err
+	}
 	return a.exec.Execute(ctx, true, func(callCtx context.Context) error {
 		cctx, cancel := context.WithTimeout(callCtx, a.timeout)
 		defer cancel()

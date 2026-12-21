@@ -111,12 +111,22 @@ func resolveOutbound(cfg *config.AppConfig, targets ports.SCMTargetPort, res res
 	}
 }
 
+func withIaCKillKey(res resilience.ResilienceConfig, key string) resilience.ResilienceConfig {
+	if res.IntegrationID == "" {
+		res.IntegrationID = key
+	}
+	if res.KillSwitchKey == "" {
+		res.KillSwitchKey = key
+	}
+	return res
+}
+
 func resolveEngine(cfg config.IaCConfig, res resilience.ResilienceConfig) ports.EnginePort {
 	switch {
 	case cfg.KillSwitch.Engine:
 		return adapters.NewUnconfiguredAdapter("engine kill switch is set")
 	case strings.TrimSpace(cfg.Runner.URL) != "" && cfg.Runner.TimeoutSeconds > 0:
-		return adapters.NewRunnerHTTPEngineAdapter(cfg.Runner.URL, cfg.Runner.Token, seconds(cfg.Runner.TimeoutSeconds), res)
+		return adapters.NewRunnerHTTPEngineAdapter(cfg.Runner.URL, cfg.Runner.Token, seconds(cfg.Runner.TimeoutSeconds), withIaCKillKey(res, "iac-runner"))
 	}
 	return adapters.NewUnconfiguredAdapter("iac.runner.url or timeout_seconds")
 }
@@ -135,7 +145,7 @@ func resolveSCM(cfg config.IaCConfig, targets ports.SCMTargetPort, res resilienc
 	case targets == nil || strings.TrimSpace(cfg.StackFileName) == "":
 		return adapters.NewUnconfiguredAdapter("source-control targets or iac.stack_file_name")
 	}
-	return adapters.NewTenantSCMAdapter(targets, adapters.SCMLayout{RootPath: cfg.StackRootPath, FileName: cfg.StackFileName}, res)
+	return adapters.NewTenantSCMAdapter(targets, adapters.SCMLayout{RootPath: cfg.StackRootPath, FileName: cfg.StackFileName}, withIaCKillKey(res, "iac-scm"))
 }
 
 func resolveState() ports.StatePort {
@@ -146,7 +156,7 @@ func resolvePublisher(cfg config.IaCConfig, res resilience.ResilienceConfig) por
 	if cfg.KillSwitch.Publisher || strings.TrimSpace(cfg.Outbox.PublisherURL) == "" || cfg.Outbox.TimeoutSeconds <= 0 {
 		return nil
 	}
-	return adapters.NewWebhookPublisherAdapter(cfg.Outbox.PublisherURL, cfg.Outbox.PublisherToken, seconds(cfg.Outbox.TimeoutSeconds), res)
+	return adapters.NewWebhookPublisherAdapter(cfg.Outbox.PublisherURL, cfg.Outbox.PublisherToken, seconds(cfg.Outbox.TimeoutSeconds), withIaCKillKey(res, "iac-publisher"))
 }
 
 func (m *InfrastructureAsCodeModule) RegisterRoutes(mux *http.ServeMux) {

@@ -43,7 +43,8 @@ type openAPIDoc struct {
 	OpenAPI    string                                 `yaml:"openapi"`
 	Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
 	Components struct {
-		Schemas map[string]yaml.Node `yaml:"schemas"`
+		Schemas         map[string]yaml.Node `yaml:"schemas"`
+		SecuritySchemes map[string]yaml.Node `yaml:"securitySchemes"`
 	} `yaml:"components"`
 }
 
@@ -51,7 +52,7 @@ func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	root := filepath.Join("..", "..")
 	v1Path := filepath.Join(root, "contracts", "openapi", "v1.yaml")
 	validateOpenAPIFile(t, v1Path)
-	validateLocalSchemaRefs(t, v1Path, false)
+	validateLocalSchemaRefs(t, v1Path, true)
 	specs, err := filepath.Glob(filepath.Join(root, "contracts", "openapi", "*", "v1", "openapi.yaml"))
 	if err != nil || len(specs) < 25 {
 		t.Fatalf("expected >= 25 per-feature openapi specs, got %d err=%v", len(specs), err)
@@ -128,12 +129,18 @@ func validateOpenAPIFile(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
+	if strings.Contains(string(raw), "x-idempotency-key") {
+		t.Fatalf("%s uses lowercase x-idempotency-key; must use Idempotency-Key", path)
+	}
 	var doc openAPIDoc
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	if !strings.HasPrefix(doc.OpenAPI, "3.1.") || len(doc.Paths) == 0 {
 		t.Fatalf("%s invalid version (%q) or empty paths", path, doc.OpenAPI)
+	}
+	if len(doc.Components.SecuritySchemes) == 0 {
+		t.Fatalf("%s missing components.securitySchemes", path)
 	}
 	for _, reqSchema := range []string{"ProblemDetails", "ResponseMeta", "PageMeta"} {
 		if _, ok := doc.Components.Schemas[reqSchema]; !ok {

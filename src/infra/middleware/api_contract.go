@@ -13,6 +13,7 @@ package middleware
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	stdErrors "errors"
@@ -154,6 +155,7 @@ const (
 	msgPortInvalid  = "A dependency considered the request invalid. Review the request fields against the OpenAPI schema and resend."
 	msgPortConflict = "The request conflicts with the current state of the resource. Re-read the resource, re-apply your change and resend."
 	msgPortNotFound = "The requested resource was not found for this tenant. Check the identifier and resend."
+	msgPortUnknown  = "The operation outcome could not be confirmed; poll the operation status before retrying."
 	msgDownstream   = "A required dependency is temporarily unavailable. Wait for the Retry-After interval, then resend the same request unchanged."
 	msgOverloaded   = "The service is temporarily overloaded. Back off, wait for the Retry-After interval, then resend the same request unchanged."
 	msgDeadline     = "The request deadline passed before the operation finished. Resend the same request unchanged with the same Idempotency-Key."
@@ -214,17 +216,20 @@ func isPortError(err error) bool {
 
 func mapPortErrorToApplicationError(portErr *kernel.PortError) *sharedErrors.ApplicationError {
 	switch portErr.Kind {
-	case kernel.PortErrorUnavailable, kernel.PortErrorCredential:
+	case kernel.PortErrorUnavailable, kernel.PortErrorCredential, kernel.PortErrorThrottled:
 		return sharedErrors.NewDownstreamUnavailableError(msgDownstream)
-	case kernel.PortErrorThrottled:
-		return sharedErrors.NewOverloadedError(msgOverloaded)
+	case kernel.PortErrorUnknown:
+		return &sharedErrors.ApplicationError{StatusCode: http.StatusAccepted, CanonicalCode: "PENDING_CONFIRMATION", Message: msgPortUnknown, Retryable: true}
 	case kernel.PortErrorRejected:
 		return sharedErrors.NewRuleViolationError("PORT_REJECTED", msgPortRejected)
 	case kernel.PortErrorInvalid:
-		return sharedErrors.NewRuleViolationError("PORT_INVALID", msgPortInvalid)
+		return sharedErrors.NewInternalError(msgInternal)
 	case kernel.PortErrorNotFound:
 		return sharedErrors.NewNotFoundError(msgPortNotFound)
 	case kernel.PortErrorConflict:
+		if portErr.Reason == constants.ErrCodeDuplicateResource {
+			return sharedErrors.NewDuplicateResourceError(msgPortConflict, "")
+		}
 		return sharedErrors.NewConflictError(msgPortConflict)
 	default:
 		return sharedErrors.NewInternalError(msgInternal)
@@ -237,16 +242,9 @@ func DecodeStrictJSON(r *http.Request, dst any) (int, string, error) {
 	if ct != "" && ct != "application/json" && (r.Method != http.MethodPatch || ct != "application/merge-patch+json") {
 		return http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, fmt.Errorf("unsupported content type: %s", ct)
 	}
-	raw, err := io.ReadAll(r.Body)
+	raw, status, code, err := readBoundedRequestBody(r, cfg.Limits.MaxBodyBytes)
 	if err != nil {
-		var maxErr *http.MaxBytesError
-		if stdErrors.As(err, &maxErr) {
-			return http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, fmt.Errorf("request body exceeds limit")
-		}
-		return http.StatusBadRequest, constants.ErrCodeValidationFailed, err
-	}
-	if int64(len(raw)) > cfg.Limits.MaxBodyBytes {
-		return http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, fmt.Errorf("request body exceeds limit")
+		return status, code, err
 	}
 	if err := validateJSONBounds(raw, cfg.Limits.MaxJSONDepth, cfg.Limits.MaxArrayItems); err != nil {
 		return http.StatusBadRequest, constants.ErrCodeValidationFailed, err
@@ -260,6 +258,35 @@ func DecodeStrictJSON(r *http.Request, dst any) (int, string, error) {
 		return http.StatusBadRequest, constants.ErrCodeValidationFailed, fmt.Errorf("unexpected trailing JSON payload")
 	}
 	return 0, "", nil
+}
+
+func readBoundedRequestBody(r *http.Request, maxBytes int64) ([]byte, int, string, error) {
+	reader := io.Reader(r.Body)
+	enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
+	switch enc {
+	case "", "identity":
+	case "gzip":
+		gz, err := gzip.NewReader(io.LimitReader(r.Body, maxBytes+1))
+		if err != nil {
+			return nil, http.StatusBadRequest, constants.ErrCodeValidationFailed, err
+		}
+		defer func() { _ = gz.Close() }()
+		reader = gz
+	default:
+		return nil, http.StatusUnsupportedMediaType, constants.ErrCodeUnsupportedMediaType, fmt.Errorf("unsupported content encoding: %s", enc)
+	}
+	raw, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if stdErrors.As(err, &maxErr) {
+			return nil, http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, fmt.Errorf("request body exceeds limit")
+		}
+		return nil, http.StatusBadRequest, constants.ErrCodeValidationFailed, err
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, fmt.Errorf("request body exceeds limit")
+	}
+	return raw, 0, "", nil
 }
 
 func validateJSONBounds(raw []byte, maxDepth, maxItems int) error {
@@ -320,7 +347,7 @@ func VerifyPrincipalMatch(r *http.Request, bodyTenant string) error {
 	if hdrActor := strings.TrimSpace(r.Header.Get(constants.HeaderXAuditActorID)); hdrActor != "" && sub.ID != "" && hdrActor != sub.ID {
 		return sharedErrors.NewTenantMismatchError("X-Audit-Actor-Id differs from the verified credential. The actor is always taken from the credential: remove the header.")
 	}
-	if hdrClient := strings.TrimSpace(r.Header.Get(constants.HeaderXClientID)); hdrClient != "" && sub.ID != "" && !strings.EqualFold(hdrClient, sub.ID) && sub.ClientType == "service" {
+	if hdrClient := strings.TrimSpace(r.Header.Get(constants.HeaderXClientID)); hdrClient != "" && sub.ID != "" && !strings.EqualFold(hdrClient, sub.ID) {
 		return sharedErrors.NewTenantMismatchError("X-Client-Id differs from the verified credential. The client is always taken from the credential: remove the header.")
 	}
 	return nil

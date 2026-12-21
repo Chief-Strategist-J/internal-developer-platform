@@ -49,6 +49,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -691,6 +692,25 @@ func (s *RBACService) revokeGrantTx(txCtx context.Context, tenantID, grantID str
 	})
 }
 
+type pagedGrantRepo interface {
+	ListActiveGrantsPage(ctx context.Context, tenantID, subjectID, cursor string, limit int) ([]rbacContracts.AccessGrantRecord, error)
+}
+
+func (s *RBACService) ListActiveGrantsWithCursor(ctx context.Context, tenantID, subjectID, cursor string, limit int) ([]rbacContracts.AccessGrantRecord, error) {
+	return observability.RunTraced(ctx, rbacSpanPrefix+".list_active_grants_cursor", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
+		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
+			return nil, err
+		}
+		if tenantID == "" {
+			return nil, errors.NewValidationError("tenantId is required")
+		}
+		if p, ok := s.grantRepo.(pagedGrantRepo); ok {
+			return p.ListActiveGrantsPage(ctx, tenantID, subjectID, cursor, limit)
+		}
+		return s.findActiveGrants(ctx, tenantID, subjectID)
+	}, attribute.String("tenant_id", tenantID), attribute.String("subject.id", subjectID))
+}
+
 func (s *RBACService) ListActiveGrants(ctx context.Context, tenantID, subjectID string) ([]rbacContracts.AccessGrantRecord, error) {
 	return observability.RunTraced(ctx, rbacSpanPrefix+".list_active_grants", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
@@ -939,25 +959,16 @@ func (s *RBACService) EvaluateTaskLease(ctx context.Context, req rbacContracts.T
 
 func (s *RBACService) EvaluateAsyncJobDrift(ctx context.Context, subjectID string, jti string, queueLatency time.Duration, oidcIntrospect func(ctx context.Context) (bool, error)) (rbacContracts.AsyncJobRevocationResult, error) {
 	return observability.RunTraced(ctx, rbacSpanPrefix+".evaluate_async_job_drift", func(ctx context.Context) (rbacContracts.AsyncJobRevocationResult, error) {
-		revoked := false
-		if s.revocationStore != nil {
-			r, err := s.revocationStore.IsRevoked(ctx, subjectID, jti)
-			if err != nil {
-				observability.GetLogger().Error(ctx, "async job drift revocation lookup failed",
-					observability.String("subject_id", subjectID),
-					observability.String("error", err.Error()),
-				)
-				return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: constants.ErrRevocationStoreUnavailable, ViolationCode: "ERR_REVOCATION_UNAVAILABLE"}, errors.NewUnauthorizedError(constants.ErrRevocationStoreUnavailable)
-			}
-			revoked = r
+		revoked, err := s.checkAsyncRevocation(ctx, subjectID, jti)
+		if err != nil {
+			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: constants.ErrRevocationStoreUnavailable, ViolationCode: "ERR_REVOCATION_UNAVAILABLE"}, errors.NewUnauthorizedError(constants.ErrRevocationStoreUnavailable)
 		}
-		res := rules.EvaluateAsyncJobRevocationDrift(ctx, revoked, queueLatency, oidcIntrospect)
+		oidcChecked, oidcActive, oidcErr := evalOIDCIntrospectIfNeeded(ctx, revoked, queueLatency, oidcIntrospect)
+		res := rules.EvaluateAsyncJobRevocationDrift(revoked, queueLatency, oidcChecked, oidcActive, oidcErr)
 		if !res.Granted {
 			observability.GetLogger().Warn(ctx, "async job drift evaluation denied",
-				observability.String("subject_id", subjectID),
-				observability.String("directive", res.Directive),
-				observability.String("violation_code", res.ViolationCode),
-				observability.String("reason", res.Reason),
+				observability.String("subject_id", subjectID), observability.String("directive", res.Directive),
+				observability.String("violation_code", res.ViolationCode), observability.String("reason", res.Reason),
 			)
 			return res, errors.NewForbiddenError(res.Reason)
 		}
@@ -965,15 +976,53 @@ func (s *RBACService) EvaluateAsyncJobDrift(ctx context.Context, subjectID strin
 	}, attribute.String("subject.id", subjectID))
 }
 
+func (s *RBACService) checkAsyncRevocation(ctx context.Context, subjectID, jti string) (bool, error) {
+	if s.revocationStore == nil {
+		return false, nil
+	}
+	revoked, err := s.revocationStore.IsRevoked(ctx, subjectID, jti)
+	if err != nil {
+		observability.GetLogger().Error(ctx, "async job drift revocation lookup failed",
+			observability.String("subject_id", subjectID),
+			observability.String("error", err.Error()),
+		)
+		return false, err
+	}
+	return revoked, nil
+}
+
+func evalOIDCIntrospectIfNeeded(ctx context.Context, revoked bool, queueLatency time.Duration, oidcIntrospect func(ctx context.Context) (bool, error)) (bool, bool, error) {
+	if revoked || queueLatency <= rules.MaxPermissibleQueueDrift || oidcIntrospect == nil {
+		return false, false, nil
+	}
+	active, err := oidcIntrospect(ctx)
+	return true, active, err
+}
+
+func SplitBrainHTTPStatus(directive rbacContracts.SplitBrainDirective) int {
+	switch directive {
+	case rbacContracts.SplitBrainDirectiveAllow, rbacContracts.SplitBrainDirectiveDegradedAllow:
+		return http.StatusOK
+	case rbacContracts.SplitBrainDirectiveUnavailable:
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusForbidden
+	}
+}
+
 func (s *RBACService) EvaluateSplitBrain(ctx context.Context, globalAuthorityReachable bool, isRoleMutation bool, snapshotAge time.Duration) (rbacContracts.RegionalSplitBrainResult, error) {
 	return observability.RunTraced(ctx, rbacSpanPrefix+".evaluate_split_brain", func(ctx context.Context) (rbacContracts.RegionalSplitBrainResult, error) {
 		res := rules.EvaluateRegionalSplitBrain(globalAuthorityReachable, isRoleMutation, snapshotAge)
+		res.HTTPStatus = SplitBrainHTTPStatus(res.Directive)
 		if !res.Granted {
 			observability.GetLogger().Warn(ctx, "regional split-brain guard denied request",
 				observability.Bool("is_role_mutation", isRoleMutation),
 				observability.String("violation_code", res.ViolationCode),
 				observability.String("reason", res.Reason),
 			)
+			if res.Directive == rbacContracts.SplitBrainDirectiveUnavailable {
+				return res, errors.NewDownstreamUnavailableError(res.Reason)
+			}
 			return res, errors.NewForbiddenError(res.Reason)
 		}
 		return res, nil

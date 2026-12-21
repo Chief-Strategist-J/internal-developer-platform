@@ -2,17 +2,21 @@ package kubernetes
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"internal-developer-platform/src/infra/clients/resilience"
+	apperrors "internal-developer-platform/src/shared/errors"
 )
 
 func TestKubernetesClientNamespaceLifecycle(t *testing.T) {
@@ -158,5 +162,22 @@ func TestIsInClusterEndpoint(t *testing.T) {
 		if got := isInClusterEndpoint(tc.url); got != tc.want {
 			t.Fatalf("isInClusterEndpoint(%q) = %v, want %v", tc.url, got, tc.want)
 		}
+	}
+}
+
+func TestKubernetesClientTooManyRequestsAndFailClosedConfig(t *testing.T) {
+	c := NewKubernetesClient(fake.NewSimpleClientset(), resilience.DefaultResilienceConfig())
+	err429 := k8serrors.NewTooManyRequests("throttled", 5)
+	mapped := c.mapKubernetesError(err429)
+	appErr, ok := apperrors.AsApplicationError(mapped)
+	if !ok || appErr.StatusCode != http.StatusTooManyRequests || appErr.CanonicalCode != "RATE_LIMITED" {
+		t.Fatalf("expected 429 RATE_LIMITED for IsTooManyRequests, got %+v", mapped)
+	}
+	if _, err := resolveRestConfig("", ""); err == nil {
+		t.Fatal("expected resolveRestConfig(\"\", \"\") to fail closed without ~/.kube/config fallback outside cluster")
+	}
+	statusErr := k8serrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "p1")
+	if mappedNF := c.mapKubernetesError(statusErr); !apperrors.IsNotFoundError(mappedNF) {
+		t.Fatalf("expected 404 NotFound, got %v", mappedNF)
 	}
 }

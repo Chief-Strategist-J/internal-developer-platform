@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: identity-integration API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /api/v1/identity/oidc/authorize:
     get:
@@ -592,6 +594,11 @@ paths:
         schema:
           type: string
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     IdentityEnvelope:
       type: object

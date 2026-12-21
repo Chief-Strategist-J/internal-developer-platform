@@ -23,6 +23,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
@@ -385,15 +386,50 @@ func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, r
 		}
 		return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
 			cs := a.client.Clientset()
-			if err := cs.AppsV1().Deployments(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			if err := deleteOwnedDeployment(opCtx, cs, req); err != nil {
 				return err
 			}
-			if err := cs.CoreV1().Services(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-				return err
-			}
-			return nil
+			return deleteOwnedService(opCtx, cs, req)
 		})
 	})
+}
+
+func deleteOwnedDeployment(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) error {
+	dep, err := cs.AppsV1().Deployments(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !isOwnedWorkloadLabels(dep.Labels, req.TenantID) {
+		return sharedErrors.NewForbiddenError("refusing compensation delete: deployment not owned by orchestrator tenant")
+	}
+	if err := cs.AppsV1().Deployments(req.Namespace).Delete(ctx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func deleteOwnedService(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) error {
+	svc, err := cs.CoreV1().Services(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !isOwnedWorkloadLabels(svc.Labels, req.TenantID) {
+		return sharedErrors.NewForbiddenError("refusing compensation delete: service not owned by orchestrator tenant")
+	}
+	if err := cs.CoreV1().Services(req.Namespace).Delete(ctx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func isOwnedWorkloadLabels(labels map[string]string, tenantID string) bool {
+	return labels["app.kubernetes.io/managed-by"] == "idp-deployment-orchestrator" && labels[tenantLabel] == tenantID
 }
 
 func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {

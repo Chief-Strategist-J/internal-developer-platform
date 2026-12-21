@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261221101500"
+feature: environment-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: environment_management.environments
+    mode: ACCESS_EXCLUSIVE
+    note: force row-level security (catalog-only flag)
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Enforces DC-72 FORCE ROW LEVEL SECURITY on environment_management tenant tables."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

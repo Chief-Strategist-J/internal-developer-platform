@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	smtAdminDSN   = "postgres://admin:admin-pass@db.internal:5432/app?grant_roles=app_read"
+	smtAdminDSN   = "postgres://admin:admin-pass@db.internal:5432/app?grant_roles=app_read&sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.crt"
 	smtSweepLimit = 1000
 	smtHour       = 3600
 	smtDueScan    = 100000
@@ -268,14 +268,24 @@ func TestP001_ProvisionerRefusesUnsafeTargets(t *testing.T) {
 		"host=db.internal user=a", "mysql://a@db.internal/x", "postgres://db.internal/x", "postgres://a@db.internal", "postgres://a@db.internal/x",
 		"postgres://a@db.internal/x?host=other", "postgres://a@db.internal/x?sslrootcert=/etc/passwd", "postgres://a:p%zz@db.internal/x",
 		"postgres://a:p@db.internal/x?sslmode=disable", "postgres://a:p@db.internal/x?sslmode=allow", "postgres://a:p@db.internal/x?sslmode=prefer", "postgres://a:p@localhost/x?sslmode=disable",
+		"postgres://a:p@127.0.0.1/x?sslmode=disable", "postgres://a:p@db.internal/x?sslmode=verify-full", "postgres://a:p@db.internal/x?sslmode=verify-ca",
 	} {
 		if _, err := p.Target(contracts.NewSecretValue([]byte(dsn))); !errors.Is(err, contracts.ErrTargetRejected) {
-			t.Errorf("accepted %s: %v", dsn, err)
+			t.Errorf("fail-closed provisioner accepted %s: %v", dsn, err)
 		}
 	}
-	for _, dsn := range []string{"postgres://a:p@127.0.0.1/x?sslmode=disable", "postgres://a:p@[::1]/x?sslmode=disable", "postgres://a:p@db.internal/x?sslmode=verify-full"} {
+	for _, dsn := range []string{
+		"postgres://a:p@db.internal/x?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.crt",
+		"postgres://a:p@db.internal/x?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt",
+	} {
 		if _, err := p.Target(contracts.NewSecretValue([]byte(dsn))); err != nil {
-			t.Errorf("rejected %s: %v", dsn, err)
+			t.Errorf("fail-closed provisioner rejected %s: %v", dsn, err)
+		}
+	}
+	dev := adapters.NewPostgresProvisionerWithEnv(1, "test")
+	for _, dsn := range []string{"postgres://a:p@127.0.0.1/x?sslmode=disable", "postgres://a:p@[::1]/x?sslmode=disable"} {
+		if _, err := dev.Target(contracts.NewSecretValue([]byte(dsn))); err != nil {
+			t.Errorf("test provisioner rejected loopback %s: %v", dsn, err)
 		}
 	}
 	err := p.Revoke(context.Background(), contracts.NewSecretValue([]byte(smtAdminDSN)), `postgres"; DROP ROLE x; --`)

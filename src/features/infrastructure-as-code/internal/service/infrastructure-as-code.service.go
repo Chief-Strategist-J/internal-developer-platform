@@ -18,7 +18,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -91,7 +90,7 @@ func (s *InfrastructureAsCodeService) newEvent(tenant, aggregate, eventType stri
 	for k, v := range extra {
 		payload[k] = v
 	}
-	raw, _ := json.Marshal(payload)
+	raw := contracts.MarshalJSONBytes(payload)
 	return contracts.OutboxEvent{ID: s.deps.NewID(prefixEvent), TenantID: tenant, AggregateID: aggregate, EventType: eventType, Payload: raw, OccurredAt: s.deps.Now()}
 }
 
@@ -119,7 +118,7 @@ func (s *InfrastructureAsCodeService) move(ctx context.Context, run contracts.Ru
 }
 
 func hashRequest(parts ...any) string {
-	raw, _ := json.Marshal(parts)
+	raw := contracts.MarshalJSONBytes(parts)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }

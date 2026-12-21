@@ -215,3 +215,54 @@ func TestLoadConfigTemporalDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("unexpected temporal defaults: %+v", cfg.Temporal)
 	}
 }
+
+func TestValidateConfigProductionRequiresSecretsAndTLS(t *testing.T) {
+	base := func() *AppConfig {
+		return &AppConfig{
+			Environment: "production",
+			Server:      ServerConfig{Port: 8080, AdminPort: 8081},
+			Database:    DatabaseConfig{URL: "postgres://user:pass@db:5432/idp_db?sslmode=verify-full"},
+			Redis:       RedisConfig{Address: "redis:6379"},
+			Auth:        AuthConfig{JWTSecret: "prod-jwt-signing-secret-0123456789"},
+			Kubernetes:  KubernetesConfig{Endpoint: "https://k8s.internal:6443"},
+			ArgoCD:      ArgoCDConfig{Endpoint: "https://argo.internal:443", WebhookSecret: "prod-gitops-webhook-secret"},
+			API: APIConfig{
+				Page:        APIPageConfig{CursorSecret: "cursor-secret-0123456789"},
+				Idempotency: APIIdempotencyConfig{FingerprintKey: "idem-key-0123456789", Store: "postgres"},
+			},
+		}
+	}
+	if err := validateConfig(base()); err != nil {
+		t.Fatalf("expected valid production config, got %v", err)
+	}
+	verifyCA := base()
+	verifyCA.Database.URL = "postgres://user:pass@db:5432/idp_db?sslmode=verify-ca"
+	if err := validateConfig(verifyCA); err != nil {
+		t.Fatalf("expected sslmode=verify-ca to be valid, got %v", err)
+	}
+	loopbackReq := base()
+	loopbackReq.Database.URL = "postgres://user:pass@127.0.0.1:5432/idp_db?sslmode=require"
+	if err := validateConfig(loopbackReq); err != nil {
+		t.Fatalf("expected loopback sslmode=require to be valid, got %v", err)
+	}
+	requireNonLoopback := base()
+	requireNonLoopback.Database.URL = "postgres://user:pass@db:5432/idp_db?sslmode=require"
+	if err := validateConfig(requireNonLoopback); err == nil {
+		t.Fatal("expected error when production non-loopback database.url uses sslmode=require instead of verify-full/verify-ca")
+	}
+	noDB := base()
+	noDB.Database.URL = ""
+	if err := validateConfig(noDB); err == nil {
+		t.Fatal("expected error when production database.url is empty")
+	}
+	insecureDB := base()
+	insecureDB.Database.URL = "postgres://user:pass@db:5432/idp_db?sslmode=disable"
+	if err := validateConfig(insecureDB); err == nil {
+		t.Fatal("expected error when production database.url disables TLS")
+	}
+	noJWT := base()
+	noJWT.Auth.JWTSecret = ""
+	if err := validateConfig(noJWT); err == nil {
+		t.Fatal("expected error when production auth.jwt_secret is empty")
+	}
+}

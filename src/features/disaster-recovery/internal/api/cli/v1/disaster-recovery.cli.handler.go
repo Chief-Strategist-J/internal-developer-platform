@@ -61,7 +61,8 @@ func NewDisasterRecoveryCLIHandler() *DisasterRecoveryCLIHandler {
 func NewDisasterRecoveryCLIHandlerWithConfig(baseURL, tenantID, token string) *DisasterRecoveryCLIHandler {
 	return &DisasterRecoveryCLIHandler{
 		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
-			Timeout: 30 * time.Second,
+			Timeout:        30 * time.Second,
+			BlockRedirects: true,
 		}),
 		defaultBaseURL: baseURL,
 		defaultTenant:  tenantID,
@@ -102,9 +103,6 @@ func (h *DisasterRecoveryCLIHandler) resolveConfig(fs *flag.FlagSet, baseURLFlag
 	tenantID := *tenantFlag
 	if tenantID == "" {
 		tenantID = h.defaultTenant
-	}
-	if tenantID == "" {
-		tenantID = "default"
 	}
 
 	token := *tokenFlag
@@ -178,7 +176,7 @@ func (h *DisasterRecoveryCLIHandler) doRequest(ctx context.Context, r cliHTTPReq
 		return fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 	if err != nil {
 		return fmt.Errorf("failed to read response: %w", err)
 	}

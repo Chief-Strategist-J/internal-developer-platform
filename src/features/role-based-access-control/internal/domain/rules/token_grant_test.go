@@ -7,16 +7,17 @@ import (
 )
 
 func TestCheckTokenGrant(t *testing.T) {
-	caller := rbacContracts.Subject{TenantID: "a", Roles: []rbacContracts.RoleName{rbacContracts.RoleDeveloper}}
+	caller := rbacContracts.Subject{ID: "dev-1", TenantID: "a", Roles: []rbacContracts.RoleName{rbacContracts.RoleDeveloper}}
 	cases := map[string]struct {
 		requested rbacContracts.Subject
 		allowed   bool
 	}{
 		"same access":   {caller, true},
-		"other tenant":  {rbacContracts.Subject{TenantID: "b"}, false},
-		"stronger role": {rbacContracts.Subject{TenantID: "a", Roles: []rbacContracts.RoleName{rbacContracts.RolePlatformAdmin}}, false},
-		"extra grant":   {rbacContracts.Subject{TenantID: "a", Permissions: []rbacContracts.Permission{{Resource: rbacContracts.ResourceAll, Action: rbacContracts.ActionAll}}}, false},
-		"claims mfa":    {rbacContracts.Subject{TenantID: "a", MFAVerified: true}, false},
+		"other tenant":  {rbacContracts.Subject{ID: "dev-1", TenantID: "b"}, false},
+		"other subject": {rbacContracts.Subject{ID: "dev-2", TenantID: "a", Roles: []rbacContracts.RoleName{rbacContracts.RoleDeveloper}}, false},
+		"stronger role": {rbacContracts.Subject{ID: "dev-1", TenantID: "a", Roles: []rbacContracts.RoleName{rbacContracts.RolePlatformAdmin}}, false},
+		"extra grant":   {rbacContracts.Subject{ID: "dev-1", TenantID: "a", Permissions: []rbacContracts.Permission{{Resource: rbacContracts.ResourceAll, Action: rbacContracts.ActionAll}}}, false},
+		"claims mfa":    {rbacContracts.Subject{ID: "dev-1", TenantID: "a", MFAVerified: true}, false},
 	}
 	for name, tc := range cases {
 		if err := CheckTokenGrant(caller, tc.requested); (err == nil) != tc.allowed {

@@ -88,6 +88,9 @@ type scmRequest struct {
 }
 
 func (t scmTransport) call(ctx context.Context, r scmRequest) (int, error) {
+	if err := validateOutboundHTTPURL(r.target); err != nil {
+		return 0, err
+	}
 	var raw []byte
 	if r.in != nil {
 		var err error

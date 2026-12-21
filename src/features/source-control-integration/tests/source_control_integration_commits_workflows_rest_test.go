@@ -323,7 +323,7 @@ func newExplorerFixture(t *testing.T, allowExec bool) explorerFixture {
 	ghAdapter := adapters.NewGitHubAdapter(cfg, ghClient)
 	svc := service.NewSourceControlService(service.Deps{
 		Repo: repo, Providers: adapters.NewRegistryAdapter(cfg, ghAdapter), Secrets: secrets,
-		Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
+		Trees: adapters.NewTreeCacheAdapter(), Guard: adapters.NewNetworkGuard(nil, true), Runtime: contracts.DefaultRuntime(), Config: cfg,
 	})
 	rbacMW := middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: tenant, allowExec: allowExec})
 	idempMW := middlewaretest.NewIdempotencyMiddlewareWithConfig(apiCfg)

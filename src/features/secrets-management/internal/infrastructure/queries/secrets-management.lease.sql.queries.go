@@ -84,4 +84,13 @@ const (
 VALUES ($1, $2, $3, $4, $5)`
 	FlowTakeRetrieval = `DELETE FROM secrets_management.lease_retrievals
 WHERE tenant_id = $1 AND lease_public_id = $2 AND token_hash = $3 AND expires_at > $4 RETURNING ciphertext`
+
+	FlowUpsertOrphanResolution = `INSERT INTO secrets_management.orphan_lease_resolutions
+	(id, tenant_id, lease_id, lease_public_id, username, target, connection_path, role_name, last_error_code, attempts, status, created_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	ON CONFLICT (tenant_id, lease_id) DO NOTHING`
+
+	FlowResolveOrphanResolution = `UPDATE secrets_management.orphan_lease_resolutions
+	SET status = 'resolved', resolved_at = $3, resolved_by = $4
+	WHERE tenant_id = $1 AND lease_id = $2 AND status = 'open'`
 )

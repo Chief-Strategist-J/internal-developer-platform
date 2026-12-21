@@ -30,7 +30,8 @@ func NewHTTPSidecarPDPAdapter(cfg rbacContracts.SidecarPDPConfig) *HTTPSidecarPD
 	return &HTTPSidecarPDPAdapter{
 		config: cfg,
 		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{
-			Timeout: timeout,
+			Timeout:        timeout,
+			BlockRedirects: true,
 		}),
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
+	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
@@ -30,10 +31,18 @@ func NewSelfServiceProvisioningHandler(svc *service.SelfServiceProvisioningServi
 	return &SelfServiceProvisioningHandler{svc: svc}
 }
 
+func withTenantCtx(ctx context.Context, tenantID string) context.Context {
+	ctx = observability.WithTenantID(ctx, tenantID)
+	if tenantID != "" {
+		return infradb.WithTenantScope(ctx, tenantID)
+	}
+	return ctx
+}
+
 func (h *SelfServiceProvisioningHandler) ProvisionCluster(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.provision", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		ctx = observability.WithTenantID(ctx, meta.TenantID)
+		ctx = withTenantCtx(ctx, meta.TenantID)
 		var spec contracts.ClusterSpec
 		if status, code, err := middleware.DecodeStrictJSON(r, &spec); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid cluster provision payload",
@@ -64,7 +73,7 @@ func (h *SelfServiceProvisioningHandler) ProvisionCluster(w http.ResponseWriter,
 func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.get", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		ctx = observability.WithTenantID(ctx, meta.TenantID)
+		ctx = withTenantCtx(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
 		if clusterID == "" {
 			return h.listClusters(w, r, ctx, meta.TenantID)
@@ -83,7 +92,7 @@ func (h *SelfServiceProvisioningHandler) GetCluster(w http.ResponseWriter, r *ht
 func (h *SelfServiceProvisioningHandler) listClusters(w http.ResponseWriter, r *http.Request, ctx context.Context, tenantID string) error {
 	clusters, listErr := h.svc.ListClusters(ctx, tenantID)
 	if listErr != nil {
-		middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, listErr.Error())
+		middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, "failed to list provisioned clusters")
 		return listErr
 	}
 	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), clusters, func(c contracts.ClusterRecord) string { return c.Spec.ClusterID }, middleware.BuildFilterHash("tenantId="+tenantID))
@@ -98,7 +107,7 @@ func (h *SelfServiceProvisioningHandler) listClusters(w http.ResponseWriter, r *
 func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cluster.validate_posture", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		ctx = observability.WithTenantID(ctx, meta.TenantID)
+		ctx = withTenantCtx(ctx, meta.TenantID)
 		clusterID := r.URL.Query().Get("clusterId")
 		report, err := h.svc.ValidateClusterPosture(ctx, clusterID)
 		if err != nil {
@@ -119,7 +128,7 @@ func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, 
 func (h *SelfServiceProvisioningHandler) ProvisionResource(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cloudresource.provision", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		ctx = observability.WithTenantID(ctx, meta.TenantID)
+		ctx = withTenantCtx(ctx, meta.TenantID)
 		var spec contracts.WorkloadIdentitySpec
 		if status, code, err := middleware.DecodeStrictJSON(r, &spec); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid cloud resource payload",
@@ -149,7 +158,7 @@ func (h *SelfServiceProvisioningHandler) ProvisionResource(w http.ResponseWriter
 func (h *SelfServiceProvisioningHandler) ReconcileLedger(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "self_service.cloudresource.reconcile", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		ctx = observability.WithTenantID(ctx, meta.TenantID)
+		ctx = withTenantCtx(ctx, meta.TenantID)
 		var req contracts.ReconcileLedgerRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			observability.GetLogger().Warn(ctx, "invalid reconcile ledger payload",

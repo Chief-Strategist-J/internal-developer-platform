@@ -13,6 +13,8 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +84,10 @@ func makeWorkflowInput(runID string) []byte {
 		},
 		HasPostDeploy: true, ProcessID: rules.ProcessIDDeployWorkload,
 		Actor: "workload:idp-deployment-orchestrator", Subject: "alice",
+		Policy: &contracts.WorkflowActivityPolicy{
+			StepDeadline: 60 * time.Second, ProcessDeadline: 10 * time.Minute,
+			MaxAttempts: 3, InitialInterval: 100 * time.Millisecond, BackoffCoefficient: 2.0, RetrySleep: 10 * time.Millisecond,
+		},
 	}
 	raw, _ := json.Marshal(in)
 	return raw
@@ -239,6 +245,9 @@ func (e *testTemporalProcessEngine) Start(ctx context.Context, req orchestration
 }
 
 func (e *testTemporalProcessEngine) ExecuteAndAwait(_ context.Context, req orchestration.StartProcessRequest, out any) (orchestration.InstanceRef, error) {
+	if strings.Contains(req.BusinessKey, ":") {
+		return orchestration.InstanceRef{}, fmt.Errorf("H-81 violation: BusinessKey must not contain ':' (%s)", req.BusinessKey)
+	}
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: req.TenantID + ":" + req.ProcessID + ":" + req.BusinessKey})

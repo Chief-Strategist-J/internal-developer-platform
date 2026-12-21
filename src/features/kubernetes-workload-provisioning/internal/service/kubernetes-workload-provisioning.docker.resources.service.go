@@ -220,7 +220,7 @@ func (s *DockerService) PullImage(ctx context.Context, who CreateActor, hostID s
 
 func (s *DockerService) newPullOperation(who CreateActor, hostID, opID, reference string) contracts.AsyncOperation {
 	list := strings.Replace(constants.EndpointDockerImages, "{"+contracts.PathHostID+"}", hostID, 1)
-	at := s.now().UTC()
+	at := s.currentTime().UTC()
 	return contracts.AsyncOperation{
 		ID: opID, Kind: contracts.DockerOperationKindPull, Status: contracts.DockerOperationRunning,
 		Resource:  contracts.ResourceRef{Type: contracts.DockerResourceTypeImage, ID: reference, Href: list},
@@ -229,7 +229,7 @@ func (s *DockerService) newPullOperation(who CreateActor, hostID, opID, referenc
 }
 
 func (s *DockerService) finishPull(ctx context.Context, opts pullFinishOpts) (contracts.AsyncOperation, error) {
-	done := s.now().UTC()
+	done := s.currentTime().UTC()
 	opts.op.UpdatedAt, opts.op.CompletedAt = done, &done
 	if opts.pullErr != nil {
 		appErr, ok := opts.pullErr.(*sharedErrors.ApplicationError)

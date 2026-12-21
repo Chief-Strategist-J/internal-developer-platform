@@ -26,8 +26,8 @@ func TestKubernetesInventory_HidesOtherTenantsAndFailsClosed(t *testing.T) {
 	for _, w := range got.Workloads {
 		names[w.Name] = w.Managed
 	}
-	if len(names) != 2 || !names["mine"] || names["platform"] {
-		t.Fatalf("want own managed plus unmanaged platform workload, got %v", names)
+	if len(names) != 1 || !names["mine"] {
+		t.Fatalf("want only own tenant workload, got %v", names)
 	}
 	if _, err := NewKubernetesInventoryAdapter(nil, time.Second, 10).ListWorkloads(context.Background(), "tenant-a"); err == nil {
 		t.Fatal("missing client must fail closed")

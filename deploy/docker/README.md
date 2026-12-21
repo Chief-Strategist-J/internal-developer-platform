@@ -4,7 +4,6 @@
 
 - `Dockerfile`: `platform-api` (Go control-plane service, binary `/app/platform-svc`)
 - `Dockerfile.typescript`: `developer-portal`
-- `Dockerfile.rust`: `rust-worker`
 
 Published Docker Hub image:
 - https://hub.docker.com/r/chiefj/platform-api (`chiefj/platform-api:latest`)
@@ -26,7 +25,7 @@ docker push chiefj/platform-api:latest
 
 - `docker-compose.infra.yml`: PostgreSQL, Redis, Tempo, Loki, Prometheus, OpenTelemetry Collector, Grafana, and Caddy proxy.
 - `docker-compose.single.yml`: Single-service mode (`platform-api` + `migrate`) including `docker-compose.infra.yml`.
-- `docker-compose.polyglot.yml`: Full polyglot stack (`platform-api`, `rust-worker`, `developer-portal`) including `docker-compose.infra.yml`.
+- `docker-compose.polyglot.yml`: Full polyglot stack (`platform-api`, `developer-portal`) including `docker-compose.infra.yml`.
 
 Start the stack using the Docker Hub image:
 

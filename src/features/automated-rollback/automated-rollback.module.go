@@ -32,6 +32,7 @@ import (
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/automated-rollback/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -199,8 +200,8 @@ func unconfiguredPort(what string) *adapters.FailClosedAdapter {
 }
 
 func resolveRolloutPort(dyn dynamic.Interface, namespace string, drain time.Duration) ports.RolloutPort {
-	if drain <= 0 {
-		return unconfiguredPort("rollout drain window")
+	if strings.TrimSpace(namespace) == "" || drain <= 0 {
+		return unconfiguredPort("rollout namespace or drain window")
 	}
 	return adapters.NewK8sArgoRolloutsAdapter(dyn, namespace, drain)
 }
@@ -336,4 +337,64 @@ func (m *AutomatedRollbackModule) EventHandlers() []kernel.EventHandler {
 
 func (m *AutomatedRollbackModule) Provides() []string {
 	return []string{"automated-rollback"}
+}
+
+type deployHistoryPort struct {
+	bridge DeployHistoryBridge
+}
+
+func newDeployHistoryPort(bridge DeployHistoryBridge) ports.DeployHistoryPort {
+	if bridge == nil {
+		return nil
+	}
+	return &deployHistoryPort{bridge: bridge}
+}
+
+func toRunRef(run DeployRun) contracts.DeployRunRef {
+	return contracts.DeployRunRef{
+		RunID: run.RunID, ServiceName: run.ServiceName, Environment: run.Environment,
+		ImageRepository: run.ImageRepository, ImageDigest: run.ImageDigest, CommitSHA: run.CommitSHA, Ref: run.Ref,
+	}
+}
+
+func (p *deployHistoryPort) GetRun(ctx context.Context, tenantID, runID string) (contracts.DeployRunRef, bool, error) {
+	run, found, err := p.bridge.GetRun(ctx, tenantID, runID)
+	return toRunRef(run), found, err
+}
+
+func (p *deployHistoryPort) PreviousGoodRun(ctx context.Context, tenantID, runID string) (contracts.DeployRunRef, bool, error) {
+	run, found, err := p.bridge.PreviousGoodRun(ctx, tenantID, runID)
+	return toRunRef(run), found, err
+}
+
+func boundsFromConfig(cfg *config.AppConfig) contracts.SettingsBounds {
+	if cfg == nil {
+		return contracts.SettingsBounds{}
+	}
+	b := cfg.Rollback.SettingsBounds
+	return contracts.SettingsBounds{
+		ErrDeltaMax: b.ErrDeltaMax, LatRatioMax: b.LatRatioMax, MinSampleMin: b.MinSampleMin,
+		SaturationMaxCeiling: b.SaturationMaxCeiling, SoakMin: seconds(b.SoakSecondsMin), SLOTargetMin: b.SLOTargetMin,
+		ProbeThresholdMin: b.ProbeThresholdMin, MaxPerWindowCeiling: b.MaxPerWindowCeiling,
+		DrainMin: seconds(b.DrainSecondsMin), CorrelationMinFloor: b.CorrelationMinFloor,
+	}
+}
+
+func applySettingsDeps(deps *service.ServiceDeps, cfg *config.AppConfig) {
+	if cfg == nil {
+		return
+	}
+	deps.SettingsBounds = boundsFromConfig(cfg)
+	deps.FalsePositiveWindow = seconds(cfg.Rollback.FalsePositiveWindowSecs)
+	deps.OutboxMaxAttempts = cfg.Rollback.Outbox.MaxAttempts
+}
+
+func outboxLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig, pool *sql.DB) []kernel.Lifecycle {
+	if cfg == nil || cfg.Rollback.Outbox.RelayIntervalSeconds <= 0 || cfg.Rollback.Outbox.BatchSize <= 0 {
+		return nil
+	}
+	ob := cfg.Rollback.Outbox
+	relay := lifecycle.NewOutboxRelayLifecycle(svc, seconds(ob.RelayIntervalSeconds), ob.BatchSize)
+	relay.SetExclusive(db.NewExclusive(pool, relay.Name()))
+	return []kernel.Lifecycle{relay}
 }

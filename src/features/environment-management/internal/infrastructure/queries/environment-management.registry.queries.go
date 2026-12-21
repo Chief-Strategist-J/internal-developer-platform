@@ -75,6 +75,16 @@ const (
 			terraform_stack=EXCLUDED.terraform_stack, reap_at=EXCLUDED.reap_at,
 			audit_findings=EXCLUDED.audit_findings, version=EXCLUDED.version, updated_at=EXCLUDED.updated_at`
 
+	QueryUpdateEnvironmentFenced = `
+		UPDATE environment_management.environments SET
+			regions=$2, project_ids=$3, project_numbers=$4, subnet_cidrs=$5, kms_keys=$6,
+			identities=$7, data_classes=$8, billing_account=$9, state=$10, posture_status=$11,
+			retention_decision=$12, terraform_stack=$13, reap_at=$14, audit_findings=$15,
+			version=$16, updated_at=$17
+		WHERE env_uid = $1 AND version = $18`
+
+	QueryLockTenantClassQuota = `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2))`
+
 	QueryGetEnvironment = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
@@ -265,12 +275,12 @@ const (
 )
 
 const (
-	RelayReadScope  = `SELECT set_config('app.statement_scope', 'platform', true)`
-	RelayResetScope = `SELECT set_config('app.statement_scope', '', true)`
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
 	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at
 	FROM environment_management.outbox
 	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
-	RelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayTenantScope = `SET LOCAL ROLE svc_environment_management; SELECT set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
 )
 

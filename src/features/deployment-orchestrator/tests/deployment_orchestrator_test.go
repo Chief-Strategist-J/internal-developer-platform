@@ -190,6 +190,12 @@ func TestDeploymentOrchestratorEndToEndHappyBlockedAndFailClosed(t *testing.T) {
 	if err := mod.VerifyChainOrder(); err != nil {
 		t.Fatalf("H-63 step chain order verification failed: %v", err)
 	}
+	mnaReq := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/settings", nil)
+	mnaRec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(mnaRec, mnaReq)
+	if mnaRec.Code != http.StatusMethodNotAllowed || mnaRec.Header().Get("Allow") != "GET, PUT" || !strings.Contains(mnaRec.Header().Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("AP-01/AP-31: expected 405 problem+json with Allow: GET, PUT, got %d ct=%q allow=%q", mnaRec.Code, mnaRec.Header().Get("Content-Type"), mnaRec.Header().Get("Allow"))
+	}
 	assertTemporalEngineEndToEnd(t, db, tenant, raw)
 }
 

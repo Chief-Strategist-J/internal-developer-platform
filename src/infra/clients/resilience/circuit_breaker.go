@@ -5,6 +5,11 @@ import (
 	"time"
 )
 
+type breakerSample struct {
+	at     time.Time
+	failed bool
+}
+
 type CircuitBreaker struct {
 	mu                   sync.RWMutex
 	state                CircuitState
@@ -12,6 +17,7 @@ type CircuitBreaker struct {
 	halfOpenSuccessCount int
 	halfOpenAttempts     int
 	lastStateChange      time.Time
+	samples              []breakerSample
 	config               ResilienceConfig
 }
 
@@ -69,6 +75,7 @@ func (cb *CircuitBreaker) RecordSuccess() {
 
 	if cb.state == CircuitStateClosed {
 		cb.failureCount = 0
+		cb.recordWindowSample(false)
 	}
 }
 
@@ -81,17 +88,57 @@ func (cb *CircuitBreaker) RecordFailure() {
 		cb.failureCount = cb.config.FailureThreshold
 		cb.halfOpenSuccessCount = 0
 		cb.halfOpenAttempts = 0
+		cb.samples = nil
 		cb.lastStateChange = time.Now().UTC()
 		return
 	}
 
 	if cb.state == CircuitStateClosed {
 		cb.failureCount++
-		if cb.failureCount >= cb.config.FailureThreshold {
+		cb.recordWindowSample(true)
+		if cb.shouldOpenClosedBreaker() {
 			cb.state = CircuitStateOpen
 			cb.lastStateChange = time.Now().UTC()
 		}
 	}
+}
+
+func (cb *CircuitBreaker) recordWindowSample(failed bool) {
+	if cb.config.BreakerWindow <= 0 {
+		return
+	}
+	now := time.Now().UTC()
+	cutoff := now.Add(-cb.config.BreakerWindow)
+	kept := cb.samples[:0]
+	for _, s := range cb.samples {
+		if s.at.After(cutoff) {
+			kept = append(kept, s)
+		}
+	}
+	cb.samples = append(kept, breakerSample{at: now, failed: failed})
+}
+
+func (cb *CircuitBreaker) shouldOpenClosedBreaker() bool {
+	if cb.config.BreakerWindow <= 0 {
+		return cb.config.FailureThreshold > 0 && cb.failureCount >= cb.config.FailureThreshold
+	}
+	minSamples := cb.config.BreakerMinSamples
+	if minSamples <= 0 {
+		minSamples = cb.config.FailureThreshold
+	}
+	if len(cb.samples) < minSamples || len(cb.samples) == 0 {
+		return false
+	}
+	failures := 0
+	for _, s := range cb.samples {
+		if s.failed {
+			failures++
+		}
+	}
+	if cb.config.BreakerFailureRate > 0 {
+		return float64(failures)/float64(len(cb.samples)) >= cb.config.BreakerFailureRate
+	}
+	return cb.config.FailureThreshold > 0 && failures >= cb.config.FailureThreshold
 }
 
 func (cb *CircuitBreaker) evaluateStateChange() {

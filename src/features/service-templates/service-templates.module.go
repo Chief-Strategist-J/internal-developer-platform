@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES MODULE ASSEMBLY (V.3 role 
 
  1. Role:
     - Assembles production Postgres repository, sandbox renderer, CEL admission evaluator,
-      HTTP SCM/CI/Workload adapters, 3-way merge engine, ServiceTemplatesService, REST handler, and router.
+    HTTP SCM/CI/Workload adapters, 3-way merge engine, ServiceTemplatesService, REST handler, and router.
  2. Invariants:
     - Fails closed if DB or PolicyConfig is missing/invalid; zero in-memory fallback in production.
     - Zero raw goroutines or tickers in BuildModule (G-11); zero inline comments below package.
@@ -18,7 +18,10 @@ import (
 	restv1 "internal-developer-platform/src/features/service-templates/internal/api/rest/v1"
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/service-templates/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/service-templates/internal/service"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
@@ -28,19 +31,22 @@ type PolicyConfig = contracts.ServiceTemplatesPolicyConfig
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	Broker                *messaging.Publisher
 	SCMConfig             adapters.SCMConfig
 	CIConfig              adapters.CIConfig
 	WorkloadAPIConfig     adapters.WorkloadAPIConfig
 	PolicyConfig          PolicyConfig
+	ResilienceCfg         resilience.ResilienceConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type ServiceTemplatesModule struct {
-	svc     *service.ServiceTemplatesService
-	bridge  ServiceTemplatesBridgeProvider
-	handler *restv1.ServiceTemplatesHandler
-	router  *restv1.ServiceTemplatesRouter
+	svc        *service.ServiceTemplatesService
+	bridge     ServiceTemplatesBridgeProvider
+	handler    *restv1.ServiceTemplatesHandler
+	router     *restv1.ServiceTemplatesRouter
+	lifecycles []kernel.Lifecycle
 }
 
 type lineageBridgeAdapter struct {
@@ -72,17 +78,30 @@ func BuildModule(deps ModuleDeps) (*ServiceTemplatesModule, error) {
 	}
 	handler := restv1.NewServiceTemplatesHandler(svc)
 	router := restv1.NewServiceTemplatesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &ServiceTemplatesModule{svc: svc, bridge: &lineageBridgeAdapter{svc: svc}, handler: handler, router: router}, nil
+	return &ServiceTemplatesModule{
+		svc: svc, bridge: &lineageBridgeAdapter{svc: svc}, handler: handler, router: router,
+		lifecycles: serviceTemplatesRelayLifecycles(deps.DB, deps.Broker),
+	}, nil
 }
 
 func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAdapter) (*service.ServiceTemplatesService, error) {
+	ciCfg, scmCfg, wlCfg := deps.CIConfig, deps.SCMConfig, deps.WorkloadAPIConfig
+	if ciCfg.Resilience.MaxConcurrentRequests <= 0 {
+		ciCfg.Resilience = deps.ResilienceCfg
+	}
+	if scmCfg.Resilience.MaxConcurrentRequests <= 0 {
+		scmCfg.Resilience = deps.ResilienceCfg
+	}
+	if wlCfg.Resilience.MaxConcurrentRequests <= 0 {
+		wlCfg.Resilience = deps.ResilienceCfg
+	}
 	return service.NewServiceTemplatesService(service.ServiceDeps{
 		Repo:            adapters.NewPostgresTemplateRepositoryAdapter(deps.DB),
 		Renderer:        adapters.NewSandboxTemplateRendererAdapter(),
 		PolicyEvaluator: celAdapter,
-		CISandbox:       adapters.NewHTTPCISandboxAdapter(deps.CIConfig),
-		SCM:             adapters.NewHTTPSCMRepositoryAdapter(deps.SCMConfig),
-		WorkloadHandoff: adapters.NewHTTPWorkloadHandoffAdapter(deps.WorkloadAPIConfig),
+		CISandbox:       adapters.NewHTTPCISandboxAdapter(ciCfg),
+		SCM:             adapters.NewHTTPSCMRepositoryAdapter(scmCfg),
+		WorkloadHandoff: adapters.NewHTTPWorkloadHandoffAdapter(wlCfg),
 		MergeEngine:     adapters.NewGitMerge3Adapter(),
 		Clock:           adapters.NewSystemClockAdapter(),
 		IDGen:           adapters.NewUUIDGeneratorAdapter(),
@@ -90,10 +109,20 @@ func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAd
 	})
 }
 
+func serviceTemplatesRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "service-templates", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
+}
+
 func (m *ServiceTemplatesModule) Name() string                         { return "service-templates" }
 func (m *ServiceTemplatesModule) Routes() []kernel.Route               { return nil }
 func (m *ServiceTemplatesModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *ServiceTemplatesModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *ServiceTemplatesModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServiceTemplatesModule) Provides() []string                   { return nil }
 func (m *ServiceTemplatesModule) BridgeProvider() ServiceTemplatesBridgeProvider {
 	return m.bridge

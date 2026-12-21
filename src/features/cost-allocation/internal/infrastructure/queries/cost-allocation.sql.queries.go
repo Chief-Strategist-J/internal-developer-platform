@@ -37,8 +37,18 @@ SELECT l.kind, l.tenant_id, l.service_id, l.cost_center, l.invoice_month, l.usag
 FROM cost_allocation.statement_lines l
 JOIN cost_allocation.allocation_runs r ON r.id = l.run_id
 WHERE l.tenant_id = $1 AND r.state = 'PUBLISHED'
-ORDER BY l.invoice_month DESC, l.run_id, l.line_no
+ORDER BY l.run_id ASC, l.line_no ASC
 LIMIT 100`
+
+const FlowSelectPublishedStatementLinesPageByTenant = `
+SELECT l.kind, l.tenant_id, l.service_id, l.cost_center, l.invoice_month, l.usage_month, l.cost_type, l.net_minor,
+       l.currency, l.source_line_ids, l.run_id || ':' || l.line_no::text
+FROM cost_allocation.statement_lines l
+JOIN cost_allocation.allocation_runs r ON r.id = l.run_id
+WHERE l.tenant_id = $1 AND r.state = 'PUBLISHED'
+  AND ($2 = '' OR (l.run_id || ':' || l.line_no::text) > $2)
+ORDER BY l.run_id ASC, l.line_no ASC
+LIMIT $3`
 
 const FlowSelectAllocationRunExistsByID = `
 SELECT 1 FROM cost_allocation.allocation_runs WHERE id = $1`
@@ -56,4 +66,22 @@ VALUES ($1, $2, $3, 'USD', 'ACTIVE')
 ON CONFLICT (tenant_id) DO UPDATE SET
     billing_account_id = EXCLUDED.billing_account_id,
     updated_at = NOW(),
-    version = cost_allocation.tenant_billing_accounts.version + 1`
+    version = cost_allocation.tenant_billing_accounts.version + 1
+WHERE cost_allocation.tenant_billing_accounts.tenant_id = EXCLUDED.tenant_id`
+
+const FlowInsertCostOutbox = `
+INSERT INTO cost_allocation.outbox
+    (tenant_id, id, aggregate_type, aggregate_id, event_type, schema_version, payload_json, occurred_at)
+VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, NOW())`
+
+const FlowSelectCostOutboxByTenant = `
+SELECT id, tenant_id, aggregate_type, aggregate_id, event_type, schema_version, payload_json, occurred_at, published_at
+FROM cost_allocation.outbox
+WHERE tenant_id = $1
+ORDER BY occurred_at ASC, id ASC
+LIMIT $2`
+
+const FlowMarkCostOutboxPublished = `
+UPDATE cost_allocation.outbox
+SET published_at = NOW()
+WHERE tenant_id = $1 AND id = $2 AND published_at IS NULL`

@@ -1,12 +1,13 @@
 /*
-ALGORITHM & ARCHITECTURE BLUEPRINT: GCP ARTIFACT ANALYSIS ADAPTER (V.3 role 09, I-04..I-15)
+ALGORITHM & ARCHITECTURE BLUEPRINT: GCP ARTIFACT ANALYSIS ADAPTER (V.3 role 09, I-04..I-15, I-42)
 
  1. Role:
     - Production HTTP/REST client for GCP Container Analysis v1 vulnerability occurrences,
-      SBOM metadata, and Binary Authorization attestations in cloud mode.
+    SBOM metadata, and Binary Authorization attestations in cloud mode.
  2. Invariants:
-    - Fail-closed when unconfigured, erroring, or kill-switched; no redirects; 4 MiB cap;
-      rate limited (I-13) and bounded retries (I-14); zero inline comments below header.
+    - Uses resilience.NewHTTPClient (BlockRedirects: true) and resilience.ResilienceExecutor.
+    - Enforces SSRF endpoint validation, optional host allowlist, 4 MiB response cap, and canonical error mapping.
+    - Zero inline comments below header.
 */
 package adapters
 
@@ -18,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -37,35 +37,42 @@ const (
 )
 
 type GCPArtifactAnalysisAdapter struct {
-	baseURL     string
-	projectID   string
-	bearerToken string
-	client      *http.Client
-	disabled    atomic.Bool
-	mu          sync.Mutex
-	tokens      float64
-	lastRefill  time.Time
+	baseURL      string
+	projectID    string
+	bearerToken  atomic.Value
+	allowedHosts []string
+	client       *http.Client
+	executor     *resilience.ResilienceExecutor
+	disabled     atomic.Bool
 }
 
 func NewGCPArtifactAnalysisAdapter(baseURL, projectID, bearerToken string, timeout time.Duration) *GCPArtifactAnalysisAdapter {
+	return NewGCPArtifactAnalysisAdapterWithResilience(baseURL, projectID, bearerToken, timeout, nil)
+}
+
+func NewGCPArtifactAnalysisAdapterWithResilience(baseURL, projectID, bearerToken string, timeout time.Duration, allowedHosts []string) *GCPArtifactAnalysisAdapter {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultGCPAnalysisBase
 	}
 	if timeout <= 0 {
 		timeout = defaultScannerHTTPTimeout
 	}
-	return &GCPArtifactAnalysisAdapter{
-		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		projectID:   strings.TrimSpace(projectID),
-		bearerToken: strings.TrimSpace(bearerToken),
+	resCfg := resilience.DefaultResilienceConfig()
+	resCfg.Provider = "gcp-artifact-analysis"
+	resCfg.IntegrationID = gcpIntegrationID
+	ad := &GCPArtifactAnalysisAdapter{
+		baseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		projectID:    strings.TrimSpace(projectID),
+		allowedHosts: allowedHosts,
 		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{
 			Timeout:            timeout,
 			BlockRedirects:     true,
 			RedirectErrMessage: "GCP HTTP redirect blocked per I-146",
 		}),
-		tokens:     30,
-		lastRefill: time.Now(),
+		executor: resilience.NewResilienceExecutor(resCfg),
 	}
+	ad.bearerToken.Store(strings.TrimSpace(bearerToken))
+	return ad
 }
 
 func (a *GCPArtifactAnalysisAdapter) SetDisabled(disabled bool) {
@@ -73,29 +80,11 @@ func (a *GCPArtifactAnalysisAdapter) SetDisabled(disabled bool) {
 }
 
 func (a *GCPArtifactAnalysisAdapter) SetBearerToken(token string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.bearerToken = strings.TrimSpace(token)
+	a.bearerToken.Store(strings.TrimSpace(token))
 }
 
 func (a *GCPArtifactAnalysisAdapter) Configured() bool {
 	return a.projectID != "" && a.baseURL != ""
-}
-
-func (a *GCPArtifactAnalysisAdapter) allow() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := time.Now()
-	a.tokens += now.Sub(a.lastRefill).Seconds() * 30
-	if a.tokens > 30 {
-		a.tokens = 30
-	}
-	a.lastRefill = now
-	if a.tokens < 1 {
-		return false
-	}
-	a.tokens--
-	return true
 }
 
 type gcpOccurrence struct {
@@ -132,7 +121,9 @@ func (a *GCPArtifactAnalysisAdapter) queryOccurrences(ctx context.Context, op, f
 			return err
 		}
 		path := fmt.Sprintf("/v1/projects/%s/occurrences?filter=%s", url.PathEscape(a.projectID), url.QueryEscape(filter))
-		return a.retryOccurrencesFetch(adapterCtx, path, &out)
+		return mapCanonicalScannerErr(a.executor.Execute(adapterCtx, true, func(execCtx context.Context) error {
+			return a.doOccurrencesRequest(execCtx, path, &out)
+		}))
 	})
 	if err != nil {
 		observability.RecordIntegrationCall(gcpIntegrationID, op, "error", "unavailable", time.Since(start))
@@ -143,38 +134,14 @@ func (a *GCPArtifactAnalysisAdapter) queryOccurrences(ctx context.Context, op, f
 }
 
 func (a *GCPArtifactAnalysisAdapter) preflightOccurrencesQuery(ctx context.Context) error {
+	instrument.SetAttrs(ctx, attribute.String("app.feature", "image-security"), attribute.String("app.role", "adapter"), attribute.String("integration.id", gcpIntegrationID))
 	if a.disabled.Load() {
 		return errors.NewDownstreamUnavailableError(gcpIntegrationID + " disabled by runtime kill switch")
 	}
 	if a.projectID == "" {
 		return errors.NewDownstreamUnavailableError(gcpIntegrationID + " gcp_project_id not configured: fail-closed")
 	}
-	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 100*time.Millisecond); err != nil {
-		return err
-	}
-	if !a.allow() {
-		return errors.NewDownstreamUnavailableError("GCP Artifact Analysis client-side rate limit exceeded (I-13)")
-	}
-	return nil
-}
-
-func (a *GCPArtifactAnalysisAdapter) retryOccurrencesFetch(ctx context.Context, path string, out *gcpOccurrenceList) error {
-	var lastErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		lastErr = instrument.ClientSpan(ctx, fmt.Sprintf("attempt %d", attempt), func(attemptCtx context.Context) error {
-			instrument.SetAttrs(attemptCtx, attribute.Int("attempt.number", attempt), attribute.String("integration.id", gcpIntegrationID))
-			return a.doOccurrencesRequest(attemptCtx, path, out)
-		})
-		if lastErr == nil {
-			return nil
-		}
-		if attempt < 3 {
-			if waitErr := waitBackoff(ctx, time.Duration(attempt*attempt)*25*time.Millisecond); waitErr != nil {
-				return waitErr
-			}
-		}
-	}
-	return lastErr
+	return validateEndpointURL(a.baseURL, a.allowedHosts)
 }
 
 func (a *GCPArtifactAnalysisAdapter) doOccurrencesRequest(ctx context.Context, path string, out *gcpOccurrenceList) error {
@@ -182,10 +149,7 @@ func (a *GCPArtifactAnalysisAdapter) doOccurrencesRequest(ctx context.Context, p
 	if rErr != nil {
 		return errors.NewInternalError(rErr.Error())
 	}
-	a.mu.Lock()
-	tok := a.bearerToken
-	a.mu.Unlock()
-	if tok != "" {
+	if tok, ok := a.bearerToken.Load().(string); ok && tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	instrument.InjectHTTPHeaders(ctx, req.Header)
@@ -194,7 +158,13 @@ func (a *GCPArtifactAnalysisAdapter) doOccurrencesRequest(ctx context.Context, p
 		return errors.NewDownstreamUnavailableError(dErr.Error())
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return mapRateLimitError(resp.Header.Get("Retry-After"))
+	}
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return mapScannerClientError(resp.StatusCode, resp.Status)
+	}
+	if resp.StatusCode >= 500 {
 		return errors.NewDownstreamUnavailableError("GCP Artifact Analysis HTTP error: " + resp.Status)
 	}
 	return decodeBoundedOccurrences(resp.Body, out)
@@ -212,15 +182,6 @@ func decodeBoundedOccurrences(body io.Reader, out *gcpOccurrenceList) error {
 		return errors.NewDownstreamUnavailableError("invalid GCP occurrences JSON: " + uErr.Error())
 	}
 	return nil
-}
-
-func waitBackoff(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
 }
 
 func (a *GCPArtifactAnalysisAdapter) ScanImage(ctx context.Context, repository string, digest string) ([]contracts.VulnerabilityItem, []contracts.EmbeddedSecretFinding, error) {

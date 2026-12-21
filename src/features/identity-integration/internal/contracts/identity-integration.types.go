@@ -94,15 +94,15 @@ type CITrustPolicy struct {
 }
 
 type WorkloadIdentityBinding struct {
-	ID        string `json:"id"`
-	PublicID  string `json:"publicId"`
-	TenantID  string `json:"tenantId"`
-	AppName   string `json:"appName"`
-	EnvUID    string `json:"envUid"`
-	K8sSA     string `json:"k8sSa"`
-	GCPSA     string `json:"gcpSa"`
-	SPIFFEID  string `json:"spiffeId"`
-	Version   int64  `json:"version"`
+	ID       string `json:"id"`
+	PublicID string `json:"publicId"`
+	TenantID string `json:"tenantId"`
+	AppName  string `json:"appName"`
+	EnvUID   string `json:"envUid"`
+	K8sSA    string `json:"k8sSa"`
+	GCPSA    string `json:"gcpSa"`
+	SPIFFEID string `json:"spiffeId"`
+	Version  int64  `json:"version"`
 }
 
 type IdentityAuditEvent struct {
@@ -117,32 +117,35 @@ type IdentityAuditEvent struct {
 }
 
 type OIDCTokenClaims struct {
-	Issuer    string   `json:"iss"`
-	Subject   string   `json:"sub"`
-	Audiences []string `json:"aud"`
-	AZP       string   `json:"azp"`
-	Alg       string   `json:"alg"`
-	Kid       string   `json:"kid"`
-	Nonce     string   `json:"nonce"`
-	ACR       string   `json:"acr"`
-	AMR       []string `json:"amr"`
-	Email     string   `json:"email"`
-	Groups    []string `json:"groups"`
+	Issuer    string    `json:"iss"`
+	Subject   string    `json:"sub"`
+	Audiences []string  `json:"aud"`
+	AZP       string    `json:"azp"`
+	Alg       string    `json:"alg"`
+	Kid       string    `json:"kid"`
+	Nonce     string    `json:"nonce"`
+	ACR       string    `json:"acr"`
+	AMR       []string  `json:"amr"`
+	Email     string    `json:"email"`
+	Groups    []string  `json:"groups"`
 	ExpiresAt time.Time `json:"exp"`
 	IssuedAt  time.Time `json:"iat"`
 	NotBefore time.Time `json:"nbf"`
 }
 
 type SignalEvent struct {
-	Issuer    string    `json:"iss"`
-	Audience  string    `json:"aud"`
-	Alg       string    `json:"alg"`
-	Subject   string    `json:"sub"`
-	SessionID string    `json:"sid"`
-	Nonce     string    `json:"nonce"`
-	EventType string    `json:"eventType"`
-	IssuedAt  time.Time `json:"iat"`
-	Source    string    `json:"source"`
+	Issuer      string    `json:"iss"`
+	Audience    string    `json:"aud"`
+	Alg         string    `json:"alg"`
+	Subject     string    `json:"sub"`
+	SessionID   string    `json:"sid"`
+	Nonce       string    `json:"nonce"`
+	EventType   string    `json:"eventType"`
+	IssuedAt    time.Time `json:"iat"`
+	Source      string    `json:"source"`
+	RawToken    string    `json:"rawToken,omitempty"`
+	LogoutToken string    `json:"logout_token,omitempty"`
+	Token       string    `json:"token,omitempty"`
 }
 
 type TokenExchangeRequest struct {
@@ -245,4 +248,15 @@ type OIDCAuthorizeResult struct {
 	CodeChallenge       string `json:"codeChallenge"`
 	CodeChallengeMethod string `json:"codeChallengeMethod"`
 	CodeVerifier        string `json:"codeVerifier"`
+}
+
+type ServiceConfig struct {
+	UserTokenTTLSeconds   int
+	CITokenTTLSeconds     int
+	SessionMaxSeconds     int
+	StepUpMaxAgeSeconds   int
+	ClockSkewSeconds      int
+	JWKSMinRefreshSeconds int
+	ReconMinRatio         float64
+	IdentityProjectID     string
 }

@@ -360,7 +360,7 @@ func TestPartB_AdoptionGCSState_And_ReAuditResumeHTTP(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, constants.EndpointEnvironmentsPrefix+blockedEnv.EnvUID+constants.EndpointEnvReAuditSuffix, nil)
 	req.Header.Set("Authorization", "Bearer tok")
-	req.Header.Set("Idempotency-Key", "idem-reaudit-1")
+	req.Header.Set("Idempotency-Key", "idem-reaudit-"+sfx)
 	req.Header.Set("X-Tenant-Id", blockedEnv.TenantRef)
 	rec := doMuxReq(mux, req)
 	require.Equal(t, http.StatusOK, rec.Code)

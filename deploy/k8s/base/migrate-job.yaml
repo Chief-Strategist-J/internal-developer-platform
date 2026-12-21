@@ -46,7 +46,7 @@ spec:
                   name: platform-credentials
                   key: db_password
             - name: DATABASE_URL
-              value: postgres://postgres:$(DB_PASSWORD)@db:5432/idp_db?sslmode=disable
+              value: postgres://postgres:$(DB_PASSWORD)@db:5432/idp_db?sslmode=require
           resources:
             limits:
               cpu: "500m"

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY PORTS (V.3 role 08)
 
  1. Role:
     - Defines outbound ports for OCI vulnerability/SBOM scanning, attestation verification,
-      security waivers, scan ledger persistence, and runtime digest inventory.
+    security waivers, scan ledger persistence, and runtime digest inventory.
  2. Invariants:
     - Zero inline comments below this header.
 */

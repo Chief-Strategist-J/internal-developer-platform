@@ -63,13 +63,33 @@ func (h *CostAllocationHandler) HandleCreateRun(w http.ResponseWriter, r *http.R
 	})
 }
 
+type pagedCostService interface {
+	ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error)
+}
+
 func (h *CostAllocationHandler) HandleListLines(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.list_lines", func(ctx context.Context) error {
 		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
 			return writeFailure(ctx, w, r, failureSpec{err: err})
 		}
-		lines, err := h.svc.ListPublishedLines(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
-		return finish(ctx, w, r, lines, err)
+		tenantID := middleware.GetSubjectFromContext(r.Context()).TenantID
+		pageReq, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
+		if pErr != nil {
+			return writeFailure(ctx, w, r, failureSpec{err: pErr})
+		}
+		var lines []contracts.StatementLine
+		var err error
+		if p, ok := h.svc.(pagedCostService); ok {
+			lines, err = p.ListPublishedLinesPage(ctx, tenantID, pageReq.LastID, pageReq.Limit+1)
+		} else {
+			lines, err = h.svc.ListPublishedLines(ctx, tenantID)
+		}
+		if err != nil {
+			return writeFailure(ctx, w, r, failureSpec{err: err})
+		}
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, lines, func(l contracts.StatementLine) string { return l.ServiceID + ":" + l.InvoiceMonth })
+		writeSuccess(ctx, w, pagedReq, http.StatusOK, paged)
+		return nil
 	})
 }
 

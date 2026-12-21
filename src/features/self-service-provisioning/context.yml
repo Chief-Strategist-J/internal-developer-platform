@@ -15,7 +15,7 @@ events:
 projections: []
 ports:
   - name: cluster
-    adapters: [gke-client, unconfigured]
+    adapters: [tenant-gke, gke-client]
   - name: gcp_connection
     adapters: [postgres]
   - name: gcp_credential
@@ -86,6 +86,22 @@ entities:
         normalize: none
         constraints: [provisioning_intents_status_ck]
         mutability: mutable
+        data_class: internal
+      - name: operation_id
+        type: text
+        null: no
+        default: "''"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: request_labels
+        type: jsonb
+        null: no
+        default: "'{}'::jsonb"
+        normalize: none
+        constraints: []
+        mutability: immutable
         data_class: internal
     invariants:
       - text: "Provisioning intents transition atomically with outbox and saga_locks without leaving dangling reservations (SSP-01)"
@@ -225,3 +241,220 @@ entities:
     invariants:
       - text: "The credential value is never stored here; only the secrets-management path is, and FORCE RLS isolates tenants (SSP-04)"
         enforced_by: gcp_connections_credential_ref_ck
+  - entity: registered_clusters
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: registered_clusters
+    fields:
+      - name: cluster_id
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: none
+        constraints: [registered_clusters_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: project_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Registered clusters enforce FORCE RLS tenant scoping via project_id and optimistic version locking"
+        enforced_by: registered_clusters_select
+  - entity: outbox
+    owner_feature: self-service-provisioning
+    criticality: critical
+    nature: ledger
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: outbox
+    fields:
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [outbox_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ssp_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox events enforce tenant RLS isolation and relay publication via cdc_self_service_provisioning"
+        enforced_by: ssp_outbox_tenant_isolation
+  - entity: retention_decisions
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: ledger
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: retention_decisions
+    fields:
+      - name: id
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [retention_decisions_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ssp_ret_tenant_trimmed_ck]
+        mutability: immutable
+        data_class: internal
+      - name: decision
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [ssp_ret_decision_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Retention decisions enforce tenant FORCE RLS and valid decision enum"
+        enforced_by: ssp_ret_decision_ck
+  - entity: dns_cooldowns
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: dns_cooldowns
+    fields:
+      - name: dns_name
+        type: text
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [dns_cooldowns_pkey, ssp_dns_name_norm_ck]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: cooldown_until
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Released DNS names are normalized lowercase and held in cooldown until cooldown_until"
+        enforced_by: ssp_dns_name_norm_ck
+  - entity: saga_locks
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: saga_locks
+    fields:
+      - name: service_key
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [saga_locks_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: active_operation
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [ssp_saga_op_ck]
+        mutability: mutable
+        data_class: internal
+      - name: state
+        type: text
+        null: no
+        default: "'RUNNING'"
+        normalize: none
+        constraints: [ssp_saga_state_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Saga locks serialize conflicting PROVISION and DECOMMISSION operations per service_key"
+        enforced_by: ssp_saga_state_ck

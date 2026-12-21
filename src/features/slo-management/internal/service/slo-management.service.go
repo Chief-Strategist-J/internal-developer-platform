@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT DOMAIN ORCHESTRATOR (V.3 role
 
  1. Commands & Queries:
     - COMMAND CreateSLODefinition, TransitionSLOLifecycle, EvaluateSLO, CreateOverride, RevokeOverride,
-      CheckBudgetGate (read-only or atomic :enforce), GenerateMonthlyScorecard.
+    CheckBudgetGate (read-only or atomic :enforce), GenerateMonthlyScorecard.
     - QUERY GetSLODefinition, ListSLODefinitions, ExportSLOCRD, ListMonthlyScorecards.
  2. Invariants:
     - Zero DB transactions held during Prometheus/Notifier HTTP calls (DM-42).
@@ -15,7 +15,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"time"
@@ -379,7 +378,7 @@ func (s *SLOManagementService) persistNewOverride(
 		OverrideTokenHash: rules.HashOverrideToken(rawToken), ApprovedBy: cmd.ApprovedBy,
 		ApproverRole: approverRole, Justification: cmd.Justification,
 		ExpiresAt: now.Add(time.Duration(cmd.TTLSeconds) * time.Second),
-		Status: contracts.OverrideStatusActive, Version: 1, CreatedAt: now, UpdatedAt: now,
+		Status:    contracts.OverrideStatusActive, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	instrument.Snapshot(ctx, "override.created",
 		instrument.SnapshotField{Key: "approved.by", Value: cmd.ApprovedBy, Class: instrument.DataClassPersonal},
@@ -804,12 +803,12 @@ func (s *SLOManagementService) buildScorecardOutbox(sc contracts.MonthlyScorecar
 }
 
 func (s *SLOManagementService) marshalOutbox(in outboxInput) (contracts.OutboxEvent, error) {
-	raw, err := json.Marshal(in.Payload)
+	raw, err := contracts.MarshalOutboxPayload(in.Payload)
 	if err != nil {
 		return contracts.OutboxEvent{}, instrument.NewError("PortErrorInternal", "marshal outbox payload failed", err)
 	}
 	return contracts.OutboxEvent{
 		ID: s.deps.IDGen.NewUUID(), TenantID: in.TenantID, AggregateType: in.AggType, AggregateID: in.AggID,
-		AggregateVersion: in.AggVer, EventType: in.EvtType, SchemaVersion: "v1", PayloadJSON: string(raw), OccurredAt: in.Now,
+		AggregateVersion: in.AggVer, EventType: in.EvtType, SchemaVersion: "v1", PayloadJSON: raw, OccurredAt: in.Now,
 	}, nil
 }

@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261221102000"
+feature: self-service-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: self_service_provisioning.provisioning_intents
+    mode: ACCESS_EXCLUSIVE
+    note: force row-level security (catalog-only flag)
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Enforces DC-72 FORCE ROW LEVEL SECURITY on self_service_provisioning tenant tables."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

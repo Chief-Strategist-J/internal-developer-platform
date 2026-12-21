@@ -176,7 +176,7 @@ func TestH30_ProvisionerWireErrors(t *testing.T) {
 			_ = smtReadStartup(conn)
 			_, _ = conn.Write(smtPGErrorPacket("28P01", "password failed for supersecret"))
 		}()
-		p := adapters.NewPostgresProvisioner(2)
+		p := adapters.NewPostgresProvisionerWithEnv(2, "test")
 		dsn := contracts.NewSecretValue([]byte("postgres://admin:supersecret@" + ln.Addr().String() + "/app?sslmode=disable"))
 		got := p.Revoke(context.Background(), dsn, contracts.UsernamePrefix+"0123456789abcdef0123456789abcdef")
 		smtRequirePortError(t, got, kernel.PortErrorCredential, false, "supersecret", "password failed")
@@ -198,7 +198,7 @@ func TestH30_ProvisionerWireErrors(t *testing.T) {
 			_ = smtReadQuery(conn)
 			<-release
 		}()
-		p := adapters.NewPostgresProvisioner(1)
+		p := adapters.NewPostgresProvisionerWithEnv(1, "test")
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 		defer cancel()
 		dsn := contracts.NewSecretValue([]byte("postgres://admin:supersecret@" + ln.Addr().String() + "/app?sslmode=disable"))
@@ -206,7 +206,7 @@ func TestH30_ProvisionerWireErrors(t *testing.T) {
 		smtRequirePortError(t, got, kernel.PortErrorUnknown, true, "supersecret")
 	})
 	t.Run("pre-expired context maps to unavailable", func(t *testing.T) {
-		p := adapters.NewPostgresProvisioner(1)
+		p := adapters.NewPostgresProvisionerWithEnv(1, "test")
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		dsn := contracts.NewSecretValue([]byte("postgres://admin:supersecret@127.0.0.1:5432/app?sslmode=disable"))
@@ -292,10 +292,11 @@ func TestH30_ContractsErrorCodeAndTypeForPortError(t *testing.T) {
 
 type smtUnitLeaseRepo struct {
 	ports.Repository
-	lease  contracts.Lease
-	secret contracts.Secret
-	ver    contracts.SecretVersion
-	events []contracts.OutboxEvent
+	lease   contracts.Lease
+	secret  contracts.Secret
+	ver     contracts.SecretVersion
+	events  []contracts.OutboxEvent
+	orphans map[string]contracts.OrphanLeaseResolution
 }
 
 func (r *smtUnitLeaseRepo) RunTenant(ctx context.Context, _ string, fn func(context.Context) error) error {
@@ -332,6 +333,24 @@ func (r *smtUnitLeaseRepo) DueLeases(_ context.Context, now time.Time, _ int) ([
 
 func (r *smtUnitLeaseRepo) AppendEvent(_ context.Context, ev contracts.OutboxEvent) error {
 	r.events = append(r.events, ev)
+	return nil
+}
+
+func (r *smtUnitLeaseRepo) UpsertOrphanResolution(_ context.Context, item contracts.OrphanLeaseResolution) error {
+	if r.orphans == nil {
+		r.orphans = map[string]contracts.OrphanLeaseResolution{}
+	}
+	if _, exists := r.orphans[item.LeaseID]; !exists {
+		r.orphans[item.LeaseID] = item
+	}
+	return nil
+}
+
+func (r *smtUnitLeaseRepo) ResolveOrphanResolution(_ context.Context, _, leaseID, resolvedBy string, resolvedAt time.Time) error {
+	if item, exists := r.orphans[leaseID]; exists && item.Status == contracts.OrphanResolutionOpen {
+		item.Status, item.ResolvedBy, item.ResolvedAt = contracts.OrphanResolutionResolved, resolvedBy, &resolvedAt
+		r.orphans[leaseID] = item
+	}
 	return nil
 }
 
@@ -393,10 +412,16 @@ func TestI152_OrphanedRevocationRecordsPortErrorCodeAndOutboxEvent(t *testing.T)
 	if last := repo.events[len(repo.events)-1]; last.Type != contracts.EventLeaseOrphaned || last.Payload.Outcome != contracts.OutcomeSuccess {
 		t.Fatalf("expected EventLeaseOrphaned in outbox, got %+v", last)
 	}
+	if item := repo.orphans[repo.lease.ID]; item.Status != contracts.OrphanResolutionOpen || item.LastErrorCode != string(kernel.PortErrorCredential) {
+		t.Fatalf("expected durable open orphan resolution item, got %+v", item)
+	}
 	prov.err = nil
 	done, err := svc.RevokeLease(context.Background(), contracts.LeaseRef{TenantID: "t-1", Actor: "admin", PublicID: "lease_1", ExpectedVersion: repo.lease.Version})
 	smtMust(t, err)
 	if done.State != contracts.LeaseRevoked || done.LastErrorCode != "" {
 		t.Fatalf("expected manual recovery to LeaseRevoked with cleared error code, got %+v", done)
+	}
+	if item := repo.orphans[repo.lease.ID]; item.Status != contracts.OrphanResolutionResolved || item.ResolvedAt == nil {
+		t.Fatalf("expected orphan resolution item resolved after manual recovery, got %+v", item)
 	}
 }

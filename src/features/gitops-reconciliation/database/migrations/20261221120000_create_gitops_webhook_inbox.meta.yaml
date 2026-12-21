@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261221120000"
+feature: gitops-reconciliation
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: gitops_reconciliation.webhook_inbox and gitops_outbox_events
+    mode: access_exclusive_brief
+    note: creates durable webhook_inbox table with forced RLS and widens gitops_outbox_events event_type check
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

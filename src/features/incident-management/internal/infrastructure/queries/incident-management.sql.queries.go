@@ -75,6 +75,11 @@ const (
 	VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
 	ON CONFLICT (tenant_id, id) DO NOTHING`
 
+	FlowAppendOutbox = `INSERT INTO incident_management.outbox
+	(tenant_id, id, aggregate_type, aggregate_id, event_type, schema_version, payload_json, occurred_at)
+	VALUES ($1, $2, $3, $4, $5, 'v1', $6::jsonb, $7)
+	ON CONFLICT (tenant_id, id) DO NOTHING`
+
 	FlowClaimDue = `UPDATE incident_management.incidents
 	SET next_escalation_at = $2
 	WHERE (tenant_id, id) IN (SELECT tenant_id, id FROM incident_management.incidents

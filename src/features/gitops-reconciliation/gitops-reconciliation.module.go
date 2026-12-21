@@ -72,18 +72,46 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapterWithDB(deps.DB))
 	svc.SetOutboxPort(adapters.NewPostgresOutboxAdapter(deps.DB))
+	svc.SetWebhookInboxPort(store)
 	if deps.TaskLeasePort != nil {
 		svc.SetTaskLeasePort(&taskLeasePortAdapter{bridge: deps.TaskLeasePort})
 	}
-	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, deps.Config.ArgoCD.WebhookSecret)
-	router := restv1.NewGitOpsReconciliationRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	whCfg, apiCfg := resolveWebhookSettings(deps.Config)
+	handler := restv1.NewGitOpsReconciliationHandlerWithConfig(svc, whCfg, apiCfg)
+	router := restv1.NewGitOpsReconciliationRouterWithConfig(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware, apiCfg)
+	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: buildGitOpsLifecycles(deps, svc, whCfg)}
+}
+
+func resolveWebhookSettings(cfg *config.AppConfig) (contracts.WebhookConfig, config.APIConfig) {
+	apiCfg := config.DefaultAPIConfig()
+	whCfg := contracts.WebhookConfig{MaxBodyBytes: apiCfg.Limits.MaxBodyBytes}
+	if cfg == nil {
+		return whCfg, apiCfg
+	}
+	if cfg.API.Limits.MaxBodyBytes > 0 {
+		apiCfg = cfg.API
+	}
+	whCfg.Secret = cfg.ArgoCD.WebhookSecret
+	whCfg.ReplayWindow = time.Duration(cfg.SourceControl.WebhookReplayWindowSeconds) * time.Second
+	whCfg.InboxRetention = time.Duration(cfg.SourceControl.InboxRetentionDays) * 24 * time.Hour
+	whCfg.PollInterval = time.Duration(cfg.SourceControl.RelayIntervalSeconds) * time.Second
+	whCfg.BatchSize = cfg.SourceControl.RelayBatchSize
+	return whCfg, apiCfg
+}
+
+func buildGitOpsLifecycles(deps ModuleDeps, svc *service.GitOpsReconciliationService, whCfg contracts.WebhookConfig) []kernel.Lifecycle {
 	var lcs []kernel.Lifecycle
 	if deps.DB != nil && deps.Publisher != nil {
-		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, 5*time.Second, deps.Publisher.Publish)
+		relay := gitopsLifecycle.NewGitOpsOutboxRelayLifecycle(svc, whCfg.PollInterval, deps.Publisher.Publish)
 		relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 		lcs = append(lcs, relay)
 	}
-	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: lcs}
+	if deps.DB != nil {
+		inbox := gitopsLifecycle.NewGitOpsWebhookInboxLifecycle(svc, whCfg.PollInterval, whCfg.BatchSize)
+		inbox.SetExclusive(db.NewExclusive(deps.DB, inbox.Name()))
+		lcs = append(lcs, inbox)
+	}
+	return lcs
 }
 
 func wireArgoCDClient(deps ModuleDeps) ports.ArgoCDClientPort {

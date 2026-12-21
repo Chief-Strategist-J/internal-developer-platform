@@ -77,7 +77,7 @@ func newEnv(t *testing.T) *doEnv {
 	t.Helper()
 	db := openDatabase(t)
 	tag := strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
-	env := &doEnv{db: db, tag: tag, repo: &scopedRepo{PostgresOrchestratorRepository: adapters.NewPostgresOrchestratorRepository(db), tenantPrefix: "do-" + tag[:8] + "-", db: db}}
+	env := &doEnv{db: db, tag: tag, repo: &scopedRepo{PostgresOrchestratorRepository: adapters.NewPostgresOrchestratorRepository(db).WithStepResultRetention(720 * time.Hour), tenantPrefix: "do-" + tag[:8] + "-", db: db}}
 	t.Cleanup(env.retirePendingRuns)
 	return env
 }

@@ -127,7 +127,7 @@ func setupOpsMux(t *testing.T, objs ...runtime.Object) (*http.ServeMux, *fake.Cl
 	})
 	params := ciParams()
 	adapter := adapters.NewClusterInfoAdapter(k8sclient.NewKubernetesClient(cs, resilience.DefaultResilienceConfig()), params)
-	svc := service.NewClusterInfoService(adapter, adapter, &ciAudit{}, params)
+	svc := service.NewClusterInfoService(adapter, adapter, &ciAudit{}, params).WithClock(time.Now)
 	catalog := &stubClusterCatalog{clusters: map[string]ports.RegisteredClusterInfo{}}
 	svc.WithCatalogPort(catalog)
 	if db, err := openTestDatabase(); err == nil {

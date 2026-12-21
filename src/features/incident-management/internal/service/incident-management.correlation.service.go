@@ -103,7 +103,10 @@ func (s *IncidentService) open(ctx context.Context, tenantID string, g *rules.Gr
 	if rules.PagingRequired(inc.Severity, s.cfg.Policy) {
 		inc.NextEscalationAt = &now
 	}
-	return inc, s.repo.InsertIncident(ctx, inc)
+	if err = s.repo.InsertIncident(ctx, inc); err != nil {
+		return inc, err
+	}
+	return inc, s.emitOutbox(ctx, inc.TenantID, "incident", inc.ID, "incident-management.incident.declared.v1")
 }
 
 func (s *IncidentService) absorb(ctx context.Context, inc contracts.Incident, g *rules.Group) (contracts.Incident, error) {

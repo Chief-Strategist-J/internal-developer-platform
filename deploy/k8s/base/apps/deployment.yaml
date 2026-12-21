@@ -44,6 +44,8 @@ spec:
                 secretKeyRef:
                   name: postgres-credentials
                   key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://idp_gateway:$(DATABASE_PASSWORD)@postgres.dev.svc:5432/idp_db?sslmode=require
           volumeMounts:
             - name: config-volume
               mountPath: /app/config

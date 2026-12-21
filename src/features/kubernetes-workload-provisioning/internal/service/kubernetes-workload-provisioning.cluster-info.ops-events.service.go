@@ -46,7 +46,7 @@ func firstNonBlank(values ...string) string {
 }
 
 func (s *ClusterInfoService) buildClusterEvent(ctx context.Context, who CreateActor, spec eventSpec) contracts.ClusterEvent {
-	id, at := uuid.NewString(), s.now().UTC()
+	id, at := uuid.NewString(), s.currentTime().UTC()
 	payload := map[string]any{
 		contracts.EventKeyEventID: id, contracts.EventKeyOccurredAt: at.Format(time.RFC3339Nano),
 		contracts.EventKeyTenantID: who.TenantID, contracts.EventKeyActorID: who.ActorID, contracts.EventKeyClusterID: spec.ClusterID,

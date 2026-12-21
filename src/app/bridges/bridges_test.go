@@ -327,8 +327,10 @@ func TestOrchestratorAndWorkloadIdentityBridges(t *testing.T) {
 		t.Fatalf("expected orchestrator 403 ProblemDetails before ci-trust approval, got code=%d body=%s", blockedRec.Code, blockedRec.Body.String())
 	}
 
+	appReq := httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust/"+ciID+":approve", strings.NewReader(`{"approver":"sec-lead"}`))
+	appReq.Header.Set("X-Tenant-Id", "default")
 	appRec := httptest.NewRecorder()
-	middlewaretest.As(idMux).ServeHTTP(appRec, httptest.NewRequest(http.MethodPost, "/api/v1/identity/ci-trust/"+ciID+":approve", strings.NewReader(`{"approver":"sec-lead"}`)))
+	middlewaretest.As(idMux).ServeHTTP(appRec, appReq)
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 ci-trust approve, got %d body=%s", appRec.Code, appRec.Body.String())
 	}

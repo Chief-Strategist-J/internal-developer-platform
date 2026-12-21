@@ -94,3 +94,14 @@ type LocalGitExecutor interface {
 	ExecuteJob(ctx context.Context, target contracts.ProviderTarget, repo contracts.Repository, ws contracts.LocalWorkspace, job contracts.ExecutionJob) (contracts.LocalGitResult, []contracts.ExecutionLog, error)
 	Status(ctx context.Context, ws contracts.LocalWorkspace) (contracts.LocalGitStatus, error)
 }
+
+type TreeScope struct {
+	TenantID string
+	RepoID   string
+	Ref      string
+}
+
+type TreeCache interface {
+	Get(scope TreeScope, now contracts.Instant) (contracts.TreeListing, bool)
+	Put(scope TreeScope, listing contracts.TreeListing, now contracts.Instant)
+}

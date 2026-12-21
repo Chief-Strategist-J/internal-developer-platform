@@ -113,12 +113,19 @@ func (h *DeploymentStrategiesHandler) HandleListRollouts(w http.ResponseWriter, 
 			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 			return err
 		}
-		execs, err := h.svc.ListExecutions(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		tenantID := middleware.GetSubjectFromContext(r.Context()).TenantID
+		pageReq, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
+		if pErr != nil {
+			writeRolloutError(w, r, pErr, http.StatusBadRequest)
+			return pErr
+		}
+		execs, err := h.svc.ListExecutionsPage(ctx, tenantID, pageReq.LastID, pageReq.Limit+1)
 		if err != nil {
 			writeRolloutError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, execs)
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, execs, func(e contracts.RolloutExecution) string { return e.ID })
+		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, paged)
 		return nil
 	})
 }
@@ -129,12 +136,19 @@ func (h *DeploymentStrategiesHandler) HandleListPlans(w http.ResponseWriter, r *
 			middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 			return err
 		}
-		plans, err := h.svc.ListPlans(ctx, middleware.GetSubjectFromContext(r.Context()).TenantID)
+		tenantID := middleware.GetSubjectFromContext(r.Context()).TenantID
+		pageReq, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
+		if pErr != nil {
+			writeRolloutError(w, r, pErr, http.StatusBadRequest)
+			return pErr
+		}
+		plans, err := h.svc.ListPlansPage(ctx, tenantID, pageReq.LastID, pageReq.Limit+1)
 		if err != nil {
 			writeRolloutError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, plans)
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, plans, func(p contracts.RolloutPlan) string { return p.ID })
+		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, paged)
 		return nil
 	})
 }

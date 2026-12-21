@@ -111,7 +111,19 @@ func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, pla
 	return s.repo.GetPlan(ctx, tenantID, planID)
 }
 
+type pagedStrategiesRepo interface {
+	ListPlansPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutPlan, error)
+	ListExecutionsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutExecution, error)
+}
+
 func (s *DeploymentStrategiesService) ListPlans(ctx context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
+	return s.repo.ListPlans(ctx, tenantID)
+}
+
+func (s *DeploymentStrategiesService) ListPlansPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutPlan, error) {
+	if p, ok := s.repo.(pagedStrategiesRepo); ok {
+		return p.ListPlansPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListPlans(ctx, tenantID)
 }
 
@@ -205,6 +217,13 @@ func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input co
 }
 
 func (s *DeploymentStrategiesService) ListExecutions(ctx context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
+	return s.repo.ListExecutions(ctx, tenantID)
+}
+
+func (s *DeploymentStrategiesService) ListExecutionsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutExecution, error) {
+	if p, ok := s.repo.(pagedStrategiesRepo); ok {
+		return p.ListExecutionsPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListExecutions(ctx, tenantID)
 }
 

@@ -11,6 +11,8 @@ package tests
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"testing"
 	"time"
@@ -540,9 +542,9 @@ func TestCanaryRolloutWorkflow_DeterministicAnalysisTimestamp(t *testing.T) {
 		t.Fatalf("expected 1 recorded analysis run, got %d", len(repo.analyses))
 	}
 	got := repo.analyses[0]
-	wantID := fmt.Sprintf("danly_%d", fixedNow.UnixNano())
-	wantPub := fmt.Sprintf("danly_%026x", fixedNow.UnixNano())
-	if got.ID != wantID || got.PublicID != wantPub || !got.CreatedAt.Equal(fixedNow) {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%d", "exec-1", 3, fixedNow.UTC().UnixNano())))
+	wantID := "danly_" + hex.EncodeToString(sum[:13])
+	if got.ID != wantID || got.PublicID != wantID || !got.CreatedAt.Equal(fixedNow) {
 		t.Fatalf("unexpected deterministic analysis metadata: id=%s pub=%s createdAt=%v", got.ID, got.PublicID, got.CreatedAt)
 	}
 }

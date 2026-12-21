@@ -89,7 +89,8 @@ start_port_forward() {
 }
 
 credential() {
-  kubectl -n "${NAMESPACE}" get secret platform-credentials -o "jsonpath={.data.$1}" | base64 -d
+  local secret_name="${2:-platform-credentials}"
+  kubectl -n "${NAMESPACE}" get secret "${secret_name}" -o "jsonpath={.data.$1}" | base64 -d
 }
 
 grafana_env() {
@@ -266,6 +267,9 @@ prepare_backend() {
   if [[ -z "${DATABASE_URL:-}" ]]; then
     local db_pw
     db_pw="$(credential POSTGRES_PASSWORD)"
+    if [[ -z "${db_pw}" ]]; then
+      db_pw="$(credential POSTGRES_PASSWORD postgres-credentials)"
+    fi
     export DATABASE_PASSWORD="${db_pw}"
     export DB_PASSWORD="${db_pw}"
     export DATABASE_URL="postgres://postgres:${db_pw}@127.0.0.1:5432/idp_db?sslmode=disable"

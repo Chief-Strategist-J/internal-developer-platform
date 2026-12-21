@@ -115,27 +115,36 @@ func (a *PostgresRBACAuditOutboxAdapter) ListPendingAuditEvents(ctx context.Cont
 		if limit <= 0 {
 			limit = 50
 		}
-		rows, err := a.db.QueryContext(ctx, rbacQueries.FLOW_LIST_PENDING_RBAC_AUDIT_OUTBOX, limit)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "role_based_access_control", Role: rbacDBRole, Platform: true})
+		if err != nil {
+			return nil, fmt.Errorf("failed to begin rbac audit outbox tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		rows, err := tx.QueryContext(ctx, rbacQueries.FLOW_LIST_PENDING_RBAC_AUDIT_OUTBOX, limit)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list pending rbac audit outbox events: %w", err)
 		}
 		defer rows.Close()
-		var events []rbacContracts.RBACAuditEvent
-		for rows.Next() {
-			var ev rbacContracts.RBACAuditEvent
-			var res, act string
-			if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.SubjectID, &res, &act, &ev.Decision, &ev.Reason, &ev.ViolationCode, &ev.OccurredAt); err != nil {
-				return nil, fmt.Errorf("failed to scan rbac audit outbox event: %w", err)
-			}
-			ev.Resource = rbacContracts.Resource(res)
-			ev.Action = rbacContracts.Action(act)
-			events = append(events, ev)
+		events, scanErr := scanRBACPendingAuditEvents(rows)
+		if scanErr != nil {
+			return nil, scanErr
 		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("rows iteration error: %w", err)
-		}
-		return events, nil
+		return events, tx.Commit()
 	})
+}
+
+func scanRBACPendingAuditEvents(rows *sql.Rows) ([]rbacContracts.RBACAuditEvent, error) {
+	var events []rbacContracts.RBACAuditEvent
+	for rows.Next() {
+		var ev rbacContracts.RBACAuditEvent
+		var res, act string
+		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.SubjectID, &res, &act, &ev.Decision, &ev.Reason, &ev.ViolationCode, &ev.OccurredAt); err != nil {
+			return nil, fmt.Errorf("failed to scan rbac audit outbox event: %w", err)
+		}
+		ev.Resource, ev.Action = rbacContracts.Resource(res), rbacContracts.Action(act)
+		events = append(events, ev)
+	}
+	return events, rows.Err()
 }
 
 func (a *PostgresRBACAuditOutboxAdapter) MarkAuditEventPublished(ctx context.Context, id string) error {
@@ -143,11 +152,15 @@ func (a *PostgresRBACAuditOutboxAdapter) MarkAuditEventPublished(ctx context.Con
 		if a.db == nil {
 			return errors.NewInternalError("database connection is nil for rbac audit outbox")
 		}
-		_, err := a.db.ExecContext(ctx, rbacQueries.FLOW_MARK_RBAC_AUDIT_OUTBOX_PUBLISHED, id, time.Now().UTC())
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "role_based_access_control", Role: rbacDBRole, Platform: true})
 		if err != nil {
+			return fmt.Errorf("failed to begin rbac audit publish tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, rbacQueries.FLOW_MARK_RBAC_AUDIT_OUTBOX_PUBLISHED, id, time.Now().UTC()); err != nil {
 			return fmt.Errorf("failed to mark rbac audit outbox event published: %w", err)
 		}
-		return nil
+		return tx.Commit()
 	}, attribute.String("event.id", id))
 }
 
@@ -165,7 +178,7 @@ func NewHTTPBreakGlassTicketAdapter(pdEndpoint string, pdToken string, jiraEndpo
 		pagerDutyToken:    pdToken,
 		jiraEndpoint:      strings.TrimRight(jiraEndpoint, "/"),
 		jiraToken:         jiraToken,
-		httpClient:        resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
+		httpClient:        resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second, BlockRedirects: true}),
 	}
 }
 
@@ -272,14 +285,14 @@ func NewHTTPSIEMAlertAdapter(webhookURL string, apiToken string) *HTTPSIEMAlertA
 	return &HTTPSIEMAlertAdapter{
 		webhookURL: strings.TrimSpace(webhookURL),
 		apiToken:   apiToken,
-		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
+		httpClient: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second, BlockRedirects: true}),
 	}
 }
 
 func (a *HTTPSIEMAlertAdapter) EmitSecurityAlert(ctx context.Context, event rbacContracts.RBACAuditEvent) error {
 	return observability.WithSpan(ctx, "http.rbac.emit_siem_alert", func(ctx context.Context) error {
 		if a.webhookURL == "" {
-			return nil
+			return fmt.Errorf("siem webhook URL is not configured")
 		}
 		payload, err := json.Marshal(event)
 		if err != nil {
@@ -317,7 +330,7 @@ func NewHTTPOIDCIntrospectorAdapter(endpoint string, clientID string, clientSecr
 		endpoint:     strings.TrimSpace(endpoint),
 		clientID:     clientID,
 		clientSecret: clientSecret,
-		httpClient:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second}),
+		httpClient:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 5 * time.Second, BlockRedirects: true}),
 	}
 }
 

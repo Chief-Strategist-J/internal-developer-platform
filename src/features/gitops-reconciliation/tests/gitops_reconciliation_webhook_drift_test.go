@@ -7,10 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/gitops-reconciliation/internal/api/rest/v1"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
@@ -88,8 +91,15 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	argoClient := NewMockFullArgoClient()
 	svc := service.NewGitOpsReconciliationService(store, argoClient)
 	secret := "webhook-test-secret"
-	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, secret)
-	router := restv1.NewGitOpsReconciliationRouter(handler, nil)
+	apiCfg := config.DefaultAPIConfig()
+	whCfg := contracts.WebhookConfig{
+		Secret:               secret,
+		ReplayWindow:         5 * time.Minute,
+		InboxRetention:       10 * time.Minute,
+		DefaultWebhookTenant: unique("tenant-wh"),
+	}
+	handler := restv1.NewGitOpsReconciliationHandlerWithConfig(svc, whCfg, apiCfg)
+	router := restv1.NewGitOpsReconciliationRouterWithConfig(handler, nil, nil, apiCfg)
 
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux)
@@ -103,12 +113,13 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	}
 
 	payloadBytes, _ := json.Marshal(webhookPayload)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
+	freshTS := strconv.FormatInt(time.Now().UTC().Unix(), 10)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader([]byte(`{invalid-json`)))
 	req.Header.Set("Content-Type", "application/json")
 	unsigned := httptest.NewRecorder()
 	middlewaretest.As(mux).ServeHTTP(unsigned, req)
 	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for unsigned webhook, got %d: %s", unsigned.Code, unsigned.Body.String())
+		t.Fatalf("expected 401 before JSON decode for unsigned webhook, got %d: %s", unsigned.Code, unsigned.Body.String())
 	}
 	if rules.VerifyWebhookHMAC(payloadBytes, "sha256=00", "") {
 		t.Fatal("an empty secret must reject every signature")
@@ -116,14 +127,26 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payloadBytes)
+	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+
+	missingTSReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
+	missingTSReq.Header.Set("Content-Type", "application/json")
+	missingTSReq.Header.Set("X-Hub-Signature-256", sig)
+	missingTSRec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(missingTSRec, missingTSReq)
+	if missingTSRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when webhook timestamp header is missing, got %d: %s", missingTSRec.Code, missingTSRec.Body.String())
+	}
+
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-Hub-Signature-256", sig)
+	req.Header.Set("X-GitOps-Timestamp", freshTS)
 	w := httptest.NewRecorder()
 
 	middlewaretest.As(mux).ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK for valid webhook payload, got %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 Accepted for valid webhook payload, got %d: %s", w.Code, w.Body.String())
 	}
 
 	var resp map[string]interface{}
@@ -135,9 +158,64 @@ func TestGitOpsWebhookHMACVerificationAndIngress(t *testing.T) {
 	if !data["accepted"].(bool) {
 		t.Fatalf("expected accepted=true")
 	}
-	refreshed := data["refreshedApps"].([]interface{})
-	if len(refreshed) != 1 || refreshed[0] != "payments-service-main" {
-		t.Fatalf("expected refreshedApps to contain payments-service-main")
+
+	replayReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
+	replayReq.Header.Set("Content-Type", "application/json")
+	replayReq.Header.Set("X-Hub-Signature-256", sig)
+	replayReq.Header.Set("X-GitOps-Timestamp", freshTS)
+	replayRec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(replayRec, replayReq)
+	if replayRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 rejecting replayed webhook, got %d: %s", replayRec.Code, replayRec.Body.String())
+	}
+
+	staleReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(payloadBytes))
+	staleReq.Header.Set("Content-Type", "application/json")
+	staleReq.Header.Set("X-Hub-Signature-256", sig)
+	staleReq.Header.Set("X-GitOps-Timestamp", "1000000")
+	staleRec := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(staleRec, staleReq)
+	if staleRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 rejecting stale timestamp webhook, got %d: %s", staleRec.Code, staleRec.Body.String())
+	}
+}
+
+func TestGitOpsWebhookRateLimit(t *testing.T) {
+	store := adapters.NewPostgresGitOpsRepositoryAdapter(openDatabase(t))
+	svc := service.NewGitOpsReconciliationService(store, NewMockFullArgoClient())
+	apiCfg := config.DefaultAPIConfig()
+	apiCfg.RateLimit.PreAuthRPS = 1
+	apiCfg.RateLimit.PreAuthBurst = 1
+	whCfg := contracts.WebhookConfig{Secret: "secret", ReplayWindow: 5 * time.Minute, DefaultWebhookTenant: unique("tenant-rl")}
+	handler := restv1.NewGitOpsReconciliationHandlerWithConfig(svc, whCfg, apiCfg)
+	router := restv1.NewGitOpsReconciliationRouterWithConfig(handler, nil, nil, apiCfg)
+	mux := http.NewServeMux()
+	router.RegisterRoutes(mux)
+
+	body := []byte(`{"repositoryUrl":"https://github.com/org/app.git","branch":"main","commitSha":"abc123456"}`)
+	mac := hmac.New(sha256.New, []byte("secret"))
+	mac.Write(body)
+	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	ts := strconv.FormatInt(time.Now().UTC().Unix(), 10)
+
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(body))
+	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("X-Hub-Signature-256", sig)
+	req1.Header.Set("X-GitOps-Timestamp", ts)
+	rec1 := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusAccepted {
+		t.Fatalf("first request expected 202, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/gitops", bytes.NewReader(body))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("X-Hub-Signature-256", sig)
+	req2.Header.Set("X-GitOps-Timestamp", ts)
+	rec2 := httptest.NewRecorder()
+	middlewaretest.As(mux).ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second request expected 429 rate limited, got %d: %s", rec2.Code, rec2.Body.String())
 	}
 }
 

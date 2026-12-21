@@ -3,14 +3,14 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES DOMAIN ORCHESTRATOR (V.3 r
 
  1. Commands & Queries (I-A.3):
     - COMMAND PublishTemplate: evaluates §3 publishing gates, renders fixtures, runs CEL policy & sandbox CI,
-      transitions DRAFT -> ACTIVE, and persists template + outbox atomically.
+    transitions DRAFT -> ACTIVE, and persists template + outbox atomically.
     - COMMAND TransitionTemplateLifecycle: validates expected version (DM-34), transitions ACTIVE -> DEPRECATED -> YANKED with outbox.
     - COMMAND InstantiateService: executes pure InstantiationPlan, persists ledger intent, renders sandbox,
-      verifies policy/CI outside DB tx (DM-42), creates protected repo, submits Workload API request,
-      and completes lineage + outbox atomically.
+    verifies policy/CI outside DB tx (DM-42), creates protected repo, submits Workload API request,
+    and completes lineage + outbox atomically.
     - COMMAND ObserveWorkloadHandoff: validates expected version (DM-34), advances scaffold state to FIRST_DEPLOY_READY or PENDING_ARCHIVE.
     - COMMAND TriggerFleetUpgrade: re-renders old/target templates, runs native git merge-file 3-way merge, opens upgrade PRs,
-      and persists PR + off-path streak + outbox atomically.
+    and persists PR + off-path streak + outbox atomically.
     - COMMAND ResolveUpgradePR: validates expected version (DM-34), advances UpgradePR through resolution, checks, merge, or off-path.
     - QUERY GetTemplateVersion, ListTemplateVersions, GetScaffoldRequest, GetLineageByService, ListLineage, GetUpgradePR.
  2. Invariants:
@@ -21,7 +21,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 
@@ -641,39 +640,23 @@ type outboxInput struct {
 }
 
 func (s *ServiceTemplatesService) buildOutboxEvent(in outboxInput) (contracts.OutboxEvent, error) {
-	payload, err := json.Marshal(struct {
-		Subject string `json:"subject"`
-	}{Subject: in.Subject})
+	payload, err := contracts.MarshalSubjectOutboxPayload(in.Subject)
 	if err != nil {
 		return contracts.OutboxEvent{}, instrument.NewError("OutboxMarshalError", "failed to marshal outbox payload", err)
 	}
 	return contracts.OutboxEvent{
 		ID: s.deps.IDGen.NewUUID(), TenantID: in.TenantID, AggregateType: in.AggType,
 		AggregateID: in.AggID, AggregateVersion: in.AggVer, EventType: in.EventType,
-		SchemaVersion: "v1", PayloadJSON: string(payload), OccurredAt: s.deps.Clock.NowUTC(),
+		SchemaVersion: "v1", PayloadJSON: payload, OccurredAt: s.deps.Clock.NowUTC(),
 	}, nil
 }
 
 func appendLineageFile(files []contracts.RenderedFile, manifest contracts.LineageManifest) ([]contracts.RenderedFile, error) {
-	raw, err := json.MarshalIndent(struct {
-		SchemaVersion     string `json:"schema_version"`
-		TemplateID        string `json:"template_id"`
-		TemplateVersion   string `json:"template_version"`
-		TemplateCommitSHA string `json:"template_commit_sha"`
-		ScaffoldedAt      string `json:"scaffolded_at"`
-		GeneratorVersion  string `json:"generator_version"`
-		ParametersDigest  string `json:"parameters_digest"`
-	}{
-		SchemaVersion: manifest.SchemaVersion, TemplateID: manifest.TemplateID,
-		TemplateVersion: manifest.TemplateVersion, TemplateCommitSHA: manifest.TemplateCommitSHA,
-		ScaffoldedAt: manifest.ScaffoldedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		GeneratorVersion: manifest.GeneratorVersion, ParametersDigest: manifest.ParametersDigest,
-	}, "", "  ")
+	out, err := contracts.AppendLineageManifestFile(files, manifest)
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}
-	out := append([]contracts.RenderedFile(nil), files...)
-	return append(out, contracts.RenderedFile{Path: contracts.LineageFilePath, Content: string(raw)}), nil
+	return out, nil
 }
 
 func mapPortErr(ctx context.Context, err error) error {

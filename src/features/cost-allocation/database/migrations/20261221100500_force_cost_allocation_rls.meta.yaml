@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261221100500"
+feature: cost-allocation
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: cost_allocation.statement_lines
+    mode: ACCESS_EXCLUSIVE
+    note: force row-level security (catalog-only flag)
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Enforces DC-72 FORCE ROW LEVEL SECURITY on cost_allocation.statement_lines."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

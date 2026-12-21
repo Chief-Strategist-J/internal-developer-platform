@@ -57,9 +57,15 @@ var namedConstraints = map[string]constraintClass{
 	"webhook_inbox_pk":              constraintConflict,
 	"incidents_pk":                  constraintConflict,
 	"incident_timeline_pk":          constraintConflict,
+	"incident_outbox_pk":            constraintConflict,
 	"incident_timeline_incident_fk": constraintReference,
 	"webhook_inbox_tenant_ck":       constraintValidation,
 	"webhook_inbox_attempts_ck":     constraintValidation,
+	"incident_outbox_tenant_ck":     constraintValidation,
+	"incident_outbox_id_ck":         constraintValidation,
+	"incident_outbox_agg_ck":        constraintValidation,
+	"incident_outbox_evt_ck":        constraintValidation,
+	"incident_outbox_payload_ck":    constraintValidation,
 	"incidents_tenant_ck":           constraintValidation,
 	"incidents_severity_ck":         constraintValidation,
 	"incidents_state_ck":            constraintValidation,
@@ -285,6 +291,19 @@ func (a *PostgresAdapter) AppendTimeline(ctx context.Context, e contracts.Timeli
 	}
 	return exec(ctx, "db.insert incident_timeline", queries.FlowAppendTimeline,
 		e.TenantID, e.ID, e.IncidentID, e.Kind, e.AlertKey, string(raw), e.OccurredAt)
+}
+
+func (a *PostgresAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
+	payload := ev.Payload
+	if payload == nil {
+		payload = map[string]string{}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return exec(ctx, "db.insert incident_management.outbox", queries.FlowAppendOutbox,
+		ev.TenantID, ev.ID, ev.AggregateType, ev.AggregateID, ev.EventType, string(raw), ev.OccurredAt)
 }
 
 func (a *PostgresAdapter) ClaimDue(ctx context.Context, now, leaseUntil time.Time, limit int) ([]contracts.Incident, error) {

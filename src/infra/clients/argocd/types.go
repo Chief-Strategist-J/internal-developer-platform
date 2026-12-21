@@ -77,4 +77,5 @@ type ArgoCDClientConfig struct {
 	InsecureSkipVerify bool
 	Timeout            time.Duration
 	ConnectTimeout     time.Duration
+	MaxResponseBytes   int64
 }

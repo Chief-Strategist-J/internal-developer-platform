@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES REST SCHEMA & ACL (DM-00..
 
  1. Role:
     - Defines HTTP JSON DTOs, strict ToDomain/FromDomain anti-corruption mappings, local route constants,
-      and exhaustive DomainError -> sharedErrors.ApplicationError mapping.
+    and exhaustive DomainError -> sharedErrors.ApplicationError mapping.
     - Instruments schema validation and mapping via instrument.WrapRole at role "schema".
  2. Invariants:
     - Zero untyped maps or interface{} in exported DTOs.
@@ -14,6 +14,7 @@ package contracts
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"strings"
 	"time"
@@ -23,14 +24,14 @@ import (
 )
 
 const (
-	RouteServiceTemplates              = "/api/v1/service-templates"
-	RouteServiceTemplatesPrefix        = "/api/v1/service-templates/"
-	RouteServiceTemplatesInstPrefix    = "/api/v1/service-templates/instantiations/"
-	RouteServiceTemplatesLineage       = "/api/v1/service-templates/lineage"
+	RouteServiceTemplates               = "/api/v1/service-templates"
+	RouteServiceTemplatesPrefix         = "/api/v1/service-templates/"
+	RouteServiceTemplatesInstPrefix     = "/api/v1/service-templates/instantiations/"
+	RouteServiceTemplatesLineage        = "/api/v1/service-templates/lineage"
 	RouteServiceTemplatesUpgradesPrefix = "/api/v1/service-templates/upgrades/"
-	DefaultTemplateBaseBranch          = "platform/template-base"
-	LineageSchemaVersion               = "1.0.0"
-	LineageFilePath                    = ".platform/lineage.json"
+	DefaultTemplateBaseBranch           = "platform/template-base"
+	LineageSchemaVersion                = "1.0.0"
+	LineageFilePath                     = ".platform/lineage.json"
 )
 
 type ParameterSpecDTO struct {
@@ -346,7 +347,7 @@ func mapEvidenceFromDTO(e GoldenPathEvidenceDTO) GoldenPathEvidence {
 		HasNetworkPolicyAllow: e.HasNetworkPolicyAllow, HasEnvoyOrWasmFilter: e.HasEnvoyOrWasmFilter,
 		HasHealthProbes: e.HasHealthProbes, HasStatefulRetention: e.HasStatefulRetention,
 		HasBackupPlanSelector: e.HasBackupPlanSelector, SecretRefsOnly: e.SecretRefsOnly,
-		SecretMechanism: SecretMechanism(strings.ToUpper(strings.TrimSpace(e.SecretMechanism))),
+		SecretMechanism:       SecretMechanism(strings.ToUpper(strings.TrimSpace(e.SecretMechanism))),
 		HasSubPathSecretMount: e.HasSubPathSecretMount, HasTelemetryWired: e.HasTelemetryWired,
 		HasSLOsAndAlerts: e.HasSLOsAndAlerts, HasRunbookLink: e.HasRunbookLink,
 		HasOwnershipMetadata: e.HasOwnershipMetadata, HasBranchProtection: e.HasBranchProtection,
@@ -469,4 +470,36 @@ func toProblemFields(fields []DomainFieldViolation) []sharedErrors.ProblemFieldE
 		out = append(out, sharedErrors.ProblemFieldError{Pointer: f.Pointer, Detail: f.Detail, Rule: f.RuleID})
 	}
 	return out
+}
+
+func MarshalSubjectOutboxPayload(subject string) (string, error) {
+	payload, err := json.Marshal(struct {
+		Subject string `json:"subject"`
+	}{Subject: subject})
+	if err != nil {
+		return "", err
+	}
+	return string(payload), nil
+}
+
+func AppendLineageManifestFile(files []RenderedFile, manifest LineageManifest) ([]RenderedFile, error) {
+	raw, err := json.MarshalIndent(struct {
+		SchemaVersion     string `json:"schema_version"`
+		TemplateID        string `json:"template_id"`
+		TemplateVersion   string `json:"template_version"`
+		TemplateCommitSHA string `json:"template_commit_sha"`
+		ScaffoldedAt      string `json:"scaffolded_at"`
+		GeneratorVersion  string `json:"generator_version"`
+		ParametersDigest  string `json:"parameters_digest"`
+	}{
+		SchemaVersion: manifest.SchemaVersion, TemplateID: manifest.TemplateID,
+		TemplateVersion: manifest.TemplateVersion, TemplateCommitSHA: manifest.TemplateCommitSHA,
+		ScaffoldedAt:     manifest.ScaffoldedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		GeneratorVersion: manifest.GeneratorVersion, ParametersDigest: manifest.ParametersDigest,
+	}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	out := append([]RenderedFile(nil), files...)
+	return append(out, RenderedFile{Path: LineageFilePath, Content: string(raw)}), nil
 }

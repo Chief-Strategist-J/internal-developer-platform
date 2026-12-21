@@ -37,7 +37,6 @@ type ModuleDeps struct {
 }
 
 type PlatformAuditTrailModule struct {
-	recorder   Recorder
 	router     *restv1.AuditRouter
 	lifecycles []kernel.Lifecycle
 }
@@ -53,7 +52,7 @@ func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
 	relay := lifecycle.NewOutboxRelayLifecycle(svc, relayInterval(c), relayBatchSize(c), retention)
 	relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware)
-	return &PlatformAuditTrailModule{recorder: svc, router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled())}
+	return &PlatformAuditTrailModule{router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled())}
 }
 
 func withConsumer(relay kernel.Lifecycle, source EventSource, consumer eventsv1.Consumer, enabled bool) []kernel.Lifecycle {
@@ -89,5 +88,3 @@ func (m *PlatformAuditTrailModule) EventHandlers() []kernel.EventHandler { retur
 func (m *PlatformAuditTrailModule) Lifecycles() []kernel.Lifecycle { return m.lifecycles }
 
 func (m *PlatformAuditTrailModule) Provides() []string { return nil }
-
-func (m *PlatformAuditTrailModule) Recorder() Recorder { return m.recorder }

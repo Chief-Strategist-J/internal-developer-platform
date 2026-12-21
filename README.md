@@ -92,7 +92,6 @@ flowchart TD
 | Observability | `src/infra`, `deploy/` | OpenTelemetry, Prometheus, Grafana |
 | Developer portal | `typescript-modules/` | Next.js 15, React 19, Mantine |
 | CLI | `src/cmd/idp` | Go |
-| Native helpers | `rust-modules/` | Rust (small) |
 | Deployment | `deploy/` | Helm, Kustomize (`deploy/k8s`), Argo CD app-of-apps (`deploy/argocd`), Terraform (`deploy/terraform`) |
 | API contracts | `src/api/contracts` (also `contracts/`) | OpenAPI and AsyncAPI per feature |
 | CI | `.github/workflows` | One workflow per feature, a main platform workflow, CodeQL, release |

@@ -36,6 +36,7 @@ type HTTPForensicTelemetryAdapter struct {
 	profileSeconds int
 	lookback       time.Duration
 	client         *http.Client
+	executor       *resilience.ResilienceExecutor
 	now            func() time.Time
 }
 
@@ -50,8 +51,9 @@ type ForensicTelemetrySettings struct {
 func NewHTTPForensicTelemetryAdapter(s ForensicTelemetrySettings) *HTTPForensicTelemetryAdapter {
 	return &HTTPForensicTelemetryAdapter{
 		tempoURL: strings.TrimRight(s.TempoURL, "/"), pprofPort: s.PprofPort, profileSeconds: s.ProfileSeconds, lookback: s.Lookback,
-		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
-		now:    time.Now,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-forensic-telemetry"),
+		now:      time.Now,
 	}
 }
 
@@ -77,6 +79,19 @@ func (a *HTTPForensicTelemetryAdapter) CollectProfile(ctx context.Context, podIP
 }
 
 func (a *HTTPForensicTelemetryAdapter) get(ctx context.Context, target, what string) ([]byte, error) {
+	if uErr := validateOutboundURL(target); uErr != nil {
+		return nil, uErr
+	}
+	var out []byte
+	err := a.executor.Execute(ctx, true, func(execCtx context.Context) error {
+		b, gErr := a.doGet(execCtx, target, what)
+		out = b
+		return gErr
+	})
+	return out, err
+}
+
+func (a *HTTPForensicTelemetryAdapter) doGet(ctx context.Context, target, what string) ([]byte, error) {
 	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if reqErr != nil {
 		return nil, instrument.FromExternal(reqErr)

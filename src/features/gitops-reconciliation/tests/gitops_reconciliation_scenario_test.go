@@ -3,6 +3,9 @@ package tests
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +152,12 @@ func TestGitOpsReconciliationAdversarialEdgeCases(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, reader)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set(constants.HeaderXTenantID, "tenant-edge")
+			if tc.path == constants.EndpointGitOpsWebhook {
+				req.Header.Set("X-GitOps-Timestamp", time.Now().UTC().Format(time.RFC3339))
+				mac := hmac.New(sha256.New, []byte(e2eWebhookSecret))
+				_, _ = mac.Write([]byte(tc.body))
+				req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+			}
 
 			rr := httptest.NewRecorder()
 			middlewaretest.As(server).ServeHTTP(rr, req)

@@ -50,7 +50,7 @@ func (a *KubernetesInventoryAdapter) ListWorkloads(ctx context.Context, tenantID
 		}
 		out := contracts.WorkloadInventory{Cluster: a.client.Host(), Workloads: []contracts.Workload{}, Truncated: list.Continue != ""}
 		for _, item := range list.Items {
-			if owner := item.Labels[tenantLabel]; owner == "" || owner == tenantID {
+			if owner := item.Labels[tenantLabel]; owner == tenantID {
 				out.Workloads = append(out.Workloads, toWorkload(item))
 			}
 		}

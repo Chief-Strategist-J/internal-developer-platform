@@ -15,6 +15,8 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"regexp"
+	"strings"
+	"sync"
 
 	"internal-developer-platform/src/infra/db/queries"
 )
@@ -52,13 +54,55 @@ func NewExclusive(pool *sql.DB, name string) Exclusive {
 	}
 }
 
-var validSQLIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
+var (
+	validSQLIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
+	validTimeoutSpec   = regexp.MustCompile(`^[0-9]{1,5}(ms|s|min)$`)
+	timeoutCfgMu       sync.RWMutex
+	cfgLockTimeout     = "3s"
+	cfgStmtTimeout     = "30s"
+)
 
 type FeatureTxScope struct {
-	Schema   string
-	Role     string
-	TenantID string
-	Platform bool
+	Schema           string
+	Role             string
+	TenantID         string
+	Platform         bool
+	LockTimeout      string
+	StatementTimeout string
+}
+
+func ConfigureSessionTimeouts(lockTimeout, statementTimeout string) error {
+	if lockTimeout != "" && !validTimeoutSpec.MatchString(lockTimeout) {
+		return fmt.Errorf("invalid lock_timeout %q", lockTimeout)
+	}
+	if statementTimeout != "" && !validTimeoutSpec.MatchString(statementTimeout) {
+		return fmt.Errorf("invalid statement_timeout %q", statementTimeout)
+	}
+	timeoutCfgMu.Lock()
+	defer timeoutCfgMu.Unlock()
+	if lockTimeout != "" {
+		cfgLockTimeout = lockTimeout
+	}
+	if statementTimeout != "" {
+		cfgStmtTimeout = statementTimeout
+	}
+	return nil
+}
+
+func resolveSessionTimeouts(scope FeatureTxScope) (string, string, error) {
+	timeoutCfgMu.RLock()
+	lockT, stmtT := cfgLockTimeout, cfgStmtTimeout
+	timeoutCfgMu.RUnlock()
+	if scope.LockTimeout != "" {
+		lockT = scope.LockTimeout
+	}
+	if scope.StatementTimeout != "" {
+		stmtT = scope.StatementTimeout
+	}
+	if !validTimeoutSpec.MatchString(lockT) || !validTimeoutSpec.MatchString(stmtT) {
+		return "", "", fmt.Errorf("invalid session timeout setting")
+	}
+	return lockT, stmtT, nil
 }
 
 func ValidateIdentifier(ident string) error {
@@ -72,16 +116,27 @@ func BuildSessionPreludeStatements(scope FeatureTxScope) ([]string, error) {
 	if err := ValidateIdentifier(scope.Schema); err != nil {
 		return nil, fmt.Errorf("invalid schema: %w", err)
 	}
-	if err := ValidateIdentifier(scope.Role); err != nil {
+	role := resolveScopeRole(scope)
+	if err := ValidateIdentifier(role); err != nil {
 		return nil, fmt.Errorf("invalid role: %w", err)
 	}
-	stmts := []string{
-		"SET LOCAL lock_timeout = '3s'",
-		"SET LOCAL statement_timeout = '30s'",
-		fmt.Sprintf("SET LOCAL ROLE %s", scope.Role),
-		fmt.Sprintf("SET LOCAL search_path TO %s, public", scope.Schema),
+	lockT, stmtT, err := resolveSessionTimeouts(scope)
+	if err != nil {
+		return nil, err
 	}
-	return stmts, nil
+	return []string{
+		fmt.Sprintf("SET LOCAL lock_timeout = '%s'", lockT),
+		fmt.Sprintf("SET LOCAL statement_timeout = '%s'", stmtT),
+		fmt.Sprintf("SET LOCAL ROLE %s", role),
+		fmt.Sprintf("SET LOCAL search_path TO %s, idp_shared, pg_catalog", scope.Schema),
+	}, nil
+}
+
+func resolveScopeRole(scope FeatureTxScope) string {
+	if scope.Platform && !strings.HasSuffix(scope.Role, "_relay") && !strings.HasSuffix(scope.Role, "_worker") {
+		return "svc_platform_worker"
+	}
+	return scope.Role
 }
 
 func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql.Tx, error) {

@@ -83,7 +83,40 @@ func TestIdentityDomainRulesAndPKCE(t *testing.T) {
 	}
 }
 
+func newTestSignalJWKS(t *testing.T, kid string) (*rsa.PrivateKey, *httptest.Server) {
+	t.Helper()
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa keygen failed: %v", err)
+	}
+	nEnc := base64.RawURLEncoding.EncodeToString(privKey.N.Bytes())
+	eEnc := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(privKey.E)).Bytes())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"keys": []map[string]any{
+				{"kty": "RSA", "kid": kid, "n": nEnc, "e": eEnc},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return privKey, srv
+}
+
+func signSignalJWT(t *testing.T, privKey *rsa.PrivateKey, kid string, claims jwt.MapClaims) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = kid
+	signed, err := tok.SignedString(privKey)
+	if err != nil {
+		t.Fatalf("sign signal JWT failed: %v", err)
+	}
+	return signed
+}
+
 func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
+	tAlpha := uniqueIdentityTenant("tenant-alpha")
+	signalKey, signalJWKS := newTestSignalJWKS(t, "sig-kid-1")
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
@@ -101,7 +134,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	mod.RegisterRoutes(mux)
 
 	badRec := postJSON(mux, "/api/v1/identity/issuers", map[string]any{
-		"tenantId":      "t-alpha",
+		"tenantId":      tAlpha,
 		"issuerUrl":     "https://idp.example.com",
 		"clientId":      "idp-client",
 		"unknownFieldX": true,
@@ -118,16 +151,17 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	}
 
 	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
-		TenantID:  "t-alpha",
+		TenantID:  tAlpha,
 		IssuerURL: "https://idp.example.com",
 		ClientID:  "idp-client",
-	}, map[string]string{"X-Tenant-Id": "t-alpha", "X-Correlation-Id": "corr-1"})
+		JWKSURI:   signalJWKS.URL,
+	}, map[string]string{"X-Tenant-Id": tAlpha, "X-Correlation-Id": "corr-1"})
 	if issRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 issuer registration, got %d body=%s", issRec.Code, issRec.Body.String())
 	}
 	_ = decodeEnvelope(t, issRec.Body.Bytes())
 
-	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-alpha&issuer_url=https://idp.example.com&redirect_uri=https://idp/cb", nil)
+	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId="+tAlpha+"&issuer_url=https://idp.example.com&redirect_uri=https://idp/cb", nil)
 	authRec := httptest.NewRecorder()
 	mux.ServeHTTP(authRec, authReq)
 	if authRec.Code != http.StatusOK {
@@ -141,7 +175,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 
 	now := time.Now().UTC()
 	cbRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
-		"tenantId":      "t-alpha",
+		"tenantId":      tAlpha,
 		"issuerUrl":     "https://idp.example.com",
 		"code":          "code-1",
 		"redirectUri":   "https://idp/cb",
@@ -161,7 +195,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 			NotBefore: now.Add(-5 * time.Second),
 			ExpiresAt: now.Add(15 * time.Minute),
 		},
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if cbRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 oidc callback, got %d body=%s", cbRec.Code, cbRec.Body.String())
 	}
@@ -176,7 +210,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	}
 
 	patchNoMatch := httptest.NewRequest(http.MethodPatch, "/api/v1/identity/users/"+userID, strings.NewReader(`{"status":"ACTIVE"}`))
-	patchNoMatch.Header.Set("X-Tenant-Id", "t-alpha")
+	patchNoMatch.Header.Set("X-Tenant-Id", tAlpha)
 	patchNoMatch.Header.Set("If-Match", `"999"`)
 	patchRec := httptest.NewRecorder()
 	mux.ServeHTTP(patchRec, patchNoMatch)
@@ -185,74 +219,101 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	}
 
 	appRec := postJSON(mux, "/api/v1/identity/users:approve", map[string]any{
-		"tenantId": "t-alpha",
+		"tenantId": tAlpha,
 		"userId":   userID,
 		"approver": "sec-lead",
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 approve user, got %d body=%s", appRec.Code, appRec.Body.String())
 	}
 
 	stepBad := postJSON(mux, "/api/v1/identity/mfa:step-up", map[string]any{
-		"tenantId":  "t-alpha",
+		"tenantId":  tAlpha,
 		"sessionId": sessID,
 		"amr":       []string{"otp"},
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if stepBad.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 rejecting non-phishing-resistant MFA factor, got %d", stepBad.Code)
 	}
 
 	stepOK := postJSON(mux, "/api/v1/identity/mfa:step-up", map[string]any{
-		"tenantId":  "t-alpha",
+		"tenantId":  tAlpha,
 		"sessionId": sessID,
 		"amr":       []string{"fido2"},
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if stepOK.Code != http.StatusOK {
 		t.Fatalf("expected 200 step-up with fido2, got %d body=%s", stepOK.Code, stepOK.Body.String())
 	}
 
 	tokBad := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
-		"tenantId":       "t-alpha",
+		"tenantId":       tAlpha,
 		"agentId":        "deploy-agent",
 		"targetAudience": "k8s",
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if tokBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 when agent token exchange omits delegatingSubject, got %d", tokBad.Code)
 	}
 
 	bgBad := postJSON(mux, "/api/v1/identity/break-glass:activate", map[string]any{
-		"tenantId":  "t-alpha",
+		"tenantId":  tAlpha,
 		"holderOne": "op-a",
 		"holderTwo": "op-a",
 		"reason":    "outage",
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if bgBad.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when break-glass holders are identical, got %d", bgBad.Code)
 	}
 	bgOK := postJSON(mux, "/api/v1/identity/break-glass:activate", map[string]any{
-		"tenantId":  "t-alpha",
+		"tenantId":  tAlpha,
 		"holderOne": "op-a",
 		"holderTwo": "op-b",
 		"reason":    "sev0 outage",
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if bgOK.Code != http.StatusOK {
 		t.Fatalf("expected 200 on valid dual-custody breakglass, got %d", bgOK.Code)
 	}
 
-	logoutRec := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", contracts.SignalEvent{
+	unsignedLogout := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", contracts.SignalEvent{
 		Issuer:    "https://idp.example.com",
 		Audience:  "idp-client",
 		Alg:       "RS256",
 		SessionID: sessID,
 		EventType: "session-revoked",
 		IssuedAt:  time.Now().UTC(),
-	}, map[string]string{"X-Tenant-Id": "t-alpha"})
+	}, map[string]string{"X-Tenant-Id": tAlpha})
+	if unsignedLogout.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 rejecting unsigned backchannel logout payload, got %d body=%s", unsignedLogout.Code, unsignedLogout.Body.String())
+	}
+
+	missingIATToken := signSignalJWT(t, signalKey, "sig-kid-1", jwt.MapClaims{
+		"iss":       "https://idp.example.com",
+		"aud":       "idp-client",
+		"sid":       sessID,
+		"eventType": "session-revoked",
+	})
+	missingIATRec := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", map[string]any{
+		"logout_token": missingIATToken,
+	}, map[string]string{"X-Tenant-Id": tAlpha})
+	if missingIATRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting backchannel logout token missing iat, got %d body=%s", missingIATRec.Code, missingIATRec.Body.String())
+	}
+
+	signedLogout := signSignalJWT(t, signalKey, "sig-kid-1", jwt.MapClaims{
+		"iss":       "https://idp.example.com",
+		"aud":       "idp-client",
+		"sid":       sessID,
+		"eventType": "session-revoked",
+		"iat":       time.Now().UTC().Unix(),
+	})
+	logoutRec := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", map[string]any{
+		"logout_token": signedLogout,
+	}, map[string]string{"X-Tenant-Id": tAlpha})
 	if logoutRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 backchannel logout signal, got %d body=%s", logoutRec.Code, logoutRec.Body.String())
 	}
 
 	sessGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/sessions/"+sessID, nil)
-	sessGetReq.Header.Set("X-Tenant-Id", "t-alpha")
+	sessGetReq.Header.Set("X-Tenant-Id", tAlpha)
 	sessGetRec := httptest.NewRecorder()
 	mux.ServeHTTP(sessGetRec, sessGetReq)
 	sessEnv := decodeEnvelope(t, sessGetRec.Body.Bytes())
@@ -261,7 +322,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 	}
 
 	auditReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/audit-logs", nil)
-	auditReq.Header.Set("X-Tenant-Id", "t-alpha")
+	auditReq.Header.Set("X-Tenant-Id", tAlpha)
 	auditRec := httptest.NewRecorder()
 	mux.ServeHTTP(auditRec, auditReq)
 	if auditRec.Code != http.StatusOK || !strings.Contains(auditRec.Body.String(), "breakglass.activated") {
@@ -270,6 +331,7 @@ func TestIdentityRESTAPIClosedSchemaEnvelopeETagAndFlows(t *testing.T) {
 }
 
 func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
+	tScim := uniqueIdentityTenant("t-scim")
 	mod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
@@ -287,13 +349,13 @@ func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
 	mod.RegisterRoutes(mux)
 
 	scimCreate := postJSON(mux, "/api/v1/identity/scim/v2/Users", contracts.IdentityUser{
-		TenantID:    "t-scim",
+		TenantID:    tScim,
 		Issuer:      "https://idp.example.com",
 		Subject:     "bob-sub",
 		Email:       "bob@example.com",
 		DisplayName: "Bob",
 		Groups:      []string{"grp-sre"},
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if scimCreate.Code != http.StatusCreated {
 		t.Fatalf("expected 201 SCIM user create, got %d body=%s", scimCreate.Code, scimCreate.Body.String())
 	}
@@ -301,43 +363,43 @@ func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
 
 	scimGet := httptest.NewRecorder()
 	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/identity/scim/v2/Users/"+scimID, nil)
-	reqGet.Header.Set("X-Tenant-Id", "t-scim")
+	reqGet.Header.Set("X-Tenant-Id", tScim)
 	mux.ServeHTTP(scimGet, reqGet)
 	if scimGet.Code != http.StatusOK || !strings.Contains(scimGet.Body.String(), "bob@example.com") {
 		t.Fatalf("expected 200 SCIM user get, got %d body=%s", scimGet.Code, scimGet.Body.String())
 	}
 
 	grpCreate := postJSON(mux, "/api/v1/identity/scim/v2/Groups", map[string]any{
-		"tenantId":    "t-scim",
+		"tenantId":    tScim,
 		"groupId":     "grp-sre",
 		"displayName": "SRE Team",
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if grpCreate.Code != http.StatusCreated {
 		t.Fatalf("expected 201 SCIM group sync, got %d body=%s", grpCreate.Code, grpCreate.Body.String())
 	}
 
 	mapCreate := postJSON(mux, "/api/v1/identity/group-mappings", contracts.GroupRoleMapping{
-		TenantID: "t-scim",
+		TenantID: tScim,
 		GroupID:  "grp-sre",
 		RoleName: "platform-viewer",
 		Scope:    "staging",
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if mapCreate.Code != http.StatusCreated {
 		t.Fatalf("expected 201 group-mapping create, got %d body=%s", mapCreate.Code, mapCreate.Body.String())
 	}
 	mapID := decodeEnvelope(t, mapCreate.Body.Bytes()).Data.(map[string]any)["id"].(string)
 
 	mapApprove := postJSON(mux, "/api/v1/identity/group-mappings:approve", map[string]any{
-		"tenantId": "t-scim",
+		"tenantId": tScim,
 		"id":       mapID,
 		"approver": "sec-lead",
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if mapApprove.Code != http.StatusOK {
 		t.Fatalf("expected 200 group-mapping approve, got %d body=%s", mapApprove.Code, mapApprove.Body.String())
 	}
 
 	mapDelReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/group-mappings/"+mapID, nil)
-	mapDelReq.Header.Set("X-Tenant-Id", "t-scim")
+	mapDelReq.Header.Set("X-Tenant-Id", tScim)
 	mapDelRec := httptest.NewRecorder()
 	mux.ServeHTTP(mapDelRec, mapDelReq)
 	if mapDelRec.Code != http.StatusOK {
@@ -345,66 +407,71 @@ func TestIdentitySCIMReconcileMappingsSessionRefreshAndSSF(t *testing.T) {
 	}
 
 	reconBad := postJSON(mux, "/api/v1/identity/reconcile:trigger", map[string]any{
-		"tenantId": "t-scim",
+		"tenantId": tScim,
 		"roster": map[string]any{
 			"activeUsers": []any{},
 			"lastCount":   100,
 		},
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if reconBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 ID-09 partial-roster abort, got %d body=%s", reconBad.Code, reconBad.Body.String())
 	}
 
 	reconOK := postJSON(mux, "/api/v1/identity/reconcile:trigger", map[string]any{
-		"tenantId": "t-scim",
+		"tenantId": tScim,
 		"roster": map[string]any{
 			"activeUsers": []contracts.IdentityUser{
 				{Issuer: "https://idp.example.com", Subject: "bob-sub"},
 			},
 			"lastCount": 1,
 		},
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if reconOK.Code != http.StatusOK {
 		t.Fatalf("expected 200 reconcile trigger, got %d body=%s", reconOK.Code, reconOK.Body.String())
 	}
 
+	scimSigKey, scimSigJWKS := newTestSignalJWKS(t, "scim-sig-kid-1")
 	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
-		TenantID: "t-scim", IssuerURL: "https://idp.example.com", ClientID: "c1",
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+		TenantID: tScim, IssuerURL: "https://idp.example.com", ClientID: "c1", JWKSURI: scimSigJWKS.URL,
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if issRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 issuer, got %d", issRec.Code)
 	}
 	now := time.Now().UTC()
 	cbRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
-		"tenantId": "t-scim", "issuerUrl": "https://idp.example.com", "code": "c",
+		"tenantId": tScim, "issuerUrl": "https://idp.example.com", "code": "c",
 		"redirectUri": "https://idp/cb", "expectedNonce": "n1",
 		"claims": contracts.OIDCTokenClaims{
 			Issuer: "https://idp.example.com", Subject: "bob-sub", Audiences: []string{"c1"},
 			Alg: "RS256", Nonce: "n1", IssuedAt: now, NotBefore: now.Add(-time.Second), ExpiresAt: now.Add(15 * time.Minute),
 		},
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if cbRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 callback, got %d", cbRec.Code)
 	}
 	sessID := decodeEnvelope(t, cbRec.Body.Bytes()).Data.(map[string]any)["session"].(map[string]any)["id"].(string)
 
 	refRec := postJSON(mux, "/api/v1/identity/sessions:refresh", map[string]any{
-		"tenantId": "t-scim", "sessionId": sessID,
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+		"tenantId": tScim, "sessionId": sessID,
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if refRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 session refresh, got %d body=%s", refRec.Code, refRec.Body.String())
 	}
 
-	ssfRec := postJSON(mux, "/api/v1/identity/ssf/events", contracts.SignalEvent{
-		Issuer: "https://idp.example.com", Audience: "c1", Alg: "RS256",
-		SessionID: sessID, EventType: "caep-session-revoked", IssuedAt: time.Now().UTC(),
-	}, map[string]string{"X-Tenant-Id": "t-scim"})
+	signedSSF := signSignalJWT(t, scimSigKey, "scim-sig-kid-1", jwt.MapClaims{
+		"iss": "https://idp.example.com", "aud": "c1", "sid": sessID,
+		"eventType": "caep-session-revoked", "iat": time.Now().UTC().Unix(),
+	})
+	ssfRec := postJSON(mux, "/api/v1/identity/ssf/events", map[string]any{
+		"token": signedSSF,
+	}, map[string]string{"X-Tenant-Id": tScim})
 	if ssfRec.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 SSF event accepted, got %d body=%s", ssfRec.Code, ssfRec.Body.String())
 	}
 }
 
 func TestIdentityBridgeProviderVerification(t *testing.T) {
+	tDefault := uniqueIdentityTenant("default")
 	idMod := identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: openIdentityTestDB(t),
 		Config: &config.AppConfig{
@@ -416,7 +483,7 @@ func TestIdentityBridgeProviderVerification(t *testing.T) {
 	provider := idMod.BridgeProvider()
 
 	ciCreate := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
-		TenantID:         "default",
+		TenantID:         tDefault,
 		ServiceName:      "orders-api",
 		Environment:      "prod",
 		RepositoryID:     "repo-orders",
@@ -429,32 +496,32 @@ func TestIdentityBridgeProviderVerification(t *testing.T) {
 	ciID := decodeEnvelope(t, ciCreate.Body.Bytes()).Data.(map[string]any)["id"].(string)
 
 	blocked, err := provider.VerifyCallerAuthorization(context.Background(), identityintegration.CallerAuthCheckRequest{
-		TenantID: "default", ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
+		TenantID: tDefault, ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
 	})
 	if err != nil || blocked.Allowed {
 		t.Fatalf("expected VerifyCallerAuthorization denied before ci-trust approval, got %+v err=%v", blocked, err)
 	}
 
-	appCI := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, nil)
+	appCI := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, map[string]string{"X-Tenant-Id": tDefault})
 	if appCI.Code != http.StatusOK {
 		t.Fatalf("expected 200 ci-trust approve, got %d body=%s", appCI.Code, appCI.Body.String())
 	}
 
 	allowed, err := provider.VerifyCallerAuthorization(context.Background(), identityintegration.CallerAuthCheckRequest{
-		TenantID: "default", ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
+		TenantID: tDefault, ServiceName: "orders-api", Environment: "prod", RepositoryID: "repo-orders", Ref: "refs/heads/main",
 	})
 	if err != nil || !allowed.Allowed {
 		t.Fatalf("expected VerifyCallerAuthorization allowed after approval, got %+v err=%v", allowed, err)
 	}
 
 	unbound, wErr := provider.ResolveWorkloadIdentity(context.Background(), identityintegration.WorkloadIdentityRequest{
-		TenantID: "default", AppName: "orders-api", EnvUID: "prod",
+		TenantID: tDefault, AppName: "orders-api", EnvUID: "prod",
 	})
 	if wErr != nil || unbound.Bound {
 		t.Fatalf("expected unbound result before WIF registration, got %+v err=%v", unbound, wErr)
 	}
 	wifRec := postJSON(mux, "/api/v1/identity/workload-identities", contracts.WorkloadIdentityBinding{
-		TenantID: "default",
+		TenantID: tDefault,
 		AppName:  "orders-api",
 		EnvUID:   "prod",
 		K8sSA:    "orders-sa",
@@ -465,7 +532,7 @@ func TestIdentityBridgeProviderVerification(t *testing.T) {
 		t.Fatalf("expected 201 WIF registration, got %d", wifRec.Code)
 	}
 	bound, wErr := provider.ResolveWorkloadIdentity(context.Background(), identityintegration.WorkloadIdentityRequest{
-		TenantID: "default", AppName: "orders-api", EnvUID: "prod",
+		TenantID: tDefault, AppName: "orders-api", EnvUID: "prod",
 	})
 	if wErr != nil || !bound.Bound || bound.GCPSA != "orders-gcp@proj.iam.gserviceaccount.com" {
 		t.Fatalf("expected bound WIF identity, got %+v err=%v", bound, wErr)
@@ -473,6 +540,7 @@ func TestIdentityBridgeProviderVerification(t *testing.T) {
 }
 
 func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testing.T) {
+	tSec := uniqueIdentityTenant("t-sec")
 	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("rsa keygen failed: %v", err)
@@ -514,16 +582,16 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	mod.RegisterRoutes(mux)
 
 	issRec := postJSON(mux, "/api/v1/identity/issuers", contracts.IdentityIssuer{
-		TenantID:  "t-sec",
+		TenantID:  tSec,
 		IssuerURL: "https://jwks-idp.example.com",
 		ClientID:  "sec-client",
 		JWKSURI:   jwksSrv.URL,
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if issRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 issuer create, got %d body=%s", issRec.Code, issRec.Body.String())
 	}
 
-	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
+	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId="+tSec+"&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
 	authRec := httptest.NewRecorder()
 	mux.ServeHTTP(authRec, authReq)
 	if authRec.Code != http.StatusOK {
@@ -563,14 +631,14 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	}
 
 	b, _ := json.Marshal(map[string]any{
-		"tenantId":    "t-sec",
+		"tenantId":    tSec,
 		"issuerUrl":   "https://jwks-idp.example.com",
 		"redirectUri": "https://idp/cb",
 		"state":       state,
 		"rawIdToken":  rawSigned,
 	})
 	cbReq := httptest.NewRequest(http.MethodPost, "/api/v1/identity/oidc/callback", bytes.NewReader(b))
-	cbReq.Header.Set("X-Tenant-Id", "t-sec")
+	cbReq.Header.Set("X-Tenant-Id", tSec)
 	cbReq.AddCookie(stateCookie)
 	cbRec := httptest.NewRecorder()
 	mux.ServeHTTP(cbRec, cbReq)
@@ -588,7 +656,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	}
 
 	replayReq := httptest.NewRequest(http.MethodPost, "/api/v1/identity/oidc/callback", bytes.NewReader(b))
-	replayReq.Header.Set("X-Tenant-Id", "t-sec")
+	replayReq.Header.Set("X-Tenant-Id", tSec)
 	replayReq.AddCookie(stateCookie)
 	replayRec := httptest.NewRecorder()
 	mux.ServeHTTP(replayRec, replayReq)
@@ -603,72 +671,74 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	badKidTok.Header["kid"] = "unknown-kid"
 	badSigned, _ := badKidTok.SignedString(privKey)
 	badKidRec := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
-		"tenantId":   "t-sec",
+		"tenantId":   tSec,
 		"issuerUrl":  "https://jwks-idp.example.com",
 		"rawIdToken": badSigned,
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if badKidRec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 rate-limited unknown kid rejection, got %d body=%s", badKidRec.Code, badKidRec.Body.String())
 	}
 
-	preLogout := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", contracts.SignalEvent{
-		Issuer:    "https://jwks-idp.example.com",
-		Audience:  "sec-client",
-		Alg:       "RS256",
-		Subject:   "dave-pre-logout",
-		EventType: "session-revoked",
-		IssuedAt:  now.Add(10 * time.Second),
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	signedPreLogout := signSignalJWT(t, privKey, "kid-1", jwt.MapClaims{
+		"iss":       "https://jwks-idp.example.com",
+		"aud":       "sec-client",
+		"sub":       "dave-pre-logout",
+		"eventType": "session-revoked",
+		"iat":       now.Add(10 * time.Second).Unix(),
+	})
+	preLogout := postJSON(mux, "/api/v1/identity/oidc/backchannel-logout", map[string]any{
+		"logout_token": signedPreLogout,
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if preLogout.Code != http.StatusOK {
 		t.Fatalf("expected 200 pre-session logout marker, got %d body=%s", preLogout.Code, preLogout.Body.String())
 	}
 	daveCB := postJSON(mux, "/api/v1/identity/oidc/callback", map[string]any{
-		"tenantId": "t-sec", "issuerUrl": "https://jwks-idp.example.com", "expectedNonce": "n-d",
+		"tenantId": tSec, "issuerUrl": "https://jwks-idp.example.com", "expectedNonce": "n-d",
 		"claims": contracts.OIDCTokenClaims{
 			Issuer: "https://jwks-idp.example.com", Subject: "dave-pre-logout", Audiences: []string{"sec-client"},
 			Alg: "RS256", Nonce: "n-d", IssuedAt: now, NotBefore: now.Add(-time.Second), ExpiresAt: now.Add(15 * time.Minute),
 		},
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if daveCB.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 EC-I13 pre-session revocation marker block, got %d body=%s", daveCB.Code, daveCB.Body.String())
 	}
 
 	scimUsr := postJSON(mux, "/api/v1/identity/scim/v2/Users", contracts.IdentityUser{
-		TenantID: "t-sec", Issuer: "https://jwks-idp.example.com", Subject: "active-delegator", Status: contracts.UserStatusActive,
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+		TenantID: tSec, Issuer: "https://jwks-idp.example.com", Subject: "active-delegator", Status: contracts.UserStatusActive,
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if scimUsr.Code != http.StatusCreated {
 		t.Fatalf("expected 201 scim user, got %d", scimUsr.Code)
 	}
 	usrID := decodeEnvelope(t, scimUsr.Body.Bytes()).Data.(map[string]any)["id"].(string)
 
 	agentOK := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
-		"tenantId": "t-sec", "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+		"tenantId": tSec, "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if agentOK.Code != http.StatusOK {
 		t.Fatalf("expected 200 agent delegation for active user, got %d body=%s", agentOK.Code, agentOK.Body.String())
 	}
 	delRec := httptest.NewRecorder()
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/identity/users/"+usrID, nil)
-	delReq.Header.Set("X-Tenant-Id", "t-sec")
+	delReq.Header.Set("X-Tenant-Id", tSec)
 	mux.ServeHTTP(delRec, delReq)
 	if delRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 suspend delegator, got %d", delRec.Code)
 	}
 	agentBlocked := postJSON(mux, "/api/v1/identity/tokens:exchange", map[string]any{
-		"tenantId": "t-sec", "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+		"tenantId": tSec, "agentId": "ops-agent", "delegatingSubject": "active-delegator", "targetAudience": "k8s",
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if agentBlocked.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 EC-I15 block after delegator suspended, got %d body=%s", agentBlocked.Code, agentBlocked.Body.String())
 	}
 
 	ciRec := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
-		TenantID:         "t-sec",
+		TenantID:         tSec,
 		ServiceName:      "orders",
 		Environment:      "prod",
 		RepositoryID:     "org/orders-repo",
 		OwnerIDCondition: "github.repository_owner_id == '42'",
 		ProtectedRefs:    []string{"refs/heads/main"},
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if ciRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 ci-trust create, got %d body=%s", ciRec.Code, ciRec.Body.String())
 	}
@@ -677,7 +747,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	if ciData["resolvedRepoId"] != "998877" || !strings.Contains(ciData["terraformStackHcl"].(string), "attribute.repository_id/998877") {
 		t.Fatalf("expected resolved repo id 998877 and Terraform HCL, got %+v", ciData)
 	}
-	appRec := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, map[string]string{"X-Tenant-Id": "t-sec"})
+	appRec := postJSON(mux, "/api/v1/identity/ci-trust/"+ciID+":approve", map[string]any{"approver": "sec-lead"}, map[string]string{"X-Tenant-Id": tSec})
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 ci-trust approve, got %d", appRec.Code)
 	}
@@ -687,24 +757,24 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	}
 
 	failCI := postJSON(mux, "/api/v1/identity/ci-trust", contracts.CITrustPolicy{
-		TenantID:         "t-sec",
+		TenantID:         tSec,
 		ServiceName:      "orders",
 		Environment:      "prod",
 		RepositoryID:     "org/missing-repo",
 		OwnerIDCondition: "github.repository_owner_id == '42'",
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if failCI.Code < 400 {
 		t.Fatalf("expected fail-closed error when Git host cannot resolve slug, got %d body=%s", failCI.Code, failCI.Body.String())
 	}
 
 	provPost := postJSON(mux, "/api/v1/identity/providers", contracts.IdentityIssuer{
-		TenantID: "t-sec", IssuerURL: "https://prov-idp.example.com", ClientID: "prov-c",
-	}, map[string]string{"X-Tenant-Id": "t-sec"})
+		TenantID: tSec, IssuerURL: "https://prov-idp.example.com", ClientID: "prov-c",
+	}, map[string]string{"X-Tenant-Id": tSec})
 	if provPost.Code != http.StatusCreated {
 		t.Fatalf("expected 201 POST /api/v1/identity/providers, got %d body=%s", provPost.Code, provPost.Body.String())
 	}
 
-	auth2Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb", nil)
+	auth2Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId="+tSec+"&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb", nil)
 	auth2Rec := httptest.NewRecorder()
 	mux.ServeHTTP(auth2Rec, auth2Req)
 	st2 := decodeEnvelope(t, auth2Rec.Body.Bytes()).Data.(map[string]any)["state"].(string)
@@ -715,7 +785,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 			st2Cookie = ck
 		}
 	}
-	getCBReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId=t-sec&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb&state="+st2+"&nonce="+n2, nil)
+	getCBReq := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId="+tSec+"&issuer_url=https://prov-idp.example.com&redirect_uri=https://idp/cb&state="+st2+"&nonce="+n2, nil)
 	_ = getCBReq
 	tok2 := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
 		"iss": "https://jwks-idp.example.com", "sub": "get-cb-user", "aud": "sec-client",
@@ -723,7 +793,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	})
 	tok2.Header["kid"] = "kid-1"
 	raw2, _ := tok2.SignedString(privKey)
-	auth3Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
+	auth3Req := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/authorize?tenantId="+tSec+"&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb", nil)
 	auth3Rec := httptest.NewRecorder()
 	mux.ServeHTTP(auth3Rec, auth3Req)
 	st3 := decodeEnvelope(t, auth3Rec.Body.Bytes()).Data.(map[string]any)["state"].(string)
@@ -736,7 +806,7 @@ func TestIdentityJWKSPreSessionRevocationDelegationCookiesAndTerraform(t *testin
 	raw3, _ := tok3.SignedString(privKey)
 	_ = raw2
 	_ = st2Cookie
-	getCB := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId=t-sec&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb&state="+st3+"&id_token="+raw3, nil)
+	getCB := httptest.NewRequest(http.MethodGet, "/api/v1/identity/oidc/callback?tenantId="+tSec+"&issuer_url=https://jwks-idp.example.com&redirect_uri=https://idp/cb&state="+st3+"&id_token="+raw3, nil)
 	getCBRec := httptest.NewRecorder()
 	mux.ServeHTTP(getCBRec, getCB)
 	if getCBRec.Code != http.StatusOK {

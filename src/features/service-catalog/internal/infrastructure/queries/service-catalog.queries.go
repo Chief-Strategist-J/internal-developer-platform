@@ -9,8 +9,15 @@ const (
 		SELECT id, tenant_id, name, owner, lifecycle, status, version, created_at, updated_at
 		FROM service_catalog.service_descriptors
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
+		ORDER BY id ASC
 		LIMIT 100;
+	`
+	FlowListServiceDescriptorsPage = `
+		SELECT id, tenant_id, name, owner, lifecycle, status, version, created_at, updated_at
+		FROM service_catalog.service_descriptors
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3;
 	`
 	FlowSelectServiceDescriptorByID = `
 		SELECT id, tenant_id, name, owner, lifecycle, status, version, created_at, updated_at

@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -61,7 +62,18 @@ type runnerCall struct {
 	retry bool
 }
 
+func validateOutboundHTTPURL(raw string) error {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil {
+		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "invalid outbound adapter URL"}
+	}
+	return nil
+}
+
 func (a *RunnerHTTPEngineAdapter) post(ctx context.Context, call runnerCall, in, out any) error {
+	if err := validateOutboundHTTPURL(a.base); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "encode runner request", Cause: err}

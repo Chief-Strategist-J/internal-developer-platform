@@ -313,7 +313,7 @@ func TestGoldenSpanTree_HandlerToAdapter_ErrorOriginOnce(t *testing.T) {
 		"image-security.service.assess_admission",
 		"image-security.schema.validate",
 		"image-security.adapter.image-security-oci-scanner.scan_image",
-		"attempt 1",
+		"attempt",
 	} {
 		span, ok := findSpan(spans, expected)
 		if !ok {
@@ -323,9 +323,9 @@ func TestGoldenSpanTree_HandlerToAdapter_ErrorOriginOnce(t *testing.T) {
 		assertCodeLocation(t, span)
 	}
 
-	attemptSpan, ok := findSpan(spans, "attempt 1")
+	attemptSpan, ok := findSpan(spans, "attempt")
 	if !ok {
-		t.Fatalf("attempt 1 span missing")
+		t.Fatalf("attempt span missing")
 	}
 	if attemptSpan.Status().Code != codes.Error {
 		t.Errorf("expected attempt 1 span status ERROR, got %v", attemptSpan.Status().Code)

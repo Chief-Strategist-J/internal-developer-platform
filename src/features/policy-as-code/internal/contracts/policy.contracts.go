@@ -5,7 +5,16 @@ import (
 	"time"
 
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+type Instant = time.Time
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultClock() kernel.Clock { return systemClock{} }
 
 type PolicySource string
 

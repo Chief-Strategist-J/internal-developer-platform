@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,8 +137,8 @@ func assertIdempotentReplayAndMismatch(t *testing.T, mux *http.ServeMux, dto con
 	t.Helper()
 	hdrs["Idempotency-Key"] = "slo-create-1"
 	rec1 := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitions, dto, hdrs)
-	if rec1.Code != http.StatusCreated || rec1.Header().Get("ETag") == "" {
-		t.Fatalf("expected 201 + ETag, got %d body=%s", rec1.Code, rec1.Body.String())
+	if rec1.Code != http.StatusCreated || rec1.Header().Get("ETag") == "" || !strings.HasPrefix(rec1.Header().Get("Location"), contracts.RouteSLODefinitionsPrefix) {
+		t.Fatalf("expected 201 + ETag + Location, got %d body=%s", rec1.Code, rec1.Body.String())
 	}
 	rec2 := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitions, dto, hdrs)
 	if rec2.Code != http.StatusCreated {
@@ -155,10 +156,16 @@ func TestREST_SplitBudgetGateAdvisoryVsEnforceAndOverride(t *testing.T) {
 	hdrs := map[string]string{"Authorization": "Bearer tok", "x-tenant-id": "tenant-alpha", "Idempotency-Key": "k-slo"}
 	rec := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitions, buildCreateSLODTO(), hdrs)
 	sloID := extractJSONDataID(t, rec)
+	hdrs["Idempotency-Key"] = "k-act-missing"
+	if act := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "ACTIVE", Version: 1}, hdrs); act.Code != http.StatusPreconditionRequired {
+		t.Fatalf("expected 428 when If-Match missing, got %d body=%s", act.Code, act.Body.String())
+	}
 	hdrs["Idempotency-Key"] = "k-act"
+	hdrs["If-Match"] = `"1"`
 	if act := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "ACTIVE", Version: 1}, hdrs); act.Code != http.StatusOK {
 		t.Fatalf("expected 200 activate, got %d body=%s", act.Code, act.Body.String())
 	}
+	delete(hdrs, "If-Match")
 	h.prom.sample = contracts.SLIMetricSample{TotalRequests: 10000, ConsumedErrors: 10, EvaluatedAt: h.clock.NowUTC()}
 	hdrs["Idempotency-Key"] = "k-eval"
 	if ev := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":evaluate?tenantId=tenant-alpha", nil, hdrs); ev.Code != http.StatusCreated {

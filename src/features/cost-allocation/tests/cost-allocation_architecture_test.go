@@ -146,7 +146,7 @@ var allowedCostAllocationFiles = map[string]bool{
 func TestCostAllocationArchitecture_ClosedFileSet(t *testing.T) {
 	err := filepath.Walk("..", func(path string, info os.FileInfo, walkErr error) error {
 		isTest := strings.HasSuffix(path, "_test.go")
-		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql"))
+		isMigration := strings.Contains(filepath.ToSlash(path), "/database/migrations/") && (strings.HasSuffix(path, ".up.sql") || strings.HasSuffix(path, ".down.sql") || strings.HasSuffix(path, ".check.sql") || strings.HasSuffix(path, ".meta.yaml"))
 		if walkErr == nil && !info.IsDir() && !isTest && !isMigration && !allowedCostAllocationFiles[info.Name()] {
 			t.Errorf("F-04: file outside the closed set: %s", path)
 		}

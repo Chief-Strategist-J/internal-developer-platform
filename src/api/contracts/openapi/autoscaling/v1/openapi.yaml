@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: autoscaling API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /api/v1/autoscaling/plans:evaluate:
     post:
@@ -88,6 +90,11 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Evaluate a scaling plan against the autoscaling invariants AS-INV-01..15
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     AutoscalingCapacityCeilings:
       type: object

@@ -279,7 +279,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
       const request = buildRequest(path, fields, filled);
       const res = await fetch(request.url, {
         method: "POST",
-        headers: { ...authHeaders(token), "Content-Type": "application/json", "Idempotency-Key": key, "X-Idempotency-Key": key, "X-Request-ID": key, "X-Correlation-ID": key, "X-Client-ID": "developer-portal" },
+        headers: { ...authHeaders(token), "Content-Type": "application/json", "Idempotency-Key": key, "X-Idempotency-Key": key, "X-Request-ID": key, "X-Correlation-ID": key },
         body: JSON.stringify(request.body)
       });
       const reply = await res.json().catch(() => null) as {

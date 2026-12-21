@@ -20,17 +20,19 @@ projections:
 
 ports:
   - name: scanner
-    adapters: [http, gcp, memory]
+    adapters: [http, gcp]
   - name: waivers
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: scans
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: inventory
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: vex
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: quarantines
-    adapters: [postgres, memory]
+    adapters: [postgres]
+  - name: outbox
+    adapters: [postgres]
   - name: k8s-inventory
     adapters: [k8s]
 
@@ -281,6 +283,69 @@ entities:
       - text: "Identity columns id, public_id, tenant_id, correlation_id are immutable"
         enforced_by: trg_is_quar_immutable_identity
     owner: "@platform-security"
+
+  - entity: outbox
+    owner_feature: image-security
+    criticality: critical
+    nature: ledger
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: outbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [image_security_outbox_pk, image_security_outbox_tenant_fk, image_security_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [image_security_outbox_pk, image_security_outbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [image_security_outbox_agg_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [image_security_outbox_evt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload_json
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [image_security_outbox_payload_ck]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox events append atomically with scan, VEX, and quarantine mutations and are immutable after publication (DM-43)"
+        enforced_by: trg_image_security_outbox_immutable
+    owner: "@platform-core"
 
 deviations: []
 waivers: []

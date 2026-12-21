@@ -238,4 +238,8 @@ func TestOutboxRelayMultiSpanTracing(t *testing.T) {
 			t.Errorf("expected span %s to be marked with codes.Error", name)
 		}
 	}
+
+	if _, nilPubErr := svc.RelayPendingOutboxEvents(ctx, outboxRelayLimit, nil); nilPubErr == nil {
+		t.Fatal("expected error when relay publisher is nil")
+	}
 }

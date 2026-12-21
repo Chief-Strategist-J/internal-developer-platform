@@ -46,32 +46,66 @@ type ResolveViolationResponse struct {
 	Status      string `json:"status"`
 }
 
+type CreatePolicyInput struct {
+	PublicID         string                         `json:"publicId,omitempty"`
+	Source           contracts.PolicySource         `json:"source"`
+	ExternalID       string                         `json:"externalId"`
+	CorrelationID    string                         `json:"correlationId,omitempty"`
+	Name             string                         `json:"name"`
+	Description      string                         `json:"description"`
+	EnforcementPoint contracts.EnforcementPoint     `json:"enforcementPoint"`
+	Severity         contracts.PolicySeverity       `json:"severity"`
+	LifecycleState   contracts.PolicyLifecycleState `json:"lifecycleState,omitempty"`
+	RuleExpression   string                         `json:"ruleExpression"`
+	Exceptable       bool                           `json:"exceptable"`
+	DetectionPair    string                         `json:"detectionPair"`
+}
+
 func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.create_policy", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		var p contracts.PolicyRecord
-		if status, code, err := middleware.DecodeStrictJSON(r, &p); err != nil {
+		var dto CreatePolicyInput
+		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		if (p.TenantID == "") && (meta.TenantID != "") {
-			p.TenantID = meta.TenantID
-		}
-		if err := middleware.VerifyPrincipalMatch(r, p.TenantID); err != nil {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
 			h.handleError(w, r, err)
 			return err
 		}
-		if (p.CorrelationID == "") && (meta.CorrelationID != "") {
-			p.CorrelationID = meta.CorrelationID
-		}
+		p := policyRecordFromCreateInput(r, dto)
 		created, err := h.service.CreatePolicy(ctx, p)
 		if err != nil {
 			h.handleError(w, r, err)
 			return err
 		}
+		w.Header().Set(constants.HeaderLocation, constants.EndpointPoliciesPrefix+created.ID)
 		writeSuccessResponse(w, r, http.StatusCreated, created)
 		return nil
 	})
+}
+
+func policyRecordFromCreateInput(r *http.Request, dto CreatePolicyInput) contracts.PolicyRecord {
+	meta := middleware.ExtractIngressMetadata(r)
+	tenantID, _ := middleware.PrincipalTenant(r)
+	corrID := dto.CorrelationID
+	if corrID == "" {
+		corrID = meta.CorrelationID
+	}
+	return contracts.PolicyRecord{
+		PublicID:         dto.PublicID,
+		TenantID:         tenantID,
+		Source:           dto.Source,
+		ExternalID:       dto.ExternalID,
+		CorrelationID:    corrID,
+		Name:             dto.Name,
+		Description:      dto.Description,
+		EnforcementPoint: dto.EnforcementPoint,
+		Severity:         dto.Severity,
+		LifecycleState:   dto.LifecycleState,
+		RuleExpression:   dto.RuleExpression,
+		Exceptable:       dto.Exceptable,
+		DetectionPair:    dto.DetectionPair,
+	}
 }
 
 func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +209,7 @@ func (h *PolicyAsCodeHandler) RequestException(w http.ResponseWriter, r *http.Re
 			h.handleError(w, r, err)
 			return err
 		}
+		w.Header().Set(constants.HeaderLocation, constants.EndpointPoliciesPrefix+policyID+"/exceptions/"+saved.ID)
 		writeSuccessResponse(w, r, http.StatusCreated, saved)
 		return nil
 	})

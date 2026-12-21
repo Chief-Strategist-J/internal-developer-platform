@@ -35,3 +35,10 @@ type OutboxPort interface {
 	FetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error)
 	MarkPublished(ctx context.Context, eventID string) error
 }
+
+type WebhookInboxPort interface {
+	SaveWebhookInboxWithOutbox(ctx context.Context, rec contracts.WebhookInboxRecord, ev contracts.OutboxEvent) error
+	FetchPendingWebhooks(ctx context.Context, limit int) ([]contracts.WebhookInboxRecord, error)
+	MarkWebhookProcessed(ctx context.Context, tenantID, id string) error
+	MarkWebhookFailed(ctx context.Context, tenantID, id string) error
+}

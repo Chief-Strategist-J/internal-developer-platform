@@ -80,7 +80,7 @@ func (s *ClusterInfoService) saveClusterMeta(ctx context.Context, cur contracts.
 	rec := contracts.ClusterMetadataRecord{
 		OwnerID: cur.OwnerID, ClusterID: cur.ID, DisplayName: next.DisplayName, Description: next.Description,
 		Environment: next.Environment, Labels: next.Labels, Annotations: next.Annotations,
-		Version: max(cur.Version, expected) + 1, Deleted: next.Deleted, UpdatedAt: s.now().UTC(),
+		Version: max(cur.Version, expected) + 1, Deleted: next.Deleted, UpdatedAt: s.currentTime().UTC(),
 	}
 	var ev *contracts.ClusterEvent
 	if evt != nil {
@@ -417,7 +417,7 @@ func (s *ClusterInfoService) RefreshCluster(ctx context.Context, who CreateActor
 		return contracts.ClusterRefreshResult{
 			ClusterID: clusterID, Reachable: ident.Reachable && idErr == nil,
 			ServerVersion: ident.ServerVersion, NodeCount: len(nodes.Items),
-			NamespaceCount: len(nss.Items), RefreshedAt: s.now().UTC(),
+			NamespaceCount: len(nss.Items), RefreshedAt: s.currentTime().UTC(),
 		}, nil
 	})
 }
@@ -541,6 +541,6 @@ func (s *ClusterInfoService) recordOpsAudit(ctx context.Context, who CreateActor
 		return
 	}
 	s.audit.Record(ctx, contracts.ClusterAuditEntry{
-		TenantID: who.TenantID, ActorID: who.ActorID, Action: action, Target: target, DryRun: who.DryRun, At: s.now(),
+		TenantID: who.TenantID, ActorID: who.ActorID, Action: action, Target: target, DryRun: who.DryRun, At: s.currentTime(),
 	})
 }

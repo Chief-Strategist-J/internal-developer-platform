@@ -1039,7 +1039,7 @@ paths:
         required: false
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: false
         schema:
@@ -1372,7 +1372,7 @@ paths:
         required: false
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: false
         schema:
@@ -2437,7 +2437,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: true
         schema:
@@ -2563,7 +2563,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: true
         schema:
@@ -2740,7 +2740,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: true
         schema:
@@ -2832,7 +2832,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: x-idempotency-key
+      - name: Idempotency-Key
         in: header
         required: true
         schema:
@@ -40070,6 +40070,197 @@ components:
           maximum: 299
         data:
           $ref: "#/components/schemas/AppIncidentPage"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    ApiResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type:
+            - object
+            - array
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    EnvelopeSuccess:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    StandardResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type:
+            - object
+            - array
+          additionalProperties: true
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    ClassifiedDriftItem:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceKind
+        - resourceName
+        - namespace
+        - classification
+        - isRuntimeIgnored
+      properties:
+        resourceKind:
+          type: string
+        resourceName:
+          type: string
+        namespace:
+          type: string
+        classification:
+          type: string
+          enum:
+            - TYPE_A_MODIFIED
+            - TYPE_B_MISSING
+            - TYPE_C_EXTRANEOUS
+            - TYPE_D_ORPHANED
+        liveValue:
+          type: string
+        desiredValue:
+          type: string
+        fieldPath:
+          type: string
+        isRuntimeIgnored:
+          type: boolean
+    DetailedDriftReport:
+      type: object
+      additionalProperties: false
+      required:
+        - appName
+        - targetRevision
+        - hasDrift
+        - items
+        - totalDriftCount
+        - ignoredCount
+        - canAutoSync
+      properties:
+        appName:
+          type: string
+        targetRevision:
+          type: string
+        hasDrift:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClassifiedDriftItem"
+        totalDriftCount:
+          type: integer
+        ignoredCount:
+          type: integer
+        canAutoSync:
+          type: boolean
+    DetailedDriftReportResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: "#/components/schemas/DetailedDriftReport"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    GitOpsWebhookPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - repositoryUrl
+        - branch
+        - commitSha
+      properties:
+        repositoryUrl:
+          type: string
+        branch:
+          type: string
+        commitSha:
+          type: string
+          minLength: 7
+        author:
+          type: string
+        eventType:
+          type: string
+    GitOpsWebhookResult:
+      type: object
+      additionalProperties: false
+      required:
+        - accepted
+        - refreshedApps
+        - triggeredSyncs
+        - message
+      properties:
+        accepted:
+          type: boolean
+        refreshedApps:
+          type: array
+          items:
+            type: string
+        triggeredSyncs:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+          x-untrusted-content: true
+    GitOpsWebhookResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - statusCode
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: "#/components/schemas/GitOpsWebhookResult"
         meta:
           $ref: "#/components/schemas/ResponseMeta"
   securitySchemes:

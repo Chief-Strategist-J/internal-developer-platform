@@ -15,6 +15,7 @@ import (
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/queries"
+	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -25,25 +26,40 @@ func (a *PostgresRepositoryAdapter) ListCatalog(ctx context.Context) ([]contract
 		if a.db == nil {
 			return errors.NewInternalError("postgres database connection is nil")
 		}
-		rows, err := a.db.QueryContext(ctx, queries.QueryListStrategyCatalog)
+		tx, err := infradb.BeginFeatureTx(ctx, a.db, infradb.FeatureTxScope{Schema: strategiesDBSchema, Role: strategiesDBRole})
 		if err != nil {
-			return errors.NewInternalError("failed to list strategy catalog", err)
+			return errors.NewInternalError("failed to begin strategy catalog transaction", err)
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			e, err := scanCatalogEntry(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, e)
+		defer func() { _ = tx.Rollback() }()
+		rows, err := queryCatalogRows(ctx, tx)
+		if err != nil {
+			return err
 		}
-		return rows.Err()
+		out = rows
+		return tx.Commit()
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "SELECT"),
 		attribute.String("db.sql.table", "deployment_strategies.strategy_catalog"),
 	)
 	return out, err
+}
+
+func queryCatalogRows(ctx context.Context, tx *sql.Tx) ([]contracts.CatalogEntry, error) {
+	rows, err := tx.QueryContext(ctx, queries.QueryListStrategyCatalog)
+	if err != nil {
+		return nil, errors.NewInternalError("failed to list strategy catalog", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []contracts.CatalogEntry{}
+	for rows.Next() {
+		e, err := scanCatalogEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 func scanCatalogEntry(rows *sql.Rows) (contracts.CatalogEntry, error) {

@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: service-templates API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /api/v1/service-templates:
     get:
@@ -548,6 +550,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     PublishTemplateRequest:
       type: object

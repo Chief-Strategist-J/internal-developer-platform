@@ -213,7 +213,15 @@ func (s *EnvironmentRegistryService) CreateOrAdoptEnvironment(ctx context.Contex
 }
 
 func (s *EnvironmentRegistryService) persistEnvAndAllocateCIDRs(ctx context.Context, env *contracts.Environment) error {
-	if err := s.repo.SaveEnvironment(ctx, *env); err != nil {
+	envClass, err := s.repo.GetEnvClass(ctx, env.ClassRef)
+	if err != nil {
+		return err
+	}
+	quotaLimit := envClass.MaxQuotaPerTenant
+	if quotaLimit <= 0 {
+		quotaLimit = s.settings.TenantDefaultQuota
+	}
+	if err := s.repo.CreateEnvironmentWithQuota(ctx, *env, quotaLimit); err != nil {
 		return err
 	}
 	if err := s.allocateEnvRegionCIDRs(ctx, env); err != nil {
@@ -324,12 +332,10 @@ func (s *EnvironmentRegistryService) finalizeProvisionAndLedger(ctx context.Cont
 	steps := workflows.BuildStaticProvisionWorkflowSteps(env.Mode)
 	firstStep, lastStep := steps[0].ID, steps[len(steps)-1].ID
 	op := s.newOperationEntry(env, "", firstStep, string(env.State))
-	if env.State != contracts.EnvironmentStateProvisioning {
-		_ = s.repo.SaveOperation(ctx, op)
-		return env, nil
+	if err := s.repo.SaveOperation(ctx, op); err != nil {
+		return env, err
 	}
-	_ = s.repo.SaveOperation(ctx, op)
-	if s.controlPlane == nil {
+	if env.State != contracts.EnvironmentStateProvisioning || s.controlPlane == nil {
 		return env, nil
 	}
 	return s.completeProvisioningLifecycle(ctx, env, op, lastStep)
@@ -337,39 +343,67 @@ func (s *EnvironmentRegistryService) finalizeProvisionAndLedger(ctx context.Cont
 
 func (s *EnvironmentRegistryService) completeProvisioningLifecycle(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry, lastStep string) (contracts.Environment, error) {
 	prURL, ok := s.provisionWithControlPlane(ctx, &env, &op)
-	op.ExternalOpName = prURL
-	op.Step = lastStep
-	op.UpdatedAt = s.clock.Now()
+	op.ExternalOpName, op.Step, op.UpdatedAt = prURL, lastStep, s.clock.Now()
 	if !ok {
 		return s.failProvisioningLifecycle(ctx, env, op, "")
 	}
-	rep, vErr := s.VerifyEnvironmentPosture(ctx, env.EnvUID, nil)
-	refreshed, gErr := s.repo.GetEnvironment(ctx, env.EnvUID)
-	if gErr == nil {
-		env = refreshed
-	}
-	if vErr != nil || !rep.Passed {
-		errMsg := ""
-		if vErr != nil {
-			errMsg = vErr.Error()
-			env.AuditFindings = append(env.AuditFindings, "posture_verify:"+errMsg)
-		}
+	if errMsg, failed := s.verifyPostureOrFail(ctx, &env); failed {
 		return s.failProvisioningLifecycle(ctx, env, op, errMsg)
 	}
 	op.Status = string(env.State)
-	_ = s.repo.SaveOperation(ctx, op)
-	_ = s.emitProvisionedOutbox(ctx, env)
+	if err := s.saveOperationAndOutbox(ctx, env, op); err != nil {
+		return env, err
+	}
 	return env, nil
+}
+
+func (s *EnvironmentRegistryService) verifyPostureOrFail(ctx context.Context, env *contracts.Environment) (string, bool) {
+	rep, vErr := s.VerifyEnvironmentPosture(ctx, env.EnvUID, nil)
+	if refreshed, gErr := s.repo.GetEnvironment(ctx, env.EnvUID); gErr == nil {
+		*env = refreshed
+	}
+	if vErr == nil && rep.Passed {
+		return "", false
+	}
+	if vErr != nil {
+		env.AuditFindings = append(env.AuditFindings, "posture_verify:"+vErr.Error())
+		return vErr.Error(), true
+	}
+	return "", true
+}
+
+func (s *EnvironmentRegistryService) saveOperationAndOutbox(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry) error {
+	if env.State != contracts.EnvironmentStateReady {
+		return s.repo.SaveOperation(ctx, op)
+	}
+	ev, err := buildOutboxEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
+		AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
+		EventType: "environment-management.environment.provisioned.v1",
+	}, env)
+	if err != nil {
+		return err
+	}
+	if w, ok := s.repo.(atomicRegistryOutboxWriter); ok {
+		return w.SaveOperationWithOutbox(ctx, op, ev)
+	}
+	if err := s.repo.SaveOperation(ctx, op); err != nil {
+		return err
+	}
+	return s.repo.AppendOutbox(ctx, ev)
 }
 
 func (s *EnvironmentRegistryService) failProvisioningLifecycle(ctx context.Context, env contracts.Environment, op contracts.OperationLedgerEntry, errMsg string) (contracts.Environment, error) {
 	env.State = contracts.EnvironmentStateFailedNeedsHuman
 	env.UpdatedAt = s.clock.Now()
-	_ = s.repo.SaveEnvironment(ctx, env)
+	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
+		return env, err
+	}
 	op.Status = string(env.State)
 	op.ErrorMessage = errMsg
 	op.UpdatedAt = s.clock.Now()
-	_ = s.repo.SaveOperation(ctx, op)
+	if err := s.repo.SaveOperation(ctx, op); err != nil {
+		return env, err
+	}
 	return env, nil
 }
 
@@ -505,14 +539,67 @@ func (s *EnvironmentRegistryService) newOperationEntry(env contracts.Environment
 	}
 }
 
-func (s *EnvironmentRegistryService) emitProvisionedOutbox(ctx context.Context, env contracts.Environment) error {
-	if env.State != contracts.EnvironmentStateReady {
-		return nil
+type atomicRegistryOutboxWriter interface {
+	SaveOperationWithOutbox(ctx context.Context, op contracts.OperationLedgerEntry, ev contracts.OutboxEvent) error
+	SaveEnvironmentWithOutbox(ctx context.Context, env contracts.Environment, ev contracts.OutboxEvent) error
+	SaveFlowWithOutbox(ctx context.Context, flow contracts.CrossEnvFlow, ev contracts.OutboxEvent) error
+	SavePromotionWithOutbox(ctx context.Context, promo contracts.Promotion, ev contracts.OutboxEvent) error
+}
+
+func buildOutboxEvent[T any](ctx context.Context, s *EnvironmentRegistryService, tenant string, ev contracts.OutboxEvent, payload T) (contracts.OutboxEvent, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return contracts.OutboxEvent{}, err
 	}
-	return emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
-		AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
-		EventType: "environment-management.environment.provisioned.v1",
-	}, env)
+	ev.ID = s.ids.NewID()
+	ev.SchemaVersion = "v1"
+	ev.Payload = string(raw)
+	ev.Headers = map[string]string{"tenant_id": tenant}
+	ev.OccurredAt = s.clock.Now()
+	instrument.InjectMap(ctx, ev.Headers)
+	return ev, nil
+}
+
+func (s *EnvironmentRegistryService) saveEnvAndOutbox(ctx context.Context, env contracts.Environment, ev contracts.OutboxEvent) error {
+	built, err := buildOutboxEvent(ctx, s, env.TenantRef, ev, env)
+	if err != nil {
+		return err
+	}
+	if w, ok := s.repo.(atomicRegistryOutboxWriter); ok {
+		return w.SaveEnvironmentWithOutbox(ctx, env, built)
+	}
+	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
+		return err
+	}
+	return s.repo.AppendOutbox(ctx, built)
+}
+
+func (s *EnvironmentRegistryService) saveFlowAndOutbox(ctx context.Context, flow contracts.CrossEnvFlow, ev contracts.OutboxEvent) error {
+	built, err := buildOutboxEvent(ctx, s, flow.TenantRef, ev, flow)
+	if err != nil {
+		return err
+	}
+	if w, ok := s.repo.(atomicRegistryOutboxWriter); ok {
+		return w.SaveFlowWithOutbox(ctx, flow, built)
+	}
+	if err := s.repo.SaveFlow(ctx, flow); err != nil {
+		return err
+	}
+	return s.repo.AppendOutbox(ctx, built)
+}
+
+func (s *EnvironmentRegistryService) savePromoAndOutbox(ctx context.Context, promo contracts.Promotion, ev contracts.OutboxEvent) error {
+	built, err := buildOutboxEvent(ctx, s, promo.TenantRef, ev, promo)
+	if err != nil {
+		return err
+	}
+	if w, ok := s.repo.(atomicRegistryOutboxWriter); ok {
+		return w.SavePromotionWithOutbox(ctx, promo, built)
+	}
+	if err := s.repo.SavePromotion(ctx, promo); err != nil {
+		return err
+	}
+	return s.repo.AppendOutbox(ctx, built)
 }
 
 func (s *EnvironmentRegistryService) emitEvent(ctx context.Context, tenant string, ev contracts.OutboxEvent, rawPayload []byte) error {
@@ -555,9 +642,10 @@ func (s *EnvironmentRegistryService) UpdateEnvironment(ctx context.Context, envU
 	if len(req.DataClasses) > 0 {
 		env.DataClasses = req.DataClasses
 	}
+	expectedVersion := env.Version
 	env.Version++
 	env.UpdatedAt = s.clock.Now()
-	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
+	if err := s.repo.UpdateEnvironmentVersioned(ctx, env, expectedVersion); err != nil {
 		return contracts.Environment{}, err
 	}
 	if err := s.syncUpdatedEnvironmentInfra(ctx, &env, req.AddRegions); err != nil {
@@ -664,14 +752,28 @@ func (s *EnvironmentRegistryService) executeReAudit(ctx context.Context, env con
 	if err != nil {
 		return contracts.Environment{}, err
 	}
-	env.State = nextState
-	env.AuditFindings = findings
-	env.Version++
-	env.UpdatedAt = s.clock.Now()
+	env.State, env.AuditFindings, env.Version, env.UpdatedAt = nextState, findings, env.Version+1, s.clock.Now()
 	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
 		return contracts.Environment{}, err
 	}
-	return s.finalizeProvisionAndLedger(ctx, env)
+	return s.recordReAuditOperation(ctx, env)
+}
+
+func (s *EnvironmentRegistryService) recordReAuditOperation(ctx context.Context, env contracts.Environment) (contracts.Environment, error) {
+	steps := workflows.BuildStaticProvisionWorkflowSteps(env.Mode)
+	op := contracts.OperationLedgerEntry{
+		ID: s.ids.NewID(), EnvUID: env.EnvUID, TenantRef: env.TenantRef,
+		IdempotencyKey: fmt.Sprintf("env-reaudit:%s:v%d", env.EnvUID, env.Version),
+		OperationType:  string(env.Mode), Step: steps[0].ID, Status: string(env.State),
+		CreatedAt: env.UpdatedAt, UpdatedAt: env.UpdatedAt,
+	}
+	if err := s.repo.SaveOperation(ctx, op); err != nil {
+		return env, err
+	}
+	if env.State != contracts.EnvironmentStateProvisioning || s.controlPlane == nil {
+		return env, nil
+	}
+	return s.completeProvisioningLifecycle(ctx, env, op, steps[len(steps)-1].ID)
 }
 
 func (s *EnvironmentRegistryService) RetireEnvironment(ctx context.Context, envUID string, req ...contracts.RetireEnvironmentRequest) (contracts.Environment, error) {
@@ -727,13 +829,12 @@ func (s *EnvironmentRegistryService) finalizeRetirement(ctx context.Context, env
 	env.State = contracts.EnvironmentStateRetired
 	env.Version++
 	env.UpdatedAt = now
-	if err := s.repo.SaveEnvironment(ctx, env); err != nil {
-		return contracts.Environment{}, err
-	}
-	_ = emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
+	if err := s.saveEnvAndOutbox(ctx, env, contracts.OutboxEvent{
 		AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 		EventType: "environment-management.environment.retired.v1",
-	}, env)
+	}); err != nil {
+		return contracts.Environment{}, err
+	}
 	return env, nil
 }
 
@@ -907,10 +1008,12 @@ func (s *EnvironmentRegistryService) ReapExpiredPreviews(ctx context.Context, no
 				}
 				continue
 			}
-			_ = emitTypedRegistryEvent(ctx, s, p.TenantRef, contracts.OutboxEvent{
+			if outErr := emitTypedRegistryEvent(ctx, s, p.TenantRef, contracts.OutboxEvent{
 				AggregateType: "preview", AggregateID: p.ID, AggregateVersion: 1,
 				EventType: "environment-management.preview.reaped.v1",
-			}, p)
+			}, p); outErr != nil && firstErr == nil {
+				firstErr = outErr
+			}
 			reaped++
 		}
 		return reaped, firstErr
@@ -1066,12 +1169,11 @@ func (s *EnvironmentRegistryService) commitPromotedFlow(ctx context.Context, flo
 	flow.State = contracts.FlowStateActive
 	flow.RenderedControls = rules.RenderFlowControls(flow, perimeterID)
 	flow.UpdatedAt = s.clock.Now()
-	if err := s.repo.SaveFlow(ctx, flow); err != nil {
+	if err := s.saveFlowAndOutbox(ctx, flow, contracts.OutboxEvent{
+		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: "environment-management.flow.promoted.v1",
+	}); err != nil {
 		return false, err
 	}
-	_ = emitTypedRegistryEvent(ctx, s, "", contracts.OutboxEvent{
-		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: "environment-management.flow.promoted.v1",
-	}, flow)
 	return true, nil
 }
 
@@ -1112,12 +1214,11 @@ func (s *EnvironmentRegistryService) teardownFlow(ctx context.Context, flow cont
 	flow.State = targetState
 	flow.RenderedControls = nil
 	flow.UpdatedAt = s.clock.Now()
-	if err := s.repo.SaveFlow(ctx, flow); err != nil {
+	if err := s.saveFlowAndOutbox(ctx, flow, contracts.OutboxEvent{
+		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: eventType,
+	}); err != nil {
 		return contracts.CrossEnvFlow{}, err
 	}
-	_ = emitTypedRegistryEvent(ctx, s, "", contracts.OutboxEvent{
-		AggregateType: "flow", AggregateID: flow.ID, AggregateVersion: 1, EventType: eventType,
-	}, flow)
 	return flow, nil
 }
 
@@ -1267,13 +1368,12 @@ func (s *EnvironmentRegistryService) persistApprovedPromotion(ctx context.Contex
 	promo.State = contracts.PromotionStateApproved
 	promo.RolloutStatus = "READY"
 	promo.UpdatedAt = s.clock.Now()
-	if err := s.repo.SavePromotion(ctx, promo); err != nil {
-		return contracts.Promotion{}, err
-	}
-	_ = emitTypedRegistryEvent(ctx, s, promo.TenantRef, contracts.OutboxEvent{
+	if err := s.savePromoAndOutbox(ctx, promo, contracts.OutboxEvent{
 		AggregateType: "promotion", AggregateID: promo.ID, AggregateVersion: 1,
 		EventType: "environment-management.promotion.approved.v1",
-	}, promo)
+	}); err != nil {
+		return contracts.Promotion{}, err
+	}
 	return promo, nil
 }
 
@@ -1292,13 +1392,12 @@ func (s *EnvironmentRegistryService) ExecutePromotionRollout(ctx context.Context
 		}
 	}
 	promo.UpdatedAt = s.clock.Now()
-	if err := s.repo.SavePromotion(ctx, promo); err != nil {
-		return contracts.Promotion{}, err
-	}
-	_ = emitTypedRegistryEvent(ctx, s, promo.TenantRef, contracts.OutboxEvent{
+	if err := s.savePromoAndOutbox(ctx, promo, contracts.OutboxEvent{
 		AggregateType: "promotion", AggregateID: promo.ID, AggregateVersion: 2,
 		EventType: "environment-management.promotion.rollout.v1",
-	}, promo)
+	}); err != nil {
+		return contracts.Promotion{}, err
+	}
 	return promo, nil
 }
 
@@ -1591,10 +1690,12 @@ func (s *EnvironmentRegistryService) ScanEnvironmentDrift(ctx context.Context, e
 	}
 	res := rules.ClassifyTerraformDrift(raw.Stack, raw.ExitCode, raw.Findings)
 	if res.DriftDetected {
-		_ = emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
+		if outErr := emitTypedRegistryEvent(ctx, s, env.TenantRef, contracts.OutboxEvent{
 			AggregateType: "environment", AggregateID: env.EnvUID, AggregateVersion: int64(env.Version),
 			EventType: "environment-management.terraform.drift_detected.v1",
-		}, res)
+		}, res); outErr != nil {
+			return res, outErr
+		}
 	}
 	return res, nil
 }

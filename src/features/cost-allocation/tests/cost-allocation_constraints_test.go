@@ -100,8 +100,14 @@ func TestRowLevelSecurityAndGrantsAsServiceRole(t *testing.T) {
 		t.Fatalf("tenant t-a must see exactly its own line, saw %d", count)
 	}
 	mustExec(t, tx, `SELECT set_config('app.statement_scope','platform',true)`)
+	if count := countLines(t, tx, run); count != 1 {
+		t.Fatalf("svc_cost_allocation must not escalate via app.statement_scope, saw %d", count)
+	}
+	mustExec(t, tx, `RESET ROLE`)
+	mustExec(t, tx, `SET LOCAL ROLE svc_platform_worker`)
+	mustExec(t, tx, `SELECT set_config('app.statement_scope','platform',true)`)
 	if count := countLines(t, tx, run); count != 2 {
-		t.Fatalf("platform scope must see all lines, saw %d", count)
+		t.Fatalf("svc_platform_worker platform scope must see all lines, saw %d", count)
 	}
 	if _, err := tx.Exec(`DELETE FROM cost_allocation.statement_lines`); !isPrivilegeError(err) {
 		t.Fatalf("service role must not delete statement lines, got %v", err)

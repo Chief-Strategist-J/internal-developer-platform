@@ -2,10 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SQLSTATE MAPPER VERIFICATION TEST (AP-37a)
 
 1. Purpose:
-   - Verifies MapPostgresError converts PostgreSQL constraint and SQLSTATE failures to safe typed
-     ApplicationError / PortError values with zero leaked SQL details.
+  - Verifies MapPostgresError converts PostgreSQL constraint and SQLSTATE failures to safe typed
+    ApplicationError / PortError values with zero leaked SQL details.
+
 2. Invariants:
-   - Zero inline comments inside function bodies (C-01).
+  - Zero inline comments inside function bodies (C-01).
 */
 package db
 
@@ -36,6 +37,11 @@ func TestMapPostgresError_CoversSQLStatesWithoutLeakingSQL(t *testing.T) {
 	appErr, ok := sharedErrors.AsApplicationError(fkErr)
 	if !ok || appErr.RuleID != "R-ENV-CLASS" {
 		t.Fatalf("expected RULE_VIOLATED with rule R-ENV-CLASS, got %+v", fkErr)
+	}
+
+	unmappedFK := MapPostgresError(&pq.Error{Code: "23503", Constraint: "fk_unknown", Detail: "secret detail"}, nat, rules)
+	if !stdErrors.As(unmappedFK, &portErr) || portErr.Kind != kernel.PortErrorInternal {
+		t.Fatalf("expected PortErrorInternal for unmapped 23503, got %+v", unmappedFK)
 	}
 
 	chkErr := MapPostgresError(&pq.Error{Code: "23514", Constraint: "ck_budget_pos"}, nat, rules)

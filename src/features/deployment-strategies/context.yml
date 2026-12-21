@@ -30,15 +30,15 @@ events:
 projections: []
 ports:
   - name: traffic
-    adapters: [mesh, fake]
+    adapters: [mesh]
   - name: orchestrator
-    adapters: [argo-rollouts, fake]
+    adapters: [argo-rollouts]
   - name: analysis
-    adapters: [prometheus, fake]
+    adapters: [prometheus]
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: dr
-    adapters: [bridge, fake]
+    adapters: [bridge]
   - name: deploy_run
     adapters: [bridge]
   - name: catalog

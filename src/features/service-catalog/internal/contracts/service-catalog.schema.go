@@ -1,8 +1,19 @@
 package servicecatalog
 
 import (
+	"time"
+
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+const TimeLayout = time.RFC3339
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultClock() kernel.Clock { return systemClock{} }
 
 func ValidateRegisterServiceInput(input RegisterServiceInput) error {
 	if input.ID == "" {

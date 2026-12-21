@@ -14,6 +14,7 @@ package deploymentorchestrator
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
@@ -84,6 +85,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
 	rt := buildOrchestrationRuntime(deps, stepDeps)
 	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
+		WithActivityPolicy(buildActivityPolicy(tcfg, deps.ResilienceCfg)).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
 		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize)
 	if inventory := resolveInventory(deps); inventory != nil {
@@ -131,6 +133,47 @@ type orchestrationRuntime struct {
 	chainErr  error
 }
 
+type failClosedProcessEngine struct {
+	err error
+}
+
+func (e *failClosedProcessEngine) Start(_ context.Context, _ kernelorch.StartProcessRequest) (kernelorch.InstanceRef, error) {
+	return kernelorch.InstanceRef{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) ExecuteAndAwait(_ context.Context, _ kernelorch.StartProcessRequest, _ any) (kernelorch.InstanceRef, error) {
+	return kernelorch.InstanceRef{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Signal(_ context.Context, _ kernelorch.SignalProcessRequest) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Query(_ context.Context, _ kernelorch.QueryProcessRequest) (kernelorch.InstanceStatus, error) {
+	return kernelorch.InstanceStatus{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Cancel(_ context.Context, _ kernelorch.InstanceRef, _ string) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Pause(_ context.Context, _ kernelorch.InstanceRef, _ string) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Resume(_ context.Context, _ kernelorch.InstanceRef) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func buildActivityPolicy(tcfg config.TemporalConfig, resCfg resilience.ResilienceConfig) contracts.WorkflowActivityPolicy {
+	return contracts.WorkflowActivityPolicy{
+		StepDeadline:    time.Duration(tcfg.StepDeadlineSecs) * time.Second,
+		ProcessDeadline: time.Duration(tcfg.ProcessDeadlineSecs) * time.Second,
+		MaxAttempts:     int32(tcfg.MaxAttempts),
+		InitialInterval: resCfg.BackoffBase,
+	}
+}
+
 func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps) orchestrationRuntime {
 	cfg := resolveTemporalConfig(deps.Config)
 	leaseTTL := time.Duration(cfg.LeaseTTLSeconds) * time.Second
@@ -138,11 +181,12 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	stepsHandler := stepsv1.NewDeploymentStepsHandler(stepDeps)
 	stepBindings := stepsHandler.StepBindings(stepChain)
 	chainErr := stepChain.VerifyOrder()
-	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue, featOrch.ActivityPolicy{
-		StepDeadline:    time.Duration(cfg.StepDeadlineSecs) * time.Second,
-		ProcessDeadline: time.Duration(cfg.ProcessDeadlineSecs) * time.Second,
-		MaxAttempts:     int32(cfg.MaxAttempts),
-	})}
+	ap := buildActivityPolicy(cfg, deps.ResilienceCfg)
+	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue, featOrch.ActivityPolicy(ap))}
+	if chainErr != nil {
+		_, workers := resolveEngineClient(nil, cfg)
+		return orchestrationRuntime{engine: &failClosedProcessEngine{err: chainErr}, workers: workers, chainErr: chainErr}
+	}
 	engine, workers := resolveEngineClient(deps.ProcessEngine, cfg)
 	for _, pb := range procBindings {
 		workers.RegisterProcess(pb)
@@ -150,7 +194,7 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	for _, sb := range stepBindings {
 		workers.RegisterStep(sb)
 	}
-	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings, chainErr: chainErr}
+	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings}
 }
 
 func resolveLeaseStore(db *sql.DB, leaseTTL time.Duration) infraorch.LeaseStore {

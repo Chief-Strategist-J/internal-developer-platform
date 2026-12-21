@@ -20,8 +20,9 @@ package rules
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
+	"hash"
 	"math/big"
 	"sort"
 	"strings"
@@ -243,20 +244,133 @@ func EvaluateAllocatedTotal(lines []contracts.StatementLine) int64 {
 	return total
 }
 
-func mapToHash(raw []byte, err error) string {
-	if err != nil {
-		return ""
+func writeHashString(h hash.Hash, v string) {
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(v)))
+	_, _ = h.Write(lenBuf[:])
+	_, _ = h.Write([]byte(v))
+}
+
+func writeHashInt64(h hash.Hash, v int64) {
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(v))
+	_, _ = h.Write(buf[:])
+}
+
+func writeHashStringSlice(h hash.Hash, vals []string) {
+	writeHashInt64(h, int64(len(vals)))
+	for _, s := range vals {
+		writeHashString(h, s)
 	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+}
+
+func writeHashLabels(h hash.Hash, labels map[string]string) {
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	writeHashInt64(h, int64(len(keys)))
+	for _, k := range keys {
+		writeHashString(h, k)
+		writeHashString(h, labels[k])
+	}
+}
+
+func writeHashBillingLine(h hash.Hash, l contracts.BillingLine) {
+	writeHashString(h, l.ID)
+	writeHashString(h, l.UsageMonth)
+	writeHashString(h, l.InvoiceMonth)
+	writeHashString(h, l.ProjectID)
+	writeHashString(h, string(l.CostType))
+	writeHashString(h, l.Namespace)
+	writeHashLabels(h, l.Labels)
+	writeHashInt64(h, l.CostMinor)
+	writeHashInt64(h, l.CreditsMinor)
+	writeHashString(h, l.Currency)
+}
+
+func writeHashInputMeta(h hash.Hash, input contracts.AllocationInput) {
+	writeHashString(h, input.RunID)
+	writeHashString(h, input.InvoiceMonth)
+	writeHashString(h, string(input.Source))
+	writeHashString(h, input.Invoice.InvoiceMonth)
+	writeHashInt64(h, input.Invoice.NetMinor)
+	writeHashString(h, input.Invoice.Currency)
+	writeHashStringSlice(h, input.Catalog.Owners)
+	writeHashStringSlice(h, input.Catalog.CostCenters)
+	writeHashString(h, input.PlatformCostCenter)
+	writeHashStringSlice(h, input.ExportGapDays)
+}
+
+func writeHashInputSlices(h hash.Hash, input contracts.AllocationInput) {
+	writeHashInt64(h, int64(len(input.Lines)))
+	for _, l := range input.Lines {
+		writeHashBillingLine(h, l)
+	}
+	writeHashInt64(h, int64(len(input.Requests)))
+	for _, r := range input.Requests {
+		writeHashString(h, r.Namespace)
+		writeHashString(h, r.TenantID)
+		writeHashString(h, r.ServiceID)
+		writeHashString(h, r.CostCenter)
+		writeHashInt64(h, r.Weight)
+	}
+	writeHashInt64(h, int64(len(input.Projects)))
+	for _, p := range input.Projects {
+		writeHashString(h, p.ProjectID)
+		writeHashString(h, p.TenantID)
+		writeHashString(h, p.CostCenter)
+	}
+	writeHashInt64(h, int64(len(input.RuleSets)))
+	for _, rs := range input.RuleSets {
+		writeHashString(h, rs.Version)
+		writeHashString(h, rs.EffectiveFrom)
+		writeHashString(h, string(rs.Basis))
+		writeHashString(h, string(rs.IdleSpread))
+	}
 }
 
 func EvaluateInputsHash(input contracts.AllocationInput) string {
-	return mapToHash(json.Marshal(input))
+	h := sha256.New()
+	writeHashInputMeta(h, input)
+	writeHashInputSlices(h, input)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func writeHashStatementLine(h hash.Hash, line contracts.StatementLine) {
+	writeHashString(h, string(line.Kind))
+	writeHashString(h, line.TenantID)
+	writeHashString(h, line.ServiceID)
+	writeHashString(h, line.CostCenter)
+	writeHashString(h, line.InvoiceMonth)
+	writeHashString(h, line.UsageMonth)
+	writeHashString(h, string(line.CostType))
+	writeHashInt64(h, line.NetMinor)
+	writeHashString(h, line.Currency)
+	writeHashStringSlice(h, line.SourceLineIDs)
 }
 
 func EvaluateResultHash(allocation contracts.Allocation) string {
-	allocation.ResultHash = ""
-	allocation.State = ""
-	return mapToHash(json.Marshal(allocation))
+	h := sha256.New()
+	writeHashString(h, allocation.RunID)
+	writeHashString(h, allocation.InvoiceMonth)
+	writeHashString(h, allocation.RuleVersion)
+	writeHashInt64(h, allocation.AllocatedMinor)
+	writeHashInt64(h, allocation.InvoiceMinor)
+	writeHashInt64(h, allocation.DifferenceMinor)
+	writeHashString(h, allocation.Currency)
+	writeHashString(h, allocation.InputsHash)
+	writeHashInt64(h, int64(len(allocation.Lines)))
+	for _, line := range allocation.Lines {
+		writeHashStatementLine(h, line)
+	}
+	writeHashInt64(h, int64(len(allocation.Violations)))
+	for _, v := range allocation.Violations {
+		writeHashString(h, v.Invariant)
+		writeHashString(h, v.Code)
+		writeHashString(h, string(v.Severity))
+		writeHashString(h, v.Message)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

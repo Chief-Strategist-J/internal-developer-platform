@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
@@ -54,8 +55,7 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) GetActive(ctx context.Context,
 		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
 			return nil, err
 		}
-		row := p.db.QueryRowContext(ctx, queries.FlowSelectActiveRegime, tenantID)
-		return scanRegimeRecord(row)
+		return p.queryOneInTx(ctx, tenantID, queries.FlowSelectActiveRegime, tenantID)
 	})
 	recordDBTelemetry("get_active", start, err)
 	return rec, err
@@ -67,11 +67,23 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) GetByID(ctx context.Context, t
 		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
 			return nil, err
 		}
-		row := p.db.QueryRowContext(ctx, queries.FlowSelectRegimeByID, tenantID, id)
-		return scanRegimeRecord(row)
+		return p.queryOneInTx(ctx, tenantID, queries.FlowSelectRegimeByID, tenantID, id)
 	})
 	recordDBTelemetry("get_by_id", start, err)
 	return rec, err
+}
+
+func (p *PostgresPlatformRegimeRepositoryAdapter) queryOneInTx(ctx context.Context, tenantID, query string, args ...any) (*contracts.PlatformRegimePolicyRecord, error) {
+	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: "platform_regime", Role: "svc_platform_regime", TenantID: tenantID})
+	if err != nil {
+		return nil, errors.NewInternalError("failed to begin transaction", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	rec, err := scanRegimeRecord(tx.QueryRowContext(ctx, query, args...))
+	if err != nil {
+		return nil, err
+	}
+	return rec, tx.Commit()
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) ensureReady(ctx context.Context, op string, tenantID string) error {
@@ -104,7 +116,7 @@ func marshalResidencyRegions(regions []string) ([]byte, error) {
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) saveInTx(ctx context.Context, record contracts.PlatformRegimePolicyRecord, regionsJSON []byte) error {
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: "platform_regime", Role: "svc_platform_regime", TenantID: record.TenantID})
 	if err != nil {
 		return errors.NewInternalError("failed to begin transaction", err)
 	}

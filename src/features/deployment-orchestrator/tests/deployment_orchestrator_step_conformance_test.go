@@ -12,6 +12,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 		t.Fatalf("expected provision step to succeed, out=%+v err=%v", out, err)
 	}
 	replay, err2 := bindings[4].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "provision-workload", stepsv1.ContractProvisionWorkload, provKey, rawReq}))
-	if err2 != nil || !replay.Succeeded || string(replay.Output) != string(out.Output) {
+	if err2 != nil || !replay.Succeeded || !stepOutputJSONEqual(out.Output, replay.Output) {
 		t.Fatalf("expected idempotent replay from step_results, first=%s replay=%s err=%v", out.Output, replay.Output, err2)
 	}
 	lkpOut, lkpErr := bindings[6].Handler(context.Background(), makeStepTask(stepTaskSpec{tenant, instance, "lookup-workload", stepsv1.ContractLookupWorkload, provKey + ":lookup", rawReq}))
@@ -95,6 +96,14 @@ func TestStepConformance_ProvisionLookupCompensateAndOutcome(t *testing.T) {
 	}
 	assertWorkloadDeleted(t, fakeCS, req)
 	assertOutcomeAndOutboxSaved(t, env, bindings[8].Handler, req)
+}
+
+func stepOutputJSONEqual(a, b []byte) bool {
+	var va, vb any
+	if json.Unmarshal(a, &va) != nil || json.Unmarshal(b, &vb) != nil {
+		return string(a) == string(b)
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 func assertOutcomeAndOutboxSaved(t *testing.T, env *doEnv, recordFn orchestration.StepHandlerFunc, req contracts.DeployRequest) {
@@ -113,6 +122,10 @@ func assertOutcomeAndOutboxSaved(t *testing.T, env *doEnv, recordFn orchestratio
 	events, _ := env.repo.ListOutboxEvents(context.Background(), tenant)
 	if len(events) != 1 || events[0].EventType != "deployment-orchestrator.deploy-workload.completed.v1" || events[0].Visibility != "internal" {
 		t.Fatalf("expected 1 internal outbox event, got %+v", events)
+	}
+	storedStep, stepErr := env.repo.FindStepResult(context.Background(), tenant, outKey)
+	if stepErr != nil || storedStep == nil || !storedStep.Succeeded {
+		t.Fatalf("H-50: expected atomic step_result persisted with outcome+outbox, got %+v err=%v", storedStep, stepErr)
 	}
 }
 

@@ -35,6 +35,8 @@ type EnvironmentRegistryRepositoryPort interface {
 	ListEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error)
 
 	SaveEnvironment(ctx context.Context, env contracts.Environment) error
+	CreateEnvironmentWithQuota(ctx context.Context, env contracts.Environment, maxQuota int) error
+	UpdateEnvironmentVersioned(ctx context.Context, env contracts.Environment, expectedVersion int) error
 	GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error)
 	ListEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error)
 	CountActiveEnvironmentsByTenantClass(ctx context.Context, tenantRef, classRef string) (int, error)

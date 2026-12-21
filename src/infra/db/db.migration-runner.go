@@ -75,6 +75,10 @@ var (
 	unqualifiedIdxRe = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?\w+"?\s+ON`)
 	roleIdentifierRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
 	lockImpacts      = map[string]bool{"none": true, "low": true, "medium": true, "high": true}
+	legacyKeyAliases = map[string]string{
+		"platform/20261214160000_create_inventory_snapshots.up.sql":       "platform/20261214160000_create_idp_shared_inventory_snapshots.up.sql",
+		"platform/20261214180000_create_environment_edge_settings.up.sql": "environment-management/20261214180000_create_environment_edge_settings.up.sql",
+	}
 )
 
 type MetaLock struct {
@@ -713,15 +717,17 @@ func ensureTrackingTable(ctx context.Context, conn *sql.Conn) error {
 }
 
 func normalizeLegacyKey(filename string) string {
-	if !strings.HasPrefix(filename, legacyKeyPrefix) {
-		return filename
+	key := filename
+	if strings.HasPrefix(filename, legacyKeyPrefix) {
+		rest := strings.TrimPrefix(filename, legacyKeyPrefix)
+		if feature, tail, ok := strings.Cut(rest, "/database/migrations/"); ok {
+			key = feature + "/" + tail
+		}
 	}
-	rest := strings.TrimPrefix(filename, legacyKeyPrefix)
-	feature, tail, ok := strings.Cut(rest, "/database/migrations/")
-	if !ok {
-		return filename
+	if canonical, ok := legacyKeyAliases[key]; ok {
+		return canonical
 	}
-	return feature + "/" + tail
+	return key
 }
 
 type appliedRecord struct {

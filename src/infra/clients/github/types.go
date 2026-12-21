@@ -27,6 +27,8 @@ type Config struct {
 	MaxResponseBytes      int
 	MaxDiffBytes          int
 	RequestsPerSecond     int
+	MaxConcurrentRequests int
+	RetryBudgetRatio      float64
 	AllowInsecureLoopback bool
 	RetryMaxAttempts      int
 	RetryBaseBackoff      time.Duration

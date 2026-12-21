@@ -14,11 +14,14 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/api/rest/v1"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
@@ -123,7 +126,7 @@ type WorkloadModule struct {
 func BuildModule(deps ModuleDeps) *WorkloadModule {
 	store := adapters.NewPostgresWorkloadRepositoryAdapter(deps.DB)
 	k8sClient := wireK8sClientAdapter(deps)
-	svc := service.NewWorkloadProvisioningService(store, k8sClient)
+	svc := service.NewWorkloadProvisioningService(store, k8sClient).WithClock(time.Now)
 	wireServiceGuards(svc, deps)
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
@@ -184,4 +187,145 @@ type workloadBridgeProvider struct {
 func (p *workloadBridgeProvider) CountTenantWorkloads(ctx context.Context, tenantID string) (int, error) {
 	items, err := p.svc.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: tenantID, Limit: 50})
 	return len(items), err
+}
+
+type clusterCatalogPortAdapter struct {
+	bridge ClusterCatalogBridge
+}
+
+func (a *clusterCatalogPortAdapter) GetRegisteredCluster(ctx context.Context, clusterID string) (*ports.RegisteredClusterInfo, error) {
+	reg, err := a.bridge.GetRegisteredCluster(ctx, clusterID)
+	if err != nil || reg == nil {
+		return nil, err
+	}
+	return &ports.RegisteredClusterInfo{
+		ClusterID: reg.ClusterID, ProjectID: reg.ProjectID, Location: reg.Location,
+		Status: reg.Status, Version: reg.Version, CreatedAt: reg.CreatedAt, UpdatedAt: reg.UpdatedAt,
+	}, nil
+}
+
+func (a *clusterCatalogPortAdapter) UnregisterCluster(ctx context.Context, clusterID string) error {
+	return a.bridge.UnregisterCluster(ctx, clusterID)
+}
+
+func buildClusterInfoRouter(deps ModuleDeps) *restv1.ClusterInfoRouter {
+	if deps.Config == nil {
+		return nil
+	}
+	params := clusterInfoParams(deps.Config)
+	client, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, deps.ResilienceCfg)
+	if err != nil {
+		client = nil
+	}
+	adapter := adapters.NewClusterInfoAdapter(client, params)
+	svc := service.NewClusterInfoService(adapter, adapter, adapters.NewLogClusterAuditAdapter(), params).WithClock(time.Now)
+	if deps.DB != nil {
+		store := adapters.NewPostgresClusterMetadataAdapter(deps.DB)
+		svc.WithMetadataPort(store).WithEventPort(store)
+	}
+	if deps.ClusterCatalog != nil {
+		svc.WithCatalogPort(&clusterCatalogPortAdapter{bridge: deps.ClusterCatalog})
+	}
+	return restv1.NewClusterInfoRouter(restv1.NewClusterInfoHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+}
+
+func clusterInfoParams(cfg *config.AppConfig) contracts.ClusterInfoParams {
+	if cfg == nil {
+		return contracts.ClusterInfoParams{}
+	}
+	c := cfg.Kubernetes.ClusterInfo
+	return contracts.ClusterInfoParams{
+		Enabled: clusterInfoComplete(c), Timeout: time.Duration(c.TimeoutSeconds) * time.Second,
+		MaxItems: c.MaxItems, CacheTTL: time.Duration(c.CacheTTLSeconds) * time.Second,
+		CacheMaxEntries: c.CacheMaxEntries, EventMessageMaxLen: c.EventMessageMaxLen,
+		LabelValueMaxLen: c.LabelValueMaxLen, TenantLabelKey: c.TenantLabelKey,
+		LegacyTenantLabel: c.LegacyTenantLabel, DefaultQuotaPreset: c.DefaultQuotaPreset,
+		MaxNamespaces: c.MaxNamespaces, ListConcurrency: c.ListConcurrency,
+		PartialCacheTTL: time.Duration(c.PartialCacheTTLSec) * time.Second, EventMaxPages: c.EventMaxPages,
+		ProtectedNames: c.ProtectedNames, AppNameLabelKey: c.AppNameLabelKey,
+		DeployRunAnnotation: c.DeployRunAnnotation, QuotaName: c.QuotaName,
+		PVCMaxGi: c.PVCMaxGi, AccessModes: c.AccessModes, ProtectedPrefixes: c.ProtectedPrefixes,
+		QuotaPresets: validPresets(c.QuotaPresets),
+	}
+}
+
+func clusterInfoComplete(c config.ClusterInfoConfig) bool {
+	return c.Enabled && c.TimeoutSeconds > 0 && c.MaxItems > 0 && c.CacheMaxEntries > 0 &&
+		c.TenantLabelKey != "" && c.AppNameLabelKey != "" && c.QuotaName != "" && c.PVCMaxGi > 0 &&
+		c.ListConcurrency > 0 && c.EventMaxPages > 0 && c.MaxNamespaces > 0 && c.DefaultQuotaPreset != ""
+}
+
+func validPresets(in map[string]config.ClusterQuotaPreset) map[string]contracts.ClusterQuotaPreset {
+	out := map[string]contracts.ClusterQuotaPreset{}
+	for name, p := range in {
+		preset := contracts.ClusterQuotaPreset{
+			CPU: p.CPU, Memory: p.Memory, Pods: p.Pods, PersistentVolumeClaim: p.PersistentVolumeClaim,
+			RequestsStorage: p.RequestsStorage, LoadBalancers: p.LoadBalancers, EphemeralStorage: p.EphemeralStorage,
+		}
+		if rules.ClusterValidateQuotaPreset(preset) {
+			out[name] = preset
+		}
+	}
+	return out
+}
+
+func clusterRelayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil || deps.Broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+		Source: contracts.ClusterEventSource, ReadScope: queries.ClusterRelayReadScope, Select: queries.ClusterRelaySelect,
+		ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark,
+	})}
+}
+
+type dockerSecretPortAdapter struct {
+	bridge DockerSecretsBridge
+}
+
+func (a *dockerSecretPortAdapter) Resolve(ctx context.Context, tenantID string, ref contracts.SecretRef) (string, error) {
+	return a.bridge.ResolveDockerSecret(ctx, tenantID, DockerSecretRef{Path: ref.Path, PublicID: ref.PublicID, Key: ref.Key, Version: ref.Version})
+}
+
+func buildDockerRouter(deps ModuleDeps) *restv1.DockerRouter {
+	if deps.Config == nil || deps.DB == nil {
+		return nil
+	}
+	params := dockerParams(deps.Config)
+	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(deps.DB), adapters.NewDockerEngineAdapter(params), params).
+		WithClock(time.Now).
+		WithSettings(adapters.NewPostgresDockerSettingsAdapter(deps.DB)).
+		WithEventPort(adapters.NewPostgresClusterMetadataAdapter(deps.DB))
+	if deps.DockerSecrets != nil {
+		svc.WithSecrets(&dockerSecretPortAdapter{bridge: deps.DockerSecrets})
+	}
+	if deps.ImageSecGuard != nil {
+		svc.WithImageAdmission(deps.ImageSecGuard)
+	}
+	if deps.DockerVolumeApproval != nil {
+		svc.WithVolumeApproval(deps.DockerVolumeApproval)
+	}
+	return restv1.NewDockerRouter(restv1.NewDockerHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+}
+
+func dockerParams(cfg *config.AppConfig) contracts.DockerParams {
+	c := cfg.Kubernetes.Docker
+	return contracts.DockerParams{
+		Enabled: dockerConfigComplete(c), EngineAPIVersion: c.EngineAPIVersion,
+		RequestTimeout: time.Duration(c.RequestTimeoutSeconds) * time.Second, PullTimeout: time.Duration(c.PullTimeoutSeconds) * time.Second,
+		DefaultConnectTime: time.Duration(c.DefaultConnectTimeoutSeconds) * time.Second, MaxConnectTime: time.Duration(c.MaxConnectTimeoutSeconds) * time.Second,
+		DefaultStopSeconds: c.DefaultStopTimeoutSeconds, MaxStopSeconds: c.MaxStopTimeoutSeconds,
+		MaxItems: c.MaxItems, MaxResponseBytes: c.MaxResponseBytes, DefaultLogTail: c.DefaultLogTail, MaxLogTail: c.MaxLogTail,
+		AppIDLabelKey: c.AppIDLabelKey, DeploymentIDLabelKey: c.DeploymentIDLabelKey,
+		RequestTimeoutMaxSec: c.RequestTimeoutSecondsMax, PullTimeoutMaxSec: c.PullTimeoutSecondsMax, MaxLogTailCeiling: c.MaxLogTailCeiling,
+		AllowedUnixSockets: c.AllowedUnixSockets, AllowedTCPHosts: c.AllowedTCPHosts,
+	}
+}
+
+func dockerConfigComplete(c config.DockerHostConfig) bool {
+	return c.Enabled && c.EngineAPIVersion != "" && c.RequestTimeoutSeconds > 0 && c.PullTimeoutSeconds > 0 &&
+		c.DefaultConnectTimeoutSeconds > 0 && c.MaxConnectTimeoutSeconds >= c.DefaultConnectTimeoutSeconds &&
+		c.DefaultStopTimeoutSeconds > 0 && c.MaxStopTimeoutSeconds >= c.DefaultStopTimeoutSeconds &&
+		c.RequestTimeoutSecondsMax >= c.RequestTimeoutSeconds && c.PullTimeoutSecondsMax >= c.PullTimeoutSeconds && c.MaxLogTailCeiling >= c.MaxLogTail &&
+		c.AppIDLabelKey != "" && c.DeploymentIDLabelKey != "" && c.MaxItems > 0 && c.MaxResponseBytes > 0 && c.DefaultLogTail > 0 && c.MaxLogTail >= c.DefaultLogTail
 }

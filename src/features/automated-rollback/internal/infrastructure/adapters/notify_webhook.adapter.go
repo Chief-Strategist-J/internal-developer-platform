@@ -21,13 +21,19 @@ import (
 )
 
 type WebhookNotifierAdapter struct {
-	url    string
-	secret string
-	client *http.Client
+	url      string
+	secret   string
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
 }
 
 func NewWebhookNotifierAdapter(url, secret string, timeout time.Duration) *WebhookNotifierAdapter {
-	return &WebhookNotifierAdapter{url: url, secret: secret, client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true})}
+	return &WebhookNotifierAdapter{
+		url:      url,
+		secret:   secret,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-notifier"),
+	}
 }
 
 func (a *WebhookNotifierAdapter) Notify(ctx context.Context, n contracts.Notification) error {
@@ -35,5 +41,5 @@ func (a *WebhookNotifierAdapter) Notify(ctx context.Context, n contracts.Notific
 		"tenantId": n.TenantID, "serviceName": n.ServiceName, "rollbackId": n.PublicID, "summary": n.Summary,
 		"ruleId": string(n.RuleID), "revertPrUrl": n.RevertPRURL, "forensicBundleRef": n.ForensicBundle,
 	}
-	return postNotification(ctx, a.client, notifyTarget{url: a.url, name: "webhook", headers: map[string]string{"Authorization": "Bearer " + a.secret}}, body)
+	return postNotification(ctx, a.client, a.executor, notifyTarget{url: a.url, name: "webhook", headers: map[string]string{"Authorization": "Bearer " + a.secret}}, body)
 }

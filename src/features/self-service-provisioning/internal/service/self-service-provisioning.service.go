@@ -265,7 +265,7 @@ func (s *SelfServiceProvisioningService) recordIntentBeforeEffect(ctx context.Co
 		tenantID = fallbackTenant
 	}
 	if tenantID == "" {
-		tenantID = "platform-default"
+		return "", attempt, errors.NewValidationError("tenant scope is required")
 	}
 	intentID := fmt.Sprintf("ssp-%s-%d", resourceKind, time.Now().UnixNano())
 	sum := sha256.Sum256([]byte(intentID + ":" + tenantID + ":" + targetID))
@@ -301,7 +301,7 @@ func (s *SelfServiceProvisioningService) reserveBeforeEffect(ctx context.Context
 		tenantID = spec.FallbackTenant
 	}
 	if tenantID == "" {
-		tenantID = "platform-default"
+		return "", errors.NewValidationError("tenant scope is required")
 	}
 	rec, err := s.reservationPort.Reserve(ctx, contracts.ReservationRequest{
 		TenantID: tenantID, ResourceKind: spec.ResourceKind, RawName: spec.RawName,

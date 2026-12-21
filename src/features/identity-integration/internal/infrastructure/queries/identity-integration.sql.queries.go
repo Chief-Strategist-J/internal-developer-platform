@@ -32,8 +32,9 @@ const (
 	ListIssuers = `
 		SELECT tenant_id, id, public_id, issuer_url, client_id, allowed_algs, mfa_required_prod, external_party, jwks_uri, version
 		FROM identity_integration.identity_issuers
-		WHERE tenant_id = $1
-		ORDER BY created_at DESC`
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
 
 	SelectUserBySubject = `
 		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
@@ -48,7 +49,9 @@ const (
 	ListActiveUsers = `
 		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
 		FROM identity_integration.identity_users
-		WHERE tenant_id = $1 AND status = 'ACTIVE'`
+		WHERE tenant_id = $1 AND status = 'ACTIVE' AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
 
 	InsertUser = `
 		INSERT INTO identity_integration.identity_users (
@@ -80,8 +83,9 @@ const (
 	ListUserSessions = `
 		SELECT tenant_id, id, public_id, user_id, issuer, subject, acr, amr, groups_snapshot, stepup_at, revoked_at, revoke_reason, expires_at, version
 		FROM identity_integration.identity_sessions
-		WHERE tenant_id = $1 AND user_id = $2
-		ORDER BY created_at DESC`
+		WHERE tenant_id = $1 AND ($2 = '' OR user_id = $2) AND ($3 = '' OR id > $3)
+		ORDER BY id ASC
+		LIMIT $4`
 
 	RevokeSession = `
 		UPDATE identity_integration.identity_sessions
@@ -111,7 +115,9 @@ const (
 	ListGroupMappings = `
 		SELECT tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, version
 		FROM identity_integration.identity_group_mappings
-		WHERE tenant_id = $1`
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
 
 	InsertCITrust = `
 		INSERT INTO identity_integration.identity_ci_trusts (
@@ -158,13 +164,19 @@ const (
 	ListAuditEvents = `
 		SELECT tenant_id, id, public_id, actor_id, event_type, target_ref, detail, created_at
 		FROM identity_integration.identity_audit_events
-		WHERE tenant_id = $1
-		ORDER BY created_at DESC
-		LIMIT 200`
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
 
 	InsertOutboxEvent = `
 		INSERT INTO identity_integration.identity_outbox (tenant_id, id, topic, payload)
 		VALUES ($1, $2, $3, $4)`
+
+	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect      = `SELECT id, tenant_id, topic, id, payload, created_at FROM identity_integration.identity_outbox WHERE published = FALSE ORDER BY created_at, id LIMIT $1`
+	RelayTenantScope = `SET LOCAL ROLE svc_identity_integration; SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE identity_integration.identity_outbox SET published = TRUE WHERE tenant_id = $1 AND id = $2`
 
 	UpsertRevocationMarker = `
 		INSERT INTO identity_integration.identity_revocation_markers (

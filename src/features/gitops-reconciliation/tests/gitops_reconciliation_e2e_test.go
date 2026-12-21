@@ -24,6 +24,8 @@ import (
 	"internal-developer-platform/src/shared/types"
 )
 
+const e2eWebhookSecret = "gitops-e2e-webhook-secret"
+
 func setupE2EGitOpsServer(t *testing.T) (http.Handler, *tracetest.InMemoryExporter, func()) {
 	t.Helper()
 	exporter := tracetest.NewInMemoryExporter()
@@ -45,7 +47,7 @@ func setupE2EGitOpsServer(t *testing.T) (http.Handler, *tracetest.InMemoryExport
 	svc := gitopsService.NewGitOpsReconciliationService(store, argo)
 	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapterWithDB(db))
 
-	handler := restv1.NewGitOpsReconciliationHandler(svc)
+	handler := restv1.NewGitOpsReconciliationHandlerWithSecret(svc, e2eWebhookSecret)
 	router := restv1.NewGitOpsReconciliationRouter(handler, nil)
 
 	mux := http.NewServeMux()

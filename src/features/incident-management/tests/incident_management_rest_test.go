@@ -10,14 +10,19 @@ package tests
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/incident-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
@@ -36,28 +41,47 @@ func imtMux(t *testing.T) *http.ServeMux {
 	return mux
 }
 
+func imtWebhookSig(body, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(body))
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
 func TestAP95_WebhookStatusCodes(t *testing.T) {
 	mux := imtMux(t)
 	good := string(imtBody(t, contracts.AlertFiring, "IOPS", "critical"))
+	validTS := strconv.FormatInt(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC).Unix(), 10)
+	staleTS := strconv.FormatInt(time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC).Unix(), 10)
 	cases := []struct {
-		method, auth, body string
-		want               int
+		method, auth, body, sig, ts string
+		want                        int
 	}{
-		{http.MethodPost, "Bearer " + imtToken, good, http.StatusAccepted},
-		{http.MethodPost, "", good, http.StatusUnauthorized},
-		{http.MethodPost, imtToken, good, http.StatusUnauthorized},
-		{http.MethodPost, "Bearer wrong", good, http.StatusUnauthorized},
-		{http.MethodPost, "Bearer " + imtToken, "{", http.StatusBadRequest},
-		{http.MethodPost, "Bearer " + imtToken, strings.Repeat("a", 5000), http.StatusRequestEntityTooLarge},
-		{http.MethodGet, "Bearer " + imtToken, "", http.StatusMethodNotAllowed},
+		{http.MethodPost, "Bearer " + imtToken, good, imtWebhookSig(good, imtToken), validTS, http.StatusAccepted},
+		{http.MethodPost, "", good, imtWebhookSig(good, imtToken), validTS, http.StatusUnauthorized},
+		{http.MethodPost, imtToken, good, imtWebhookSig(good, imtToken), validTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer wrong", good, imtWebhookSig(good, imtToken), validTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, good, "", validTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, good, "sha256=deadbeef", validTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, good, imtWebhookSig(good, imtToken), "", http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, good, imtWebhookSig(good, imtToken), staleTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, "{", "sha256=deadbeef", validTS, http.StatusUnauthorized},
+		{http.MethodPost, "Bearer " + imtToken, "{", imtWebhookSig("{", imtToken), validTS, http.StatusBadRequest},
+		{http.MethodPost, "Bearer " + imtToken, strings.Repeat("a", 5000), "", validTS, http.StatusRequestEntityTooLarge},
+		{http.MethodGet, "Bearer " + imtToken, "", "", "", http.StatusMethodNotAllowed},
 	}
 	for _, c := range cases {
 		req := httptest.NewRequest(c.method, constants.EndpointAlertmanagerWebhook, strings.NewReader(c.body))
 		req.Header.Set("Authorization", c.auth)
+		if c.sig != "" {
+			req.Header.Set("X-Hub-Signature-256", c.sig)
+		}
+		if c.ts != "" {
+			req.Header.Set("X-Webhook-Timestamp", c.ts)
+		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != c.want {
-			t.Errorf("%s %q: got %d want %d", c.method, c.auth, rec.Code, c.want)
+			t.Errorf("%s %q (sig=%q ts=%q): got %d want %d", c.method, c.auth, c.sig, c.ts, rec.Code, c.want)
 		}
 	}
 }
@@ -107,7 +131,10 @@ type imtStubPort struct {
 	ackErr  error
 }
 
-func (s *imtStubPort) Authenticate(string) (string, error)           { return "t-1", nil }
+func (s *imtStubPort) Authenticate(string) (string, error) { return "t-1", nil }
+func (s *imtStubPort) AuthenticateWebhook(contracts.WebhookAuthInput) (string, error) {
+	return "t-1", nil
+}
 func (s *imtStubPort) Receive(context.Context, string, []byte) error { return nil }
 func (s *imtStubPort) Resolve(context.Context, contracts.Command) (contracts.Incident, error) {
 	return contracts.Incident{}, nil

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT REST HANDLER (V.3 role 02, AP
 
  1. Role:
     - Handles HTTP requests for SLO definitions, lifecycle transitions, SLI/burn evaluations,
-      Sloth/Pyrra CRD export, read-only & enforcing budget gates, VP/Director overrides, and scorecards.
+    Sloth/Pyrra CRD export, read-only & enforcing budget gates, VP/Director overrides, and scorecards.
  2. Invariants:
     - Extracts verified SubjectContext for VP/Director override issuance (P1-2, never body identity).
     - Enforces expected version via If-Match or body version on :lifecycle and :revoke (DM-34).
@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -56,6 +57,7 @@ func (h *SLOManagementHandler) CreateSLO(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
+		w.Header().Set(constants.HeaderLocation, contracts.RouteSLODefinitionsPrefix+created.ID)
 		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusCreated, contracts.SLODefinitionToDTO(*created), created.Version)
 		return nil
 	})
@@ -253,6 +255,7 @@ func (h *SLOManagementHandler) CreateOverride(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
+		w.Header().Set(constants.HeaderLocation, contracts.RouteOverridesPrefix+res.Override.ID)
 		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusCreated, contracts.OverrideToDTO(res.Override, res.RawToken), res.Override.Version)
 		return nil
 	})
@@ -337,19 +340,16 @@ func (h *SLOManagementHandler) ListScorecards(w http.ResponseWriter, r *http.Req
 }
 
 func resolveExpectedVersion(r *http.Request, bodyVersion int64) (int64, error) {
-	ifMatch := strings.TrimSpace(r.Header.Get("If-Match"))
+	ifMatch := strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch))
 	if ifMatch == "" {
-		if bodyVersion <= 0 {
-			return 0, contracts.NewDomainError(contracts.DomainErrValidation, "SLO-VER-REQ", "expected version via If-Match header or version field is required")
-		}
-		return bodyVersion, nil
+		return 0, sharedErrors.NewPreconditionRequiredError("If-Match header is required")
 	}
 	parsed, err := strconv.ParseInt(strings.Trim(ifMatch, `"`), 10, 64)
 	if err != nil || parsed <= 0 {
-		return 0, contracts.NewDomainError(contracts.DomainErrValidation, "SLO-VER-HDR", "If-Match header must be a positive quoted integer version")
+		return 0, sharedErrors.NewPreconditionFailedError("If-Match header must be a positive quoted integer version")
 	}
 	if bodyVersion > 0 && bodyVersion != parsed {
-		return 0, contracts.NewDomainError(contracts.DomainErrValidation, "SLO-VER-MISMATCH", "If-Match header conflicts with body version")
+		return 0, sharedErrors.NewPreconditionFailedError("If-Match header conflicts with body version")
 	}
 	return parsed, nil
 }

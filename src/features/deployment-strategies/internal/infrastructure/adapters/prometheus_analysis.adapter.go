@@ -35,11 +35,11 @@ import (
 )
 
 const (
-	promIntegrationID   = "deployment-strategies-prometheus-analysis"
-	promMaxRespBytes    = 4 << 20
-	promDefaultTimeout  = 5 * time.Second
-	promDefaultRPS      = 20
-	promDefaultBurst    = 20
+	promIntegrationID  = "deployment-strategies-prometheus-analysis"
+	promMaxRespBytes   = 4 << 20
+	promDefaultTimeout = 5 * time.Second
+	promDefaultRPS     = 20
+	promDefaultBurst   = 20
 )
 
 type PrometheusAdapterConfig struct {
@@ -89,8 +89,8 @@ func NewPrometheusAnalysisAdapter(cfg PrometheusAdapterConfig, resCfg resilience
 			SameHostOnly: parsed.Host,
 			MaxRedirects: 3,
 		}),
-		executor:   resilience.NewResilienceExecutor(resCfg),
-		limiter:    rate.NewLimiter(rate.Limit(rps), burst),
+		executor: resilience.NewResilienceExecutor(resCfg),
+		limiter:  rate.NewLimiter(rate.Limit(rps), burst),
 	}, nil
 }
 

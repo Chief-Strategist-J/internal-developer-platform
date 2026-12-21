@@ -226,22 +226,41 @@ func (m *IdempotencyMiddleware) executeWithStore(w http.ResponseWriter, r *http.
 		return
 	}
 	rec := &responseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
+	defer m.recoverUnsettled(r.Context(), execCtx, res.Fence)
 	next(rec, r)
+	m.persistOutcome(r.Context(), execCtx, res.Fence, rec)
+}
+
+func (m *IdempotencyMiddleware) recoverUnsettled(ctx context.Context, execCtx idempExecCtx, fence int64) {
+	if recPanic := recover(); recPanic != nil {
+		started, opID := execCtx.tracker.snapshot()
+		saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(execCtx.cfg.LeaseSeconds)*time.Second)
+		m.settleFailure(saveCtx, execCtx.scope, fence, started, opID)
+		cancelSave()
+		panic(recPanic)
+	}
+}
+
+func (m *IdempotencyMiddleware) persistOutcome(ctx context.Context, execCtx idempExecCtx, fence int64, rec *responseRecorder) {
 	started, opID := execCtx.tracker.snapshot()
-	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(r.Context()), time.Duration(execCtx.cfg.LeaseSeconds)*time.Second)
+	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(execCtx.cfg.LeaseSeconds)*time.Second)
 	defer cancelSave()
-	if rec.statusCode >= 500 {
-		m.settleFailure(saveCtx, execCtx.scope, res.Fence, started, opID)
+	if rec.statusCode >= 500 || isNonReplayableStatus(rec.statusCode) {
+		m.settleFailure(saveCtx, execCtx.scope, fence, started, opID)
 		return
 	}
 	m.store.Complete(saveCtx, types.IdempotencyCompleteInput{
 		Scope:       execCtx.scope,
-		Fence:       res.Fence,
+		Fence:       fence,
 		StatusCode:  rec.statusCode,
 		Headers:     extractAllowlistedHeaders(rec.Header()),
 		Body:        append([]byte(nil), rec.body.Bytes()...),
 		OperationID: opID,
 	})
+}
+
+func isNonReplayableStatus(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests
 }
 
 func (m *IdempotencyMiddleware) settleFailure(ctx context.Context, scope types.IdempotencyScope, fence int64, started bool, opID string) {
@@ -326,7 +345,7 @@ func (m *IdempotencyMiddleware) computeRequestFingerprint(r *http.Request, route
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	}
 	mac := hmac.New(sha256.New, m.fpKey)
-	for _, part := range [][]byte{[]byte(r.Method), []byte(routeTpl), []byte(r.URL.Query().Encode()), canonicalBody(bodyBytes)} {
+	for _, part := range [][]byte{[]byte(r.Method), []byte(routeTpl), []byte(r.URL.Path), []byte(r.URL.Query().Encode()), canonicalBody(bodyBytes)} {
 		mac.Write(part)
 		mac.Write([]byte{0})
 	}
@@ -360,6 +379,9 @@ func writeReplayResponse(w http.ResponseWriter, statusCode int, headers map[stri
 }
 
 func writePendingConfirmation(w http.ResponseWriter, r *http.Request, opID string) {
+	if opID != "" {
+		w.Header().Set(constants.HeaderLocation, "/v1/operations/"+opID)
+	}
 	WriteSuccessEnvelope(w, r, http.StatusAccepted, types.PendingConfirmationPayload{
 		Status:      constants.IdempotencyStatePendingConfirmation,
 		OperationID: opID,

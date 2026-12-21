@@ -58,7 +58,7 @@ func TestDockerSettingsLive(t *testing.T) {
 	conn := getTestDatabaseConnection(t)
 	defer conn.Close()
 	engine := &targetSpyEngine{}
-	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(conn), engine, dockerTestParams()).
+	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(conn), engine, dockerTestParams()).WithClock(time.Now).
 		WithSettings(adapters.NewPostgresDockerSettingsAdapter(conn)).WithEventPort(adapters.NewPostgresClusterMetadataAdapter(conn))
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	tenant, other := "dset-a-"+suffix, "dset-b-"+suffix

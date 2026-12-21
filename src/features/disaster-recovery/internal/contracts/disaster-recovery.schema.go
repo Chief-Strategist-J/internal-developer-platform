@@ -16,9 +16,17 @@ package contracts
 import (
 	"regexp"
 	"strings"
+	"time"
 
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultClock() kernel.Clock { return systemClock{} }
 
 var (
 	rxGenericID  = regexp.MustCompile(`^[a-zA-Z0-9_\-\.]{1,128}$`)

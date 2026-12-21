@@ -21,7 +21,6 @@ This repository is the control plane for provisioning and operating Kubernetes w
 | `contracts/` | Repo-level contracts. |
 | `database/` | Roles, topology, row-level security, `schema.lock`. |
 | `typescript-modules/` | Next.js developer portal. |
-| `rust-modules/` | Rust worker. Built when the toolchain is present. |
 | `deploy/` | `k8s` (kustomize), `helm`, `argocd`, `docker`, `terraform`, `topology`, `release`. |
 | `scripts/` | Build, check, migrate, test, DR and deploy scripts. |
 | `docs/` | Decision register, per-feature docs, runbooks, setup guides. |

@@ -1,0 +1,36 @@
+# Platform Ownership (Integration Contract I-02 & I-189)
+* @platform-core
+/contracts/ @platform-core
+/database/ @platform-core
+/integrations.yml @platform-core @platform-security
+/integration-policy.yml @platform-core @platform-security
+/src/app/ @platform-core
+/src/infra/ @platform-core
+/src/shared/ @platform-core
+
+# Features
+/src/features/automated-rollback/ @platform-core
+/src/features/autoscaling/ @platform-core
+/src/features/centralized-observability/ @platform-core
+/src/features/cost-allocation/ @platform-core
+/src/features/deployment-orchestrator/ @platform-core
+/src/features/deployment-strategies/ @platform-core
+/src/features/disaster-recovery/ @platform-core
+/src/features/environment-management/ @platform-core
+/src/features/gitops-reconciliation/ @platform-core
+/src/features/health-checks/ @platform-core
+/src/features/identity-integration/ @platform-security
+/src/features/image-security/ @platform-core
+/src/features/incident-management/ @platform-core
+/src/features/infrastructure-as-code/ @platform-core
+/src/features/kubernetes-workload-provisioning/ @platform-core
+/src/features/platform-audit-trail/ @platform-core
+/src/features/platform-regime/ @platform-core
+/src/features/policy-as-code/ @platform-core
+/src/features/role-based-access-control/ @platform-core
+/src/features/secrets-management/ @platform-core
+/src/features/self-service-provisioning/ @platform-core
+/src/features/service-catalog/ @platform-core
+/src/features/service-templates/ @platform-core
+/src/features/slo-management/ @platform-core
+/src/features/source-control-integration/ @platform-core

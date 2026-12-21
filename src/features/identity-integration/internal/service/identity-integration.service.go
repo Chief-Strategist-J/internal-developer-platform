@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION SERVICE (V.3 role 07, I
 
  1. Role:
     - Coordinates OIDC PKCE sign-in, SCIM/reconciliation JML, security-reviewed group-to-role
-      eviction, session revocation signals, CI trust, WIF bindings, MFA step-up, and break-glass.
+    eviction, session revocation signals, CI trust, WIF bindings, MFA step-up, and break-glass.
  2. Invariants:
     - Every public method emits OTel spans; zero inline comments below header; zero goroutines.
 */
@@ -25,7 +25,6 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/domain/machines"
 	"internal-developer-platform/src/features/identity-integration/internal/domain/rules"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -38,13 +37,14 @@ type IdentityService struct {
 	jwks        ports.JWKSClientPort
 	gitHost     ports.GitHostResolverPort
 	revoker     ports.DownstreamRevocationPort
-	cfg         config.IdentityConfig
+	cfg         contracts.ServiceConfig
+	now         func() time.Time
 	jwksMu      sync.RWMutex
 	jwksKeys    map[string]map[string]crypto.PublicKey
 	jwksFetchAt map[string]time.Time
 }
 
-func normalizeIdentityConfig(cfg config.IdentityConfig) config.IdentityConfig {
+func normalizeIdentityConfig(cfg contracts.ServiceConfig) contracts.ServiceConfig {
 	if cfg.UserTokenTTLSeconds <= 0 {
 		cfg.UserTokenTTLSeconds = 900
 	}
@@ -69,7 +69,7 @@ func normalizeIdentityConfig(cfg config.IdentityConfig) config.IdentityConfig {
 	return cfg
 }
 
-func NewIdentityService(repo ports.IdentityRepositoryPort, oidc ports.OIDCProviderPort, dir ports.DirectoryClientPort, wif ports.GCPWIFClientPort, cfg config.IdentityConfig) *IdentityService {
+func NewIdentityService(repo ports.IdentityRepositoryPort, oidc ports.OIDCProviderPort, dir ports.DirectoryClientPort, wif ports.GCPWIFClientPort, cfg contracts.ServiceConfig) *IdentityService {
 	return &IdentityService{
 		repo:        repo,
 		oidc:        oidc,
@@ -79,6 +79,18 @@ func NewIdentityService(repo ports.IdentityRepositoryPort, oidc ports.OIDCProvid
 		jwksKeys:    make(map[string]map[string]crypto.PublicKey),
 		jwksFetchAt: make(map[string]time.Time),
 	}
+}
+
+func (s *IdentityService) WithClock(now func() time.Time) *IdentityService {
+	s.now = now
+	return s
+}
+
+func (s *IdentityService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Time{}
 }
 
 func (s *IdentityService) SetJWKSAndGitHost(jwks ports.JWKSClientPort, gitHost ports.GitHostResolverPort) {
@@ -113,7 +125,7 @@ func (s *IdentityService) audit(ctx context.Context, in auditRecordInput) {
 		EventType: in.evType,
 		TargetRef: in.target,
 		Detail:    in.detail,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: s.currentTime().UTC(),
 	})
 }
 
@@ -137,7 +149,22 @@ func (s *IdentityService) RegisterIssuer(ctx context.Context, issuer contracts.I
 	}, attribute.String("tenant.id", issuer.TenantID))
 }
 
+type pagedIdentityRepo interface {
+	ListIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error)
+	ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error)
+	ListUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error)
+	ListGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error)
+	ListAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error)
+}
+
 func (s *IdentityService) ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error) {
+	return s.repo.ListIssuers(ctx, tenantID)
+}
+
+func (s *IdentityService) ListIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error) {
+	if p, ok := s.repo.(pagedIdentityRepo); ok {
+		return p.ListIssuersPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListIssuers(ctx, tenantID)
 }
 
@@ -166,7 +193,7 @@ func (s *IdentityService) refreshJWKSKeys(ctx context.Context, issuer contracts.
 	}
 	s.jwksMu.Lock()
 	s.jwksKeys[issuer.IssuerURL] = keys
-	s.jwksFetchAt[issuer.IssuerURL] = time.Now().UTC()
+	s.jwksFetchAt[issuer.IssuerURL] = s.currentTime().UTC()
 	s.jwksMu.Unlock()
 	pub, ok := keys[kid]
 	if !ok {
@@ -184,7 +211,7 @@ func (s *IdentityService) resolveJWKSPublicKey(ctx context.Context, issuer contr
 	}
 	_, lastFetch, _ := s.cachedJWKSKey(issuer.IssuerURL, kid)
 	minInterval := time.Duration(s.cfg.JWKSMinRefreshSeconds) * time.Second
-	if !lastFetch.IsZero() && time.Since(lastFetch) < minInterval {
+	if !lastFetch.IsZero() && s.currentTime().Sub(lastFetch) < minInterval {
 		return nil, errors.NewUnauthorizedError("EC-I03 violation: unknown kid and JWKS refresh rate-limited")
 	}
 	return s.refreshJWKSKeys(ctx, issuer, kid)
@@ -348,7 +375,7 @@ func (s *IdentityService) CompleteOIDCCallbackWithToken(ctx context.Context, req
 	if issuer == nil {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, errors.NewUnauthorizedError("ID-05 violation: unknown issuer")
 	}
-	now := time.Now().UTC()
+	now := s.currentTime().UTC()
 	expectedNonce, err := s.consumeCallbackState(ctx, req, now)
 	if err != nil {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, err
@@ -413,7 +440,7 @@ func (s *IdentityService) SuspendUser(ctx context.Context, req contracts.Suspend
 		return err
 	}
 	_ = s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
-		TenantID: req.TenantID, Issuer: u.Issuer, Subject: u.Subject, Reason: req.Reason, RevokedAt: time.Now().UTC(),
+		TenantID: req.TenantID, Issuer: u.Issuer, Subject: u.Subject, Reason: req.Reason, RevokedAt: s.currentTime().UTC(),
 	})
 	if s.revoker != nil {
 		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, req.TenantID, u.Subject, "", req.Reason)
@@ -454,23 +481,106 @@ func (s *IdentityService) revokeSignalSubject(ctx context.Context, tenantID stri
 	})
 }
 
+type securitySignalJWTClaims struct {
+	jwt.RegisteredClaims
+	SessionID string         `json:"sid"`
+	Nonce     string         `json:"nonce"`
+	EventType string         `json:"eventType"`
+	Events    map[string]any `json:"events"`
+}
+
+func extractSignalRawToken(sig contracts.SignalEvent) string {
+	for _, candidate := range []string{sig.RawToken, sig.LogoutToken, sig.Token} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func parseSignalIssuerUnverified(rawToken string) (string, error) {
+	claims := &securitySignalJWTClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(rawToken, claims)
+	if err != nil {
+		return "", errors.NewUnauthorizedError("ID-14 violation: malformed security signal token")
+	}
+	iss := strings.TrimSpace(claims.Issuer)
+	if iss == "" {
+		return "", errors.NewValidationError("ID-14 violation: security signal missing iss")
+	}
+	return iss, nil
+}
+
+func (s *IdentityService) verifyRawSignalToken(ctx context.Context, issuer contracts.IdentityIssuer, rawToken string, source string) (contracts.SignalEvent, error) {
+	claims := &securitySignalJWTClaims{}
+	token, err := jwt.ParseWithClaims(rawToken, claims, func(t *jwt.Token) (any, error) {
+		alg, _ := t.Header["alg"].(string)
+		if strings.EqualFold(alg, "none") || strings.HasPrefix(strings.ToUpper(alg), "HS") {
+			return nil, errors.NewUnauthorizedError("ID-14 violation: asymmetric signing algorithm required")
+		}
+		kid, _ := t.Header["kid"].(string)
+		return s.resolveJWKSPublicKey(ctx, issuer, kid)
+	}, jwt.WithValidMethods(issuer.AllowedAlgs))
+	if err != nil || !token.Valid {
+		return contracts.SignalEvent{}, errors.NewUnauthorizedError("ID-14 violation: security signal signature verification failed")
+	}
+	return signalClaimsToEvent(claims, token.Method.Alg(), source), nil
+}
+
+func signalClaimsToEvent(claims *securitySignalJWTClaims, alg string, source string) contracts.SignalEvent {
+	aud := ""
+	if len(claims.Audience) > 0 {
+		aud = claims.Audience[0]
+	}
+	var issuedAt time.Time
+	if claims.IssuedAt != nil {
+		issuedAt = claims.IssuedAt.Time
+	}
+	evType := strings.TrimSpace(claims.EventType)
+	if evType == "" {
+		for k := range claims.Events {
+			evType = k
+			break
+		}
+	}
+	return contracts.SignalEvent{
+		Issuer:    claims.Issuer,
+		Audience:  aud,
+		Alg:       alg,
+		Subject:   claims.Subject,
+		SessionID: claims.SessionID,
+		Nonce:     claims.Nonce,
+		EventType: evType,
+		IssuedAt:  issuedAt,
+		Source:    source,
+	}
+}
+
 func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID string, sig contracts.SignalEvent) error {
-	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, sig.Issuer)
+	rawToken := extractSignalRawToken(sig)
+	if rawToken == "" {
+		return errors.NewUnauthorizedError("ID-14 violation: signed security signal token required")
+	}
+	unverifiedIssuer, err := parseSignalIssuerUnverified(rawToken)
+	if err != nil {
+		return err
+	}
+	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, unverifiedIssuer)
 	if err != nil || issuer == nil {
 		return errors.NewValidationError("ID-14 violation: unknown signal issuer")
 	}
-	now := time.Now().UTC()
-	if err := rules.ValidateLogoutSignalClaims(sig, *issuer, 5*time.Minute, now); err != nil {
+	verified, err := s.verifyRawSignalToken(ctx, *issuer, rawToken, sig.Source)
+	if err != nil {
 		return err
 	}
-	markerIssued := sig.IssuedAt
-	if markerIssued.IsZero() {
-		markerIssued = now
+	now := s.currentTime().UTC()
+	if err := rules.ValidateLogoutSignalClaims(verified, *issuer, 5*time.Minute, now); err != nil {
+		return err
 	}
-	if sig.SessionID != "" {
-		return s.revokeSignalSession(ctx, tenantID, sig, markerIssued, now)
+	if verified.SessionID != "" {
+		return s.revokeSignalSession(ctx, tenantID, verified, verified.IssuedAt, now)
 	}
-	return s.revokeSignalSubject(ctx, tenantID, sig, markerIssued, now)
+	return s.revokeSignalSubject(ctx, tenantID, verified, verified.IssuedAt, now)
 }
 
 func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *contracts.IdentityUser, incoming contracts.IdentityUser, desiredRoles []string) (contracts.IdentityUser, error) {
@@ -478,7 +588,7 @@ func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *
 		existing.Status = contracts.UserStatusSuspended
 		existing.Roles = nil
 		_ = s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
-			TenantID: incoming.TenantID, Issuer: incoming.Issuer, Subject: incoming.Subject, Reason: "scim_deactivate", RevokedAt: time.Now().UTC(),
+			TenantID: incoming.TenantID, Issuer: incoming.Issuer, Subject: incoming.Subject, Reason: "scim_deactivate", RevokedAt: s.currentTime().UTC(),
 		})
 		return *existing, s.repo.SaveUser(ctx, *existing, existing.Version, "identity.user.suspended.v1", existing.ID)
 	}
@@ -699,7 +809,7 @@ func (s *IdentityService) isActiveDelegatingSubject(ctx context.Context, tenantI
 func (s *IdentityService) ExchangeToken(ctx context.Context, req contracts.TokenExchangeRequest) (contracts.TokenExchangeResult, error) {
 	if req.SessionID != "" {
 		sess, err := s.repo.GetSession(ctx, req.TenantID, req.SessionID)
-		if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(time.Now().UTC()) {
+		if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
 			return contracts.TokenExchangeResult{}, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
 		}
 	} else if req.AgentID == "" || req.DelegatingSubject == "" {
@@ -723,7 +833,7 @@ func (s *IdentityService) ExchangeToken(ctx context.Context, req contracts.Token
 		Audience:          req.TargetAudience,
 		AgentID:           req.AgentID,
 		DelegatingSubject: req.DelegatingSubject,
-		ExpiresAt:         time.Now().UTC().Add(time.Duration(ttl) * time.Second),
+		ExpiresAt:         s.currentTime().UTC().Add(time.Duration(ttl) * time.Second),
 	}, nil
 }
 
@@ -735,7 +845,7 @@ func (s *IdentityService) RecordMFAStepUp(ctx context.Context, tenantID, session
 	if err != nil || sess == nil || sess.RevokedAt != nil {
 		return errors.NewUnauthorizedError("session invalid or revoked")
 	}
-	now := time.Now().UTC()
+	now := s.currentTime().UTC()
 	sess.StepUpAt = &now
 	sess.AMR = amr
 	return s.repo.SaveSession(ctx, *sess)
@@ -746,11 +856,11 @@ func (s *IdentityService) verifyOrchestratorSession(ctx context.Context, req con
 	if err != nil {
 		return false, "session lookup error (fail-closed)", err
 	}
-	if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(time.Now().UTC()) {
+	if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
 		return false, "ID-06 violation: caller session expired or revoked", nil
 	}
 	if strings.Contains(strings.ToLower(req.Environment), "prod") {
-		if sess.StepUpAt == nil || time.Since(*sess.StepUpAt) > time.Duration(s.cfg.StepUpMaxAgeSeconds)*time.Second || !rules.IsPhishingResistantMFA(sess.AMR) {
+		if sess.StepUpAt == nil || s.currentTime().Sub(*sess.StepUpAt) > time.Duration(s.cfg.StepUpMaxAgeSeconds)*time.Second || !rules.IsPhishingResistantMFA(sess.AMR) {
 			return false, "ID-12 violation: fresh phishing-resistant MFA step-up required for prod rollout", nil
 		}
 	}
@@ -811,6 +921,13 @@ func (s *IdentityService) ListAuditEvents(ctx context.Context, tenantID string) 
 	return s.repo.ListAuditEvents(ctx, tenantID)
 }
 
+func (s *IdentityService) ListAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error) {
+	if p, ok := s.repo.(pagedIdentityRepo); ok {
+		return p.ListAuditEventsPage(ctx, tenantID, cursor, limit)
+	}
+	return s.repo.ListAuditEvents(ctx, tenantID)
+}
+
 func (s *IdentityService) GetSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error) {
 	return s.repo.GetSession(ctx, tenantID, sessionID)
 }
@@ -819,11 +936,18 @@ func (s *IdentityService) ListUserSessions(ctx context.Context, tenantID, userID
 	return s.repo.ListUserSessions(ctx, tenantID, userID)
 }
 
+func (s *IdentityService) ListUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error) {
+	if p, ok := s.repo.(pagedIdentityRepo); ok {
+		return p.ListUserSessionsPage(ctx, tenantID, userID, cursor, limit)
+	}
+	return s.repo.ListUserSessions(ctx, tenantID, userID)
+}
+
 func (s *IdentityService) RevokeSession(ctx context.Context, tenantID, sessionID, reason string) error {
 	if s.revoker != nil {
 		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, "", sessionID, reason)
 	}
-	return s.repo.RevokeSession(ctx, tenantID, sessionID, reason, time.Now().UTC())
+	return s.repo.RevokeSession(ctx, tenantID, sessionID, reason, s.currentTime().UTC())
 }
 
 func (s *IdentityService) GetUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error) {
@@ -831,6 +955,13 @@ func (s *IdentityService) GetUserByID(ctx context.Context, tenantID, userID stri
 }
 
 func (s *IdentityService) ListGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error) {
+	return s.repo.ListGroupMappings(ctx, tenantID)
+}
+
+func (s *IdentityService) ListGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error) {
+	if p, ok := s.repo.(pagedIdentityRepo); ok {
+		return p.ListGroupMappingsPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListGroupMappings(ctx, tenantID)
 }
 
@@ -874,10 +1005,10 @@ func (s *IdentityService) RevokeCITrust(ctx context.Context, tenantID, id, actor
 
 func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionID string) (contracts.IdentitySession, error) {
 	sess, err := s.repo.GetSession(ctx, tenantID, sessionID)
-	if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(time.Now().UTC()) {
+	if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
 		return contracts.IdentitySession{}, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
 	}
-	sess.ExpiresAt = time.Now().UTC().Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
+	sess.ExpiresAt = s.currentTime().UTC().Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
 	sess.Version++
 	if err := s.repo.SaveSession(ctx, *sess); err != nil {
 		return contracts.IdentitySession{}, err
@@ -899,7 +1030,7 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 	state, nonce := newID("st"), newID("nc")
 	err = s.repo.SaveOIDCState(ctx, contracts.OIDCAuthState{
 		TenantID: tenantID, StateToken: state, IssuerURL: issuer.IssuerURL,
-		Nonce: nonce, RedirectURI: redirectURI, ExpiresAt: time.Now().UTC().Add(10 * time.Minute),
+		Nonce: nonce, RedirectURI: redirectURI, ExpiresAt: s.currentTime().UTC().Add(10 * time.Minute),
 	})
 	if err != nil {
 		return contracts.OIDCAuthorizeResult{}, err
@@ -912,6 +1043,13 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
+	return s.repo.ListActiveUsers(ctx, tenantID)
+}
+
+func (s *IdentityService) ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	if p, ok := s.repo.(pagedIdentityRepo); ok {
+		return p.ListActiveUsersPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListActiveUsers(ctx, tenantID)
 }
 

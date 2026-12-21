@@ -173,7 +173,7 @@ func (s *SourceControlService) ListDockerfiles(ctx context.Context, q contracts.
 		if err != nil {
 			return err
 		}
-		listing, err := s.listRepoTree(ctx, acc, treeScope{tenantID: q.TenantID, repoID: q.RepositoryID, ref: acc.refOrDefault(q.Ref)})
+		listing, err := s.listRepoTree(ctx, acc, ports.TreeScope{TenantID: q.TenantID, RepoID: q.RepositoryID, Ref: acc.refOrDefault(q.Ref)})
 		if err != nil {
 			return err
 		}
@@ -202,18 +202,22 @@ func (s *SourceControlService) repoAccessFor(ctx context.Context, tenantID, repo
 	return repoAccess{repo: repo, conn: conn, ce: ce, target: target}, err
 }
 
-func (s *SourceControlService) listRepoTree(ctx context.Context, acc repoAccess, scope treeScope) (contracts.TreeListing, error) {
+func (s *SourceControlService) listRepoTree(ctx context.Context, acc repoAccess, scope ports.TreeScope) (contracts.TreeListing, error) {
 	now := s.rt.Clock.Now()
-	if cached, ok := s.trees.get(scope, now); ok {
-		return cached, nil
+	if s.trees != nil {
+		if cached, ok := s.trees.Get(scope, now); ok {
+			return cached, nil
+		}
 	}
 	cctx, cancel := s.bounded(ctx, contracts.TreeWalkTimeoutSeconds)
 	defer cancel()
-	listing, err := acc.ce.ListTreePaths(cctx, acc.target, acc.repo, scope.ref)
+	listing, err := acc.ce.ListTreePaths(cctx, acc.target, acc.repo, scope.Ref)
 	if err != nil {
 		return listing, s.noteFailure(ctx, acc.conn, err)
 	}
-	s.trees.put(scope, listing, now)
+	if s.trees != nil {
+		s.trees.Put(scope, listing, now)
+	}
 	return listing, nil
 }
 
@@ -257,13 +261,13 @@ func (s *SourceControlService) ListServices(ctx context.Context, q contracts.Ser
 		if err != nil {
 			return err
 		}
-		scope := treeScope{tenantID: q.TenantID, repoID: q.RepositoryID, ref: acc.refOrDefault(q.Ref)}
+		scope := ports.TreeScope{TenantID: q.TenantID, RepoID: q.RepositoryID, Ref: acc.refOrDefault(q.Ref)}
 		listing, err := s.listRepoTree(ctx, acc, scope)
 		if err != nil {
 			return err
 		}
 		paths, dropped := rules.FilterComposeFiles(listing.Paths, contracts.MaxComposeFiles)
-		files, failed := s.loadComposeFiles(ctx, acc, scope.ref, paths)
+		files, failed := s.loadComposeFiles(ctx, acc, scope.Ref, paths)
 		out = rules.FilterServices(rules.MergeServices(files, rules.FilterDockerfiles(listing.Paths, acc.repo.Name)), q.Q)
 		meta = composeDiscoveryMeta(listing.DiscoveryMeta, failed, dropped)
 		return nil

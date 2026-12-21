@@ -3,13 +3,18 @@ package tests
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	restv1 "internal-developer-platform/src/features/role-based-access-control/internal/api/rest/v1"
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/domain/rules"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
+	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 func TestValidateJITApprover_RejectsSelfAndForeignApproval(t *testing.T) {
@@ -179,30 +184,31 @@ func TestRBACEdgeCases01_02_07_08_10(t *testing.T) {
 		t.Fatalf("Case 01: expected ABORT, got %+v", leaseAbort)
 	}
 
-	introspectCalled := false
-	driftDenied := rules.EvaluateAsyncJobRevocationDrift(context.Background(), false, 6*time.Minute, func(ctx context.Context) (bool, error) {
-		introspectCalled = true
-		return false, nil
-	})
-	if !introspectCalled || driftDenied.Granted || driftDenied.ViolationCode != "ERR_OIDC_INACTIVE" {
+	driftDenied := rules.EvaluateAsyncJobRevocationDrift(false, 6*time.Minute, true, false, nil)
+	if driftDenied.Granted || driftDenied.ViolationCode != "ERR_OIDC_INACTIVE" {
 		t.Fatalf("Case 02: expected OIDC introspect deny, got %+v", driftDenied)
 	}
-	driftAllowed := rules.EvaluateAsyncJobRevocationDrift(context.Background(), false, 2*time.Minute, nil)
+	driftAllowed := rules.EvaluateAsyncJobRevocationDrift(false, 2*time.Minute, false, false, nil)
 	if !driftAllowed.Granted {
 		t.Fatalf("Case 02: expected job dispatch within 5m drift, got %+v", driftAllowed)
 	}
 
 	splitMutation := rules.EvaluateRegionalSplitBrain(false, true, 10*time.Minute)
-	if splitMutation.Granted || splitMutation.HTTPStatus != http.StatusServiceUnavailable {
-		t.Fatalf("Case 07: expected 503 for role mutation during partition, got %+v", splitMutation)
+	if splitMutation.Granted || splitMutation.Directive != rbacContracts.SplitBrainDirectiveUnavailable {
+		t.Fatalf("Case 07: expected UNAVAILABLE directive for role mutation during partition, got %+v", splitMutation)
 	}
 	splitDeploy := rules.EvaluateRegionalSplitBrain(false, false, 90*time.Minute)
-	if !splitDeploy.Granted || !splitDeploy.Degraded || splitDeploy.WarningHeader == "" {
-		t.Fatalf("Case 07: expected degraded allow within 2h grace window, got %+v", splitDeploy)
+	if !splitDeploy.Granted || !splitDeploy.Degraded || splitDeploy.Directive != rbacContracts.SplitBrainDirectiveDegradedAllow || splitDeploy.WarningHeader == "" {
+		t.Fatalf("Case 07: expected DEGRADED_ALLOW within 2h grace window, got %+v", splitDeploy)
 	}
 	splitExpired := rules.EvaluateRegionalSplitBrain(false, false, 3*time.Hour)
-	if splitExpired.Granted || splitExpired.HTTPStatus != http.StatusForbidden {
-		t.Fatalf("Case 07: expected fail closed when snapshot > 2h, got %+v", splitExpired)
+	if splitExpired.Granted || splitExpired.Directive != rbacContracts.SplitBrainDirectiveDeny {
+		t.Fatalf("Case 07: expected DENY directive when snapshot > 2h, got %+v", splitExpired)
+	}
+	if service.SplitBrainHTTPStatus(splitMutation.Directive) != http.StatusServiceUnavailable ||
+		service.SplitBrainHTTPStatus(splitDeploy.Directive) != http.StatusOK ||
+		service.SplitBrainHTTPStatus(splitExpired.Directive) != http.StatusForbidden {
+		t.Fatalf("unexpected SplitBrainHTTPStatus mapping")
 	}
 
 	if err := rules.EvaluateExclusiveRoleClaim(1); err != nil {
@@ -324,5 +330,57 @@ func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
 	nilDBOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(nil)
 	if err := nilDBOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{ID: uniqueID("evt"), TenantID: tenantID}); err == nil {
 		t.Fatal("expected error from PostgresRBACAuditOutboxAdapter with nil DB")
+	}
+}
+
+func TestRBACHandlerRejectsMismatchedTenantOnUnbindAndClaim(t *testing.T) {
+	verifier := adapters.NewJWTTokenVerifierAdapter("secret-key", "idp")
+	svc := service.NewRBACService(verifier, newTestRevocationStore())
+	handler := restv1.NewRBACHandler(svc)
+	principal := &authz.SubjectContext{
+		ID:       "admin-a",
+		TenantID: "tenant-a",
+		Roles:    []string{string(rbacContracts.RolePlatformAdmin)},
+	}
+
+	unbindReq := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/bindings", strings.NewReader(`{"subjectId":"u1","tenantId":"tenant-b","roleName":"Developer"}`))
+	unbindReq = unbindReq.WithContext(context.WithValue(unbindReq.Context(), middleware.SubjectContextKey, principal))
+	unbindRec := httptest.NewRecorder()
+	handler.UnbindUserRole(unbindRec, unbindReq)
+	if unbindRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on cross-tenant UnbindUserRole, got %d body=%s", unbindRec.Code, unbindRec.Body.String())
+	}
+
+	claimReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/bindings/claim", strings.NewReader(`{"subjectId":"u1","tenantId":"tenant-b","roleName":"Developer"}`))
+	claimReq = claimReq.WithContext(context.WithValue(claimReq.Context(), middleware.SubjectContextKey, principal))
+	claimRec := httptest.NewRecorder()
+	handler.ClaimExclusiveRoleBinding(claimRec, claimReq)
+	if claimRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on cross-tenant ClaimExclusiveRoleBinding, got %d body=%s", claimRec.Code, claimRec.Body.String())
+	}
+
+	bindReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/bindings", strings.NewReader(`{"subjectId":"u1","roleName":"Developer"}`))
+	bindReq.Header.Set("X-Tenant-Id", "tenant-b")
+	bindReq = bindReq.WithContext(context.WithValue(bindReq.Context(), middleware.SubjectContextKey, principal))
+	bindRec := httptest.NewRecorder()
+	handler.BindUserRole(bindRec, bindReq)
+	if bindRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when X-Tenant-Id differs from SubjectContext on BindUserRole, got %d body=%s", bindRec.Code, bindRec.Body.String())
+	}
+
+	unauthBindReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/bindings", strings.NewReader(`{"subjectId":"u1","roleName":"Developer"}`))
+	unauthBindReq.Header.Set("X-Tenant-Id", "tenant-b")
+	unauthBindRec := httptest.NewRecorder()
+	handler.BindUserRole(unauthBindRec, unauthBindReq)
+	if unauthBindRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when SubjectContext is missing on BindUserRole, got %d body=%s", unauthBindRec.Code, unauthBindRec.Body.String())
+	}
+
+	nilRedis := adapters.NewRedisRevocationAdapter("", time.Second)
+	if acquired, err := nilRedis.TryAcquireLeaderLease(context.Background(), "k", time.Minute); acquired || err == nil {
+		t.Fatalf("expected TryAcquireLeaderLease to fail closed when client is nil, got acquired=%v err=%v", acquired, err)
+	}
+	if revoked, err := nilRedis.IsRevoked(context.Background(), "u1", "j1"); revoked || err == nil {
+		t.Fatalf("expected IsRevoked to fail closed when client is nil, got revoked=%v err=%v", revoked, err)
 	}
 }

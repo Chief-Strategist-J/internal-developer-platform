@@ -25,15 +25,15 @@ events:
 projections: []
 ports:
   - name: rollout
-    adapters: [argo-rollouts, fake]
+    adapters: [argo-rollouts, fail-closed]
   - name: gitops
-    adapters: [argocd, fake]
+    adapters: [argocd, fail-closed]
   - name: git-revert
-    adapters: [github, gitlab, fake]
+    adapters: [github, gitlab, fail-closed]
   - name: signals
-    adapters: [prometheus, fake]
+    adapters: [prometheus, fail-closed]
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: deploy_history
     adapters: [bridge]
 roles:

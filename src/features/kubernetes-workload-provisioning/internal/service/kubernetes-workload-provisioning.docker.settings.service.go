@@ -63,7 +63,7 @@ func (s *DockerService) PutSettings(ctx context.Context, who CreateActor, ifMatc
 		if err != nil {
 			return zero, err
 		}
-		at := s.now().UTC()
+		at := s.currentTime().UTC()
 		var saved contracts.DockerSettingsRow
 		if cur == nil {
 			if strings.TrimSpace(ifMatch) != "" {

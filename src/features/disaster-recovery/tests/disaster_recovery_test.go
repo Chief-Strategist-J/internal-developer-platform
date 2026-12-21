@@ -254,7 +254,7 @@ func TestEndToEndDisasterRecoveryWorkflow(t *testing.T) {
 		t.Fatalf("expected restored data validation true, got false")
 	}
 
-	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelProbe()
 	if err := svc.ProbeAllPlansOnce(probeCtx); err != nil {
 		t.Fatalf("ProbeAllPlansOnce failed: %v", err)

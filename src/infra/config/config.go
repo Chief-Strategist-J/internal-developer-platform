@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +30,8 @@ type DatabaseConfig struct {
 	MaxOpenConns           int    `yaml:"max_open_conns"`
 	MaxIdleConns           int    `yaml:"max_idle_conns"`
 	ConnMaxLifetimeMinutes int    `yaml:"conn_max_lifetime_minutes"`
+	LockTimeout            string `yaml:"lock_timeout"`
+	StatementTimeout       string `yaml:"statement_timeout"`
 }
 
 type RedisConfig struct {
@@ -44,7 +48,6 @@ type AuthConfig struct {
 }
 
 const (
-	repoJWTSecret             = "platform-secure-jwt-signing-key-production"
 	defaultMaxTokenTTLSeconds = 28800
 )
 
@@ -416,14 +419,40 @@ type BootstrapSAProfile struct {
 }
 
 type FeatureFlags struct {
-	EnableStatefulRollback       bool `yaml:"enable_stateful_rollback"`
-	EnableStrictWaveGating       bool `yaml:"enable_strict_wave_gating"`
-	EnableCanaryRollouts         bool `yaml:"enable_canary_rollouts"`
-	EnableMeshRouting            bool `yaml:"enable_mesh_routing"`
-	EnableDRFencingBridge        bool `yaml:"enable_dr_fencing_bridge"`
-	EnablePrometheusAnalysisGate bool `yaml:"enable_prometheus_analysis_gate"`
-	MaxSyncRetryAttempts         int  `yaml:"max_sync_retry_attempts"`
-	SyncSoakWindowSeconds        int  `yaml:"sync_soak_window_seconds"`
+	EnableStatefulRollback       bool            `yaml:"enable_stateful_rollback"`
+	EnableStrictWaveGating       bool            `yaml:"enable_strict_wave_gating"`
+	EnableCanaryRollouts         bool            `yaml:"enable_canary_rollouts"`
+	EnableMeshRouting            bool            `yaml:"enable_mesh_routing"`
+	EnableDRFencingBridge        bool            `yaml:"enable_dr_fencing_bridge"`
+	EnablePrometheusAnalysisGate bool            `yaml:"enable_prometheus_analysis_gate"`
+	MaxSyncRetryAttempts         int             `yaml:"max_sync_retry_attempts"`
+	SyncSoakWindowSeconds        int             `yaml:"sync_soak_window_seconds"`
+	Integrations                 map[string]bool `yaml:"integrations"`
+}
+
+func (f FeatureFlags) DisabledIntegrationsMap() map[string]bool {
+	disabled := map[string]bool{
+		"enable_stateful_rollback":        !f.EnableStatefulRollback,
+		"enable_strict_wave_gating":       !f.EnableStrictWaveGating,
+		"enable_canary_rollouts":          !f.EnableCanaryRollouts,
+		"enable_mesh_routing":             !f.EnableMeshRouting,
+		"enable_dr_fencing_bridge":        !f.EnableDRFencingBridge,
+		"enable_prometheus_analysis_gate": !f.EnablePrometheusAnalysisGate,
+	}
+	for k, enabled := range f.Integrations {
+		disabled[strings.TrimSpace(k)] = !enabled
+	}
+	out := make(map[string]bool)
+	for k, isDisabled := range disabled {
+		if isDisabled && k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func (f FeatureFlags) IsIntegrationEnabled(keyOrID string) bool {
+	return !f.DisabledIntegrationsMap()[strings.TrimSpace(keyOrID)]
 }
 
 type RouteMap struct {
@@ -509,6 +538,13 @@ type APIDeprecationConfig struct {
 	ZeroUsagePeriodDays  int `yaml:"zero_usage_period_days"`
 }
 
+type APIDeadlinesConfig struct {
+	DefaultSeconds int `yaml:"default_seconds"`
+	ReadSeconds    int `yaml:"read_seconds"`
+	WriteSeconds   int `yaml:"write_seconds"`
+	WebhookSeconds int `yaml:"webhook_seconds"`
+}
+
 type APIConfig struct {
 	ProblemBaseURI string               `yaml:"problem_base_uri"`
 	Idempotency    APIIdempotencyConfig `yaml:"idempotency"`
@@ -523,6 +559,7 @@ type APIConfig struct {
 	TX             APITXConfig          `yaml:"tx"`
 	Plan           APIPlanConfig        `yaml:"plan"`
 	Deprecation    APIDeprecationConfig `yaml:"deprecation"`
+	Deadlines      APIDeadlinesConfig   `yaml:"deadlines"`
 }
 
 type TemporalConfig struct {
@@ -1024,6 +1061,16 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 			*b.dst = strings.EqualFold(v, "true")
 		}
 	}
+	if raw := strings.TrimSpace(os.Getenv("IDP_DISABLED_INTEGRATIONS")); raw != "" {
+		if cfg.FeatureFlags.Integrations == nil {
+			cfg.FeatureFlags.Integrations = make(map[string]bool)
+		}
+		for _, item := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				cfg.FeatureFlags.Integrations[trimmed] = false
+			}
+		}
+	}
 }
 
 func applyRedisSentinelEnvOverrides(cfg *AppConfig) {
@@ -1152,6 +1199,22 @@ func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.Plan.TTLSeconds <= 0 {
 		cfg.API.Plan.TTLSeconds = d.Plan.TTLSeconds
 	}
+	applyAPIDeadlineDefaults(cfg, d)
+}
+
+func applyAPIDeadlineDefaults(cfg *AppConfig, d APIConfig) {
+	if cfg.API.Deadlines.DefaultSeconds <= 0 {
+		cfg.API.Deadlines.DefaultSeconds = d.Deadlines.DefaultSeconds
+	}
+	if cfg.API.Deadlines.ReadSeconds <= 0 {
+		cfg.API.Deadlines.ReadSeconds = d.Deadlines.ReadSeconds
+	}
+	if cfg.API.Deadlines.WriteSeconds <= 0 {
+		cfg.API.Deadlines.WriteSeconds = d.Deadlines.WriteSeconds
+	}
+	if cfg.API.Deadlines.WebhookSeconds <= 0 {
+		cfg.API.Deadlines.WebhookSeconds = d.Deadlines.WebhookSeconds
+	}
 }
 
 func applyEnvMgmtOverrides(cfg *AppConfig) {
@@ -1254,7 +1317,8 @@ func validateConfig(cfg *AppConfig) error {
 	if err := validatePortConfig(cfg); err != nil {
 		return err
 	}
-	if err := validateEndpointAndSecretConfig(cfg); err != nil {
+	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if err := validateEndpointAndSecretConfig(cfg, envLower); err != nil {
 		return err
 	}
 	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
@@ -1262,10 +1326,6 @@ func validateConfig(cfg *AppConfig) error {
 	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {
 		cfg.Auth.MaxTokenTTLSeconds = defaultMaxTokenTTLSeconds
-	}
-	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if (envLower == "production" || envLower == "staging") && cfg.Auth.JWTSecret == repoJWTSecret {
-		return fmt.Errorf("auth.jwt_secret must be overridden via JWT_SECRET in %s", envLower)
 	}
 	return validateAPISigningConfig(cfg, envLower)
 }
@@ -1317,9 +1377,8 @@ func validatePortConfig(cfg *AppConfig) error {
 	return nil
 }
 
-func validateEndpointAndSecretConfig(cfg *AppConfig) error {
+func validateEndpointAndSecretConfig(cfg *AppConfig, envLower string) error {
 	for _, item := range []struct{ val, msg string }{
-		{cfg.Database.URL, "database url must not be empty"},
 		{cfg.Redis.Address, "redis address must not be empty"},
 		{cfg.Kubernetes.Endpoint, "kubernetes endpoint must not be empty"},
 		{cfg.ArgoCD.Endpoint, "argocd endpoint must not be empty"},
@@ -1328,10 +1387,113 @@ func validateEndpointAndSecretConfig(cfg *AppConfig) error {
 			return fmt.Errorf("%s", item.msg)
 		}
 	}
-	if len(cfg.Auth.JWTSecret) < 16 {
+	return validateDatabaseAndJWTSecrets(cfg, envLower, isDevEnvironment(envLower))
+}
+
+func validateDatabaseAndJWTSecrets(cfg *AppConfig, envLower string, isDev bool) error {
+	if err := validatePostgresDSN(strings.TrimSpace(cfg.Database.URL), envLower, isDev); err != nil {
+		return err
+	}
+	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
+	if jwtSecret == "" {
+		if !isDev {
+			return fmt.Errorf("auth.jwt_secret must be set via JWT_SECRET in %s", envLower)
+		}
+		log.Printf("WARN auth.jwt_secret is unset; set JWT_SECRET in environment")
+		return nil
+	}
+	if len(jwtSecret) < 16 {
 		return fmt.Errorf("jwt secret length must be at least 16 characters for security")
 	}
+	if !isDev && strings.TrimSpace(cfg.ArgoCD.WebhookSecret) == "" {
+		return fmt.Errorf("argocd.webhook_secret must be set via GITOPS_WEBHOOK_SECRET in %s", envLower)
+	}
 	return nil
+}
+
+func validatePostgresDSN(dbURL, envLower string, isDev bool) error {
+	if dbURL == "" {
+		if !isDev {
+			return fmt.Errorf("database.url must be set via DATABASE_URL in %s", envLower)
+		}
+		log.Printf("WARN database.url is unset; set DATABASE_URL in environment")
+		return nil
+	}
+	if isDev {
+		return nil
+	}
+	hosts, sslmode := parsePostgresHostsAndSSLMode(dbURL)
+	if sslmode == "disable" {
+		return fmt.Errorf("database.url must not disable TLS (sslmode=disable) in %s", envLower)
+	}
+	if !allLoopbackHosts(hosts) && sslmode != "verify-full" && sslmode != "verify-ca" {
+		return fmt.Errorf("database.url for non-loopback host in %s must set sslmode=verify-full or sslmode=verify-ca (got %q)", envLower, sslmode)
+	}
+	return nil
+}
+
+func parsePostgresHostsAndSSLMode(dsn string) ([]string, string) {
+	if strings.Contains(dsn, "://") {
+		if u, err := url.Parse(dsn); err == nil {
+			q := u.Query()
+			sslmode := strings.ToLower(strings.TrimSpace(q.Get("sslmode")))
+			var hosts []string
+			for _, h := range strings.Split(u.Host, ",") {
+				if host := stripHostPort(h); host != "" {
+					hosts = append(hosts, host)
+				}
+			}
+			return hosts, sslmode
+		}
+	}
+	var hosts []string
+	sslmode := ""
+	for _, field := range strings.Fields(dsn) {
+		k, v, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		val := strings.Trim(v, "'\"")
+		switch strings.ToLower(k) {
+		case "sslmode":
+			sslmode = strings.ToLower(val)
+		case "host":
+			for _, h := range strings.Split(val, ",") {
+				if host := stripHostPort(h); host != "" {
+					hosts = append(hosts, host)
+				}
+			}
+		}
+	}
+	return hosts, sslmode
+}
+
+func stripHostPort(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	return strings.Trim(trimmed, "[]")
+}
+
+func allLoopbackHosts(hosts []string) bool {
+	if len(hosts) == 0 {
+		return false
+	}
+	for _, h := range hosts {
+		lower := strings.ToLower(strings.TrimSpace(h))
+		if lower == "localhost" {
+			continue
+		}
+		ip := net.ParseIP(lower)
+		if ip == nil || !ip.IsLoopback() {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *AppConfig) PublicBindAddress() string {

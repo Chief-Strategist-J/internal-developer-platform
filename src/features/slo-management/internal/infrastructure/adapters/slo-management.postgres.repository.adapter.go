@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES SLO MANAGEMENT REPOSITORY ADAPTER (
  1. Role:
     - Implements ports.SLORepositoryPort against PostgreSQL schema slo_management.
     - Sets tenant RLS context (app.current_tenant_id) inside every transaction, persists entity
-      mutations atomically with slo_outbox_events, and checks RowsAffected on every mutable UPDATE.
+    mutations atomically with slo_outbox_events, and checks RowsAffected on every mutable UPDATE.
  2. Invariants:
     - Zero inline SQL outside queries/; every DB call opens an OTel ClientSpan.
     - Checks every json.Marshal / json.Unmarshal error; zero swallowed errors.
@@ -27,6 +27,7 @@ import (
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -48,12 +49,13 @@ func (a *PostgresSLORepositoryAdapter) withTenantTx(ctx context.Context, tenantI
 	if strings.TrimSpace(tenantID) == "" {
 		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"}
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+		Schema:   "slo_management",
+		Role:     "svc_slo_management",
+		TenantID: tenantID,
+	})
 	if err != nil {
 		return mapPGError("begin transaction", err)
-	}
-	if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenant, tenantID); err != nil {
-		return rollbackOnErr(tx, mapPGError("set tenant rls context", err))
 	}
 	if err := fn(tx); err != nil {
 		return rollbackOnErr(tx, err)

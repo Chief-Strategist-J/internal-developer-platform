@@ -24,8 +24,10 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/identity-integration/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -47,6 +49,7 @@ type ModuleDeps struct {
 	GitHost               ports.GitHostResolverPort
 	DownstreamRevoker     DownstreamRevocationGuard
 	Repo                  ports.IdentityRepositoryPort
+	Broker                *messaging.Publisher
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -72,11 +75,12 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 		interval:   interval,
 		configured: deps.Directory != nil || strings.TrimSpace(deps.DirectoryBaseURL) != "",
 	}
+	lifecycles := append([]kernel.Lifecycle{lc}, identityRelayLifecycles(deps.DB, deps.Broker)...)
 	return &IdentityModule{
 		svc:        svc,
 		router:     router,
 		routes:     router.KernelRoutes(),
-		lifecycles: []kernel.Lifecycle{lc},
+		lifecycles: lifecycles,
 	}
 }
 
@@ -94,9 +98,22 @@ func resolveIdentityRepo(deps ModuleDeps) ports.IdentityRepositoryPort {
 	return adapters.NewPostgresRepositoryAdapter(deps.DB)
 }
 
+func toIdentityServiceConfig(cfg config.IdentityConfig) contracts.ServiceConfig {
+	return contracts.ServiceConfig{
+		UserTokenTTLSeconds:   cfg.UserTokenTTLSeconds,
+		CITokenTTLSeconds:     cfg.CITokenTTLSeconds,
+		SessionMaxSeconds:     cfg.SessionMaxSeconds,
+		StepUpMaxAgeSeconds:   cfg.StepUpMaxAgeSeconds,
+		ClockSkewSeconds:      cfg.ClockSkewSeconds,
+		JWKSMinRefreshSeconds: cfg.JWKSMinRefreshSeconds,
+		ReconMinRatio:         cfg.ReconMinRatio,
+		IdentityProjectID:     cfg.IdentityProjectID,
+	}
+}
+
 func buildIdentityService(deps ModuleDeps, cfg config.IdentityConfig) *service.IdentityService {
 	oidc, dir, wif, jwks, gitHost := resolveIdentityHTTPClients(deps, cfg)
-	svc := service.NewIdentityService(resolveIdentityRepo(deps), oidc, dir, wif, cfg)
+	svc := service.NewIdentityService(resolveIdentityRepo(deps), oidc, dir, wif, toIdentityServiceConfig(cfg)).WithClock(time.Now)
 	svc.SetJWKSAndGitHost(jwks, gitHost)
 	if deps.DownstreamRevoker != nil {
 		svc.SetDownstreamRevoker(deps.DownstreamRevoker)
@@ -247,4 +264,14 @@ func (p *identityBridgeProvider) ResolveWorkloadIdentity(ctx context.Context, re
 		GCPSA:    b.GCPSA,
 		SPIFFEID: b.SPIFFEID,
 	}, nil
+}
+
+func identityRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "identity-integration", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

@@ -327,14 +327,24 @@ type OutboxEventRecord struct {
 	OccurredAt    time.Time `json:"occurred_at"`
 }
 
+type WorkflowActivityPolicy struct {
+	StepDeadline       time.Duration `json:"step_deadline,omitempty"`
+	ProcessDeadline    time.Duration `json:"process_deadline,omitempty"`
+	MaxAttempts        int32         `json:"max_attempts,omitempty"`
+	InitialInterval    time.Duration `json:"initial_interval,omitempty"`
+	BackoffCoefficient float64       `json:"backoff_coefficient,omitempty"`
+	RetrySleep         time.Duration `json:"retry_sleep,omitempty"`
+}
+
 type DeployWorkflowInput struct {
-	Run             DeploymentRun `json:"run"`
-	Request         DeployRequest `json:"request"`
-	HasIdentityGate bool          `json:"has_identity_gate"`
-	HasPostDeploy   bool          `json:"has_post_deploy"`
-	ProcessID       string        `json:"process_id"`
-	Actor           string        `json:"actor"`
-	Subject         string        `json:"subject"`
+	Run             DeploymentRun           `json:"run"`
+	Request         DeployRequest           `json:"request"`
+	HasIdentityGate bool                    `json:"has_identity_gate"`
+	HasPostDeploy   bool                    `json:"has_post_deploy"`
+	ProcessID       string                  `json:"process_id"`
+	Actor           string                  `json:"actor"`
+	Subject         string                  `json:"subject"`
+	Policy          *WorkflowActivityPolicy `json:"policy,omitempty"`
 }
 
 type DeployWorkflowOutput struct {

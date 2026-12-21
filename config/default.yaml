@@ -8,7 +8,7 @@ server:
   shutdown_deadline_seconds: 30
 
 database:
-  url: "postgres://postgres:postgres@127.0.0.1:5432/idp_db?sslmode=disable"
+  url: ""
   max_open_conns: 25
   max_idle_conns: 5
   conn_max_lifetime_minutes: 5
@@ -18,7 +18,7 @@ redis:
   timeout_seconds: 2
 
 auth:
-  jwt_secret: "platform-secure-jwt-signing-key-production"
+  jwt_secret: ""
   issuer: "internal-developer-platform"
   max_token_ttl_seconds: 28800
 

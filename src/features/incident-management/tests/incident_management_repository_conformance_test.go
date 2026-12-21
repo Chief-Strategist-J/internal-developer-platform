@@ -85,6 +85,7 @@ func imtInboxConformance(t *testing.T, repo ports.Repository, tenant string, now
 	}
 	imtMust(t, save(now.Add(time.Minute)))
 	imtMust(t, lock())
+	imtMust(t, imtInTenant(t, repo, tenant, func(ctx context.Context) error { return repo.MarkProcessed(ctx, tenant, d.ID, now) }))
 }
 
 func imtFind(t *testing.T, repo ports.Repository, q contracts.OpenQuery) error {

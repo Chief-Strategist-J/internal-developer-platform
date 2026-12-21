@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PAGERDUTY & JIRA INCIDENT NOTIFIER ADAPTER (
 
  1. Role:
     - Dispatches Critical/Severe burn-rate pages to PagerDuty Events v2 (/v2/enqueue) using dedup_key,
-      and Slow-burn sprint review tickets to Jira REST (/rest/api/3/search check-then-act before /rest/api/3/issue).
+    and Slow-burn sprint review tickets to Jira REST (/rest/api/3/search check-then-act before /rest/api/3/issue).
  2. Invariants:
     - Uses resilience.NewHTTPClient (BlockRedirects: true), Bulkhead, and CircuitBreaker.
     - HTTP 429 honors Retry-After and returns PortErrorUnavailable WITHOUT tripping the circuit breaker (I-44).
@@ -42,23 +42,23 @@ type NotifierConfig struct {
 	JiraAPIToken        string
 	JiraProjectKey      string
 	RequestTimeout      time.Duration
+	AllowedHosts        []string
 	Resilience          resilience.ResilienceConfig
 }
 
 type HTTPIncidentNotifierAdapter struct {
 	cfg      NotifierConfig
 	client   *http.Client
-	bulkhead *resilience.Bulkhead
-	breaker  *resilience.CircuitBreaker
+	executor *resilience.ResilienceExecutor
 }
 
 var _ ports.IncidentNotifierPort = (*HTTPIncidentNotifierAdapter)(nil)
 
 func NewHTTPIncidentNotifierAdapter(cfg NotifierConfig) (*HTTPIncidentNotifierAdapter, error) {
-	if !isValidHTTPURL(cfg.PagerDutyEndpoint) || strings.TrimSpace(cfg.PagerDutyRoutingKey) == "" {
+	if !isValidNotifierURL(cfg.PagerDutyEndpoint, cfg.AllowedHosts) || strings.TrimSpace(cfg.PagerDutyRoutingKey) == "" {
 		return nil, instrument.NewError("ConfigError", "valid PagerDutyEndpoint and PagerDutyRoutingKey are required")
 	}
-	if !isValidHTTPURL(cfg.JiraEndpoint) || strings.TrimSpace(cfg.JiraAPIToken) == "" || strings.TrimSpace(cfg.JiraProjectKey) == "" {
+	if !isValidNotifierURL(cfg.JiraEndpoint, cfg.AllowedHosts) || strings.TrimSpace(cfg.JiraAPIToken) == "" || strings.TrimSpace(cfg.JiraProjectKey) == "" {
 		return nil, instrument.NewError("ConfigError", "valid JiraEndpoint, JiraAPIToken, and JiraProjectKey are required")
 	}
 	if cfg.RequestTimeout <= 0 {
@@ -67,35 +67,45 @@ func NewHTTPIncidentNotifierAdapter(cfg NotifierConfig) (*HTTPIncidentNotifierAd
 	if err := validateAdapterResilience(cfg.Resilience); err != nil {
 		return nil, err
 	}
+	resCfg := notifierResilienceConfig(cfg.Resilience)
 	return &HTTPIncidentNotifierAdapter{
 		cfg:      cfg,
 		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
-		bulkhead: resilience.NewBulkhead(cfg.Resilience.MaxConcurrentRequests),
-		breaker:  resilience.NewCircuitBreaker(cfg.Resilience),
+		executor: resilience.NewResilienceExecutor(resCfg),
 	}, nil
 }
 
-func isValidHTTPURL(raw string) bool {
+func notifierResilienceConfig(cfg resilience.ResilienceConfig) resilience.ResilienceConfig {
+	if cfg.IntegrationID == "" {
+		cfg.IntegrationID = "slo-management-notifier"
+	}
+	if cfg.KillSwitchKey == "" {
+		cfg.KillSwitchKey = "slo-management-notifier"
+	}
+	return cfg
+}
+
+func isValidNotifierURL(raw string, allowed []string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
-	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https") && isAllowedAdapterHost(parsed.Hostname(), allowed)
 }
 
 func (a *HTTPIncidentNotifierAdapter) DispatchAlert(ctx context.Context, in ports.DispatchAlertInput) (ports.DispatchAlertResult, error) {
 	return instrument.ClientSpanResult(ctx, "notifier.slo_management.dispatch", func(c context.Context) (ports.DispatchAlertResult, error) {
-		if !a.breaker.Allow() {
-			return ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: "circuit breaker open"},
-				instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "notifier circuit breaker open", Retryable: true})
+		var res ports.DispatchAlertResult
+		err := a.executor.Execute(c, false, func(execCtx context.Context) error {
+			var dErr error
+			if in.Dispatch.Channel == contracts.AlertChannelJira {
+				res, dErr = a.dispatchJira(execCtx, in)
+				return dErr
+			}
+			res, dErr = a.dispatchPagerDuty(execCtx, in)
+			return dErr
+		})
+		if err != nil && res.Status == "" {
+			res = ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: err.Error()}
 		}
-		release, ok := a.bulkhead.TryAcquire()
-		if !ok {
-			return ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: "bulkhead saturated"},
-				instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "notifier bulkhead saturated", Retryable: true})
-		}
-		defer release()
-		if in.Dispatch.Channel == contracts.AlertChannelJira {
-			return a.dispatchJira(c, in)
-		}
-		return a.dispatchPagerDuty(c, in)
+		return res, err
 	}, attribute.String("tenant.id", in.TenantID), attribute.String("slo.id", in.SLO.ID), attribute.String("alert.channel", string(in.Dispatch.Channel)))
 }
 
@@ -140,11 +150,11 @@ type jiraIssueReq struct {
 }
 
 type jiraIssueFields struct {
-	Project     jiraKeyRef   `json:"project"`
-	Summary     string       `json:"summary"`
-	Description string       `json:"description"`
-	IssueType   jiraNameRef  `json:"issuetype"`
-	Labels      []string     `json:"labels"`
+	Project     jiraKeyRef  `json:"project"`
+	Summary     string      `json:"summary"`
+	Description string      `json:"description"`
+	IssueType   jiraNameRef `json:"issuetype"`
+	Labels      []string    `json:"labels"`
 }
 
 type jiraKeyRef struct {
@@ -161,7 +171,6 @@ func (a *HTTPIncidentNotifierAdapter) dispatchJira(ctx context.Context, in ports
 		return res, err
 	}
 	if existingKey != "" {
-		a.breaker.RecordSuccess()
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusDispatched, ExternalRef: existingKey}, nil
 	}
 	body := jiraIssueReq{Fields: jiraIssueFields{
@@ -188,7 +197,6 @@ func (a *HTTPIncidentNotifierAdapter) findExistingJiraIssue(ctx context.Context,
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, doErr := a.client.Do(req)
 	if doErr != nil {
-		a.breaker.RecordFailure()
 		return "", ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: doErr.Error()},
 			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "jira search ambiguous", Cause: doErr, Retryable: true})
 	}
@@ -202,13 +210,11 @@ func (a *HTTPIncidentNotifierAdapter) parseJiraSearchResponse(resp *http.Respons
 	}
 	raw, rErr := io.ReadAll(io.LimitReader(resp.Body, maxNotifierRespBytes))
 	if rErr != nil {
-		a.breaker.RecordFailure()
 		return "", ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: rErr.Error()},
 			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "jira search read failed", Cause: rErr, Retryable: true})
 	}
 	var out jiraSearchResp
 	if uErr := json.Unmarshal(raw, &out); uErr != nil {
-		a.breaker.RecordFailure()
 		return "", ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: uErr.Error()}, instrument.FromExternal(uErr)
 	}
 	if len(out.Issues) > 0 {
@@ -235,7 +241,6 @@ func (a *HTTPIncidentNotifierAdapter) sendJSONPost(
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, doErr := a.client.Do(req)
 	if doErr != nil {
-		a.breaker.RecordFailure()
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: doErr.Error()},
 			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "notifier timeout or network failure", Cause: doErr, Retryable: true})
 	}
@@ -247,7 +252,6 @@ func (a *HTTPIncidentNotifierAdapter) handlePostResponse(resp *http.Response, fa
 	if res, pErr, handled := a.handleNon2xxStatus(resp); handled {
 		return res, pErr
 	}
-	a.breaker.RecordSuccess()
 	raw, rErr := io.ReadAll(io.LimitReader(resp.Body, maxNotifierRespBytes))
 	if rErr != nil {
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusDispatched, ExternalRef: fallbackRef}, nil
@@ -264,14 +268,13 @@ func (a *HTTPIncidentNotifierAdapter) handleNon2xxStatus(resp *http.Response) (p
 		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
 		msg := fmt.Sprintf("notifier rate limited (429); retry after %s", retryAfter)
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusPendingConfirmation, ErrorDetail: msg},
-			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: msg, Retryable: true}), true
+			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorThrottled, Message: msg, RetryAfter: retryAfter, Retryable: true}), true
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		msg := fmt.Sprintf("notifier auth failed HTTP %d", resp.StatusCode)
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusFailedTerminal, ErrorDetail: msg},
 			instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: msg}), true
 	}
-	a.breaker.RecordFailure()
 	status := contracts.DispatchStatusPendingConfirmation
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
 		status = contracts.DispatchStatusFailedTerminal
@@ -286,7 +289,7 @@ func parseRetryAfter(raw string) time.Duration {
 	if err == nil && secs > 0 {
 		return time.Duration(secs) * time.Second
 	}
-	return 30 * time.Second
+	return 0
 }
 
 type genericNotifierResp struct {

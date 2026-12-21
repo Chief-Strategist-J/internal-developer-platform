@@ -14,8 +14,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -260,12 +262,67 @@ func TestREST_LifecycleWorkloadStatusAndMethodNotAllowed(t *testing.T) {
 	instData := env.Data.(map[string]any)
 	scafID := instData["id"].(string)
 	scafVer := int64(instData["version"].(float64))
-	wlRec := doJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplatesInstPrefix+scafID+":workload-status?tenantId=tenant-alpha", contracts.WorkloadStatusUpdateRequestDTO{ObservedReady: true, Version: scafVer})
+	wlMissingRec := doJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplatesInstPrefix+scafID+":workload-status?tenantId=tenant-alpha", contracts.WorkloadStatusUpdateRequestDTO{ObservedReady: true, Version: scafVer})
+	if wlMissingRec.Code != http.StatusPreconditionRequired {
+		t.Fatalf("expected 428 when If-Match missing, got %d body=%s", wlMissingRec.Code, wlMissingRec.Body.String())
+	}
+	wlStaleRec := doAuthJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplatesInstPrefix+scafID+":workload-status?tenantId=tenant-alpha", contracts.WorkloadStatusUpdateRequestDTO{ObservedReady: true}, map[string]string{
+		"x-tenant-id": "tenant-alpha", "x-user-id": "dev-alice", "Idempotency-Key": "k-wl-stale", "If-Match": `"99"`,
+	})
+	if wlStaleRec.Code != http.StatusPreconditionFailed && wlStaleRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 412 or 401, got %d body=%s", wlStaleRec.Code, wlStaleRec.Body.String())
+	}
+	wlRec := doJSONReqWithHeaders(mux, http.MethodPost, contracts.RouteServiceTemplatesInstPrefix+scafID+":workload-status?tenantId=tenant-alpha", contracts.WorkloadStatusUpdateRequestDTO{ObservedReady: true, Version: scafVer}, map[string]string{"If-Match": fmt.Sprintf(`"%d"`, scafVer)})
 	if wlRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 workload-status, got %d body=%s", wlRec.Code, wlRec.Body.String())
 	}
-	lcRec := doJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplatesPrefix+tplID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "DEPRECATED", Version: 1})
+	lcRec := doJSONReqWithHeaders(mux, http.MethodPost, contracts.RouteServiceTemplatesPrefix+tplID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "DEPRECATED", Version: 1}, map[string]string{"If-Match": `"1"`})
 	if lcRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 lifecycle transition, got %d body=%s", lcRec.Code, lcRec.Body.String())
+	}
+	assertLocationAndReadSplit(t, pubRec, instRec, tplID)
+}
+
+func doJSONReqWithHeaders(mux *http.ServeMux, method string, path string, body any, extra map[string]string) *httptest.ResponseRecorder {
+	var buf bytes.Buffer
+	if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-tenant-id", "tenant-alpha")
+	req.Header.Set("x-user-id", "dev-alice")
+	req.Header.Set("Idempotency-Key", "idem-"+path)
+	for k, v := range extra {
+		req.Header.Set(k, v)
+	}
+	sub := &authz.SubjectContext{ID: "dev-alice", TenantID: "tenant-alpha", GroupMemberships: []string{"payments-team"}}
+	req = req.WithContext(context.WithValue(req.Context(), middleware.SubjectContextKey, sub))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func assertLocationAndReadSplit(t *testing.T, pubRec *httptest.ResponseRecorder, instRec *httptest.ResponseRecorder, tplID string) {
+	t.Helper()
+	if loc := pubRec.Header().Get("Location"); !strings.HasPrefix(loc, contracts.RouteServiceTemplatesPrefix) {
+		t.Fatalf("expected Location on publish, got %q", loc)
+	}
+	if loc := instRec.Header().Get("Location"); !strings.HasPrefix(loc, contracts.RouteServiceTemplatesInstPrefix) {
+		t.Fatalf("expected Location on instantiate, got %q", loc)
+	}
+	mux, _ := newTestHTTPMux(t)
+	badIfMatch := doJSONReqWithHeaders(mux, http.MethodPost, contracts.RouteServiceTemplatesPrefix+tplID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "DEPRECATED"}, map[string]string{"If-Match": `"bad"`})
+	if badIfMatch.Code != http.StatusPreconditionFailed {
+		t.Fatalf("expected 412 on malformed If-Match, got %d body=%s", badIfMatch.Code, badIfMatch.Body.String())
+	}
+	h := newTestHarness(t)
+	handler := restv1.NewServiceTemplatesHandler(h.svc)
+	rbacMW := middleware.NewRBACMiddleware(&stubAuthorizer{tenant: "tenant-alpha"})
+	protMux := http.NewServeMux()
+	restv1.NewServiceTemplatesRouter(handler, rbacMW, nil).RegisterRoutes(protMux)
+	getRec := doAuthJSONReq(protMux, http.MethodGet, contracts.RouteServiceTemplates+"?tenantId=tenant-alpha", nil, map[string]string{"Authorization": "Bearer tok", "x-tenant-id": "tenant-alpha"})
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 GET without Idempotency-Key, got %d body=%s", getRec.Code, getRec.Body.String())
 	}
 }

@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261221110000"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: slo_management and service_templates tables and platform.prune_expired_records
+    mode: access_exclusive_brief
+    note: revokes overly broad DELETE/TRUNCATE/UPDATE grants and guards pending_confirmation records in prune_expired_records
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+reviewers:
+  - platform-security
+  - platform-data

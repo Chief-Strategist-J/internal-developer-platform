@@ -32,31 +32,40 @@ const (
 )
 
 type GCSForensicStoreAdapter struct {
-	s      ForensicStoreSettings
-	client *http.Client
+	s        ForensicStoreSettings
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
 }
 
 func NewGCSForensicStoreAdapter(s ForensicStoreSettings) *GCSForensicStoreAdapter {
 	s.Endpoint = strings.TrimRight(s.Endpoint, "/")
 	return &GCSForensicStoreAdapter{
-		s: s, client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
+		s:        s,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: s.Timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-forensic-store"),
 	}
 }
 
 func (a *GCSForensicStoreAdapter) PutObject(ctx context.Context, _, key string, body []byte) (string, error) {
 	start := time.Now()
 	ref, err := instrument.ClientSpanResult(ctx, "POST gcs forensic_object", func(cctx context.Context) (string, error) {
+		if uErr := validateOutboundURL(a.s.Endpoint); uErr != nil {
+			return "", uErr
+		}
 		query := url.Values{"uploadType": {"media"}, "name": {key}}
 		target := a.s.Endpoint + gcsUploadPath + url.PathEscape(a.s.Bucket) + gcsObjectPath + "?" + query.Encode()
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, target, bytes.NewReader(body))
-		if reqErr != nil {
-			return "", instrument.FromExternal(reqErr)
-		}
-		req.Header.Set("Authorization", "Bearer "+a.s.Token)
-		req.Header.Set("Content-Type", "application/octet-stream")
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		if putErr := executeStorePut(a.client, req); putErr != nil {
-			return "", putErr
+		err := a.executor.Execute(cctx, true, func(execCtx context.Context) error {
+			req, reqErr := http.NewRequestWithContext(execCtx, http.MethodPost, target, bytes.NewReader(body))
+			if reqErr != nil {
+				return instrument.FromExternal(reqErr)
+			}
+			req.Header.Set("Authorization", "Bearer "+a.s.Token)
+			req.Header.Set("Content-Type", "application/octet-stream")
+			instrument.InjectHTTPHeaders(execCtx, req.Header)
+			return executeStorePut(a.client, req)
+		})
+		if err != nil {
+			return "", err
 		}
 		return gcsScheme + a.s.Bucket + "/" + key, nil
 	})

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability"
 )
 
@@ -84,4 +85,19 @@ type testWriter struct{}
 
 func (w *testWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
+}
+
+func TestChassisProductionRefusesMissingOrUnreachableDB(t *testing.T) {
+	logger := observability.NewLogger(&testWriter{}, "test")
+	cfg := &config.AppConfig{
+		Environment: "production",
+		Database:    config.DatabaseConfig{URL: ""},
+	}
+	if db, code := openOptionalPostgres(context.Background(), cfg, true, logger); db != nil || code != ExitDependency {
+		t.Fatalf("expected ExitDependency for empty DB URL in production, got db=%v code=%d", db, code)
+	}
+	cfg.Database.URL = "postgres://postgres:secret@127.0.0.1:1/idp_db?sslmode=require&connect_timeout=1"
+	if db, code := openOptionalPostgres(context.Background(), cfg, true, logger); db != nil || code != ExitDependency {
+		t.Fatalf("expected ExitDependency for unreachable DB in production, got db=%v code=%d", db, code)
+	}
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers for the contract-first curl suites in scripts/test/features/*.curl.sh that run against a deployed API.
-# Env (same names as scripts/check/dev-api-smoke.sh and environment-management.curl.sh):
+# Env (same names as environment-management.curl.sh):
 #   API_URL or API_BASE          base URL of the API (default http://127.0.0.1:8080)
 #   RBAC_BOOTSTRAP_SECRET        required: used only to mint the admin and developer tokens
 #   TENANT_ID                    tenant to act for (default: a fresh acme-<feature>-<run> tenant per run)

@@ -192,10 +192,17 @@ func (a *PostgresRBACAdapter) RevokeGrant(ctx context.Context, tenantID string, 
 }
 
 func (a *PostgresRBACAdapter) ListActiveGrants(ctx context.Context, tenantID string, subjectID string) ([]rbacContracts.AccessGrantRecord, error) {
+	return a.ListActiveGrantsPage(ctx, tenantID, subjectID, "", 100)
+}
+
+func (a *PostgresRBACAdapter) ListActiveGrantsPage(ctx context.Context, tenantID, subjectID, cursor string, limit int) ([]rbacContracts.AccessGrantRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	return observability.RunTraced(ctx, "postgres.rbac.list_active_grants", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
 		var results []rbacContracts.AccessGrantRecord
 		err := a.withFeatureTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, rbacQueries.FlowListActiveAccessGrants, tenantID, subjectID, time.Now())
+			rows, queryErr := tx.QueryContext(ctx, rbacQueries.FlowListActiveAccessGrantsPage, tenantID, subjectID, time.Now(), cursor, limit)
 			if queryErr != nil {
 				return queryErr
 			}

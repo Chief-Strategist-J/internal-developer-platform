@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT REST SCHEMA & ACL (DM-00..DM-
 
  1. Role:
     - Defines HTTP JSON DTOs, local route constants, strict ToDomain/FromDomain anti-corruption
-      mappings, and exhaustive DomainError -> sharedErrors.ApplicationError mapping.
+    mappings, and exhaustive DomainError -> sharedErrors.ApplicationError mapping.
     - Instruments mapping/validation via instrument.WrapRole at role "schema".
  2. Invariants:
     - Zero untyped maps or interface{} in exported DTOs; CreateOverrideRequestDTO omits approver identity.
@@ -13,6 +13,7 @@ package contracts
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"strings"
 	"time"
@@ -316,4 +317,12 @@ func toProblemFields(fields []DomainFieldViolation) []sharedErrors.ProblemFieldE
 		out = append(out, sharedErrors.ProblemFieldError{Pointer: f.Pointer, Detail: f.Detail, Rule: f.RuleID})
 	}
 	return out
+}
+
+func MarshalOutboxPayload(payload any) (string, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }

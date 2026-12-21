@@ -49,6 +49,9 @@ const (
 	LeaseRevoked  = StateRevoked
 	LeaseOrphaned = "orphaned"
 
+	OrphanResolutionOpen     = "open"
+	OrphanResolutionResolved = "resolved"
+
 	ReasonRequested      = "requested"
 	ReasonExpired        = "expired"
 	ReasonIssueAbandoned = "issue_abandoned"
@@ -162,6 +165,23 @@ type RetrieveCommand struct {
 	Actor    string
 	PublicID string
 	Token    SecretValue
+}
+
+type OrphanLeaseResolution struct {
+	ID             string
+	TenantID       string
+	LeaseID        string
+	LeasePublicID  string
+	Username       string
+	Target         string
+	ConnectionPath string
+	RoleName       string
+	LastErrorCode  string
+	Attempts       int
+	Status         string
+	CreatedAt      time.Time
+	ResolvedAt     *time.Time
+	ResolvedBy     string
 }
 
 var (

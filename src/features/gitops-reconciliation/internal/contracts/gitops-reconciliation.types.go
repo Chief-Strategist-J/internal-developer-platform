@@ -177,7 +177,40 @@ const (
 	OutboxEventReconciliationSucceeded OutboxEventType = "ReconciliationSucceeded"
 	OutboxEventReconciliationFailed    OutboxEventType = "ReconciliationFailed"
 	OutboxEventRollbackTriggered       OutboxEventType = "RollbackTriggered"
+	OutboxEventWebhookReceived         OutboxEventType = "WebhookReceived"
 )
+
+type WebhookInboxRecord struct {
+	TenantID      string
+	ID            string
+	DeliveryKey   string
+	RepositoryURL string
+	Branch        string
+	CommitSHA     string
+	Body          []byte
+	ReceivedAt    time.Time
+	ProcessedAt   *time.Time
+	Attempts      int
+	ExpiresAt     time.Time
+}
+
+type WebhookConfig struct {
+	Secret               string
+	ReplayWindow         time.Duration
+	InboxRetention       time.Duration
+	MaxBodyBytes         int64
+	PollInterval         time.Duration
+	BatchSize            int
+	DefaultWebhookTenant string
+}
+
+type WebhookIngressInput struct {
+	TenantID    string
+	DeliveryKey string
+	Payload     GitOpsWebhookPayload
+	Body        []byte
+	Retention   time.Duration
+}
 
 type OutboxEvent struct {
 	ID          string          `json:"id"`

@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261221124000"
+feature: secrets-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: secrets_management.orphan_lease_resolutions
+    mode: access_exclusive_brief
+    note: creates durable orphan_lease_resolutions manual remediation table with forced RLS
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

@@ -6,6 +6,7 @@ package db
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,18 @@ func TestBuildSessionPreludeStatements_RejectsInvalidIdentifiers(t *testing.T) {
 	}
 	if len(stmts) != 4 {
 		t.Fatalf("expected 4 prelude statements, got %d", len(stmts))
+	}
+	if strings.Contains(stmts[3], "public") {
+		t.Fatalf("search_path must exclude public, got %s", stmts[3])
+	}
+	platStmts, err := BuildSessionPreludeStatements(FeatureTxScope{
+		Schema:   "kubernetes_workload_provisioning",
+		Role:     "svc_workload_provisioning",
+		TenantID: "tenant-1",
+		Platform: true,
+	})
+	if err != nil || !strings.Contains(platStmts[2], "svc_platform_worker") {
+		t.Fatalf("expected platform scope with tenant to switch to svc_platform_worker, got %v err=%v", platStmts, err)
 	}
 }
 

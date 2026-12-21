@@ -140,13 +140,23 @@ type AsyncJobRevocationResult struct {
 	ViolationCode string `json:"violationCode,omitempty"`
 }
 
+type SplitBrainDirective string
+
+const (
+	SplitBrainDirectiveAllow         SplitBrainDirective = "ALLOW"
+	SplitBrainDirectiveDegradedAllow SplitBrainDirective = "DEGRADED_ALLOW"
+	SplitBrainDirectiveUnavailable   SplitBrainDirective = "UNAVAILABLE"
+	SplitBrainDirectiveDeny          SplitBrainDirective = "DENY"
+)
+
 type RegionalSplitBrainResult struct {
-	Granted       bool   `json:"granted"`
-	Degraded      bool   `json:"degraded,omitempty"`
-	HTTPStatus    int    `json:"httpStatus"`
-	WarningHeader string `json:"warningHeader,omitempty"`
-	Reason        string `json:"reason"`
-	ViolationCode string `json:"violationCode,omitempty"`
+	Granted       bool                `json:"granted"`
+	Degraded      bool                `json:"degraded,omitempty"`
+	Directive     SplitBrainDirective `json:"directive"`
+	HTTPStatus    int                 `json:"httpStatus"`
+	WarningHeader string              `json:"warningHeader,omitempty"`
+	Reason        string              `json:"reason"`
+	ViolationCode string              `json:"violationCode,omitempty"`
 }
 
 type StreamingHeartbeatResult struct {

@@ -90,6 +90,19 @@ func (s *SecretsService) mayStartUnit(ctx context.Context) bool {
 	return !bounded || !s.rt.Clock.Now().Add(contracts.Seconds(s.cfg.UpstreamTimeoutSeconds)).After(deadline)
 }
 
+func (s *SecretsService) recordOrphanResolution(ctx context.Context, lease contracts.Lease) error {
+	id, err := s.rt.IDs.NewID()
+	if err != nil {
+		return err
+	}
+	return s.repo.UpsertOrphanResolution(ctx, contracts.OrphanLeaseResolution{
+		ID: id, TenantID: lease.TenantID, LeaseID: lease.ID, LeasePublicID: lease.PublicID,
+		Username: lease.Username, Target: lease.Target, ConnectionPath: lease.ConnectionPath,
+		RoleName: lease.RoleName, LastErrorCode: lease.LastErrorCode, Attempts: lease.Attempts,
+		Status: contracts.OrphanResolutionOpen, CreatedAt: s.rt.Clock.Now(),
+	})
+}
+
 func (s *SecretsService) settle(ctx context.Context, key contracts.LeaseKey, failure error) (contracts.Lease, error) {
 	var lease contracts.Lease
 	err := s.repo.RunTenant(ctx, key.TenantID, func(ctx context.Context) error {
@@ -102,6 +115,15 @@ func (s *SecretsService) settle(ctx context.Context, key contracts.LeaseKey, fai
 		lease = next
 		if err = s.repo.UpdateLease(ctx, next); err != nil || event == "" {
 			return err
+		}
+		if next.State == contracts.LeaseOrphaned {
+			if err = s.recordOrphanResolution(ctx, next); err != nil {
+				return err
+			}
+		} else if next.State == contracts.LeaseRevoked {
+			if err = s.repo.ResolveOrphanResolution(ctx, next.TenantID, next.ID, contracts.FeatureName, s.rt.Clock.Now()); err != nil {
+				return err
+			}
 		}
 		return s.audit(ctx, leaseRecord(event, next, contracts.FeatureName))
 	})

@@ -15,6 +15,7 @@ package middleware
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -134,7 +135,7 @@ func TestContractChain_Precedence_And_Safety(t *testing.T) {
 	badReqID.RemoteAddr = "10.0.0.12:1234"
 	badReqID.Header.Set("X-Request-Id", "bad id with spaces!!")
 	badReqIDRec := httptest.NewRecorder()
-	okHandler.ServeHTTP(badReqIDRec, badReqID)
+	authed.ServeHTTP(badReqIDRec, asTenant(badReqID, "t1"))
 	if badReqIDRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for bad X-Request-Id, got %d", badReqIDRec.Code)
 	}
@@ -229,6 +230,7 @@ func TestVerifyPrincipalMatch_And_RBACPrecedence(t *testing.T) {
 	}{
 		{sub, constants.HeaderXTenantID, "tenant-other"},
 		{sub, constants.HeaderXUserID, "user-spoof"},
+		{sub, constants.HeaderXClientID, "client-spoof"},
 		{subService, constants.HeaderXClientID, "client-spoof"},
 		{sub, constants.HeaderXAuditActorID, "actor-spoof"},
 	} {
@@ -444,8 +446,25 @@ func TestIdempotencyMiddleware_FullLifecycle(t *testing.T) {
 	handler(p1, makeReq("k-pending", "/api/v1/plans?failAfterEffect=1", `{}`))
 	p2 := httptest.NewRecorder()
 	handler(p2, makeReq("k-pending", "/api/v1/plans?failAfterEffect=1", `{}`))
-	if p1.Code != http.StatusInternalServerError || p2.Code != http.StatusAccepted || !strings.Contains(p2.Body.String(), "pending_confirmation") {
-		t.Fatalf("expected 202 pending_confirmation on retry after post-effect failure, got p1=%d p2=%d body=%s", p1.Code, p2.Code, p2.Body.String())
+	if p1.Code != http.StatusInternalServerError || p2.Code != http.StatusAccepted || !strings.Contains(p2.Body.String(), "pending_confirmation") || p2.Header().Get(constants.HeaderLocation) != "/v1/operations/op_123" {
+		t.Fatalf("expected 202 pending_confirmation with Location /v1/operations/op_123, got p1=%d p2=%d loc=%q body=%s", p1.Code, p2.Code, p2.Header().Get(constants.HeaderLocation), p2.Body.String())
+	}
+
+	var unauthCalls int
+	authHandler := idemp.WrapRequired("/api/v1/plans", func(w http.ResponseWriter, r *http.Request) {
+		unauthCalls++
+		if unauthCalls == 1 {
+			WriteProblem(w, r, http.StatusForbidden, constants.ErrCodeForbidden, "denied")
+			return
+		}
+		WriteSuccessEnvelope(w, r, http.StatusCreated, map[string]string{"ok": "yes"})
+	})
+	f1 := httptest.NewRecorder()
+	authHandler(f1, makeReq("k-auth", "/api/v1/plans", `{}`))
+	f2 := httptest.NewRecorder()
+	authHandler(f2, makeReq("k-auth", "/api/v1/plans", `{}`))
+	if f1.Code != http.StatusForbidden || f2.Code != http.StatusCreated || unauthCalls != 2 {
+		t.Fatalf("expected 403 NOT cached as replay: f1=%d f2=%d calls=%d", f1.Code, f2.Code, unauthCalls)
 	}
 }
 
@@ -515,5 +534,62 @@ func TestIdempotencyMiddleware_FailsClosedOnPostgresError(t *testing.T) {
 	h(rec, asTenant(req, "t1"))
 	if called || rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), constants.ErrCodeDependencyUnavailable) {
 		t.Fatalf("expected fail-closed 503 DEPENDENCY_UNAVAILABLE without handler call, got called=%v status=%d body=%s", called, rec.Code, rec.Body.String())
+	}
+}
+
+func TestHasValidMutationContentType_AllowsMergePatchOnPatch(t *testing.T) {
+	patchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/items/1", strings.NewReader(`{"name":"x"}`))
+	patchReq.Header.Set(constants.HeaderContentType, "application/merge-patch+json")
+	if !hasValidMutationContentType(patchReq) {
+		t.Fatal("expected PATCH with application/merge-patch+json to be accepted")
+	}
+	postReq := httptest.NewRequest(http.MethodPost, "/api/v1/items", strings.NewReader(`{"name":"x"}`))
+	postReq.Header.Set(constants.HeaderContentType, "application/merge-patch+json")
+	if hasValidMutationContentType(postReq) {
+		t.Fatal("expected POST with application/merge-patch+json to be rejected")
+	}
+}
+
+func TestVerifyHTTPAndWebhookChains_And_GzipBombAndPortErrorMapping(t *testing.T) {
+	t.Cleanup(func() { ConfigureAPIContract(config.DefaultAPIConfig()) })
+	cfg := config.DefaultAPIConfig()
+	if err := VerifyHTTPChain(cfg); err != nil {
+		t.Fatalf("VerifyHTTPChain failed: %v", err)
+	}
+	if err := VerifyWebhookChain(cfg); err != nil {
+		t.Fatalf("VerifyWebhookChain failed: %v", err)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+	r.Header.Set(constants.HeaderXRequestID, "req-corr-test")
+	meta := ExtractIngressMetadata(r)
+	if meta.CorrelationID != "req-corr-test" {
+		t.Fatalf("expected empty X-Correlation-Id to default to reqID, got %q", meta.CorrelationID)
+	}
+
+	smallCfg := config.DefaultAPIConfig()
+	smallCfg.Limits.MaxBodyBytes = 64
+	ConfigureAPIContract(smallCfg)
+	var gzBuf bytes.Buffer
+	gz := gzip.NewWriter(&gzBuf)
+	_, _ = gz.Write([]byte(`{"data":"` + strings.Repeat("a", 200) + `"}`))
+	_ = gz.Close()
+	bombReq := httptest.NewRequest(http.MethodPost, "/api/v1/x", &gzBuf)
+	bombReq.Header.Set("Content-Type", "application/json")
+	bombReq.Header.Set("Content-Encoding", "gzip")
+	var dst map[string]any
+	status, code, _ := DecodeStrictJSON(bombReq, &dst)
+	if status != http.StatusRequestEntityTooLarge || code != constants.ErrCodePayloadTooLarge {
+		t.Fatalf("expected 413 PAYLOAD_TOO_LARGE for gzip bomb, got %d %s", status, code)
+	}
+
+	if appErr := MapErrorToApplicationError(kernel.NewPortError(kernel.PortErrorUnknown, "uncertain", nil)); appErr.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 for PortErrorUnknown, got %+v", appErr)
+	}
+	if appErr := MapErrorToApplicationError(kernel.NewPortError(kernel.PortErrorInvalid, "bad", nil)); appErr.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 for unmapped PortErrorInvalid, got %+v", appErr)
+	}
+	if appErr := MapErrorToApplicationError(kernel.NewPortError(kernel.PortErrorThrottled, "busy", nil)); appErr.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for PortErrorThrottled, got %+v", appErr)
 	}
 }

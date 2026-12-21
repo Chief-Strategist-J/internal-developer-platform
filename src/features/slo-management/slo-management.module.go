@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/slo-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/slo-management/internal/service"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
@@ -143,4 +144,14 @@ func (m *SLOManagementModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "slo-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

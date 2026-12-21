@@ -42,18 +42,16 @@ func NewHTTPClient(cfg HTTPClientConfig) *http.Client {
 		client.CheckRedirect = returnLastRedirect
 		return client
 	}
-	if cfg.BlockRedirects {
-		msg := cfg.RedirectErrMessage
-		if msg == "" {
-			msg = "outbound HTTP redirect blocked per I-146"
-		}
-		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-			return apperrors.NewDownstreamUnavailableError(msg)
-		}
-		return client
-	}
 	if cfg.SameHostOnly != "" {
 		client.CheckRedirect = buildSameHostRedirectCheck(cfg.SameHostOnly, cfg.MaxRedirects)
+		return client
+	}
+	msg := cfg.RedirectErrMessage
+	if msg == "" {
+		msg = "outbound HTTP redirect blocked per I-146"
+	}
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return apperrors.NewDownstreamUnavailableError(msg)
 	}
 	return client
 }

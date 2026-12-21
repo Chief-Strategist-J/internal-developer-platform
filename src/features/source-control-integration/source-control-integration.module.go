@@ -53,6 +53,7 @@ func BuildModule(deps ModuleDeps) (*SourceControlModule, error) {
 		Repo:      adapters.NewPostgresAdapter(deps.DB),
 		Providers: registry,
 		GitExec:   adapters.NewGitExecAdapter(deps.Config),
+		Trees:     adapters.NewTreeCacheAdapter(),
 		Secrets:   deps.Secrets,
 		Guard:     adapters.NewNetworkGuard(nil, deps.Config.AllowInsecureLoopback),
 		Publisher: deps.Publisher,

@@ -49,7 +49,7 @@ func TestDockerHostLifecycleLive(t *testing.T) {
 	conn := getTestDatabaseConnection(t)
 	defer conn.Close()
 	engine := &versionOnlyEngine{version: contracts.DockerHostVersion{EngineVersion: "25.0.1", APIVersion: "1.44", OS: "linux", Architecture: "amd64"}}
-	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(conn), engine, dockerTestParams()).WithEventPort(adapters.NewPostgresClusterMetadataAdapter(conn))
+	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(conn), engine, dockerTestParams()).WithClock(time.Now).WithEventPort(adapters.NewPostgresClusterMetadataAdapter(conn))
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	tenant, other := "docker-a-"+suffix, "docker-b-"+suffix
 	t.Cleanup(func() {

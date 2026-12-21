@@ -16,6 +16,8 @@ violations = []
 VALID_NATURES = {"entity", "value", "ledger", "lookup", "projection"}
 REQ_FIELD_KEYS = {"type", "null", "default", "normalize", "constraints", "mutability", "data_class"}
 VALID_DEGRADATIONS = {"fail-closed", "fail-open", "serve-stale", "queue-for-later", "disable-capability"}
+VALID_CLASSES = {"cross-feature", "cross-package", "outbound", "inbound", "control-plane", "data", "runtime-infra"}
+VALID_CHANNELS = {"ask", "tell", "share", "reconcile"}
 BRACE_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
 
 
@@ -122,6 +124,12 @@ if integ_doc is not None:
                 violations.append("I-01: integrations.yml entry must be a mapping")
                 continue
             eid = str(entry.get("id") or "<unknown>")
+            cls = entry.get("class")
+            if cls not in VALID_CLASSES:
+                violations.append(f"I-00: integrations.yml {eid} invalid class '{cls}'")
+            chn = entry.get("channel")
+            if chn not in VALID_CHANNELS:
+                violations.append(f"I-00: integrations.yml {eid} invalid channel '{chn}'")
             validate_param_block(f"integrations.yml {eid}", entry.get("parameters"))
             deg = entry.get("degradation")
             if deg not in VALID_DEGRADATIONS:
@@ -154,6 +162,13 @@ if meta_doc is not None:
 
 if not os.path.isfile("contracts/openapi/v1.yaml") or os.path.getsize("contracts/openapi/v1.yaml") == 0:
     violations.append("OpenAPI: contracts/openapi/v1.yaml missing or empty")
+if not os.path.isfile("CODEOWNERS") or os.path.getsize("CODEOWNERS") == 0:
+    violations.append("I-02: CODEOWNERS file missing or empty")
+for smoke_path in sorted(glob.glob("scripts/**/*smoke*", recursive=True)):
+    violations.append(f"LIVE-ONLY: smoke script forbidden {smoke_path}")
+for feat in active_features:
+    if not glob.glob(f"{feat}/tests/*architecture_test.go"):
+        violations.append(f"ARCH-01: {feat}/tests missing *_architecture_test.go")
 
 sql_guards = [
     ("src/features/identity-integration/database/migrations/20261202160000_create_identity_integration_schema.up.sql", True, True, False),

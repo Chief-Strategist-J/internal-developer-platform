@@ -35,10 +35,16 @@ type PagerDutyNotifierAdapter struct {
 	url        string
 	routingKey string
 	client     *http.Client
+	executor   *resilience.ResilienceExecutor
 }
 
 func NewPagerDutyNotifierAdapter(url, routingKey string, timeout time.Duration) *PagerDutyNotifierAdapter {
-	return &PagerDutyNotifierAdapter{url: url, routingKey: routingKey, client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true})}
+	return &PagerDutyNotifierAdapter{
+		url:        url,
+		routingKey: routingKey,
+		client:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor:   newAdapterExecutor("automated-rollback-notifier"),
+	}
 }
 
 func pagerDutyBody(routingKey string, n contracts.Notification) map[string]any {
@@ -59,7 +65,7 @@ func pagerDutyBody(routingKey string, n contracts.Notification) map[string]any {
 }
 
 func (a *PagerDutyNotifierAdapter) Notify(ctx context.Context, n contracts.Notification) error {
-	return postNotification(ctx, a.client, notifyTarget{url: a.url, name: "pagerduty"}, pagerDutyBody(a.routingKey, n))
+	return postNotification(ctx, a.client, a.executor, notifyTarget{url: a.url, name: "pagerduty"}, pagerDutyBody(a.routingKey, n))
 }
 
 type notifyTarget struct {
@@ -68,32 +74,41 @@ type notifyTarget struct {
 	headers map[string]string
 }
 
-func postNotification(ctx context.Context, client *http.Client, tgt notifyTarget, body any) error {
+func postNotification(ctx context.Context, client *http.Client, exec *resilience.ResilienceExecutor, tgt notifyTarget, body any) error {
 	target, url, headers := tgt.name, tgt.url, tgt.headers
 	start := time.Now()
 	err := instrument.ClientSpan(ctx, "POST oncall_notifier "+target, func(cctx context.Context) error {
+		if uErr := validateOutboundURL(url); uErr != nil {
+			return uErr
+		}
 		payload, mErr := json.Marshal(body)
 		if mErr != nil {
 			return instrument.FromExternal(mErr)
 		}
-		req, reqErr := http.NewRequestWithContext(cctx, http.MethodPost, url, bytes.NewReader(payload))
-		if reqErr != nil {
-			return instrument.FromExternal(reqErr)
-		}
-		instrument.InjectHTTPHeaders(cctx, req.Header)
-		req.Header.Set("Content-Type", "application/json")
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
-		resp, doErr := client.Do(req)
-		if doErr != nil {
-			return instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("on-call notification failed"))
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
-			return instrument.NewError(kind, fmt.Sprintf("on-call notifier returned status %d", resp.StatusCode))
-		}
-		return nil
+		return exec.Execute(cctx, false, func(execCtx context.Context) error {
+			return doNotificationPost(execCtx, client, url, headers, payload)
+		})
 	})
 	return recordCPMetric("automated-rollback-oncall-notifier", target, start, err)
+}
+
+func doNotificationPost(ctx context.Context, client *http.Client, url string, headers map[string]string, payload []byte) error {
+	req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if reqErr != nil {
+		return instrument.FromExternal(reqErr)
+	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, doErr := client.Do(req)
+	if doErr != nil {
+		return instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("on-call notification failed"))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
+		return instrument.NewError(kind, fmt.Sprintf("on-call notifier returned status %d", resp.StatusCode))
+	}
+	return nil
 }
