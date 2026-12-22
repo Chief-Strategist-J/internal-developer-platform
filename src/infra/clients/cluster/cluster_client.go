@@ -262,7 +262,9 @@ func (c *GKEClusterClient) sameOriginURL(target string) (string, error) {
 	if bErr != nil || tErr != nil || parsed.Scheme != base.Scheme || parsed.Host != base.Host || parsed.User != nil {
 		return "", errors.NewPreconditionFailedError("gcp api base url is not in the allowed list")
 	}
-	return parsed.String(), nil
+	safe := *base
+	safe.Path, safe.RawPath, safe.RawQuery = parsed.Path, parsed.RawPath, parsed.RawQuery
+	return safe.String(), nil
 }
 
 func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string, raw []byte, out any) (int, error) {
