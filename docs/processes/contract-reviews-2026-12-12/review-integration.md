@@ -1,7 +1,7 @@
 # Integration Contract v1.1 compliance review (READ-ONLY)
 
 Repo: /home/btpl-lap-22/live/System-Architect/internal-developer-platform (branch feat/secrets-management-api-local-dev, HEAD c29cf28)
-Contract: /home/btpl-lap-22/live/System-Architect/llm-obs-policies/rules/contracts/v1.0-integration-contract.md (read in full)
+Contract: /home/btpl-lap-22/live/System-Architect/llm-obs-policies/rules/contracts-by-task/integration/ (read in full)
 Rule list: /tmp/claude-1000/s/876443413593/scratchpad/rules-integration.md (143 rules: 142 numbered + XVI.7; 68 non-waivable)
 Method: read/grep only; no go command run; no repo file edited. config.go/compose.go were being edited concurrently by someone else during the review (line numbers shifted between two reads of config.go), so line numbers may drift.
 
@@ -95,7 +95,7 @@ S2-10  I-15 / I-172  Kill switches missing or not runtime
 S2-11  I-19a  Parameters without sources / provisional values / wrong sources
 - context.yml tunables of incident-management ("others provisional, owner confirmation pending") and secrets-management ("others provisional, owner confirmation pending"), config/default.yaml:537 ("Values are provisional until the owner confirms them"), integrations.yml:2388 `source: "provisional: owner confirmation pending"` (timeout.request 10s). Per Part 0.6 a value without a source is missing; agents must stop and ask.
 - Wrong/weak sources: platform-audit-trail-postgres (:800-802) cites "decision: integration-policy.yml" for `timeout.request 2s`, `slo.success 0.9999`, `slo.latency 50ms` but integration-policy.yml declares `timeout.request 15s` and `slo.success 0.999` (other values) - the cited document does not contain the claimed values; source must be an ADR link with owner and date.
-- integration-policy.yml:9-12 `source` points to `llm-obs-policies/rules/folder-structure/integration-contract-v1.0.md#part-05` which does not exist (actual: rules/contracts/v1.0-integration-contract.md); header says contract v1.0 vs 1.1.0.
+- integration-policy.yml:9-12 `source` points to `llm-obs-policies/rules/folder-structure/integration-contract-v1.0.md#part-05` which does not exist (actual: rules/contracts-by-task/integration/); header says contract v1.0 vs 1.1.0.
 - Missing policy parameters referenced by the contract: vendor.sunset_alert_lead_time, deprecation.zero_usage_period, deprecation.min_support_window, data.destructive_change_buffer, certificate.expiry_alert_lead_times, clock.max_drift, review.permission_interval, registry.retired_retention, secret.rotation_interval/overlap (registry), cache.last_known_good_max_age, inbox.retention/dlq.retention, broker.max_message_bytes, k8s.max_object_bytes.
 - Contract/policy mismatch: centralized-observability contracts/types.go:26 `MaxResponseBytes = 16 << 20` vs integration-policy.yml `transport.max_response_bytes: 4194304` (4 MiB, "I-147 ... telemetry response cap").
 - Hardcoded defaults in code instead of declared params: incident `defaultPagerTimeout = 5 * time.Second`, `defaultPagerDutyEventsURL`, etc. in contracts/incident-management.types.go:82,174-175; observability `DefaultTimeout = 5s`, `DefaultMaxLookback = 7d` (types.go:22-23). There is no `incident_management:` or observability URL block in config/default.yaml.
